@@ -1,6 +1,3 @@
-import {notFound} from "next/navigation";
-import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
-import {loadPublicSmartUpsellOffer} from "@/lib/smartUpsellOfferPage";
-import {SmartUpsellOfferPage} from "@/components/SmartUpsellOfferPage";
+import {permanentRedirect} from "next/navigation";
 export const dynamic="force-dynamic";
-export default async function DomainSmartUpsellPage({params}:{params:Promise<{domain:string;token:string}>}){const {domain,token}=await params,db=getSupabaseAdmin();const offer=db?await loadPublicSmartUpsellOffer(db,{token,domain:decodeURIComponent(domain)}):null;if(!offer)notFound();return <SmartUpsellOfferPage offer={offer}/>;}
+export default async function LegacyDomainSmartUpsellPage({params}:{params:Promise<{domain:string;token:string}>}){const {token}=await params;permanentRedirect(`/offer/${encodeURIComponent(token)}`);}

@@ -12,8 +12,8 @@ test("SMS scheduler is disabled unless its server-only flag is exact true",()=>{
  const prior=process.env.SMART_UPSELL_AUTOMATED_SMS_ENABLED;delete process.env.SMART_UPSELL_AUTOMATED_SMS_ENABLED;assert.equal(smartUpsellAutomatedSmsEnabled(),false);process.env.SMART_UPSELL_AUTOMATED_SMS_ENABLED="true";assert.equal(smartUpsellAutomatedSmsEnabled(),true);if(prior===undefined)delete process.env.SMART_UPSELL_AUTOMATED_SMS_ENABLED;else process.env.SMART_UPSELL_AUTOMATED_SMS_ENABLED=prior;
 });
 test("offer SMS is personalized, includes price, link, and opt-out language",()=>{
- const body=smartUpsellSmsBody({firstName:"Avery",eventStart:"2026-11-06T19:00:00Z",timezone:"America/Phoenix",itemName:"Castle Bounce House",discountedPriceCents:9250,originalPriceCents:18500,offerLink:"https://example.test/upsell/token",businessName:"Example Bounce"});
- assert.match(body,/Hey Avery/);assert.match(body,/\$92\.50/);assert.match(body,/\$185\.00/);assert.match(body,/Reply STOP to opt out/);assert.match(body,/https:\/\/example\.test\/upsell\/token/);
+ const body=smartUpsellSmsBody({firstName:"Avery",eventStart:"2026-11-06T19:00:00Z",timezone:"America/Phoenix",itemName:"Castle Bounce House",discountedPriceCents:9250,originalPriceCents:18500,offerLink:"https://example.test/offer/token",businessName:"Example Bounce"});
+ assert.match(body,/Hey Avery/);assert.match(body,/\$92\.50/);assert.match(body,/\$185\.00/);assert.match(body,/Reply STOP to opt out/);assert.match(body,/https:\/\/example\.test\/offer\/token/);
 });
 test("tenant-local SMS windows handle normal and overnight schedules",()=>{
  const noon=new Date("2026-11-06T19:00:00Z");assert.equal(isWithinSmsSendWindow(noon,"America/Phoenix",9,20),true);assert.equal(isWithinSmsSendWindow(noon,"America/Phoenix",20,9),false);
