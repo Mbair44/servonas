@@ -26,10 +26,12 @@ test("promotion landing views use the lifecycle-safe sender and first-party diag
  const [tracker,route]=await Promise.all([read("components/TenantBookingFunnelTracker.tsx"),read("app/api/public-booking/[businessSlug]/funnel/route.ts")]);
  assert.match(tracker,/beacon: landingType === "promotion"/);
  assert.match(tracker,/firstPartyFunnelIndependentOfConsent: true/);
- assert.match(tracker,/analyticsConsent: localStorage\.getItem\(analyticsConsentKey\) \?\? "unset"/);
- assert.match(tracker,/analytics_consent:localStorage\.getItem\(analyticsConsentKey\)\?\?"unset"/);
+ assert.match(tracker,/analyticsConsent: analyticsConsent\(\)/);
+ assert.match(tracker,/analytics_consent:consent/);
+ assert.doesNotMatch(tracker,/dispatch_skipped",\{reason:"analytics_consent_not_granted"\}/);
  assert.match(tracker,/reason: "client_deduped"/);
  assert.match(tracker,/x-servonas-funnel-result/);
+ assert.doesNotMatch(route,/reason:"analytics_consent_not_granted"/);
  assert.match(route,/\["promotion_landing_view","landing_page_view","landing_view"\]\.includes\(event\)/);
 });
 
