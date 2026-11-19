@@ -114,7 +114,7 @@ async function processInvoicePaymentEvent(
     });
     if(reconcileError)throw new Error(`Payment reconciliation failed (${reconcileError.code}).`);
     await supabase.rpc("resolve_completed_job_payment_operation",{
-      p_payment_id:payment.id,p_payment_intent_id:intent?.id??null,
+      p_payment_id:payment.id,p_payment_intent_id:intent?.id??null,p_status:status,
       p_evidence:{source:"stripe_webhook",provider_event_id:event.id,status},
     });
     const invoiceId=reconciled?.[0]?.invoice_id;

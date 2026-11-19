@@ -171,7 +171,8 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
   return{ok:false,invoiceId,error:operationError?.code??"payment_operation_failed"};
  }
  if(operation.status==="quarantined")return{ok:true,invoiceId,action:"payment_failed",error:"payment_operation_quarantined"};
- if(operation.status==="resolved")return{ok:true,invoiceId,action:"paid"};
+ if(operation.status==="succeeded")return{ok:true,invoiceId,action:"paid"};
+ if(["quarantined","processing","requires_action","provider_pending"].includes(operation.status))return{ok:true,invoiceId,action:"payment_failed",error:"payment_operation_requires_reconciliation"};
  const payment={id:String(operation.payment_id)};
  const attempt={id:String(operation.payment_attempt_id)};
  const attemptKey=String(operation.stripe_idempotency_key);
@@ -193,7 +194,7 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
    payment_id:payment.id,provider_payment_intent_id:intent.id,status:status==="succeeded"?"succeeded":"pending",
    completed_at:status==="succeeded"?new Date().toISOString():null,
   }).eq("id",attempt.id);
-  await db.rpc("resolve_completed_job_payment_operation",{p_payment_id:payment.id,p_payment_intent_id:intent.id,p_evidence:{source:"application_response",status}});
+  await db.rpc("resolve_completed_job_payment_operation",{p_payment_id:payment.id,p_payment_intent_id:intent.id,p_status:status,p_evidence:{source:"application_response",status}});
   if(status==="succeeded"){
    await sendInvoiceFinancialEmail(invoiceId,"receipt_sent",{paymentId:payment.id});
    await sendRentalLifecycleSms({ jobId, paymentId: payment.id, type: "payment_receipt" }).catch(() => console.error("Rental payment receipt SMS failed", { businessId: invoice.business_id, jobId, paymentId: payment.id }));
