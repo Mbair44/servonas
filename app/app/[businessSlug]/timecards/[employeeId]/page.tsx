@@ -2,7 +2,7 @@ import Link from "next/link";
 import {WorkspaceNav} from "../../WorkspaceNav";
 import {canManageBusiness} from "@/lib/access";
 import {requireWorkspace} from "@/lib/workspace";
-import {allocateShift,hours,paidBreakSeconds,payableSeconds,summarizeAllocations,unpaidBreakSeconds} from "@/lib/timekeeping";
+import {allocateShift,estimateHourlyEarnings,hours,paidBreakSeconds,payableSeconds,summarizeAllocations,unpaidBreakSeconds} from "@/lib/timekeeping";
 export default async function Timecard({params,searchParams}:{params:Promise<{businessSlug:string;employeeId:string}>;searchParams:Promise<{period?:string}>}){
  const {businessSlug,employeeId}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug);
  if(!canManageBusiness(role))return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name}/><section className="epic3-content"><div className="workspace-notice error">Only owners and administrators can review timecards.</div></section></main>;
