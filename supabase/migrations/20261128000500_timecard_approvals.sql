@@ -19,6 +19,11 @@ create table public.timecard_approval_history(
  actor_user_id uuid references auth.users(id) on delete set null,occurred_at timestamptz not null default now(),reason text,snapshot jsonb not null default '{}'::jsonb,
  foreign key(business_id,timecard_approval_id) references public.timecard_approvals(business_id,id) on delete restrict
 );
+-- PR 6 predates this composite reference. Add the matching unique key here
+-- rather than weakening the correction-history FK to a global id reference.
+alter table public.time_correction_requests
+ add constraint time_correction_requests_business_id_id_unique unique(business_id,id);
+
 create table public.timecard_correction_history(
  id uuid primary key default gen_random_uuid(),business_id uuid not null,employee_id uuid not null,correction_request_id uuid,
  action text not null check(action in('requested','approved','rejected','applied')),reason text not null,original_values jsonb not null default '{}'::jsonb,corrected_values jsonb not null default '{}'::jsonb,
