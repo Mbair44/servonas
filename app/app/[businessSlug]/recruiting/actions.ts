@@ -5,6 +5,7 @@ import {redirect} from "next/navigation";
 import {canManageRecruiting} from "@/lib/access";
 import {defaultApplicantRetentionDays,defaultRecruitingPrivacyNoticeVersion,isEmploymentType,isJobApplicationStatus,normalizeJobSlug} from "@/lib/recruiting";
 import {requireWorkspace} from "@/lib/workspace";
+import {createAndDeliverEmployeeInvitation} from "../team/actions";
 
 const text=(form:FormData,key:string)=>String(form.get(key)??"").trim();
 const checked=(form:FormData,key:string)=>form.get(key)==="on";
@@ -103,4 +104,13 @@ export async function addApplicationNote(slug:string,jobId:string,applicationId:
  const {supabase,business,user}=await recruitingWorkspace(slug),body=text(form,"body");if(!body||body.length>12000)redirect(destination(slug,`/jobs/${jobId}/applications/${applicationId}`,"error","Enter an internal note."));
  const {error}=await supabase.from("job_application_notes").insert({business_id:business.id,application_id:applicationId,body,created_by:user.id});if(error)redirect(destination(slug,`/jobs/${jobId}/applications/${applicationId}`,"error","Note could not be saved."));
  revalidatePath(`/app/${slug}/recruiting/jobs/${jobId}/applications/${applicationId}`);redirect(destination(slug,`/jobs/${jobId}/applications/${applicationId}`,"success","Internal note added."));
+}
+
+export async function hireApplicant(slug:string,jobId:string,applicationId:string,form:FormData){
+ const {supabase,business}=await recruitingWorkspace(slug),startDate=text(form,"startDate"),amount=Math.round(Number(text(form,"compensationAmount"))*100),employeeId=text(form,"existingEmployeeId")||null,roleId=text(form,"workforceRoleId")||null,workspaceRole=text(form,"workspaceAccessRole")||"staff",employeeType=text(form,"employeeType")||"other",jobTitle=text(form,"jobTitle"),compensationType=text(form,"compensationType");
+ if(!startDate||!jobTitle||!['hourly','annual_salary'].includes(compensationType)||!Number.isSafeInteger(amount)||amount<1||!['staff','manager','admin'].includes(workspaceRole))redirect(destination(slug,`/jobs/${jobId}/applications/${applicationId}`,"error","Complete a valid hiring configuration."));
+ const {data,error}=await supabase.rpc("hire_recruiting_applicant",{p_application_id:applicationId,p_employee_id:employeeId,p_job_title:jobTitle,p_employee_type:employeeType,p_start_date:startDate,p_compensation_type:compensationType,p_amount_cents:amount,p_currency:"USD",p_workforce_role_id:roleId,p_workspace_access_role:workspaceRole});
+ const hire=Array.isArray(data)?data[0]:data;if(error||!hire){console.error("Applicant hire failed",{businessId:business.id,applicationId,code:error?.code,message:error?.message});const message=error?.code==='23505'?"A matching employee already exists. Select that employee to link.":error?.code==='23514'?"Only applicants marked Hired can be onboarded.":"Applicant could not be onboarded.";redirect(destination(slug,`/jobs/${jobId}/applications/${applicationId}`,"error",message));}
+ if(form.get("sendInvitation")==="on"){const {data:employee}=await supabase.from("employees").select("email").eq("business_id",business.id).eq("id",hire.employee_id).maybeSingle();if(employee?.email){const invitation=await createAndDeliverEmployeeInvitation(slug,employee.email,workspaceRole);if(!invitation.error){const {data:row}=await supabase.from("business_invitations").select("id").eq("business_id",business.id).ilike("email",employee.email).is("accepted_at",null).order("created_at",{ascending:false}).limit(1).maybeSingle();await supabase.from("recruiting_hires").update({invitation_id:row?.id??null,invitation_status:invitation.outcome==='sent'?'sent':'pending'}).eq("business_id",business.id).eq("id",hire.hire_id);await supabase.from("employee_onboarding").update({status:"invited",invitation_sent:true,updated_at:new Date().toISOString()}).eq("business_id",business.id).eq("employee_id",hire.employee_id);}}}
+ revalidatePath(`/app/${slug}/recruiting`);revalidatePath(`/app/${slug}/team`);redirect(destination(slug,`/jobs/${jobId}/applications/${applicationId}`,"success",`Employee onboarded. View the employee record to continue setup.`));
 }

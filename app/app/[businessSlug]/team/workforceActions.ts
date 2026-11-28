@@ -109,6 +109,23 @@ const employeePath=(slug:string,employeeId:string,kind:"success"|"error",message
  `/app/${slug}/team/${employeeId}?${kind}=${encodeURIComponent(message)}`;
 const formText=(formData:FormData,key:string)=>String(formData.get(key)??"").trim();
 
+export async function setEmployeeCompensation(slug:string,employeeId:string,formData:FormData){
+ const {supabase,business,role}=await requireWorkspaceCapability(slug,"team_management");
+ if(!canManageBusiness(role))redirect(employeePath(slug,employeeId,"error","Only owners and administrators can manage compensation."));
+ const type=formText(formData,"compensationType"),effectiveDate=formText(formData,"effectiveStartDate"),amount=Math.round(Number(formText(formData,"compensationAmount"))*100);
+ if(!["hourly","annual_salary"].includes(type)||!effectiveDate||!Number.isSafeInteger(amount)||amount<1){
+  redirect(employeePath(slug,employeeId,"error","Enter a valid compensation amount and effective date."));
+ }
+ const {error}=await supabase.rpc("set_employee_compensation",{p_employee_id:employeeId,p_compensation_type:type,p_amount_cents:amount,p_currency:"USD",p_effective_start_date:effectiveDate});
+ if(error){
+  console.error("Employee compensation update failed",{businessId:business.id,employeeId,code:error.code});
+  const message=error.code==="23P01"?"That effective date overlaps an existing compensation period.":error.code==="42501"?"Only owners and administrators can manage compensation.":"Compensation could not be saved.";
+  redirect(employeePath(slug,employeeId,"error",message));
+ }
+ revalidatePath(`/app/${slug}/team/${employeeId}`);
+ redirect(employeePath(slug,employeeId,"success","Compensation saved."));
+}
+
 export async function saveEmployeeAvailability(slug:string,employeeId:string,formData:FormData){
  const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"team_management");
  if(!canManageBusiness(role))redirect(employeePath(slug,employeeId,"error","Only owners and administrators can edit availability."));
