@@ -36,6 +36,14 @@ test("ledger has actor and tenant scoped fingerprints, locks, and no direct auth
   assert.doesNotMatch(migration, /grant (?:select|insert|update|delete|all) on public\.job_mutation_requests to authenticated/i);
 });
 
+test("pgcrypto remains reachable from hardened mutation functions on Supabase", () => {
+  const compatibilityMigration = fs.readFileSync(path.join(root, "supabase/migrations/20261119000100_fix_technician_mutation_pgcrypto_search_path.sql"), "utf8");
+  assert.match(compatibilityMigration, /append_assigned_job_note_v2[\s\S]*set search_path=public,extensions/i);
+  assert.match(compatibilityMigration, /transition_assigned_job_status_v2[\s\S]*set search_path=public,extensions/i);
+  assert.match(compatibilityMigration, /append_assigned_job_note\(p_job_id uuid,p_note text\)[\s\S]*set search_path=public,extensions/i);
+  assert.match(compatibilityMigration, /notify pgrst,'reload schema'/i);
+});
+
 test("web technician submissions call v2 with a stable form request id", () => {
   assert.match(actions, /transition_assigned_job_status_v2/);
   assert.match(actions, /append_assigned_job_note_v2/);
