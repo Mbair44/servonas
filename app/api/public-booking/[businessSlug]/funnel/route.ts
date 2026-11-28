@@ -109,7 +109,6 @@ const eventKeyFor=(body:{sessionId:string;event:string;interactionId?:string;pat
  return parts.join(":").slice(0,500);
 };
 const businessIdForBookingSlug=unstable_cache(async(businessSlug:string)=>{const db=getSupabaseAdmin();if(!db)return null;const {data:bookingSettings}=await db.from("booking_settings").select("business_id").ilike("public_slug",businessSlug).eq("enabled",true).maybeSingle();if(bookingSettings?.business_id)return bookingSettings.business_id;const {data:websiteSettings}=await db.from("business_website_settings").select("business_id").ilike("public_slug",businessSlug).eq("status","published").maybeSingle();if(websiteSettings?.business_id)return websiteSettings.business_id;const {data:business}=await db.from("businesses").select("id").ilike("slug",businessSlug).maybeSingle();return business?.id??null;},["booking-funnel-business-id"],{revalidate:300});
-
 export async function POST(request:Request,{params}:{params:Promise<{businessSlug:string}>}){
  if(!bookingFunnelEnabled())return diagnosticResponse("funnel_disabled");
  const purpose=request.headers.get("purpose")||request.headers.get("x-middleware-prefetch")||"",ua=request.headers.get("user-agent")||"";
@@ -118,10 +117,12 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
  diagnosticRequest(body,businessSlug,"received");
  if(!body||!validSessionId(body.sessionId)||!body.event||!allowed.has(body.event)){diagnosticRequest(body,businessSlug,"rejected",{reason:"invalid_payload"});return NextResponse.json({error:"Invalid analytics event."},{status:400});}
  const sessionId=body.sessionId as string,event=body.event as string;
- const visitorId=body.analyticsConsent==="granted"&&validSessionId(body.visitorId)?body.visitorId:null;
  const db=getSupabaseAdmin();if(!db){diagnosticRequest(body,businessSlug,"rejected",{reason:"admin_client_unavailable"});return diagnosticResponse("admin_client_unavailable");}
  const businessId=await businessIdForBookingSlug(businessSlug);
  if(!businessId){diagnosticRequest(body,businessSlug,"rejected",{reason:"business_slug_unresolved"});return diagnosticResponse("business_slug_unresolved");}
+ // Funnel records are first-party and session-scoped. Consent only controls
+ // whether this request can use the optional cross-session visitor identifier.
+ const visitorId=body.analyticsConsent==="granted"&&validSessionId(body.visitorId)?body.visitorId:null;
  const metadata=safeMetadata(body.metadata);
  const automation=automationClassification({userAgent:ua,purpose,referrer:clean(body.referrer,2000),event,metadata});
  const interaction=meaningfulInteraction(event,metadata);

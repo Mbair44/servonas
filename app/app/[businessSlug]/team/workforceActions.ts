@@ -109,6 +109,23 @@ const employeePath=(slug:string,employeeId:string,kind:"success"|"error",message
  `/app/${slug}/team/${employeeId}?${kind}=${encodeURIComponent(message)}`;
 const formText=(formData:FormData,key:string)=>String(formData.get(key)??"").trim();
 
+export async function setEmployeeCompensation(slug:string,employeeId:string,formData:FormData){
+ const {supabase,business,role}=await requireWorkspaceCapability(slug,"team_management");
+ if(!canManageBusiness(role))redirect(employeePath(slug,employeeId,"error","Only owners and administrators can manage compensation."));
+ const type=formText(formData,"compensationType"),effectiveDate=formText(formData,"effectiveStartDate"),amount=Math.round(Number(formText(formData,"compensationAmount"))*100);
+ if(!["hourly","annual_salary"].includes(type)||!effectiveDate||!Number.isSafeInteger(amount)||amount<1){
+  redirect(employeePath(slug,employeeId,"error","Enter a valid compensation amount and effective date."));
+ }
+ const {error}=await supabase.rpc("set_employee_compensation",{p_employee_id:employeeId,p_compensation_type:type,p_amount_cents:amount,p_currency:"USD",p_effective_start_date:effectiveDate});
+ if(error){
+  console.error("Employee compensation update failed",{businessId:business.id,employeeId,code:error.code});
+  const message=error.code==="23P01"?"That effective date overlaps an existing compensation period.":error.code==="42501"?"Only owners and administrators can manage compensation.":"Compensation could not be saved.";
+  redirect(employeePath(slug,employeeId,"error",message));
+ }
+ revalidatePath(`/app/${slug}/team/${employeeId}`);
+ redirect(employeePath(slug,employeeId,"success","Compensation saved."));
+}
+
 export async function saveEmployeeAvailability(slug:string,employeeId:string,formData:FormData){
  const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"team_management");
  if(!canManageBusiness(role))redirect(employeePath(slug,employeeId,"error","Only owners and administrators can edit availability."));
@@ -389,4 +406,22 @@ export async function saveEmployeePreferences(slug:string,employeeId:string,form
  }
  revalidatePath(`/app/${slug}/team/${employeeId}`);
  redirect(employeePath(slug,employeeId,"success","Work preferences saved."));
+}
+
+/** This preference only controls eligibility for future push dispatch; it never grants inbox access. */
+export async function setEmployeeIncomingTextNotifications(slug:string,employeeId:string,formData:FormData){
+ const {supabase,business,role}=await requireWorkspaceCapability(slug,"team_management");
+ if(!canManageBusiness(role))redirect(employeePath(slug,employeeId,"error","Only owners and administrators can change incoming-text notifications."));
+ const enabled=formData.get("receiveIncomingTextNotifications")==="on";
+ const {data:employee,error:employeeError}=await supabase.from("employees").select("id,is_active,auth_user_id").eq("business_id",business.id).eq("id",employeeId).maybeSingle();
+ if(employeeError||!employee)redirect(employeePath(slug,employeeId,"error","Employee not found."));
+ if(!employee.is_active)redirect(employeePath(slug,employeeId,"error","Inactive employees cannot receive incoming-text notifications."));
+ if(enabled&&!employee.auth_user_id)redirect(employeePath(slug,employeeId,"error","Give this employee login access before enabling incoming-text notifications."));
+ const {error}=await supabase.rpc("set_employee_mobile_notification_preference",{p_business_id:business.id,p_employee_id:employeeId,p_receive_incoming_text_notifications:enabled});
+ if(error){
+  console.error("Employee mobile notification preference save failed",{businessId:business.id,employeeId,code:error.code});
+  redirect(employeePath(slug,employeeId,"error","Incoming-text notification preference could not be saved."));
+ }
+ revalidatePath(`/app/${slug}/team/${employeeId}`);
+ redirect(employeePath(slug,employeeId,"success",enabled?"Incoming-text notifications enabled.":"Incoming-text notifications disabled."));
 }

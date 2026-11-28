@@ -1,0 +1,4 @@
+import test from "node:test";import assert from "node:assert/strict";import {estimateHourlyEarnings,type Allocation} from "../lib/timekeeping.ts";
+const row=(seconds:number,rate:number,week="2026-01-05"):Allocation=>({startsAt:"",endsAt:"",seconds,payableSeconds:seconds,workweek:week,payPeriod:"x",rate:{compensationType:"hourly",amountCents:rate,currency:"USD",effectiveStartDate:"2026-01-01"},review:null});
+test("calculates single-rate regular and overtime estimates",()=>{const result=estimateHourlyEarnings([row(41*3600,2250)],40*3600);assert.deepEqual(result,{supported:true,regularCents:90000,overtimeCents:3375,totalCents:93375});});
+test("flags missing and multiple-rate earnings",()=>{assert.equal(estimateHourlyEarnings([{...row(3600,2250),rate:null,review:"missing_compensation"}],40*3600).supported,false);assert.equal(estimateHourlyEarnings([row(3600,2200),row(3600,2300)],40*3600).supported,false);});

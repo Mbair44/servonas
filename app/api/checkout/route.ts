@@ -9,7 +9,6 @@ import {DEFAULT_WEATHER_POLICY,DEFAULT_RENTAL_WAIVER_POLICY} from "@/lib/rentalP
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import {stripePaymentsReady} from "@/lib/stripeConnect";
 import {verifyGooglePlace} from "@/lib/googleAddress";
 import {ensureRentalBookingJob} from "@/lib/rentalBookingJob";
 import {sendRentalBookingBusinessNotification,sendRentalBookingConfirmationEmail} from "@/lib/communications/rentalBookingEmailService";
@@ -25,8 +24,11 @@ import {WEB_BOOKING_SMS_CONSENT_VERSION,webBookingSmsConsentDisclosure} from "@/
 import {resolveTenantCheckoutReturnOrigin} from "@/lib/tenantCheckoutOrigin";
 import {allocateBundleRevenue,resolveRentalBundle} from "@/lib/rentalBundleResolver";
 import {eligibleCustomerAddons} from "@/lib/customerAddonEligibility";
-import {customerCatalogAddonsUiEnabled} from "@/lib/customerCatalogAddonFeature";
 import {qualifiesForThanksgivingRentalOffer,thanksgivingOfferPricingRules,thanksgivingPricingDate} from "@/lib/thanksgivingRentalOffer";
+import {rentalPowerRequirement} from "@/lib/rentalPower";
+import {rentalPublicPaymentPolicy} from "@/lib/rentalPaymentPolicy";
+import {persistPaymentAllocation,associatePaymentAllocationCheckout} from "@/lib/pricing/persistPaymentAllocation";
+import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
 
 type RequestedItem = { inventoryItemId?: string; quantity?: number };
 type RequestedOperator = { inventoryItemId?: string; selected?: boolean };
@@ -34,13 +36,6 @@ type RequestedOption = { inventoryItemId?: string; optionId?: string; choiceId?:
 type RequestedCustomerAddon = { catalogId?: string; quantity?: number };
 type RequestedThemedBanner = { bannerId?: string; inventoryItemId?: string };
 type CopperStatePowerNeed = "electricity" | "generator_request" | "unsure";
-const COPPER_STATE_BOUNCE_BUSINESS_ID = "cb25acc0-3623-4c06-9041-89a88f4ad6ed";
-
-function copperStatePowerRequestNote(value: unknown): string {
-  if (value === "generator_request") return "Power request: Generator Rental requested (+$150). Availability and compatibility require confirmation; this request is not charged automatically.";
-  if (value === "unsure") return "Power follow-up required: customer is unsure whether electricity is available.";
-  return "";
-}
 type BundleSelections = { groupItems?: Record<string,string[]>; addonItems?: string[] };
 type CheckoutBody = {
   cancellationPolicyAccepted?:boolean|string;
@@ -116,13 +111,17 @@ export async function POST(request: Request) {
 
     let verifiedDestination:VerifiedGoogleAddress|null=null;
     if(process.env.GOOGLE_MAPS_API_KEY&&process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY){
-      if(!hasText(body.googlePlaceId))return NextResponse.json({error:"Select the delivery address from Google’s suggestions so it can be verified."},{status:400});
-      const verified=await verifyGooglePlace(body.googlePlaceId.trim());
-      if(!verified?.streetAddress||!verified.city||!verified.postalCode)return NextResponse.json({error:"The selected delivery address could not be verified. Search for it again and choose a Google suggestion."},{status:400});
-      body.address=verified.streetAddress;
-      body.city=verified.city;
-      body.zipCode=verified.postalCode;
-      verifiedDestination=verified;
+      try{
+        const verified=hasText(body.googlePlaceId)?await verifyGooglePlace(body.googlePlaceId.trim()):null;
+        if(verified?.streetAddress&&verified.city&&verified.postalCode){
+          body.address=verified.streetAddress;
+          body.city=verified.city;
+          body.zipCode=verified.postalCode;
+          verifiedDestination=verified;
+        }
+      }catch(error){
+        console.warn("Checkout delivery address verification failed; continuing with customer-entered address",{reason:error instanceof Error?error.message:"unknown"});
+      }
     }
     body.city=body.city!.trim().replace(/\s+/g," ").slice(0,120);
     const stripeKey = process.env.STRIPE_SECRET_KEY;
@@ -163,8 +162,7 @@ export async function POST(request: Request) {
     if(business){
       const {data:deliveryConfig,error:deliveryConfigError}=await supabase.from("delivery_fee_settings").select("enabled").eq("business_id",business.id).maybeSingle();
       if(deliveryConfigError)return NextResponse.json({error:"Delivery settings could not be verified. Please try again."},{status:503});
-      if(deliveryConfig?.enabled){
-        if(!verifiedDestination)return NextResponse.json({error:"Choose a verified delivery address so we can calculate delivery before payment."},{status:400});
+      if(deliveryConfig?.enabled&&verifiedDestination){
         try{deliveryQuote=await quoteBusinessDelivery(supabase,business.id,verifiedDestination);}catch(error){console.error("Checkout delivery calculation failed",{businessId:business.id,operation:"authoritative_delivery_quote",errorCode:error instanceof Error?error.message:"unknown"});return NextResponse.json({error:deliveryQuoteMessage(error),code:"delivery_quote_unavailable"},{status:503});}
         if(deliveryQuote&&!deliveryQuote.eligible)return NextResponse.json({error:deliveryQuote.requiresQuote?"This address is outside our normal service area. Send us a request and we'll let you know if we can accommodate it.":"This address is outside the area available for online booking.",code:deliveryQuote.requiresQuote?"delivery_quote_required":"outside_service_area",delivery:deliveryQuote},{status:422});
       }
@@ -182,19 +180,25 @@ export async function POST(request: Request) {
       if(blackoutError)return NextResponse.json({error:"The selected time could not be verified. Please try again."},{status:500});
       if(blackout?.length)return NextResponse.json({error:"That date or time is blocked by the business. Please choose another time."},{status:409});
     }
-    const {data:paymentAccount}=business?await supabase.from("business_payment_accounts")
+    const {data:paymentAccount,error:paymentAccountError}=business?await supabase.from("business_payment_accounts")
       .select("provider_account_id,onboarding_status,charges_enabled,payouts_enabled")
       .eq("business_id",business.id).eq("provider","stripe").maybeSingle():{data:null};
     const configuredDepositPercent=business?Number(publicBooking?.rental_deposit_percent??25):25;
-    const depositPercent=Math.min(100,Math.max(0,Number.isFinite(configuredDepositPercent)?configuredDepositPercent:25));
-    const onlinePaymentsReady=business
-      ? Boolean(depositPercent>0&&stripeKey&&paymentAccount?.provider_account_id&&stripePaymentsReady(paymentAccount))
-      : Boolean(stripeKey);
+    const paymentPolicy=rentalPublicPaymentPolicy({
+      depositPercent:configuredDepositPercent,
+      stripeSecretConfigured:Boolean(stripeKey),
+      paymentAccount:paymentAccount?.provider_account_id?paymentAccount:null,
+    });
+    const depositPercent=paymentPolicy.depositPercent;
+    if(paymentPolicy.requiresOnlineDeposit&&(paymentAccountError||!paymentPolicy.onlinePaymentsReady)){
+      return NextResponse.json({error:"Online payment is temporarily unavailable for this rental business. Please contact the business to complete your reservation."},{status:503});
+    }
+    const onlinePaymentsReady=paymentPolicy.onlinePaymentsReady;
 
     const ids = requestedItems.map((item) => item.inventoryItemId);
     const { data: items, error: itemError } = await supabase
       .from("inventory_items")
-      .select("business_id,id,name,daily_price_cents,is_taxable,tax_code,category_id,rental_inventory_categories(tax_code),active,allow_quantity,stock_quantity,standard_rental_hours_override,allow_multi_day_override,additional_day_pricing_type_override,additional_day_discount_percent_override,additional_day_flat_rate_cents_override,max_rental_days_override,operator_mode,operator_hourly_rate_cents,operator_default_selected,allow_extended_rental_override,additional_hour_price_cents_override,overnight_available_override,overnight_price_cents_override")
+      .select("business_id,id,name,daily_price_cents,is_taxable,tax_code,category_id,rental_inventory_categories(tax_code),active,allow_quantity,stock_quantity,power_outlets_required,power_instructions,standard_rental_hours_override,allow_multi_day_override,additional_day_pricing_type_override,additional_day_discount_percent_override,additional_day_flat_rate_cents_override,max_rental_days_override,operator_mode,operator_hourly_rate_cents,operator_default_selected,allow_extended_rental_override,additional_hour_price_cents_override,overnight_available_override,overnight_price_cents_override")
       .in("id", ids)
       .match(business?{business_id:business.id}:{})
       .eq("active", true);
@@ -220,7 +224,12 @@ export async function POST(request: Request) {
       if(customerAddonQuantities.has(catalogId))return NextResponse.json({error:"The same add-on cannot be selected more than once."},{status:400});
       customerAddonQuantities.set(catalogId,Number(requested.quantity));
     }
-    if(customerAddonQuantities.size&&(!customerCatalogAddonsUiEnabled()||resolvedBundle))return NextResponse.json({error:"Catalog add-ons are not available for this reservation."},{status:400});
+    if(body.powerNeed==="generator_request"){
+      const {data:generatorAddon,error:generatorError}=await supabase.from("job_addon_catalog").select("id").eq("business_id",business.id).eq("is_power_generator",true).eq("is_active",true).eq("customer_visible",true).eq("visibility","public_future").maybeSingle();
+      if(generatorError||!generatorAddon)return NextResponse.json({error:"A priced generator is not available for this booking. Please choose another power option."},{status:409});
+      customerAddonQuantities.set(generatorAddon.id,1);
+    }
+    if(customerAddonQuantities.size&&resolvedBundle)return NextResponse.json({error:"Catalog add-ons are not available for this reservation."},{status:400});
     type EligibleCatalogAddon={id:string;default_unit_price_cents:number;is_taxable:boolean;max_customer_quantity:number};
     const eligibleCatalogAddons:EligibleCatalogAddon[]=customerAddonQuantities.size?await eligibleCustomerAddons(supabase,{businessId:business.id,rentalItemIds:requestedItems.map(item=>item.inventoryItemId),date:body.rentalDate!,startTime:body.startTime!,endTime:body.endTime!}) as EligibleCatalogAddon[]:[];
     const eligibleCatalogAddonById=new Map<string,EligibleCatalogAddon>(eligibleCatalogAddons.map(addon=>[addon.id,addon]));
@@ -318,8 +327,10 @@ export async function POST(request: Request) {
     const deliveryRuleSnapshot=deliveryQuote?{...deliveryQuote.snapshot.rule,taxable:deliveryTaxLine.taxable,taxCents:deliveryTaxLine.taxCents,taxRateBasisPoints:taxSettings.calculationMethod==="manual"?(taxSettings.taxEnabled&&!taxCustomer?.tax_exempt&&deliveryTaxLine.taxable?taxSettings.manualTaxRateBasisPoints:0):null,taxCalculationId:taxCalculation.snapshot.calculationId}:null;
     // Never create a reservation or payment until the customer has reviewed the authoritative amount.
     if(body.acceptedTotalCents!==totalCents||body.acceptedDepositCents!==depositCents)return NextResponse.json({requiresPriceReview:true,customerAddonQuote:selectedCatalogAddons.length>0||selectedThemedBanners.length>0,subtotalCents,discountCents,deliveryFeeCents,taxCents,totalCents,depositCents,remainingBalanceCents:taxCalculation.remainingBalanceCents,displayMode:taxSettings.displayMode});
-    const powerRequestNote=business.id===COPPER_STATE_BOUNCE_BUSINESS_ID?copperStatePowerRequestNote(body.powerNeed):"";
-    const bookingNotes=[body.notes?.trim(),powerRequestNote].filter(Boolean).join("\n");
+    const powerRequirement=rentalPowerRequirement(orderedItems,requestedItems);
+    const powerSelection=(body.powerNeed==="electricity"||body.powerNeed==="generator_request"||body.powerNeed==="unsure")?body.powerNeed:null;
+    const powerRequestNote=(powerRequirement.totalOutlets>0||powerRequirement.hasUnconfiguredItems)?(powerSelection==="generator_request"?"Power request: Generator requested. Capacity requires staff confirmation and is not charged automatically.":powerSelection==="unsure"?"Power follow-up required: customer is unsure whether electricity is available.":powerRequirement.hasUnconfiguredItems?"Power review required: one or more selected rental items have no configured outlet requirement.":`Power requirement: ${powerRequirement.totalOutlets} electrical outlet${powerRequirement.totalOutlets===1?"":"s"} required.`):"";
+    const bookingNotes=[body.notes?.trim(),powerRequestNote,!verifiedDestination?"Address verification required — confirm delivery address and fee before fulfillment.":null].filter(Boolean).join("\n");
     const reservationDetails={
       p_items: requestedItems,
       p_rental_date: body.rentalDate,
@@ -369,6 +380,7 @@ export async function POST(request: Request) {
     const snapshots=await Promise.all(pricedItems.map(item=>supabase.from("booking_items").update({tax_snapshot:taxCalculation.snapshot.lines.find(line=>line.id===item.id),operator_selected:item.operator.selected,operator_mode_snapshot:item.operator.mode,operator_hourly_rate_cents:item.operator.selected?item.operator.rateCents:null,operator_billable_hours:item.operator.selected?item.operator.hours:null,operator_charge_cents:item.operator.chargeCents,option_selections:item.optionSelections,option_adjustment_cents:item.optionAdjustmentCents,standard_rental_hours_snapshot:resolveRentalDurationRules(durationBusinessRules,item).standardRentalHours,additional_hours:item.additionalHours,overnight_selected:item.overnight,duration_adjustment_cents:item.durationAdjustmentCents}).eq("id",bookingItemByInventoryId.get(item.id)!)));
     if(snapshots.some(result=>result.error)){await supabase.from("bookings").update({status:"expired"}).eq("id",booking.booking_id);await supabase.from("booking_items").update({status:"expired"}).eq("booking_id",booking.booking_id);return NextResponse.json({error:"The reservation could not be finalized. Please try again."},{status:500});}
     const {data:createdBooking}=business?await supabase.from("bookings").select("customer_id").eq("id",booking.booking_id).eq("business_id",business.id).single():{data:null};
+    await supabase.from("bookings").update({power_outlets_required:powerRequirement.hasUnconfiguredItems?null:powerRequirement.totalOutlets,power_requirements_unconfigured:powerRequirement.hasUnconfiguredItems,power_instructions:powerRequirement.instructions.join("\n")||null,power_selection:powerSelection,generator_coverage_confirmed:false}).eq("id",booking.booking_id).eq("business_id",business.id);
     if(business){
       const {error:consentError}=await supabase.rpc("record_web_booking_sms_consent",{p_booking_id:booking.booking_id,p_granted:smsConsent,p_disclosure:disclosure,p_disclosure_version:WEB_BOOKING_SMS_CONSENT_VERSION});
       if(consentError){await supabase.from("bookings").update({status:"expired"}).eq("id",booking.booking_id);await supabase.from("booking_items").update({status:"expired"}).eq("booking_id",booking.booking_id);return NextResponse.json({error:"The reservation consent record could not be saved. Please try again."},{status:500});}
@@ -414,6 +426,13 @@ export async function POST(request: Request) {
     const cancelUrl=checkoutReturnOrigin.usesTenantDomain
       ?`${checkoutReturnOrigin.origin}/cancel`
       :business?`${siteUrl}/book/${encodeURIComponent(body.businessSlug!.trim())}`:`${siteUrl}/book?cart=${orderedItems.map((item) => `${item.id}:${item.quantity}`).join(",")}&cancelled=1`;
+    // The payment amount is the finalized deposit; tax is allocated only from
+    // the finalized booking total and tax snapshot, never browser values.
+    const checkoutPaymentKey=`public-rental-checkout:${booking.booking_id}`;
+    const allocatedTaxCents=totalCents>0?Math.floor((depositCents*taxCents+Math.floor(totalCents/2))/totalCents):0;
+    const allocationContract={version:1 as const,flow:"public_rental_checkout" as const,currency:"USD",expectedPaymentCents:depositCents,eligibleChargeCents:depositCents-allocatedTaxCents,eligibleTaxCents:allocatedTaxCents,taxSplitStatus:"available" as const,prohibitedTipsCents:0 as const,prohibitedRefundableSecurityDepositCents:0 as const,prohibitedOverpaymentCents:0 as const};
+    const allocation=business?await persistPaymentAllocation(supabase,{businessId:business.id,paymentKey:checkoutPaymentKey,sourceReference:`booking:${booking.booking_id}`,allocation:allocationContract}):null;
+    const fee=business?await preparePlatformFee(supabase,{businessId:business.id,idempotencyKey:checkoutPaymentKey,allocation:{eligibleAmountCents:depositCents,excludedAmountCents:0,reason:"allocation_v1"},expiresAt:new Date(Date.now()+30*60_000).toISOString()}):null;
     let session: Stripe.Checkout.Session;
     try {
       session = await stripe.checkout.sessions.create({
@@ -445,11 +464,13 @@ export async function POST(request: Request) {
           customer_addon_count:String(addonPayload.reduce((sum,addon)=>sum+addon.quantity,0)),
           subtotal_cents:String(subtotalCents),tax_cents:String(taxCents),total_cents:String(totalCents),discount_cents:String(discountCents),delivery_fee_cents:String(deliveryFeeCents),...(promo?.ok?{discount_id:promo.discountId,discount_code:promo.code,discount_name:promo.name,...(promo.snapshot.tier?{discount_tier_id:promo.snapshot.tier.id}:{})}:{}),
           deposit_cents: String(depositCents),
+          ...(fee?.reservationId?{servonas_fee_reservation_id:fee.reservationId}:{}),
           final_payment_authorized:String(depositCents<totalCents),
           ...(validSessionId(body.attributionSessionId)?{attribution_session_id:body.attributionSessionId}:{}),
         },
-        payment_intent_data:{setup_future_usage:"off_session"},
-      },business?{stripeAccount:paymentAccount!.provider_account_id!}:undefined);
+        payment_intent_data:{setup_future_usage:"off_session",...(fee?.applicationFeeCents?{application_fee_amount:fee.applicationFeeCents,metadata:{servonas_fee_reservation_id:fee.reservationId!}}:{})},
+      },business?{stripeAccount:paymentAccount!.provider_account_id!,idempotencyKey:checkoutPaymentKey}:undefined);
+      await associatePaymentAllocationCheckout(supabase,{allocationId:allocation?.id??null,businessId:business?.id??"",checkoutSessionId:session.id});
     } catch (stripeError) {
       await supabase.from("bookings").update({ status: "expired" }).eq("id", booking.booking_id);
       await supabase.from("booking_items").update({ status: "expired" }).eq("booking_id", booking.booking_id);

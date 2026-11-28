@@ -22,17 +22,28 @@ test("booking funnel route persists service_id and structured diagnostics",async
  assert.match(route,/rpc\("upsert_booking_attribution_session"/);
 });
 
-test("promotion landing views use the lifecycle-safe sender and first-party diagnostics remain consent-independent",async()=>{
+test("promotion landing views use the lifecycle-safe sender and report anonymous funnel sessions",async()=>{
  const [tracker,route]=await Promise.all([read("components/TenantBookingFunnelTracker.tsx"),read("app/api/public-booking/[businessSlug]/funnel/route.ts")]);
  assert.match(tracker,/beacon: landingType === "promotion"/);
+ assert.match(tracker,/const funnelMeasurementAllowed=\(\)=>/);
+ assert.match(tracker,/const funnelMeasurementAllowed=\(\)=>true/);
  assert.match(tracker,/firstPartyFunnelIndependentOfConsent: true/);
- assert.match(tracker,/analyticsConsent: analyticsConsent\(\)/);
- assert.match(tracker,/analytics_consent:consent/);
- assert.doesNotMatch(tracker,/dispatch_skipped",\{reason:"analytics_consent_not_granted"\}/);
  assert.match(tracker,/reason: "client_deduped"/);
  assert.match(tracker,/x-servonas-funnel-result/);
- assert.doesNotMatch(route,/reason:"analytics_consent_not_granted"/);
  assert.match(route,/\["promotion_landing_view","landing_page_view","landing_view"\]\.includes\(event\)/);
+});
+
+test("first-party funnel measurement is not gated by the analytics preference",async()=>{
+ const [tracker,route]=await Promise.all([
+  read("components/TenantBookingFunnelTracker.tsx"),
+  read("app/api/public-booking/[businessSlug]/funnel/route.ts"),
+ ]);
+ assert.match(tracker,/normalized==="accepted"&&!sent\.current/);
+ assert.doesNotMatch(tracker,/analytics_consent_not_granted_or_default_measurement_disabled/);
+ assert.doesNotMatch(route,/defaultMeasurementEnabledForBusiness/);
+ assert.doesNotMatch(route,/analytics_consent_not_granted_or_default_measurement_disabled/);
+ assert.match(route,/body\.analyticsConsent==="granted"&&validSessionId\(body\.visitorId\)/);
+ assert.doesNotMatch(tracker,/defaultMeasurementEnabled/);
 });
 
 test("first-party booking funnel has an independent operational feature flag",async()=>{

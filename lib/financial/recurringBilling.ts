@@ -4,6 +4,9 @@ import {sendInvoiceFinancialEmail} from "@/lib/communications/invoiceEmailServic
 import {stripeClient,stripeProviderError} from "@/lib/stripeConnect";
 import {rentalCompletionBalance,authoritativeBookingBalance} from "@/lib/financial/rentalCompletionBalance";
 import {sendRentalLifecycleSms} from "@/lib/communications/rentalLifecycleSms";
+import {persistPaymentAllocation,associatePaymentAllocationIntent} from "@/lib/pricing/persistPaymentAllocation";
+import {combinedEligibleAllocation} from "@/lib/pricing/paymentAllocation";
+import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
 
 type CompletionResult={
   ok:boolean;
@@ -152,49 +155,41 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
  const autopayEnabled=rentalBooking?Boolean(rentalBooking.final_payment_authorized_at&&rentalBooking.stripe_customer_id&&rentalBooking.stripe_payment_method_id):options.forceAutoCharge?Boolean(profile?.provider_customer_id&&method?.provider_payment_method_id):Boolean(profile?.autopay_enabled);
  const providerCustomerId=rentalBooking?.stripe_customer_id??profile?.provider_customer_id??null;
  const providerPaymentMethodId=rentalBooking?.stripe_payment_method_id??method?.provider_payment_method_id??null;
- const {data:attemptRows}=await db.from("payment_attempts").select("id,status,payment_id,attempt_number")
-  .eq("business_id",invoice.business_id).eq("invoice_id",invoiceId).order("attempt_number",{ascending:false}).limit(1);
- const existingAttempt=attemptRows?.[0]??null;
- if(existingAttempt?.status==="succeeded")return{ok:true,invoiceId,action:"paid"};
- if(existingAttempt?.status==="pending"&&existingAttempt.payment_id)return{ok:true,invoiceId,action:"draft"};
- const attemptNumber=existingAttempt?.status==="failed"||existingAttempt?.status==="canceled"?Number(existingAttempt.attempt_number)+1:1;
- const attemptKey=`completed-job:${jobId}:autopay:${attemptNumber}`;
- const {data:newAttempt,error:attemptError}=existingAttempt&&!['failed','canceled'].includes(existingAttempt.status)?{data:existingAttempt,error:null}:await db.from("payment_attempts").insert({
-  business_id:invoice.business_id,invoice_id:invoiceId,payment_method_id:method?.id??null,
-  attempt_number:attemptNumber,idempotency_key:attemptKey,status:"pending",
- }).select("id,status,payment_id").single();
- const attempt=newAttempt;
- if(attemptError||!attempt){
-  console.error("Automatic recurring payment attempt creation failed",{jobId,invoiceId,code:attemptError?.code});
-  return{ok:false,invoiceId,error:attemptError?.code??"payment_attempt_failed"};
- }
  if(!autopayEnabled||!providerCustomerId||!providerPaymentMethodId||!account?.provider_account_id||!account.charges_enabled){
   const reason=!autopayEnabled?"autopay_not_enabled":!providerPaymentMethodId?"payment_method_missing":"stripe_account_unavailable";
-  if(attempt?.id)await db.from("payment_attempts").update({status:"failed",failure_code:reason,failure_reason:"Automatic payment could not start because billing setup is incomplete.",completed_at:new Date().toISOString()}).eq("id",attempt.id);
   await db.from("billing_audit_events").insert({business_id:invoice.business_id,customer_id:invoice.customer_id,job_id:invoice.job_id,invoice_id:invoiceId,event_type:"automatic_payment_failed",metadata:{reason,office_attention_required:true}});
   await sendInvoiceFinancialEmail(invoiceId,"payment_failed");
   return{ok:true,invoiceId,action:"payment_failed"};
  }
  await db.from("invoices").update({status:"ready",auto_charge_attempted_at:new Date().toISOString()})
   .eq("id",invoiceId).in("status",["draft","ready"]);
- const paymentKey=crypto.randomUUID();
- const {data:payment,error:paymentError}=await db.from("payments").insert({
-  business_id:invoice.business_id,customer_id:invoice.customer_id,invoice_id:invoiceId,job_id:invoice.job_id,
-  provider:"stripe",provider_account_id:account.provider_account_id,provider_customer_id:providerCustomerId,
-  amount_cents:invoice.balance_due_cents,status:"pending",idempotency_key:paymentKey,payment_method_type:"card",
-  currency:invoice.currency,net_amount_cents:0,
- }).select("id").single();
- if(paymentError||!payment){
-  console.error("Automatic recurring payment ledger creation failed",{jobId,invoiceId,code:paymentError?.code});
-  return{ok:false,invoiceId,error:paymentError?.code??"payment_ledger_failed"};
+ const {data:operationRows,error:operationError}=await db.rpc("claim_completed_job_payment_operation",{
+  p_business_id:invoice.business_id,p_job_id:jobId,p_invoice_id:invoiceId,p_provider_account_id:account.provider_account_id,
+  p_obligation_key:"completion_balance_v1",p_customer_id:invoice.customer_id,p_payment_method_id:method?.id??null,
+  p_amount_cents:invoice.balance_due_cents,p_currency:invoice.currency,
+ });
+ const operation=Array.isArray(operationRows)?operationRows[0]:operationRows;
+ if(operationError||!operation){
+  console.error("Completed-job payment operation claim failed",{jobId,invoiceId,code:operationError?.code});
+  return{ok:false,invoiceId,error:operationError?.code??"payment_operation_failed"};
  }
+ if(operation.status==="quarantined")return{ok:true,invoiceId,action:"payment_failed",error:"payment_operation_quarantined"};
+ if(operation.status==="succeeded")return{ok:true,invoiceId,action:"paid"};
+ if(["quarantined","processing","requires_action","provider_pending"].includes(operation.status))return{ok:true,invoiceId,action:"payment_failed",error:"payment_operation_requires_reconciliation"};
+ const payment={id:String(operation.payment_id)};
+ const attempt={id:String(operation.payment_attempt_id)};
+ const attemptKey=String(operation.stripe_idempotency_key);
+ await db.from("completed_job_payment_operations").update({status:"provider_pending",updated_at:new Date().toISOString()}).eq("id",operation.operation_id).in("status",["ready","provider_pending"]);
  try{
+  const allocation=await persistPaymentAllocation(db,{businessId:invoice.business_id,paymentKey:`recurring:${attemptKey}`,sourceReference:`invoice:${invoiceId}`,allocation:combinedEligibleAllocation("recurring_off_session",Number(invoice.balance_due_cents),invoice.currency)});
+  const fee=await preparePlatformFee(db,{businessId:invoice.business_id,idempotencyKey:`recurring:${attemptKey}`,allocation:{eligibleAmountCents:Number(invoice.balance_due_cents),excludedAmountCents:0,reason:"allocation_v1"},expiresAt:new Date(Date.now()+60*60_000).toISOString()});
   const intent=await stripeClient().paymentIntents.create({
    amount:Number(invoice.balance_due_cents),currency:invoice.currency.toLowerCase(),
    customer:providerCustomerId,payment_method:providerPaymentMethodId,
    confirm:true,off_session:true,
-   metadata:{servonas_kind:rentalBooking?"rental_completion_autopay":"recurring_visit_autopay",business_id:invoice.business_id,invoice_id:invoiceId,payment_id:payment.id,job_id:jobId},
+   metadata:{servonas_kind:rentalBooking?"rental_completion_autopay":"recurring_visit_autopay",business_id:invoice.business_id,invoice_id:invoiceId,payment_id:payment.id,job_id:jobId,...(fee.applicationFeeCents?{servonas_fee_reservation_id:fee.reservationId!}:{})},...(fee.applicationFeeCents?{application_fee_amount:fee.applicationFeeCents}:{}),
   },{stripeAccount:account.provider_account_id,idempotencyKey:attemptKey});
+  await associatePaymentAllocationIntent(db,{allocationId:allocation?.id??null,businessId:invoice.business_id,paymentIntentId:intent.id});
   const status=intent.status==="succeeded"?"succeeded":intent.status==="canceled"?"canceled":intent.status==="processing"?"processing":"requires_action";
   await db.rpc("reconcile_invoice_online_payment",{
    p_business_id:invoice.business_id,p_payment_id:payment.id,p_status:status,
@@ -205,6 +200,7 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
    payment_id:payment.id,provider_payment_intent_id:intent.id,status:status==="succeeded"?"succeeded":"pending",
    completed_at:status==="succeeded"?new Date().toISOString():null,
   }).eq("id",attempt.id);
+  await db.rpc("resolve_completed_job_payment_operation",{p_payment_id:payment.id,p_payment_intent_id:intent.id,p_status:status,p_evidence:{source:"application_response",status}});
   if(status==="succeeded"){
    await sendInvoiceFinancialEmail(invoiceId,"receipt_sent",{paymentId:payment.id});
    await sendRentalLifecycleSms({ jobId, paymentId: payment.id, type: "payment_receipt" }).catch(() => console.error("Rental payment receipt SMS failed", { businessId: invoice.business_id, jobId, paymentId: payment.id }));
@@ -212,18 +208,12 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
   }
   return{ok:true,invoiceId,action:"payment_failed"};
  }catch(error){
-  const detail=stripeProviderError(error),now=new Date().toISOString();
-  await db.rpc("reconcile_invoice_online_payment",{
-   p_business_id:invoice.business_id,p_payment_id:payment.id,p_status:"failed",
-   p_payment_intent_id:null,p_charge_id:null,p_payment_method_type:"card",p_receipt_url:null,
-   p_failure_code:detail.code,p_failure_message:detail.message,p_occurred_at:now,
-  });
-  if(attempt?.id)await db.from("payment_attempts").update({
-   payment_id:payment.id,status:"failed",failure_code:detail.code,failure_reason:detail.message,completed_at:now,
-  }).eq("id",attempt.id);
-  await db.from("billing_audit_events").insert({business_id:invoice.business_id,customer_id:invoice.customer_id,job_id:invoice.job_id,invoice_id:invoiceId,payment_id:payment.id,event_type:"automatic_payment_failed",metadata:{reason:detail.message,office_attention_required:true}});
-  await sendInvoiceFinancialEmail(invoiceId,"payment_failed",{paymentId:payment.id});
-  console.error("Automatic recurring payment failed",{jobId,invoiceId,paymentId:payment.id,...detail});
-  return{ok:true,invoiceId,action:"payment_failed"};
+  const detail=stripeProviderError(error);
+  // A timeout or process failure is not evidence that Stripe declined the card.
+  // Keep the same payment identity and require verified provider reconciliation.
+  await db.rpc("quarantine_completed_job_payment_operation",{p_payment_id:payment.id,p_reason:detail.code??"ambiguous_provider_outcome"});
+  await db.from("billing_audit_events").insert({business_id:invoice.business_id,customer_id:invoice.customer_id,job_id:invoice.job_id,invoice_id:invoiceId,payment_id:payment.id,event_type:"automatic_payment_quarantined",metadata:{reason:detail.code??"ambiguous_provider_outcome",office_attention_required:true}});
+  console.error("Automatic recurring payment quarantined",{jobId,invoiceId,paymentId:payment.id,code:detail.code});
+  return{ok:true,invoiceId,action:"payment_failed",error:"payment_operation_quarantined"};
  }
 }

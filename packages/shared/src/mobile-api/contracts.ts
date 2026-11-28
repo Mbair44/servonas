@@ -1,0 +1,240 @@
+import { z } from "zod";
+import { mobileSuccessEnvelopeSchema, isoDateSchema, isoDateTimeSchema, requestIdSchema, uuidSchema } from "./common.ts";
+import { workspaceSchema } from "./access.ts";
+
+export const jobStatusSchema = z.enum([
+  "draft", "pending", "confirmed", "scheduled", "dispatched", "en_route",
+  "arrived", "in_progress", "completed", "canceled", "declined",
+]);
+export const jobPrioritySchema = z.enum(["low", "normal", "high", "urgent"]);
+export const assignmentRoleSchema = z.enum(["primary", "helper"]);
+export const technicianJobActionSchema = z.enum([
+  "add_note",
+  "upload_photo",
+  "transition_status",
+  "share_foreground_location",
+]);
+
+export const meResponseDataSchema = z.object({
+  user: z.object({
+    id: uuidSchema,
+    email: z.string().email(),
+    displayName: z.string().trim().min(1).max(200).nullable(),
+  }).strict(),
+  workspaces: z.array(workspaceSchema).max(100),
+  serverTime: isoDateTimeSchema,
+}).strict();
+export const meResponseSchema = mobileSuccessEnvelopeSchema(meResponseDataSchema);
+
+export const assignedJobSummarySchema = z.object({
+  id: uuidSchema,
+  businessId: uuidSchema,
+  jobNumber: z.number().int().nonnegative(),
+  title: z.string().trim().min(1).max(500),
+  status: jobStatusSchema,
+  priority: jobPrioritySchema,
+  startsAt: isoDateTimeSchema.nullable(),
+  arrivalWindowStart: isoDateTimeSchema.nullable(),
+  arrivalWindowEnd: isoDateTimeSchema.nullable(),
+  customerDisplayName: z.string().trim().min(1).max(300).nullable(),
+  serviceName: z.string().trim().min(1).max(300).nullable(),
+  serviceAddress: z.string().trim().min(1).max(1000).nullable(),
+  assignmentRole: assignmentRoleSchema,
+}).strict();
+
+export const operationalDashboardSchema = z.object({
+  asOfDate: isoDateSchema,
+  timezone: z.string().trim().min(1).max(100),
+  jobsToday: z.number().int().nonnegative(),
+  inProgressJobs: z.number().int().nonnegative(),
+  unassignedJobs: z.number().int().nonnegative(),
+  pendingBookings: z.number().int().nonnegative(),
+  techniciansWorking: z.number().int().nonnegative(),
+  todayJobs: z.array(assignedJobSummarySchema.omit({ assignmentRole: true })).max(100),
+}).strict();
+
+export const financialDashboardSchema = z.object({
+  paymentsTodayCents: z.number().int().nonnegative(),
+  paymentsMonthCents: z.number().int().nonnegative(),
+  outstandingInvoiceCents: z.number().int().nonnegative(),
+  overdueInvoiceCents: z.number().int().nonnegative(),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+}).strict();
+
+export const ownerManagerDashboardDataSchema = z.object({
+  workspace: workspaceSchema,
+  generatedAt: isoDateTimeSchema,
+  operational: operationalDashboardSchema,
+  financial: financialDashboardSchema.nullable(),
+}).strict().superRefine((response, ctx) => {
+  if (response.workspace.membershipRole === "staff") {
+    ctx.addIssue({ code: "custom", message: "Staff has no owner dashboard in Phase 1.", path: ["workspace", "membershipRole"] });
+  }
+  if (response.workspace.membershipRole === "manager" && response.financial !== null) {
+    ctx.addIssue({ code: "custom", message: "Managers must not receive owner-only financial data.", path: ["financial"] });
+  }
+});
+export const ownerManagerDashboardResponseSchema = mobileSuccessEnvelopeSchema(ownerManagerDashboardDataSchema);
+
+export const technicianHomeDataSchema = z.object({
+  workspace: workspaceSchema,
+  generatedAt: isoDateTimeSchema,
+  technician: z.object({
+    id: uuidSchema,
+    employeeId: uuidSchema,
+    displayName: z.string().trim().min(1).max(200),
+  }).strict(),
+  currentJob: assignedJobSummarySchema.nullable(),
+  todayJobs: z.array(assignedJobSummarySchema).max(100),
+  upcomingJobs: z.array(assignedJobSummarySchema).max(100),
+}).strict().superRefine((response, ctx) => {
+  if (!response.workspace.technicianEligible) {
+    ctx.addIssue({ code: "custom", message: "Technician home requires technician eligibility.", path: ["workspace", "technicianEligible"] });
+  }
+});
+export const technicianHomeResponseSchema = mobileSuccessEnvelopeSchema(technicianHomeDataSchema);
+
+export const mobileJobsRangeSchema = z.enum(["today", "upcoming", "past"]);
+export const mobileJobsScopeSchema = z.enum(["all", "assigned"]);
+export const mobileJobsQuerySchema = z.object({
+  range: mobileJobsRangeSchema.default("today"),
+  scope: mobileJobsScopeSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+}).strict();
+export const mobileJobsListDataSchema = z.object({
+  workspace: workspaceSchema,
+  timezone: z.string().trim().min(1).max(100),
+  range: mobileJobsRangeSchema,
+  items: z.array(assignedJobSummarySchema).max(100),
+  truncated: z.boolean(),
+}).strict();
+export const mobileJobsListResponseSchema = mobileSuccessEnvelopeSchema(mobileJobsListDataSchema);
+
+export const jobDetailDataSchema = z.object({
+  workspace: workspaceSchema,
+  job: z.object({
+    id: uuidSchema,
+    businessId: uuidSchema,
+    jobNumber: z.number().int().nonnegative(),
+    title: z.string().trim().min(1).max(500),
+    description: z.string().max(10_000).nullable(),
+    status: jobStatusSchema,
+    priority: jobPrioritySchema,
+    startsAt: isoDateTimeSchema.nullable(),
+    endsAt: isoDateTimeSchema.nullable(),
+    arrivalWindowStart: isoDateTimeSchema.nullable(),
+    arrivalWindowEnd: isoDateTimeSchema.nullable(),
+    customer: z.object({
+      id: uuidSchema,
+      displayName: z.string().trim().min(1).max(300),
+      phone: z.string().trim().min(1).max(50).nullable(),
+    }).strict().nullable(),
+    service: z.object({ id: uuidSchema, name: z.string().trim().min(1).max(300) }).strict().nullable(),
+    serviceAddress: z.string().trim().min(1).max(1000).nullable(),
+  }).strict(),
+  assignment: z.object({
+    role: assignmentRoleSchema.nullable(),
+    allowedActions: z.array(technicianJobActionSchema).max(10),
+  }).strict(),
+  // Projected by the server for office users; this is UX information only.
+  permittedStatusTransitions: z.array(jobStatusSchema).max(20),
+  notes: z.array(z.object({
+    id: uuidSchema,
+    body: z.string().trim().min(1).max(4000),
+    authorName: z.string().trim().min(1).max(200),
+    createdAt: isoDateTimeSchema,
+  }).strict()).max(100),
+}).strict().superRefine((response, ctx) => {
+  const actions = new Set(response.assignment.allowedActions);
+  if (actions.size !== response.assignment.allowedActions.length) {
+    ctx.addIssue({ code: "custom", message: "Allowed actions must not contain duplicates.", path: ["assignment", "allowedActions"] });
+  }
+  if (response.assignment.role === "helper" && actions.has("transition_status")) {
+    ctx.addIssue({ code: "custom", message: "Only the primary technician may transition a shared job.", path: ["assignment", "allowedActions"] });
+  }
+});
+export const jobDetailResponseSchema = mobileSuccessEnvelopeSchema(jobDetailDataSchema);
+
+export const transitionJobStatusRequestSchema = z.object({
+  // Office users follow the same status graph as the web workflow. The API
+  // determines whether the caller may perform a requested transition.
+  status: jobStatusSchema,
+  idempotencyKey: uuidSchema,
+  expectedCurrentStatus: jobStatusSchema.optional(),
+}).strict();
+export const transitionJobStatusDataSchema = z.object({
+  jobId: uuidSchema,
+  status: jobStatusSchema,
+  changed: z.boolean(),
+  completionMessage: z.string().trim().min(1).max(500),
+  billingRequiresAttention: z.boolean(),
+}).strict();
+export const transitionJobStatusResponseSchema = mobileSuccessEnvelopeSchema(transitionJobStatusDataSchema);
+
+export const addJobNoteRequestSchema = z.object({
+  body: z.string().trim().min(1).max(4000),
+  idempotencyKey: uuidSchema,
+}).strict();
+export const addJobNoteDataSchema = z.object({jobId: uuidSchema,noteId: uuidSchema}).strict();
+export const addJobNoteResponseSchema = mobileSuccessEnvelopeSchema(addJobNoteDataSchema);
+
+export const mobileCursorSchema=z.string().min(1).max(512);
+export const mobileConversationKeySchema=z.string().regex(/^(customer:[0-9a-fA-F-]{36}|phone:\+[1-9]\d{7,14})$/);
+export const mobileMessageDirectionSchema=z.enum(["inbound","outbound"]);
+export const mobileAttachmentSchema=z.object({id:uuidSchema,contentType:z.string().trim().min(1).max(100),fileSizeBytes:z.number().int().nonnegative().nullable(),processingStatus:z.enum(["queued","processing","ready","failed","uploaded"])}).strict();
+export const mobileConversationSummarySchema=z.object({key:mobileConversationKeySchema,displayName:z.string().trim().min(1).max(300),phoneNumber:z.string().regex(/^\+[1-9]\d{7,14}$/),latestPreview:z.string().max(1600),latestAt:isoDateTimeSchema,unreadCount:z.number().int().nonnegative(),latestDirection:mobileMessageDirectionSchema}).strict();
+export const mobileConversationListQuerySchema=z.object({cursor:mobileCursorSchema.optional(),limit:z.coerce.number().int().min(1).max(50).default(25)}).strict();
+export const mobileConversationListDataSchema=z.object({workspace:workspaceSchema,items:z.array(mobileConversationSummarySchema).max(50),nextCursor:mobileCursorSchema.nullable()}).strict();
+export const mobileConversationListResponseSchema=mobileSuccessEnvelopeSchema(mobileConversationListDataSchema);
+export const mobileConversationMessageSchema=z.object({id:uuidSchema,direction:mobileMessageDirectionSchema,body:z.string().max(1600),status:z.string().trim().min(1).max(100),occurredAt:isoDateTimeSchema,attachments:z.array(mobileAttachmentSchema).max(10)}).strict();
+export const mobileConversationMessagesDataSchema=z.object({workspace:workspaceSchema,key:mobileConversationKeySchema,items:z.array(mobileConversationMessageSchema).max(100),nextCursor:mobileCursorSchema.nullable()}).strict();
+export const mobileConversationMessagesResponseSchema=mobileSuccessEnvelopeSchema(mobileConversationMessagesDataSchema);
+export const sendConversationMessageRequestSchema=z.object({body:z.string().trim().max(1600),idempotencyKey:uuidSchema,attachmentIds:z.array(uuidSchema).max(10).default([])}).strict().superRefine((value,ctx)=>{if(!value.body&&value.attachmentIds.length===0)ctx.addIssue({code:"custom",message:"Message text or an attachment is required."});});
+export const sendConversationMessageDataSchema=z.object({messageId:uuidSchema,status:z.string().trim().min(1).max(100),submitted:z.boolean(),uncertain:z.boolean()}).strict();
+export const sendConversationMessageResponseSchema=mobileSuccessEnvelopeSchema(sendConversationMessageDataSchema);
+export const prepareConversationAttachmentRequestSchema=z.object({name:z.string().trim().min(1).max(255),contentType:z.enum(["image/jpeg","image/png","image/gif","video/mp4","video/3gpp"]),fileSizeBytes:z.number().int().positive().max(5*1024*1024),ordinal:z.number().int().min(0).max(9)}).strict();
+export const prepareConversationAttachmentDataSchema=z.object({attachmentId:uuidSchema,bucket:z.literal("customer-message-media"),path:z.string().min(1).max(500),uploadToken:z.string().min(1).max(4000)}).strict();
+export const prepareConversationAttachmentResponseSchema=mobileSuccessEnvelopeSchema(prepareConversationAttachmentDataSchema);
+export const markConversationReadDataSchema=z.object({markedCount:z.number().int().min(0).max(1000)}).strict();
+export const markConversationReadResponseSchema=mobileSuccessEnvelopeSchema(markConversationReadDataSchema);
+
+export const foregroundLocationRequestSchema = z.object({
+  latitude: z.number().finite().min(-90).max(90),
+  longitude: z.number().finite().min(-180).max(180),
+  accuracyMeters: z.number().finite().min(0).max(5000),
+  capturedAt: isoDateTimeSchema,
+  headingDegrees: z.number().finite().min(0).max(360).nullable().optional(),
+  speedMetersPerSecond: z.number().finite().min(0).max(200).nullable().optional(),
+  startTravel: z.boolean().default(false),
+  foregroundConsent: z.literal(true),
+  idempotencyKey: requestIdSchema,
+}).strict();
+
+export type JobStatus = z.infer<typeof jobStatusSchema>;
+export type JobPriority = z.infer<typeof jobPrioritySchema>;
+export type AssignmentRole = z.infer<typeof assignmentRoleSchema>;
+export type TechnicianJobAction = z.infer<typeof technicianJobActionSchema>;
+export type MeResponseData = z.infer<typeof meResponseDataSchema>;
+export type MeResponse = z.infer<typeof meResponseSchema>;
+export type AssignedJobSummary = z.infer<typeof assignedJobSummarySchema>;
+export type OwnerManagerDashboardData = z.infer<typeof ownerManagerDashboardDataSchema>;
+export type OwnerManagerDashboardResponse = z.infer<typeof ownerManagerDashboardResponseSchema>;
+export type TechnicianHomeData = z.infer<typeof technicianHomeDataSchema>;
+export type TechnicianHomeResponse = z.infer<typeof technicianHomeResponseSchema>;
+export type MobileJobsRange = z.infer<typeof mobileJobsRangeSchema>;
+export type MobileJobsListData = z.infer<typeof mobileJobsListDataSchema>;
+export type JobDetailData = z.infer<typeof jobDetailDataSchema>;
+export type JobDetailResponse = z.infer<typeof jobDetailResponseSchema>;
+export type TransitionJobStatusRequest = z.infer<typeof transitionJobStatusRequestSchema>;
+export type TransitionJobStatusData = z.infer<typeof transitionJobStatusDataSchema>;
+export type TransitionJobStatusResponse = z.infer<typeof transitionJobStatusResponseSchema>;
+export type AddJobNoteRequest = z.infer<typeof addJobNoteRequestSchema>;
+export type AddJobNoteData = z.infer<typeof addJobNoteDataSchema>;
+export type AddJobNoteResponse = z.infer<typeof addJobNoteResponseSchema>;
+export type MobileConversationSummary=z.infer<typeof mobileConversationSummarySchema>;
+export type MobileConversationListData=z.infer<typeof mobileConversationListDataSchema>;
+export type MobileConversationMessage=z.infer<typeof mobileConversationMessageSchema>;
+export type MobileConversationMessagesData=z.infer<typeof mobileConversationMessagesDataSchema>;
+export type SendConversationMessageRequest=z.infer<typeof sendConversationMessageRequestSchema>;
+export type PrepareConversationAttachmentRequest=z.infer<typeof prepareConversationAttachmentRequestSchema>;
+export type ForegroundLocationRequest = z.infer<typeof foregroundLocationRequestSchema>;

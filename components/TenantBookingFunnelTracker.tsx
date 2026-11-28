@@ -24,6 +24,10 @@ const formStartKey = (slug: string) => `servonas.booking-funnel-form-start.${slu
 const inMemorySessions = new Map<string, Stored>();
 const analyticsConsent=():"granted"|"denied"|"unset"|"unavailable"=>{try{const value=window.localStorage.getItem(analyticsConsentKey);return value==="granted"||value==="denied"?value:"unset";}catch{return "unavailable";}};
 const analyticsAllowed=()=>analyticsConsent()==="granted";
+// Booking-funnel measurement is first-party, session-scoped telemetry. It is
+// intentionally independent of the optional analytics preference; only an
+// explicit opt-in creates a cross-session visitor identifier.
+const funnelMeasurementAllowed=()=>true;
 const readSession = (slug: string) => { try { return window.sessionStorage.getItem(key(slug)); } catch { return inMemorySessions.get(slug) ? JSON.stringify(inMemorySessions.get(slug)) : null; } };
 const writeSession = (slug: string, value: Stored) => { inMemorySessions.set(slug,value); try { window.sessionStorage.setItem(key(slug),JSON.stringify(value)); } catch { /* memory keeps this page's attribution when storage is blocked */ } };
 
@@ -37,6 +41,8 @@ const stored = (slug: string, initialSessionId?: string): Stored => {
 const bookingPathFor = (slug: string) => `/book/${encodeURIComponent(slug)}`;
 const bookingCheckoutPathFor = (slug: string) => `${bookingPathFor(slug)}/booking`;
 const isBookingUrl = (url: URL, slug: string) => { const pathname = url.pathname.replace(/\/$/, "") || "/"; return pathname === bookingPathFor(slug) || pathname === bookingCheckoutPathFor(slug) || pathname === "/booking" || pathname === "/booking/checkout"; };
+// Retaining ad click identifiers in booking URLs is independent of optional
+// first-party funnel analytics; this operation does not send a funnel event.
 const applyStoredAttribution = (url: URL, slug: string) => { const state = stored(slug); if (!url.searchParams.has("sv_at")) url.searchParams.set("sv_at", state.sessionId); for (const [name, value] of Object.entries(state.attribution)) if (value && !url.searchParams.has(name)) url.searchParams.set(name, value); return url; };
 const eventFingerprint = (event: BookingFunnelEvent, options: TrackBookingFunnelOptions) => JSON.stringify([event, typeof window === "undefined" ? "" : `${location.pathname}${location.search}`, options.inventoryItemId ?? null, options.serviceId ?? null, options.metadata ?? {}]);
 const shouldSkipEvent = (slug: string, event: BookingFunnelEvent, options: TrackBookingFunnelOptions) => {
@@ -88,8 +94,8 @@ const payloadFor = (slug: string, event: BookingFunnelEvent, options: TrackBooki
 const postWithBeacon = (slug: string, event: BookingFunnelEvent, payload: ReturnType<typeof payloadFor>) => { if (typeof navigator.sendBeacon !== "function") return false; try { const sent = navigator.sendBeacon(`/api/public-booking/${encodeURIComponent(slug)}/funnel`, new Blob([JSON.stringify(payload)], { type: "application/json" })); logDebug(slug, event, sent ? "beacon_sent" : "beacon_rejected", { eventType: payload.metadata.timing_event_type ?? event, flushReason: payload.metadata.timing_flush_reason ?? null, sendMethod: "beacon" }); return sent; } catch { return false; } };
 export const shouldCountPageAsActive = (visibilityState: string, focused: boolean) => visibilityState === "visible" || focused;
 
-export function bookingAttributionSession(slug: string) { return typeof window === "undefined" ? "" : stored(slug).sessionId; }
-export function bookingAttributionValues(slug: string): AttributionValues { return typeof window === "undefined" ? {} : { ...stored(slug).attribution }; }
+export function bookingAttributionSession(slug: string) { return typeof window === "undefined"||!funnelMeasurementAllowed() ? "" : stored(slug).sessionId; }
+export function bookingAttributionValues(slug: string): AttributionValues { return typeof window === "undefined"||!funnelMeasurementAllowed() ? {} : { ...stored(slug).attribution }; }
 export function trackBookingFunnel(slug: string, event: BookingFunnelEvent, options: TrackBookingFunnelOptions = {}) {
  if (typeof window === "undefined") return;
  if (!analyticsEnabled) { logDebug(slug, event, "dispatch_skipped", { reason: "funnel_disabled" }); return; }
@@ -121,10 +127,16 @@ export function TenantBookingFunnelTracker({ businessSlug, initialSessionId, lan
   const report=(status:"accepted"|"rejected"|"not_selected"|"unavailable",kind:"decision"|"status_observed")=>{void fetch(`/api/public-booking/${encodeURIComponent(businessSlug)}/consent`,{method:"POST",headers:{"content-type":"application/json"},keepalive:true,credentials:"same-origin",body:JSON.stringify({analyticsStatus:status,kind})}).catch(()=>undefined);};
   const current=analyticsConsent();
   report(current==="granted"?"accepted":current==="denied"?"rejected":current==="unavailable"?"unavailable":"not_selected","status_observed");
-  const onConsent=(event:Event)=>{const status=(event as CustomEvent<{analyticsStatus?:string}>).detail?.analyticsStatus;const normalized=status==="accepted"?"accepted":status==="rejected"?"rejected":analyticsConsent()==="unavailable"?"unavailable":"not_selected";report(normalized,"decision");if(normalized==="accepted")trackBookingFunnel(businessSlug,"landing_page_view",{metadata:{landing_type:landingType,landing_id:landingId??null,landing_label:landingLabel??null,consent_granted_mid_page:true}});};
+  const onConsent=(event:Event)=>{const status=(event as CustomEvent<{analyticsStatus?:string}>).detail?.analyticsStatus;const normalized=status==="accepted"?"accepted":status==="rejected"?"rejected":analyticsConsent()==="unavailable"?"unavailable":"not_selected";report(normalized,"decision");if(normalized==="accepted"&&!sent.current)trackBookingFunnel(businessSlug,"landing_page_view",{metadata:{landing_type:landingType,landing_id:landingId??null,landing_label:landingLabel??null,consent_granted_mid_page:true}});};
   window.addEventListener("servonas:analytics-consent-updated",onConsent);
   return()=>window.removeEventListener("servonas:analytics-consent-updated",onConsent);
  },[businessSlug,landingId,landingLabel,landingType]);
+ useEffect(()=>{
+  const rewrite=(root:ParentNode=document)=>root.querySelectorAll<HTMLAnchorElement | HTMLIFrameElement>("a[href],iframe[src]").forEach(element=>{const attribute=element instanceof HTMLAnchorElement?"href":"src",raw=element.getAttribute(attribute);if(!raw)return;try{const url=new URL(raw,location.href);if(isBookingUrl(url,businessSlug))element.setAttribute(attribute,applyStoredAttribution(url,businessSlug).toString());}catch{/* Leave external URLs usable. */}});
+  rewrite();
+  const observer=new MutationObserver(()=>rewrite());observer.observe(document.body,{childList:true,subtree:true});
+  return()=>observer.disconnect();
+ },[businessSlug,routeKey]);
  useEffect(() => {
   if (!analyticsEnabled) return;
   const current = stored(businessSlug, initialSessionId);
@@ -136,10 +148,6 @@ export function TenantBookingFunnelTracker({ businessSlug, initialSessionId, lan
    trackBookingFunnel(businessSlug, "landing_view", { metadata: { navigation_type: "spa" } });
   }
   if (pageTypeForPath(location.pathname) === "booking" && !isEmbeddedBooking()) trackBookingFunnel(businessSlug, "booking_started", { metadata: meaningfulMetadata(sessionStartedAt.current, "booking_started", null, { surface: "booking_page", entry: "route_load" }) });
-  const rewrite = (root: ParentNode = document) => root.querySelectorAll<HTMLAnchorElement | HTMLIFrameElement>("a[href],iframe[src]").forEach((element) => { const attribute = element instanceof HTMLAnchorElement ? "href" : "src", raw = element.getAttribute(attribute); if (!raw) return; try { const url = new URL(raw, location.href); if (isBookingUrl(url, businessSlug)) element.setAttribute(attribute, applyStoredAttribution(url, businessSlug).toString()); } catch { /* leave external URL usable */ } });
-  rewrite();
-  const observer = new MutationObserver(() => rewrite());
-  observer.observe(document.body, { childList: true, subtree: true });
   const seenForms = new Set<string>();
   try { window.sessionStorage.removeItem(formStartKey(businessSlug)); } catch { /* ignore storage failures */ }
   const onClick = (event: MouseEvent) => {
@@ -185,7 +193,6 @@ export function TenantBookingFunnelTracker({ businessSlug, initialSessionId, lan
   document.addEventListener("submit", onSubmit, true);
   writeSession(businessSlug,{ ...current, lastSessionSyncAt: Date.now() });
   return () => {
-   observer.disconnect();
    document.removeEventListener("click", onClick, true);
    document.removeEventListener("focusin", onFocusIn, true);
    document.removeEventListener("change", onChange, true);
