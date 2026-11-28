@@ -7,7 +7,7 @@ import {activeNavigationGroup,parseExpandedGroups,routeIsActive,SIDEBAR_GROUPS_S
 
 export function WorkspaceNav({slug,name,poolService=false,industry}:{slug:string;name:string;poolService?:boolean;industry?:string|null}){
  const base=`/app/${slug}`;
- const pathname=usePathname(),[recruitingAllowed,setRecruitingAllowed]=useState(false),items=useMemo(()=>visibleNavigation(workspaceNavigation(slug,{poolService,partyRental:industry==="party_rental",recruiting:recruitingAllowed})),[industry,poolService,recruitingAllowed,slug]);
+ const pathname=usePathname(),[recruitingAllowed,setRecruitingAllowed]=useState(false),[timekeepingAllowed,setTimekeepingAllowed]=useState(false),items=useMemo(()=>visibleNavigation(workspaceNavigation(slug,{poolService,partyRental:industry==="party_rental",recruiting:recruitingAllowed,timekeeping:timekeepingAllowed})),[industry,poolService,recruitingAllowed,timekeepingAllowed,slug]);
  const groupIds=useMemo(()=>items.filter(item=>item.children).map(item=>item.id),[items]);
  const activeGroup=activeNavigationGroup(pathname,items);
  const [expanded,setExpanded]=useState<string|null>(()=>activeGroup??null);
@@ -18,6 +18,7 @@ export function WorkspaceNav({slug,name,poolService=false,industry}:{slug:string
   setCollapsed(window.localStorage.getItem("servonas.sidebar.collapsed.v1")==="true");
  },[activeGroup,groupIds]);
  useEffect(()=>{let active=true;void fetch(`/api/recruiting/${encodeURIComponent(slug)}/access`,{cache:"no-store"}).then(response=>response.ok?response.json():{allowed:false}).then(data=>{if(active)setRecruitingAllowed(data?.allowed===true);}).catch(()=>{if(active)setRecruitingAllowed(false);});return()=>{active=false;};},[slug]);
+ useEffect(()=>{let active=true;void fetch(`/api/timekeeping/${encodeURIComponent(slug)}/access`,{cache:"no-store"}).then(response=>response.ok?response.json():{allowed:false}).then(data=>{if(active)setTimekeepingAllowed(data?.allowed===true);}).catch(()=>{if(active)setTimekeepingAllowed(false);});return()=>{active=false;};},[slug]);
  const toggle=(id:string)=>{
   setExpanded(current=>{
    const next=current===id?null:id;
