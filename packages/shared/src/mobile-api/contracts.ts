@@ -130,6 +130,11 @@ export const mobileTimekeepingDataSchema = z.object({
   }).strict()).max(20),
 }).strict();
 export const mobileTimekeepingResponseSchema = mobileSuccessEnvelopeSchema(mobileTimekeepingDataSchema);
+/** Employee-only historical timecard data. Compensation and employer review data are intentionally excluded. */
+export const mobileTimecardPeriodSchema=z.object({id:uuidSchema,startsOn:z.string().date(),endsOn:z.string().date(),scheduledPayday:z.string().date().nullable()}).strict();
+export const mobileTimecardShiftSchema=z.object({id:uuidSchema,clockInAt:isoDateTimeSchema,clockOutAt:isoDateTimeSchema.nullable(),status:z.string().trim().min(1).max(50),breaks:z.array(z.object({startedAt:isoDateTimeSchema,endedAt:isoDateTimeSchema.nullable(),paid:z.boolean(),status:z.string().trim().min(1).max(50)}).strict()).max(100)}).strict();
+export const mobileEmployeeTimecardDataSchema=z.object({enabled:z.boolean(),eligible:z.boolean(),timeZone:z.string().trim().min(1).max(100).nullable(),availablePeriods:z.array(mobileTimecardPeriodSchema).max(100),selectedPeriod:mobileTimecardPeriodSchema.nullable(),regularSeconds:z.number().int().nonnegative(),overtimeSeconds:z.number().int().nonnegative(),totalPayableSeconds:z.number().int().nonnegative(),paidBreakSeconds:z.number().int().nonnegative(),unpaidBreakSeconds:z.number().int().nonnegative(),shifts:z.array(mobileTimecardShiftSchema).max(250),warnings:z.array(z.string().trim().min(1).max(200)).max(50)}).strict();
+export const mobileEmployeeTimecardResponseSchema=mobileSuccessEnvelopeSchema(mobileEmployeeTimecardDataSchema);
 export const mobileClockInDataSchema = z.object({ shiftId: uuidSchema, clockedIn: z.literal(true) }).strict();
 export const mobileClockOutDataSchema = z.object({ shiftId: uuidSchema, clockedIn: z.literal(false) }).strict();
 export const mobileStartBreakDataSchema = z.object({ breakId: uuidSchema, active: z.literal(true), paid: z.boolean() }).strict();
@@ -254,6 +259,8 @@ export type MobileJobsRange = z.infer<typeof mobileJobsRangeSchema>;
 export type MobileJobsListData = z.infer<typeof mobileJobsListDataSchema>;
 export type MobileTimekeepingData = z.infer<typeof mobileTimekeepingDataSchema>;
 export type MobileTimekeepingResponse = z.infer<typeof mobileTimekeepingResponseSchema>;
+export type MobileEmployeeTimecardData=z.infer<typeof mobileEmployeeTimecardDataSchema>;
+export type MobileEmployeeTimecardResponse=z.infer<typeof mobileEmployeeTimecardResponseSchema>;
 export type MobileClockInData = z.infer<typeof mobileClockInDataSchema>;
 export type MobileClockOutData = z.infer<typeof mobileClockOutDataSchema>;
 export type MobileStartBreakData = z.infer<typeof mobileStartBreakDataSchema>;
