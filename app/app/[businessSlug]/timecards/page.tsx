@@ -14,7 +14,7 @@ export default async function Timecards({params,searchParams}:{params:Promise<{b
   supabase.from("employees").select("id,preferred_name,email").eq("business_id",business.id).order("preferred_name"),
  ]);
  const allPeriods=(periods??[]) as TimecardPeriod[],today=tenantLocalDate(new Date(),settings?.time_zone??business.timezone??"UTC"),selected=allPeriods.find(period=>period.id===q.period)||allPeriods.find(period=>period.starts_on<=today&&period.ends_on>=today)||allPeriods[0];
- if(!selected)return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name}/><section className="epic3-content"><h1>Timecards</h1><div className="workspace-notice">No pay periods have been configured.</div></section></main>;
+ if(!selected)return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name}/><section className="epic3-content"><h1>Timecards</h1><div className="workspace-notice">No pay periods have been configured. <Link href={`/app/${businessSlug}/time-clock/pay-periods`}>Set Up Pay Periods</Link></div></section></main>;
  const safeSettings=settings??{time_zone:business.timezone??"UTC",workweek_start_day:1,workweek_start_time:"00:00",weekly_overtime_threshold_minutes:2400},bounds=timecardQueryBounds(selected,safeSettings);
  const {data:shifts}=await supabase.from("time_shifts").select("id,employee_id,clock_in_at,clock_out_at,status,time_breaks(started_at,ended_at,paid,status)").eq("business_id",business.id).lt("clock_in_at",bounds.end).or(`clock_out_at.gt.${bounds.start},status.eq.open`).order("clock_in_at",{ascending:false});
  const index=allPeriods.findIndex(period=>period.id===selected.id),previous=allPeriods[index+1],next=allPeriods[index-1];
