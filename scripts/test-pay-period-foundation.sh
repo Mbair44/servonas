@@ -2,7 +2,7 @@
 set -euo pipefail
 
 mode="${1:-auto}"; backend=""; root=""; name=""; pg=""; socket=""; port="55439"
-cleanup(){ [[ "$backend" == native ]] && "$pg/pg_ctl" -D "$root/data" -m immediate stop >/dev/null 2>&1 || true; [[ "$backend" == docker ]] && docker rm -f "$name" >/dev/null 2>&1 || true; [[ -n "$root" ]] && rm -rf "$root"; [[ -n "$name" ]] && rm -f "/tmp/$name-generate-a" "/tmp/$name-generate-b"; }
+cleanup(){ [[ "$backend" == native ]] && "$pg/pg_ctl" -D "$root/data" -m immediate stop >/dev/null 2>&1 || true; [[ "$backend" == docker ]] && docker rm -f "$name" >/dev/null 2>&1 || true; [[ -n "$root" ]] && rm -rf "$root"; [[ -n "$name" ]] && rm -f "/tmp/$name-generate-a" "/tmp/$name-generate-b" "/tmp/$name-save-a" "/tmp/$name-save-b" "/tmp/$name-save-generate"; }
 trap cleanup EXIT
 for prefix in "$(brew --prefix postgresql@16 2>/dev/null || true)" /opt/homebrew/opt/postgresql@16 /usr/local/opt/postgresql@16; do [[ -x "$prefix/bin/psql" && -x "$prefix/bin/initdb" && -x "$prefix/bin/pg_ctl" ]] && pg="$prefix/bin" && break || true; done
 native(){ [[ -n "$pg" ]] || return 1; backend=native; root="$(mktemp -d)"; socket="$root/socket"; mkdir "$socket"; "$pg/initdb" -D "$root/data" -A trust -U postgres >/dev/null; "$pg/pg_ctl" -D "$root/data" -o "-k $socket -p $port" -w start >/dev/null; }
@@ -103,4 +103,42 @@ call_generate 00000000-0000-0000-0000-000000000014 00000000-0000-0000-0000-00000
 call_generate 00000000-0000-0000-0000-000000000014 00000000-0000-0000-0000-000000000003 2025-12-31 4 >"$work_tmp/$name-generate-b" & second=$!
 wait "$first"; wait "$second"
 eq "$(q "select count(*) from public.pay_periods where business_id='00000000-0000-0000-0000-000000000003'")" "4" "concurrent generation is idempotent"
-echo "pay-period generation database validation passed ($backend)"
+
+if [[ "$backend" == native ]]; then sql -f supabase/migrations/20261129000300_pay_period_schedule_save_rpc.sql; else docker cp supabase/migrations/20261129000300_pay_period_schedule_save_rpc.sql "$name:/pp3.sql"; docker exec "$name" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -f /pp3.sql; fi
+sql <<'SQL'
+insert into auth.users values ('00000000-0000-0000-0000-000000000020'),('00000000-0000-0000-0000-000000000021'),('00000000-0000-0000-0000-000000000022');
+insert into public.businesses values ('00000000-0000-0000-0000-000000000009'),('00000000-0000-0000-0000-000000000010'),('00000000-0000-0000-0000-000000000011');
+insert into public.business_memberships values
+ ('00000000-0000-0000-0000-000000000009','00000000-0000-0000-0000-000000000020','owner'),
+ ('00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000021','owner'),
+ ('00000000-0000-0000-0000-000000000011','00000000-0000-0000-0000-000000000022','owner');
+insert into public.business_timekeeping_settings(business_id,enabled,time_zone,workweek_start_day,workweek_start_time,updated_by) values
+ ('00000000-0000-0000-0000-000000000009',false,'America/Phoenix',1,'00:00','00000000-0000-0000-0000-000000000020'),
+ ('00000000-0000-0000-0000-000000000010',false,'America/Phoenix',1,'00:00','00000000-0000-0000-0000-000000000021'),
+ ('00000000-0000-0000-0000-000000000011',false,'America/Phoenix',1,'00:00','00000000-0000-0000-0000-000000000022');
+SQL
+call_save(){ sql -Atqc "set role authenticated; set request.jwt.claim.sub='$1'; select public.save_pay_period_schedule_revision('$2','$3','$4','$5',$6)"; }
+saved="$(call_save 00000000-0000-0000-0000-000000000020 00000000-0000-0000-0000-000000000009 weekly 2026-12-01 2026-12-01 5)"
+eq "$(q "select count(*) from public.pay_period_schedule_revisions where business_id='00000000-0000-0000-0000-000000000009'")" "1" "initial schedule saved"
+eq "$(call_save 00000000-0000-0000-0000-000000000020 00000000-0000-0000-0000-000000000009 weekly 2026-12-01 2026-12-01 5)" "$saved" "identical save retry is idempotent"
+if sql -c "set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-000000000020'; insert into public.pay_period_schedule_revisions(business_id,cadence,anchor_date,effective_start_date,time_zone,workweek_start_day,workweek_start_time,payday_offset_days,created_by) values ('00000000-0000-0000-0000-000000000009','weekly','2026-12-08','2026-12-08','America/Phoenix',1,'00:00',0,'00000000-0000-0000-0000-000000000020')" >/dev/null 2>&1; then echo 'direct authenticated schedule insert was accepted' >&2; exit 1; fi
+if call_save 00000000-0000-0000-0000-000000000012 00000000-0000-0000-0000-000000000009 weekly 2026-12-08 2026-12-08 0 >/dev/null 2>&1; then echo 'manager schedule save was accepted' >&2; exit 1; fi
+if call_save 00000000-0000-0000-0000-000000000020 00000000-0000-0000-0000-000000000010 weekly 2026-12-01 2026-12-01 0 >/dev/null 2>&1; then echo 'cross-tenant schedule save was accepted' >&2; exit 1; fi
+if call_save 00000000-0000-0000-0000-000000000020 00000000-0000-0000-0000-000000000009 monthly 2026-12-01 2026-12-08 0 >/dev/null 2>&1; then echo 'invalid monthly effective date was accepted' >&2; exit 1; fi
+
+# Two sessions race to create the same initial revision; the shared advisory
+# lock makes one insert and the other an idempotent retry.
+call_save 00000000-0000-0000-0000-000000000021 00000000-0000-0000-0000-000000000010 weekly 2026-12-01 2026-12-01 0 >"$work_tmp/$name-save-a" & first=$!
+call_save 00000000-0000-0000-0000-000000000021 00000000-0000-0000-0000-000000000010 weekly 2026-12-01 2026-12-01 0 >"$work_tmp/$name-save-b" & second=$!
+wait "$first"; wait "$second"
+eq "$(q "select count(*) from public.pay_period_schedule_revisions where business_id='00000000-0000-0000-0000-000000000010'")" "1" "concurrent saves are idempotent"
+
+# Saving and PP2 generation use the same lock. Either operation may acquire it
+# first, but the resulting calendar must remain non-overlapping and consistent.
+call_save 00000000-0000-0000-0000-000000000022 00000000-0000-0000-0000-000000000011 weekly 2026-12-01 2026-12-01 0 >/dev/null
+call_generate 00000000-0000-0000-0000-000000000022 00000000-0000-0000-0000-000000000011 2026-12-01 4 >"$work_tmp/$name-save-generate" & first=$!
+call_save 00000000-0000-0000-0000-000000000022 00000000-0000-0000-0000-000000000011 weekly 2026-12-08 2026-12-08 0 >"$work_tmp/$name-save-b" & second=$!
+set +e; wait "$first"; generate_status=$?; wait "$second"; save_status=$?; set -e
+if [[ "$generate_status" -ne 0 && "$save_status" -ne 0 ]]; then echo 'concurrent generation and schedule save both failed' >&2; exit 1; fi
+if [[ "$(q "select count(*) from (select business_id,starts_on,ends_on,count(*) from public.pay_periods where business_id='00000000-0000-0000-0000-000000000011' group by business_id,starts_on,ends_on having count(*)>1) x")" != "0" ]]; then echo 'concurrent save/generate created duplicate periods' >&2; exit 1; fi
+echo "pay-period generation and schedule-save database validation passed ($backend)"

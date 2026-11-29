@@ -20,6 +20,9 @@ export function validatePayPeriodDraft(input:{cadence:string;anchorDate:string;e
  if(!Number.isInteger(input.paydayOffsetDays)||input.paydayOffsetDays<0||input.paydayOffsetDays>366)errors.push("Payday offset must be a whole number from 0 through 366.");
  if(input.cadence==="semimonthly"&&validDate(input.anchorDate)&&!input.anchorDate.endsWith("-01"))errors.push("Semi-monthly schedules use calendar halves; choose the first day of a month as the anchor.");
  if(input.cadence==="monthly"&&validDate(input.anchorDate)&&!input.anchorDate.endsWith("-01"))errors.push("Monthly schedules begin on the first day of a month; choose the first day as the anchor.");
+ if(input.cadence==="semimonthly"&&validDate(input.effectiveStartDate)&&![1,16].includes(Number(input.effectiveStartDate.slice(8,10))))errors.push("Semi-monthly schedules must begin on the 1st or 16th.");
+ if(input.cadence==="monthly"&&validDate(input.effectiveStartDate)&&!input.effectiveStartDate.endsWith("-01"))errors.push("Monthly schedules must begin on the first day of a month.");
+ if((input.cadence==="weekly"||input.cadence==="biweekly")&&validDate(input.anchorDate)&&validDate(input.effectiveStartDate)){const span=input.cadence==="weekly"?7:14,offset=floorDiv((dateMs(input.effectiveStartDate)-dateMs(input.anchorDate))/dayMs,span)*span;if(addDays(input.anchorDate,offset)!==input.effectiveStartDate)errors.push(`Effective start date must be a ${input.cadence} pay-period boundary for its anchor date.`);}
  return errors;
 }
 
@@ -39,6 +42,7 @@ export function previewPayPeriods(draft:PayPeriodDraft,fromDate=draft.effectiveS
 export function scheduleConflictMessage(draft:PayPeriodDraft,persisted:{starts_on:string;ends_on:string}[]){
  const latest=persisted.reduce<string|null>((latest,period)=>!latest||period.ends_on>latest?period.ends_on:latest,null);
  if(!latest)return null;
- if(draft.effectiveStartDate<=latest)return `Existing pay periods run through ${latest}. A revised schedule must begin after that date so historical and generated periods are never rewritten.`;
+ const expected=addDays(latest,1);
+ if(draft.effectiveStartDate!==expected)return `Existing pay periods run through ${latest}. A revised schedule must begin ${expected} so historical and generated periods are never rewritten.`;
  return null;
 }
