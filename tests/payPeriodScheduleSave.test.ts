@@ -26,6 +26,8 @@ test("the form saves through the authenticated action and reports generation sep
  assert.match(action,/generatePayPeriods/);
  assert.match(action,/scheduleSaved=1/);
  assert.match(action,/retryPayPeriodGeneration/);
+ assert.match(action,/let result:\{generated:boolean;futureStart:string\|null\}/);
+ assert.match(action,/try\{result=await generateCurrentPeriods[\s\S]*?\}\n catch\(generationError\)[\s\S]*?\}\n revalidatePath[\s\S]*?redirect\(destination\(slug,"success"/);
  assert.match(form,/Save Pay Schedule/);
  assert.match(form,/action=\{action\}/);
  assert.doesNotMatch(form,/Saving is not enabled yet/);
