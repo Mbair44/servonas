@@ -121,6 +121,12 @@ call_save(){ sql -Atqc "set role authenticated; set request.jwt.claim.sub='$1'; 
 saved="$(call_save 00000000-0000-0000-0000-000000000020 00000000-0000-0000-0000-000000000009 weekly 2026-12-01 2026-12-01 5)"
 eq "$(q "select count(*) from public.pay_period_schedule_revisions where business_id='00000000-0000-0000-0000-000000000009'")" "1" "initial schedule saved"
 eq "$(call_save 00000000-0000-0000-0000-000000000020 00000000-0000-0000-0000-000000000009 weekly 2026-12-01 2026-12-01 5)" "$saved" "identical save retry is idempotent"
+# PP5 composes the saved immutable revision with the existing PP2 generator.
+# Repeated initialization has the same idempotent calendar outcome.
+call_generate 00000000-0000-0000-0000-000000000020 00000000-0000-0000-0000-000000000009 2026-12-02 4 >/dev/null
+eq "$(q "select count(*) from public.pay_periods where business_id='00000000-0000-0000-0000-000000000009'")" "4" "initial save generates current and next three periods"
+call_generate 00000000-0000-0000-0000-000000000020 00000000-0000-0000-0000-000000000009 2026-12-02 4 >/dev/null
+eq "$(q "select count(*) from public.pay_periods where business_id='00000000-0000-0000-0000-000000000009'")" "4" "repeated timecards initialization is idempotent"
 if sql -c "set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-000000000020'; insert into public.pay_period_schedule_revisions(business_id,cadence,anchor_date,effective_start_date,time_zone,workweek_start_day,workweek_start_time,payday_offset_days,created_by) values ('00000000-0000-0000-0000-000000000009','weekly','2026-12-08','2026-12-08','America/Phoenix',1,'00:00',0,'00000000-0000-0000-0000-000000000020')" >/dev/null 2>&1; then echo 'direct authenticated schedule insert was accepted' >&2; exit 1; fi
 if call_save 00000000-0000-0000-0000-000000000012 00000000-0000-0000-0000-000000000009 weekly 2026-12-08 2026-12-08 0 >/dev/null 2>&1; then echo 'manager schedule save was accepted' >&2; exit 1; fi
 if call_save 00000000-0000-0000-0000-000000000020 00000000-0000-0000-0000-000000000010 weekly 2026-12-01 2026-12-01 0 >/dev/null 2>&1; then echo 'cross-tenant schedule save was accepted' >&2; exit 1; fi

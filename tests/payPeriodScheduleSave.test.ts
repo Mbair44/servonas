@@ -19,11 +19,13 @@ test("schedule saving is a locked owner/admin RPC and direct authenticated inser
  assert.match(migration,/grant execute on function public\.save_pay_period_schedule_revision/);
 });
 
-test("the form saves only through the authenticated server action and never generates periods",()=>{
+test("the form saves through the authenticated action and reports generation separately",()=>{
  assert.match(action,/requireWorkspace/);
  assert.match(action,/canManageBusiness/);
  assert.match(action,/save_pay_period_schedule_revision/);
- assert.doesNotMatch(action,/generate_pay_periods/);
+ assert.match(action,/generatePayPeriods/);
+ assert.match(action,/scheduleSaved=1/);
+ assert.match(action,/retryPayPeriodGeneration/);
  assert.match(form,/Save Pay Schedule/);
  assert.match(form,/action=\{action\}/);
  assert.doesNotMatch(form,/Saving is not enabled yet/);
