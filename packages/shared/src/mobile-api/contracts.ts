@@ -130,6 +130,14 @@ export const mobileTimekeepingDataSchema = z.object({
   }).strict()).max(20),
 }).strict();
 export const mobileTimekeepingResponseSchema = mobileSuccessEnvelopeSchema(mobileTimekeepingDataSchema);
+export const mobileClockInDataSchema = z.object({ shiftId: uuidSchema, clockedIn: z.literal(true) }).strict();
+export const mobileClockOutDataSchema = z.object({ shiftId: uuidSchema, clockedIn: z.literal(false) }).strict();
+export const mobileStartBreakDataSchema = z.object({ breakId: uuidSchema, active: z.literal(true), paid: z.boolean() }).strict();
+export const mobileEndBreakDataSchema = z.object({ breakId: uuidSchema, active: z.literal(false) }).strict();
+export const mobileClockInResponseSchema = mobileSuccessEnvelopeSchema(mobileClockInDataSchema);
+export const mobileClockOutResponseSchema = mobileSuccessEnvelopeSchema(mobileClockOutDataSchema);
+export const mobileStartBreakResponseSchema = mobileSuccessEnvelopeSchema(mobileStartBreakDataSchema);
+export const mobileEndBreakResponseSchema = mobileSuccessEnvelopeSchema(mobileEndBreakDataSchema);
 
 export const jobDetailDataSchema = z.object({
   workspace: workspaceSchema,
@@ -246,6 +254,10 @@ export type MobileJobsRange = z.infer<typeof mobileJobsRangeSchema>;
 export type MobileJobsListData = z.infer<typeof mobileJobsListDataSchema>;
 export type MobileTimekeepingData = z.infer<typeof mobileTimekeepingDataSchema>;
 export type MobileTimekeepingResponse = z.infer<typeof mobileTimekeepingResponseSchema>;
+export type MobileClockInData = z.infer<typeof mobileClockInDataSchema>;
+export type MobileClockOutData = z.infer<typeof mobileClockOutDataSchema>;
+export type MobileStartBreakData = z.infer<typeof mobileStartBreakDataSchema>;
+export type MobileEndBreakData = z.infer<typeof mobileEndBreakDataSchema>;
 export type JobDetailData = z.infer<typeof jobDetailDataSchema>;
 export type JobDetailResponse = z.infer<typeof jobDetailResponseSchema>;
 export type TransitionJobStatusRequest = z.infer<typeof transitionJobStatusRequestSchema>;

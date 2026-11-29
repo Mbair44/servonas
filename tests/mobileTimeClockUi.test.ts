@@ -25,3 +25,33 @@ test("time clock hides when disabled or ineligible and refreshes on foreground",
   assert.match(home,/state===\"active\"/);
   assert.match(home,/timekeeping\.refetch\(\)/);
 });
+
+test("time clock uses one pending, idempotent mutation and persisted state refresh",()=>{
+  assert.match(home,/useMutation\(\{retry:false/);
+  assert.match(home,/Crypto\.randomUUID\(\)/);
+  assert.match(home,/requestIds\.current\[operation\]\?\?Crypto\.randomUUID/);
+  assert.match(home,/if\(punch\.isPending\)return/);
+  assert.match(home,/await refreshRef\.current\(\)/);
+  assert.match(home,/contextRef\.current!==variables\.context/);
+  assert.match(home,/mobileClockIn/);
+  assert.match(home,/mobileClockOut/);
+  assert.match(home,/mobileStartBreak/);
+  assert.match(home,/mobileEndBreak/);
+});
+
+test("time clock exposes the correct controls for shift and break state",()=>{
+  assert.match(home,/status===\"Clocked Out\"/);
+  assert.match(home,/status===\"On Break\"/);
+  assert.match(home,/label=\"Clock In\"/);
+  assert.match(home,/label=\"Clock Out\"/);
+  assert.match(home,/label=\"Start Break\"/);
+  assert.match(home,/label=\"End Break\"/);
+  assert.match(home,/text:\"Unpaid"/);
+  assert.match(home,/text:\"Paid"/);
+});
+
+test("mobile client posts every punch to the authenticated shared endpoints",()=>{
+  for(const endpoint of ["clock-in","clock-out","start-break","end-break"])assert.match(api,new RegExp(`/timekeeping/${endpoint}`));
+  assert.match(api,/mobileClockInResponseSchema/);
+  assert.match(api,/mobileEndBreakResponseSchema/);
+});

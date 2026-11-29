@@ -9,6 +9,7 @@ import {
   mobileErrorEnvelopeSchema,
   mobileJobsListResponseSchema,
   mobileTimekeepingResponseSchema,
+  mobileClockInResponseSchema,
   mobileConversationListResponseSchema,
   mobileConversationMessagesResponseSchema,
   ownerManagerDashboardResponseSchema,
@@ -124,6 +125,11 @@ test("validates the read-only employee timekeeping response without compensation
     requestId: ids.request,
   }).success, true);
   assert.equal(mobileTimekeepingResponseSchema.safeParse({ data: { enabled: true, eligible: true, timeZone: "America/Phoenix", currentShift: null, activeBreak: null, todayPayableSeconds: 0, workweek: { regularSeconds: 0, overtimeSeconds: 0 }, recentShifts: [], grossWages: 0 }, requestId: ids.request }).success, false);
+});
+
+test("validates mobile punch response contracts", () => {
+  assert.equal(mobileClockInResponseSchema.safeParse({ data: { shiftId: ids.request, clockedIn: true }, requestId: ids.request }).success, true);
+  assert.equal(mobileClockInResponseSchema.safeParse({ data: { shiftId: ids.request, clockedIn: false }, requestId: ids.request }).success, false);
 });
 
 test("keeps error and pagination conventions strict for future-compatible clients", () => {
