@@ -16,6 +16,7 @@ import {
   mobileConversationListResponseSchema,mobileConversationMessagesResponseSchema,
   sendConversationMessageResponseSchema,prepareConversationAttachmentResponseSchema,markConversationReadResponseSchema,transitionJobStatusResponseSchema,type SendConversationMessageRequest,type PrepareConversationAttachmentRequest,
   type MobileConversationListData,type MobileConversationMessagesData,
+  mobileTimekeepingResponseSchema,type MobileTimekeepingData,
 } from "@servonas/shared";
 import { supabase } from "./supabase";
 export class MobileApiError extends Error{constructor(public status:number,message:string){super(message)}}
@@ -52,6 +53,7 @@ export async function mobileMe(signal?:AbortSignal):Promise<MeResponse["data"]>{
 export async function ownerManagerHome(businessId:string,signal?:AbortSignal):Promise<OwnerManagerDashboardData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/owner-home`,ownerManagerDashboardResponseSchema,signal);}
 export async function technicianHome(businessId:string,signal?:AbortSignal):Promise<TechnicianHomeData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/employee-home`,technicianHomeResponseSchema,signal);}
 export async function mobileJobs(businessId:string,range:MobileJobsRange,signal?:AbortSignal,scope:"all"|"assigned"="assigned"):Promise<MobileJobsListData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs?range=${range}&scope=${scope}&limit=100`,mobileJobsListResponseSchema,signal);}
+export async function mobileTimekeeping(businessId:string,signal?:AbortSignal):Promise<MobileTimekeepingData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/timekeeping`,mobileTimekeepingResponseSchema,signal);}
 export async function jobDetail(businessId:string,jobId:string,signal?:AbortSignal):Promise<JobDetailData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs/${encodeURIComponent(jobId)}`,jobDetailResponseSchema,signal);}
 export async function conversations(businessId:string,cursor?:string,signal?:AbortSignal):Promise<MobileConversationListData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/conversations?limit=25${cursor?`&cursor=${encodeURIComponent(cursor)}`:""}`,mobileConversationListResponseSchema,signal);}
 export async function conversationMessages(businessId:string,key:string,cursor?:string,signal?:AbortSignal):Promise<MobileConversationMessagesData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/conversations/${encodeURIComponent(key)}/messages?limit=50${cursor?`&cursor=${encodeURIComponent(cursor)}`:""}`,mobileConversationMessagesResponseSchema,signal);}
