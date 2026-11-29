@@ -9,6 +9,7 @@ import {
   mobileErrorEnvelopeSchema,
   mobileJobsListResponseSchema,
   mobileTimekeepingResponseSchema,
+  mobileEmployeeTimecardResponseSchema,
   mobileClockInResponseSchema,
   mobileConversationListResponseSchema,
   mobileConversationMessagesResponseSchema,
@@ -125,6 +126,12 @@ test("validates the read-only employee timekeeping response without compensation
     requestId: ids.request,
   }).success, true);
   assert.equal(mobileTimekeepingResponseSchema.safeParse({ data: { enabled: true, eligible: true, timeZone: "America/Phoenix", currentShift: null, activeBreak: null, todayPayableSeconds: 0, workweek: { regularSeconds: 0, overtimeSeconds: 0 }, recentShifts: [], grossWages: 0 }, requestId: ids.request }).success, false);
+});
+
+test("validates self-only employee timecard history without payroll fields",()=>{
+ const period={id:ids.request,startsOn:"2026-11-16",endsOn:"2026-11-29",scheduledPayday:"2026-12-04"};
+ assert.equal(mobileEmployeeTimecardResponseSchema.safeParse({data:{enabled:true,eligible:true,timeZone:"America/Phoenix",availablePeriods:[period],selectedPeriod:period,regularSeconds:28801,overtimeSeconds:0,totalPayableSeconds:28801,paidBreakSeconds:900,unpaidBreakSeconds:0,shifts:[{id:ids.job,clockInAt:"2026-11-28T18:45:00Z",clockOutAt:"2026-11-29T02:45:01Z",status:"closed",breaks:[{startedAt:"2026-11-28T20:00:00Z",endedAt:"2026-11-28T20:15:00Z",paid:true,status:"closed"}]}],warnings:[]},requestId:ids.request}).success,true);
+ assert.equal(mobileEmployeeTimecardResponseSchema.safeParse({data:{enabled:true,eligible:true,timeZone:"America/Phoenix",availablePeriods:[],selectedPeriod:null,regularSeconds:0,overtimeSeconds:0,totalPayableSeconds:0,paidBreakSeconds:0,unpaidBreakSeconds:0,shifts:[],warnings:[],grossWages:0},requestId:ids.request}).success,false);
 });
 
 test("validates mobile punch response contracts", () => {
