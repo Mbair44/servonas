@@ -8,6 +8,8 @@ import {
   meResponseSchema,
   mobileErrorEnvelopeSchema,
   mobileJobsListResponseSchema,
+  mobileTimekeepingResponseSchema,
+  mobileClockInResponseSchema,
   mobileConversationListResponseSchema,
   mobileConversationMessagesResponseSchema,
   ownerManagerDashboardResponseSchema,
@@ -115,6 +117,19 @@ test("validates bounded, timezone-aware mobile job-list responses", () => {
     requestId: ids.request,
   }).success, true);
   assert.equal(mobileJobsListResponseSchema.safeParse({ data: { workspace: primaryWorkspace, timezone: "", range: "future", items: [] }, requestId: ids.request }).success, false);
+});
+
+test("validates the read-only employee timekeeping response without compensation", () => {
+  assert.equal(mobileTimekeepingResponseSchema.safeParse({
+    data: { enabled: true, eligible: true, timeZone: "America/Phoenix", currentShift: { id: ids.request, startedAt: "2026-11-28T18:45:00Z" }, activeBreak: null, todayPayableSeconds: 28801, workweek: { regularSeconds: 28801, overtimeSeconds: 0 }, recentShifts: [] },
+    requestId: ids.request,
+  }).success, true);
+  assert.equal(mobileTimekeepingResponseSchema.safeParse({ data: { enabled: true, eligible: true, timeZone: "America/Phoenix", currentShift: null, activeBreak: null, todayPayableSeconds: 0, workweek: { regularSeconds: 0, overtimeSeconds: 0 }, recentShifts: [], grossWages: 0 }, requestId: ids.request }).success, false);
+});
+
+test("validates mobile punch response contracts", () => {
+  assert.equal(mobileClockInResponseSchema.safeParse({ data: { shiftId: ids.request, clockedIn: true }, requestId: ids.request }).success, true);
+  assert.equal(mobileClockInResponseSchema.safeParse({ data: { shiftId: ids.request, clockedIn: false }, requestId: ids.request }).success, false);
 });
 
 test("keeps error and pagination conventions strict for future-compatible clients", () => {
