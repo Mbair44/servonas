@@ -19,7 +19,7 @@ export async function enableIncomingMessageNotifications(businessId:string):Prom
  const current=await Notifications.getPermissionsAsync();
  const permission=current.granted?current:await Notifications.requestPermissionsAsync();
  if(!permission.granted)return {kind:"denied",message:"Notification permission was not granted."};
- const projectId=Constants.easConfig?.projectId??process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+ const projectId=Constants.easConfig?.projectId??Constants.expoConfig?.extra?.eas?.projectId??process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
  if(!projectId)return {kind:"unavailable",message:"Push credentials are not configured for this build."};
  try{const token=(await Notifications.getExpoPushTokenAsync({projectId})).data;await api(businessId,"POST",token);return {kind:"registered"};}
  catch{return {kind:"unavailable",message:"This device could not be registered for notifications."};}
