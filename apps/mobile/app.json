@@ -3,23 +3,52 @@
     "name": "Servonas",
     "slug": "servonas",
     "version": "0.1.0",
+    "icon": "./assets/icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "scheme": "servonas",
     "plugins": [
       "expo-router",
-      ["expo-image-picker", {
-        "photosPermission": "Allow Servonas to attach a customer message photo.",
-        "cameraPermission": "Allow Servonas to take a customer message photo."
-      }],
-      ["expo-notifications", {"color":"#2563EB"}]
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Servonas to attach a customer message photo.",
+          "cameraPermission": "Allow Servonas to take a customer message photo."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#2563EB"
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FFFFFF",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.servonas.mobile"
-    }
+      "bundleIdentifier": "com.servonas.mobile",
+      "buildNumber": "1"
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "9647b427-726e-493f-933e-7b6fb815bf48"
+      }
+    },
+    "owner": "mbairservonass-team"
   }
 }
