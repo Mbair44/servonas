@@ -37,7 +37,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.servonas.mobile",
-      "buildNumber": "1"
+      "buildNumber": "2"
     },
     "extra": {
       "router": {
