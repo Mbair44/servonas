@@ -14,7 +14,7 @@ export default function TechnicianHome(){
   const me=useQuery({queryKey:mobileMeQueryKey(),queryFn:({signal})=>mobileMe(signal),retry:1});
   const workspace=me.data?.workspaces.find(item=>item.id===businessId), eligible=!!workspace?.technicianEligible;
   const home=useQuery({queryKey:tenantQueryKey(me.data?.user.id??"pending",businessId,"technician-home"),queryFn:({signal})=>technicianHome(businessId,signal),enabled:!!businessId&&!!me.data?.user.id&&eligible,retry:(attempt,error:any)=>error?.status===401||error?.status===403||error?.status===404?false:attempt<1});
-  const jobs=useQuery({queryKey:tenantQueryKey(me.data?.user.id??"pending",businessId,"jobs",range),queryFn:({signal})=>mobileJobs(businessId,range,signal),enabled:!!businessId&&!!me.data?.user.id&&eligible,retry:1});
+  const jobs=useQuery({queryKey:tenantQueryKey(me.data?.user.id??"pending",businessId,"jobs",range),queryFn:({signal})=>mobileJobs(businessId,range,signal,"assigned"),enabled:!!businessId&&!!me.data?.user.id&&eligible,retry:1});
   const timekeeping=useQuery({queryKey:tenantQueryKey(me.data?.user.id??"pending",businessId,"timekeeping"),queryFn:({signal})=>mobileTimekeeping(businessId,signal),enabled:!!businessId&&!!me.data?.user.id&&eligible,retry:1});
   useEffect(()=>{const subscription=AppState.addEventListener("change",state=>{if(state==="active")void timekeeping.refetch();});return()=>subscription.remove();},[businessId,timekeeping.refetch]);
   const go=(jobId:string)=>router.push({pathname:"/jobs/[businessId]/[jobId]",params:{businessId,jobId}});

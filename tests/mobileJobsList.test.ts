@@ -8,6 +8,8 @@ test("mobile jobs list uses server-side tenant, office, technician, and business
   const route = await read("app/api/v1/mobile/businesses/[businessId]/jobs/route.ts");
   assert.match(route, /createMobileAuthorizationContext\(request\)/);
   assert.match(route, /requireMobileWorkspace\(context,businessId\)/);
+  assert.match(route, /if\(scope==="assigned"\)/);
+  assert.match(route, /if\(!technician\)throw new MobileApiError\("FORBIDDEN","Technician access is required for assigned jobs\.",403\)/);
   assert.match(route, /requireOffice\(workspace\)/);
   assert.match(route, /job_assignments!inner/);
   assert.match(route, /mobileJobRangeBounds\(business\.timezone,query\.data\.range\)/);
@@ -18,16 +20,19 @@ test("mobile jobs list uses server-side tenant, office, technician, and business
   assert.doesNotMatch(route, /stripe|payment|invoice|twilio|sms|transition_assigned_job_status/i);
 });
 
-test("native office and technician job screens expose all bounded ranges with tenant-scoped query keys", async () => {
+test("native job screens explicitly request only their authorized scopes and isolate the cache", async () => {
   const [technician, office] = await Promise.all([
     read("apps/mobile/app/(technician)/technician/[businessId].tsx"),
     read("apps/mobile/app/(office)/office/[businessId].tsx"),
   ]);
   for (const screen of [technician, office]) {
     assert.match(screen, /\["today","upcoming","past"\]/);
-    assert.match(screen, /tenantQueryKey\(me\.data\?\.user\.id\?\?"pending",businessId,"jobs",range\)/);
-    assert.match(screen, /mobileJobs\(businessId,range,signal\)/);
   }
+  assert.match(technician, /tenantQueryKey\(me\.data\?\.user\.id\?\?"pending",businessId,"jobs",range\)/);
+  assert.match(technician, /mobileJobs\(businessId,range,signal,"assigned"\)/);
+  assert.match(office, /tenantQueryKey\(me\.data\?\.user\.id\?\?"pending",businessId,"jobs",`\$\{range\}:\$\{scope\}`\)/);
+  assert.match(office, /mobileJobs\(businessId,range,signal,scope\)/);
+  assert.match(office, /canViewAssigned=!!workspace\?\.technicianEligible/);
   assert.match(technician, /technicianEligible/);
   assert.match(technician, /Showing the first 100/);
   assert.match(office, /Showing the first 100/);
