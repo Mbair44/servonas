@@ -120,6 +120,9 @@ export const mobileRentalBookingRequestSchema=z.object({
 }).strict().superRefine((value,ctx)=>{if(!value.customer.existingCustomerId&&(!value.customer.firstName||!value.customer.lastName||!value.customer.phone))ctx.addIssue({code:"custom",message:"Choose a customer or provide their name and phone.",path:["customer"]});});
 export const mobileRentalBookingDataSchema=z.object({bookingId:uuidSchema,bookingNumber:z.number().int().nonnegative(),jobId:uuidSchema,timezone:z.string().trim().min(1).max(100),status:z.string().trim().min(1).max(100),totalCents:z.number().int().nonnegative(),duplicate:z.boolean()}).strict();
 export const mobileRentalBookingResponseSchema=mobileSuccessEnvelopeSchema(mobileRentalBookingDataSchema);
+export const mobileServiceJobCreateRequestSchema=z.object({idempotencyKey:uuidSchema,customerId:uuidSchema,serviceLocationId:uuidSchema.nullable().optional(),serviceId:uuidSchema.nullable().optional(),technicianIds:z.array(uuidSchema).max(20).default([]),title:z.string().trim().min(1).max(500),description:z.string().max(10_000).nullable().optional(),internalNotes:z.string().max(10_000).nullable().optional(),customerNotes:z.string().max(10_000).nullable().optional(),startsAt:z.string().datetime().nullable().optional(),endsAt:z.string().datetime().nullable().optional(),arrivalWindowStart:z.string().datetime().nullable().optional(),arrivalWindowEnd:z.string().datetime().nullable().optional(),estimatedDurationMinutes:z.number().int().positive().max(10080).nullable().optional(),serviceAddress:z.string().max(1000).nullable().optional(),subtotalCents:z.number().int().min(0).max(2147483647),taxCents:z.number().int().min(0).max(2147483647).default(0),discountCents:z.number().int().min(0).max(2147483647).default(0),status:jobStatusSchema.default("pending"),priority:jobPrioritySchema.default("normal"),paymentStatus:z.enum(["unpaid","paid","partial","refunded","not_required"]).default("unpaid")}).strict();
+export const mobileServiceJobCreateDataSchema=z.object({jobId:uuidSchema,duplicate:z.boolean(),assignmentPending:z.boolean()}).strict();
+export const mobileServiceJobCreateResponseSchema=mobileSuccessEnvelopeSchema(mobileServiceJobCreateDataSchema);
 
 /** Read-only employee time-clock state. Compensation and payroll data are intentionally excluded. */
 export const mobileTimekeepingDataSchema = z.object({
@@ -271,6 +274,7 @@ export type MobileJobsListData = z.infer<typeof mobileJobsListDataSchema>;
 export type MobileRentalBookingRequest=z.infer<typeof mobileRentalBookingRequestSchema>;
 export type MobileRentalBookingData=z.infer<typeof mobileRentalBookingDataSchema>;
 export type MobileRentalBookingResponse=z.infer<typeof mobileRentalBookingResponseSchema>;
+export type MobileServiceJobCreateRequest=z.infer<typeof mobileServiceJobCreateRequestSchema>;
 export type MobileTimekeepingData = z.infer<typeof mobileTimekeepingDataSchema>;
 export type MobileTimekeepingResponse = z.infer<typeof mobileTimekeepingResponseSchema>;
 export type MobileEmployeeTimecardData=z.infer<typeof mobileEmployeeTimecardDataSchema>;
