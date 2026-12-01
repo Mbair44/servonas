@@ -131,6 +131,7 @@ export const mobileCustomerCreateDataSchema=z.object({workspace:workspaceSchema,
 export const mobileCatalogRentalSchema=z.object({id:uuidSchema,name:z.string().trim().min(1).max(300),category:z.string().nullable(),priceCents:z.number().int().nonnegative(),stockQuantity:z.number().int().nonnegative(),allowQuantity:z.boolean(),imageUrl:z.string().nullable()}).strict();
 export const mobileCatalogServiceSchema=z.object({id:uuidSchema,name:z.string().trim().min(1).max(300),category:z.string().nullable(),priceCents:z.number().int().nonnegative()}).strict();
 export const mobileCatalogDataSchema=z.object({workspace:workspaceSchema,rentals:z.array(mobileCatalogRentalSchema).max(1000),services:z.array(mobileCatalogServiceSchema).max(1000)}).strict();export const mobileCatalogResponseSchema=mobileSuccessEnvelopeSchema(mobileCatalogDataSchema);
+export const mobileCustomerAddressSchema=z.object({id:uuidSchema,location_name:z.string().nullable(),street_address:z.string(),unit:z.string().nullable(),city:z.string().nullable(),state:z.string().nullable(),postal_code:z.string().nullable(),is_primary:z.boolean()}).strict();export const mobileCustomerAddressesDataSchema=z.object({workspace:workspaceSchema,items:z.array(mobileCustomerAddressSchema).max(100)}).strict();export const mobileCustomerAddressesResponseSchema=mobileSuccessEnvelopeSchema(mobileCustomerAddressesDataSchema);
 
 /** Read-only employee time-clock state. Compensation and payroll data are intentionally excluded. */
 export const mobileTimekeepingDataSchema = z.object({
@@ -285,6 +286,7 @@ export type MobileRentalBookingResponse=z.infer<typeof mobileRentalBookingRespon
 export type MobileServiceJobCreateRequest=z.infer<typeof mobileServiceJobCreateRequestSchema>;
 export type MobileCustomerSearchData=z.infer<typeof mobileCustomerSearchDataSchema>;export type MobileCustomerCreateRequest=z.infer<typeof mobileCustomerCreateRequestSchema>;
 export type MobileCatalogRental=z.infer<typeof mobileCatalogRentalSchema>;export type MobileCatalogService=z.infer<typeof mobileCatalogServiceSchema>;export type MobileCatalogData=z.infer<typeof mobileCatalogDataSchema>;
+export type MobileCustomerAddressesData=z.infer<typeof mobileCustomerAddressesDataSchema>;
 export type MobileTimekeepingData = z.infer<typeof mobileTimekeepingDataSchema>;
 export type MobileTimekeepingResponse = z.infer<typeof mobileTimekeepingResponseSchema>;
 export type MobileEmployeeTimecardData=z.infer<typeof mobileEmployeeTimecardDataSchema>;
