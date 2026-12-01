@@ -1,6 +1,7 @@
 import type {RentalPricingRules} from "@/lib/rentalPricing";
 
 export const THANKSGIVING_RENTAL_OFFER="thanksgiving";
+export const CHRISTMAS_RENTAL_OFFER="christmas";
 export const COPPER_STATE_BOUNCE_BUSINESS_ID="cb25acc0-3623-4c06-9041-89a88f4ad6ed";
 
 const datePattern=/^\d{4}-\d{2}-\d{2}$/;
@@ -29,4 +30,12 @@ export function qualifiesForThanksgivingRentalOffer(input:{offer?:unknown;busine
 
 export function thanksgivingOfferPricingRules(rules:RentalPricingRules):RentalPricingRules{
  return {...rules,allowMultiDay:true,additionalDayPricingType:"percentage_discount",additionalDayDiscountPercent:100};
+}
+
+export function christmasRentalWindow(){return {delivery:"2026-12-24",christmas:"2026-12-25",pickup:"2026-12-26"};}
+export function christmasPricingDate(){return "2026-12-25";}
+export function qualifiesForChristmasRentalOffer(input:{offer?:unknown;businessId?:string|null;rentalDate:string;rentalEndDate:string;item:{name?:string|null;category?:string|null}}){
+ if(input.businessId!==COPPER_STATE_BOUNCE_BUSINESS_ID||!datePattern.test(input.rentalDate)||!datePattern.test(input.rentalEndDate)||!isThanksgivingInflatable(input.item))return false;
+ const {delivery,pickup}=christmasRentalWindow();
+ return input.rentalDate===delivery&&input.rentalEndDate===pickup;
 }

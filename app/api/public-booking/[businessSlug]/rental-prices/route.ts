@@ -2,7 +2,7 @@ import {NextResponse} from "next/server";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {resolveRentalDatePrice,resolveRentalItemPrice} from "@/lib/rentalDatePricing";
 import {applyRentalDatePrice} from "@/lib/rentalPricing";
-import {qualifiesForThanksgivingRentalOffer,thanksgivingOfferPricingRules,thanksgivingPricingDate} from "@/lib/thanksgivingRentalOffer";
+import {qualifiesForThanksgivingRentalOffer,qualifiesForChristmasRentalOffer,thanksgivingOfferPricingRules,thanksgivingPricingDate,christmasPricingDate} from "@/lib/thanksgivingRentalOffer";
 export async function POST(request:Request,{params}:{params:Promise<{businessSlug:string}>}){
  const {businessSlug}=await params,db=getSupabaseAdmin();
  if(!db)return NextResponse.json({error:"Pricing is temporarily unavailable."},{status:503});
@@ -14,10 +14,10 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   const prices=await Promise.all(ids.map(async id=>{
    const rentalDate=String(body.rentalDate??""),rentalEndDate=String(body.rentalEndDate??body.rentalDate??"");
    const {data:item}=await db.from("inventory_items").select("name,category").eq("id",id as string).eq("business_id",settings.business_id).eq("active",true).maybeSingle();
-   const qualifiesForOffer=Boolean(item&&qualifiesForThanksgivingRentalOffer({offer:body.offer,businessId:settings.business_id,rentalDate,rentalEndDate,item}));
+   const christmasOffer=Boolean(item&&qualifiesForChristmasRentalOffer({offer:body.offer,businessId:settings.business_id,rentalDate,rentalEndDate,item})),qualifiesForOffer=christmasOffer||Boolean(item&&qualifiesForThanksgivingRentalOffer({offer:body.offer,businessId:settings.business_id,rentalDate,rentalEndDate,item}));
    const holidayRules={standardRentalHours:24,allowMultiDay:true,additionalDayPricingType:"percentage_discount" as const,additionalDayDiscountPercent:100,additionalDayFlatRateCents:null,maxRentalDays:null};
    const price=await resolveRentalItemPrice(db,{businessId:settings.business_id,rentalItemId:id as string,rentalDate,rentalEndDate,additionalHours:body.additionalHours??0,overnight:body.overnight===true,pricingRulesOverride:qualifiesForOffer?holidayRules:undefined});
-   const offerPrice=qualifiesForOffer?applyRentalDatePrice(await resolveRentalDatePrice(db,{businessId:settings.business_id,rentalItemId:id as string,rentalDate:thanksgivingPricingDate(rentalDate),timeZone:"America/Phoenix"}),price.rentalDays,thanksgivingOfferPricingRules(price.rules)):price;
+   const offerPrice=qualifiesForOffer?applyRentalDatePrice(await resolveRentalDatePrice(db,{businessId:settings.business_id,rentalItemId:id as string,rentalDate:christmasOffer?christmasPricingDate():thanksgivingPricingDate(rentalDate),timeZone:"America/Phoenix"}),price.rentalDays,thanksgivingOfferPricingRules(price.rules)):price;
    // Internal rule IDs remain in server snapshots. Public callers only receive display metadata.
    return {rentalItemId:id,baseUnitPriceCents:offerPrice.dateAdjustedBasePriceCents,originalBasePriceCents:offerPrice.originalBasePriceCents,dateAdjustedBasePriceCents:offerPrice.dateAdjustedBasePriceCents,totalUnitPriceCents:offerPrice.totalUnitPriceCents,finalRentalPriceCents:offerPrice.totalUnitPriceCents+price.durationAdjustmentCents,rentalDays:offerPrice.rentalDays,multiDayAdjustmentCents:offerPrice.totalUnitPriceCents-offerPrice.dateAdjustedBasePriceCents,additionalDayUnitPriceCents:offerPrice.additionalDayUnitPriceCents,durationAdjustmentCents:price.durationAdjustmentCents,appliedDateRuleType:offerPrice.appliedDateRuleType,appliedDateRuleName:offerPrice.appliedDateRuleName,rentalDate:offerPrice.rentalDate};
   }));return NextResponse.json({prices},{headers:{"Cache-Control":"no-store"}});
