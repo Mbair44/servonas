@@ -128,6 +128,9 @@ export const mobileCustomerSchema=z.object({id:uuidSchema,displayName:z.string()
 export const mobileCustomerSearchDataSchema=z.object({workspace:workspaceSchema,items:z.array(mobileCustomerSchema),total:z.number().int().nonnegative(),nextOffset:z.number().int().nonnegative().nullable()}).strict();export const mobileCustomerSearchResponseSchema=mobileSuccessEnvelopeSchema(mobileCustomerSearchDataSchema);
 export const mobileCustomerCreateRequestSchema=z.object({firstName:z.string().trim().min(1).max(100),lastName:z.string().trim().max(100).optional(),companyName:z.string().trim().max(200).optional(),email:z.string().email().max(320).optional(),phone:z.string().trim().min(7).max(50),confirmDuplicate:z.boolean().default(false)}).strict();
 export const mobileCustomerCreateDataSchema=z.object({workspace:workspaceSchema,customer:z.object({id:uuidSchema,first_name:z.string(),last_name:z.string().nullable(),company_name:z.string().nullable(),email:z.string().nullable(),phone:z.string().nullable()}).nullable(),duplicate:z.object({id:uuidSchema,displayName:z.string(),email:z.string().nullable(),phone:z.string().nullable()}).nullable()}).strict();export const mobileCustomerCreateResponseSchema=mobileSuccessEnvelopeSchema(mobileCustomerCreateDataSchema);
+export const mobileCatalogRentalSchema=z.object({id:uuidSchema,name:z.string().trim().min(1).max(300),category:z.string().nullable(),priceCents:z.number().int().nonnegative(),stockQuantity:z.number().int().nonnegative(),allowQuantity:z.boolean(),imageUrl:z.string().nullable()}).strict();
+export const mobileCatalogServiceSchema=z.object({id:uuidSchema,name:z.string().trim().min(1).max(300),category:z.string().nullable(),priceCents:z.number().int().nonnegative()}).strict();
+export const mobileCatalogDataSchema=z.object({workspace:workspaceSchema,rentals:z.array(mobileCatalogRentalSchema).max(1000),services:z.array(mobileCatalogServiceSchema).max(1000)}).strict();export const mobileCatalogResponseSchema=mobileSuccessEnvelopeSchema(mobileCatalogDataSchema);
 
 /** Read-only employee time-clock state. Compensation and payroll data are intentionally excluded. */
 export const mobileTimekeepingDataSchema = z.object({
@@ -281,6 +284,7 @@ export type MobileRentalBookingData=z.infer<typeof mobileRentalBookingDataSchema
 export type MobileRentalBookingResponse=z.infer<typeof mobileRentalBookingResponseSchema>;
 export type MobileServiceJobCreateRequest=z.infer<typeof mobileServiceJobCreateRequestSchema>;
 export type MobileCustomerSearchData=z.infer<typeof mobileCustomerSearchDataSchema>;export type MobileCustomerCreateRequest=z.infer<typeof mobileCustomerCreateRequestSchema>;
+export type MobileCatalogRental=z.infer<typeof mobileCatalogRentalSchema>;export type MobileCatalogService=z.infer<typeof mobileCatalogServiceSchema>;export type MobileCatalogData=z.infer<typeof mobileCatalogDataSchema>;
 export type MobileTimekeepingData = z.infer<typeof mobileTimekeepingDataSchema>;
 export type MobileTimekeepingResponse = z.infer<typeof mobileTimekeepingResponseSchema>;
 export type MobileEmployeeTimecardData=z.infer<typeof mobileEmployeeTimecardDataSchema>;
