@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Button, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Button, Image, KeyboardAvoidingView, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "../lib/supabase";
@@ -126,16 +126,91 @@ export default function FoundationScreen() {
 }
 
 function Login({ email, password, error, onEmail, onPassword, onError }: { email: string; password: string; error?: string; onEmail: (value: string) => void; onPassword: (value: string) => void; onError: (value?: string) => void }) {
-  return <SafeAreaView style={styles.container}>
-    <Text style={styles.title}>Servonas</Text>
-    <TextInput style={styles.input} placeholder="Email" autoCapitalize="none" value={email} onChangeText={onEmail} />
-    <TextInput style={styles.input} placeholder="Password" secureTextEntry value={password} onChangeText={onPassword} />
-    {error && <Text>{error}</Text>}
-    <Button title="Sign in" onPress={async () => {
-      onError(undefined);
-      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-      if (signInError) onError("Sign-in failed. Check your email and password.");
-    }} />
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const submit = async () => {
+    const normalizedEmail = email.trim();
+    if (!normalizedEmail || !password) {
+      onError("Enter your email and password to sign in.");
+      return;
+    }
+    setSubmitting(true);
+    onError(undefined);
+    const { error: signInError } = await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
+    setSubmitting(false);
+    if (signInError) onError("Sign-in failed. Check your email and password.");
+  };
+  const openForgotPassword = async () => {
+    const origin = process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ?? "https://servonas.com";
+    try {
+      await Linking.openURL(`${origin}/forgot-password`);
+    } catch {
+      onError("Unable to open password recovery. Please try again.");
+    }
+  };
+  const clearError = () => onError(undefined);
+  return <SafeAreaView style={styles.loginSafe}>
+    <KeyboardAvoidingView style={styles.loginKeyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <ScrollView contentContainerStyle={styles.loginScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <View style={styles.loginContent}>
+          <View style={styles.brand}>
+            <Image source={require("../assets/icon.png")} style={styles.logo} accessibilityLabel="Servonas" />
+            <Text style={styles.wordmark}>Servonas</Text>
+            <Text style={styles.welcome}>Welcome back</Text>
+            <Text style={styles.loginDescription}>Sign in to manage your work with confidence.</Text>
+          </View>
+          <View style={styles.form}>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Email address</Text>
+              <TextInput
+                style={styles.loginInput}
+                placeholder="you@company.com"
+                placeholderTextColor="#64748B"
+                autoCapitalize="none"
+                autoComplete="email"
+                autoCorrect={false}
+                keyboardType="email-address"
+                textContentType="username"
+                value={email}
+                onChangeText={(value) => { onEmail(value); clearError(); }}
+                editable={!submitting}
+                returnKeyType="next"
+                accessibilityLabel="Email address"
+              />
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Password</Text>
+              <View style={styles.passwordField}>
+                <TextInput
+                  style={[styles.loginInput, styles.passwordInput]}
+                  placeholder="Enter your password"
+                  placeholderTextColor="#64748B"
+                  secureTextEntry={!passwordVisible}
+                  autoComplete="current-password"
+                  textContentType="password"
+                  value={password}
+                  onChangeText={(value) => { onPassword(value); clearError(); }}
+                  editable={!submitting}
+                  returnKeyType="go"
+                  onSubmitEditing={() => void submit()}
+                  accessibilityLabel="Password"
+                />
+                <Pressable accessibilityRole="button" accessibilityLabel={passwordVisible ? "Hide password" : "Show password"} onPress={() => setPasswordVisible((visible) => !visible)} disabled={submitting} style={styles.passwordToggle} hitSlop={8}>
+                  <Text style={styles.passwordToggleText}>{passwordVisible ? "Hide" : "Show"}</Text>
+                </Pressable>
+              </View>
+            </View>
+            <Pressable accessibilityRole="link" onPress={() => void openForgotPassword()} disabled={submitting} style={styles.forgotPassword}>
+              <Text style={styles.forgotPasswordText}>Forgot password?</Text>
+            </Pressable>
+            {error ? <View accessibilityRole="alert" style={styles.errorBox}><Text style={styles.errorText}>{error}</Text></View> : null}
+            <Pressable accessibilityRole="button" accessibilityLabel="Sign in" accessibilityState={{ disabled: submitting, busy: submitting }} onPress={() => void submit()} disabled={submitting} style={[styles.signInButton, submitting && styles.signInButtonDisabled]}>
+              {submitting ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.signInButtonText}>Sign in</Text>}
+            </Pressable>
+          </View>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   </SafeAreaView>;
 }
 
@@ -146,6 +221,30 @@ function NoWorkspace() { return <SafeAreaView style={styles.container}><Text sty
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   container: { alignItems: "center", flex: 1, justifyContent: "center", padding: 24 },
+  loginSafe: { backgroundColor: "#FFFFFF", flex: 1 },
+  loginKeyboard: { flex: 1 },
+  loginScroll: { flexGrow: 1, justifyContent: "center", paddingHorizontal: 24, paddingVertical: 32 },
+  loginContent: { alignSelf: "center", maxWidth: 440, width: "100%" },
+  brand: { alignItems: "center", marginBottom: 36 },
+  logo: { height: 68, marginBottom: 16, resizeMode: "contain", width: 68 },
+  wordmark: { color: "#0B1739", fontSize: 25, fontWeight: "800", letterSpacing: -0.5 },
+  welcome: { color: "#0B1739", fontSize: 28, fontWeight: "700", letterSpacing: -0.7, marginTop: 28 },
+  loginDescription: { color: "#475569", fontSize: 16, lineHeight: 23, marginTop: 8, textAlign: "center" },
+  form: { gap: 18 },
+  fieldGroup: { gap: 8 },
+  label: { color: "#0B1739", fontSize: 14, fontWeight: "700" },
+  loginInput: { backgroundColor: "#F8FAFC", borderColor: "#CBD5E1", borderRadius: 14, borderWidth: 1, color: "#0B1739", fontSize: 16, minHeight: 54, paddingHorizontal: 16 },
+  passwordField: { position: "relative" },
+  passwordInput: { paddingRight: 68 },
+  passwordToggle: { alignItems: "center", bottom: 0, justifyContent: "center", position: "absolute", right: 14, top: 0 },
+  passwordToggleText: { color: "#2563EB", fontSize: 14, fontWeight: "700" },
+  forgotPassword: { alignSelf: "flex-end", marginTop: -4, minHeight: 28, justifyContent: "center" },
+  forgotPasswordText: { color: "#2563EB", fontSize: 14, fontWeight: "700" },
+  errorBox: { backgroundColor: "#FEF2F2", borderColor: "#FECACA", borderRadius: 12, borderWidth: 1, padding: 12 },
+  errorText: { color: "#B91C1C", fontSize: 14, lineHeight: 20 },
+  signInButton: { alignItems: "center", backgroundColor: "#2563EB", borderRadius: 14, justifyContent: "center", minHeight: 54, shadowColor: "#2563EB", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.2, shadowRadius: 12 },
+  signInButtonDisabled: { backgroundColor: "#93C5FD", shadowOpacity: 0 },
+  signInButtonText: { color: "#FFFFFF", fontSize: 16, fontWeight: "800" },
   content: { padding: 24, gap: 12 },
   title: { fontSize: 32, fontWeight: "700" },
   sectionTitle: { fontSize: 18, fontWeight: "700", marginTop: 8 },
