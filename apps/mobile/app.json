@@ -7,6 +7,12 @@
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "scheme": "servonas",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/9647b427-726e-493f-933e-7b6fb815bf48"
+    },
     "plugins": [
       "expo-router",
       [
