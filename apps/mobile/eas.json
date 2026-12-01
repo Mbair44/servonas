@@ -13,5 +13,12 @@
     "production": {
       "distribution": "store"
     }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6840813388"
+      }
+    }
   }
 }
