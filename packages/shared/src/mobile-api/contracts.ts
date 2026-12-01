@@ -110,6 +110,17 @@ export const mobileJobsListDataSchema = z.object({
 }).strict();
 export const mobileJobsListResponseSchema = mobileSuccessEnvelopeSchema(mobileJobsListDataSchema);
 
+/** Phase A intentionally creates reservations only; it never starts payment collection. */
+export const mobileRentalBookingRequestSchema=z.object({
+ idempotencyKey:uuidSchema,
+ rentalDate:isoDateSchema,
+ customer:z.object({existingCustomerId:uuidSchema.optional(),firstName:z.string().trim().min(1).max(100).optional(),lastName:z.string().trim().min(1).max(100).optional(),email:z.string().email().max(320).optional(),phone:z.string().trim().min(7).max(50).optional()}).strict(),
+ delivery:z.object({address:z.string().trim().min(1).max(500),city:z.string().trim().min(1).max(160),zip:z.string().trim().min(3).max(20)}).strict(),
+ items:z.array(z.object({inventoryItemId:uuidSchema,quantity:z.number().int().min(1).max(100)}).strict()).min(1).max(50),
+}).strict().superRefine((value,ctx)=>{if(!value.customer.existingCustomerId&&(!value.customer.firstName||!value.customer.lastName||!value.customer.phone))ctx.addIssue({code:"custom",message:"Choose a customer or provide their name and phone.",path:["customer"]});});
+export const mobileRentalBookingDataSchema=z.object({bookingId:uuidSchema,bookingNumber:z.number().int().nonnegative(),jobId:uuidSchema,timezone:z.string().trim().min(1).max(100),status:z.string().trim().min(1).max(100),totalCents:z.number().int().nonnegative(),duplicate:z.boolean()}).strict();
+export const mobileRentalBookingResponseSchema=mobileSuccessEnvelopeSchema(mobileRentalBookingDataSchema);
+
 /** Read-only employee time-clock state. Compensation and payroll data are intentionally excluded. */
 export const mobileTimekeepingDataSchema = z.object({
   enabled: z.boolean(),
@@ -257,6 +268,9 @@ export type TechnicianHomeData = z.infer<typeof technicianHomeDataSchema>;
 export type TechnicianHomeResponse = z.infer<typeof technicianHomeResponseSchema>;
 export type MobileJobsRange = z.infer<typeof mobileJobsRangeSchema>;
 export type MobileJobsListData = z.infer<typeof mobileJobsListDataSchema>;
+export type MobileRentalBookingRequest=z.infer<typeof mobileRentalBookingRequestSchema>;
+export type MobileRentalBookingData=z.infer<typeof mobileRentalBookingDataSchema>;
+export type MobileRentalBookingResponse=z.infer<typeof mobileRentalBookingResponseSchema>;
 export type MobileTimekeepingData = z.infer<typeof mobileTimekeepingDataSchema>;
 export type MobileTimekeepingResponse = z.infer<typeof mobileTimekeepingResponseSchema>;
 export type MobileEmployeeTimecardData=z.infer<typeof mobileEmployeeTimecardDataSchema>;
