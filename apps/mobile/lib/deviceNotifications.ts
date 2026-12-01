@@ -1,14 +1,18 @@
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
+import * as SecureStore from "expo-secure-store";
+import * as Crypto from "expo-crypto";
 import { Platform } from "react-native";
 import { supabase } from "./supabase";
 
 const baseUrl=process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/$/,"");
 export type NotificationRegistration={kind:"registered"}|{kind:"denied"|"unsupported"|"unavailable";message:string};
+const installationKey="servonas.push.installation-id";
+async function installationId(){let value=await SecureStore.getItemAsync(installationKey);if(!value){value=Crypto.randomUUID().replace(/-/g,"");await SecureStore.setItemAsync(installationKey,value);}return value;}
 async function api(businessId:string,method:"POST"|"DELETE",expoPushToken?:string){
  if(!baseUrl)throw new Error("Mobile API URL is not configured.");
  const {data:{session}}=await supabase.auth.getSession();if(!session)throw new Error("Your session has expired.");
- const response=await fetch(`${baseUrl}/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/devices`,{method,headers:{Authorization:`Bearer ${session.access_token}`,"content-type":"application/json"},body:JSON.stringify(expoPushToken?{expoPushToken}:{})});
+ const response=await fetch(`${baseUrl}/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/devices`,{method,headers:{Authorization:`Bearer ${session.access_token}`,"content-type":"application/json"},body:JSON.stringify(expoPushToken?{expoPushToken,installationId:await installationId()}: {})});
  if(!response.ok)throw new Error("Notification registration could not be updated.");
 }
 export async function enableIncomingMessageNotifications(businessId:string):Promise<NotificationRegistration>{
