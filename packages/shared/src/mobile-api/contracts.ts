@@ -138,6 +138,9 @@ export const mobileBookingConfigDataSchema=z.object({
  manualBookingEntitlement:z.object({planKey:z.string(),rolloutEnabled:z.boolean()}).strict().nullable(),
 }).strict();
 export const mobileBookingConfigResponseSchema=mobileSuccessEnvelopeSchema(mobileBookingConfigDataSchema);
+export const mobileAssignableEmployeeSchema=z.object({id:uuidSchema,employeeId:uuidSchema,displayName:z.string().trim().min(1).max(200),roles:z.array(z.string().trim().min(1).max(100)),profileImageUrl:z.string().nullable()}).strict();
+export const mobileAssignableEmployeesDataSchema=z.object({employees:z.array(mobileAssignableEmployeeSchema)}).strict();
+export const mobileAssignableEmployeesResponseSchema=mobileSuccessEnvelopeSchema(mobileAssignableEmployeesDataSchema);
 export const mobileCustomerSearchQuerySchema=z.object({q:z.string().trim().max(160).default(""),limit:z.coerce.number().int().min(1).max(50).default(25),offset:z.coerce.number().int().min(0).default(0)}).strict();
 export const mobileCustomerSchema=z.object({id:uuidSchema,displayName:z.string().min(1).max(300),companyName:z.string().nullable(),email:z.string().nullable(),phone:z.string().nullable()}).strict();
 export const mobileCustomerSearchDataSchema=z.object({workspace:workspaceSchema,items:z.array(mobileCustomerSchema),total:z.number().int().nonnegative(),nextOffset:z.number().int().nonnegative().nullable()}).strict();export const mobileCustomerSearchResponseSchema=mobileSuccessEnvelopeSchema(mobileCustomerSearchDataSchema);
@@ -300,6 +303,7 @@ export type MobileRentalBookingData=z.infer<typeof mobileRentalBookingDataSchema
 export type MobileRentalBookingResponse=z.infer<typeof mobileRentalBookingResponseSchema>;
 export type MobileServiceJobCreateRequest=z.infer<typeof mobileServiceJobCreateRequestSchema>;
 export type MobileBookingConfigData=z.infer<typeof mobileBookingConfigDataSchema>;export type MobileBookingConfigResponse=z.infer<typeof mobileBookingConfigResponseSchema>;
+export type MobileAssignableEmployee=z.infer<typeof mobileAssignableEmployeeSchema>;export type MobileAssignableEmployeesData=z.infer<typeof mobileAssignableEmployeesDataSchema>;export type MobileAssignableEmployeesResponse=z.infer<typeof mobileAssignableEmployeesResponseSchema>;
 export type MobileCustomerSearchData=z.infer<typeof mobileCustomerSearchDataSchema>;export type MobileCustomerCreateRequest=z.infer<typeof mobileCustomerCreateRequestSchema>;
 export type MobileCatalogRental=z.infer<typeof mobileCatalogRentalSchema>;export type MobileCatalogService=z.infer<typeof mobileCatalogServiceSchema>;export type MobileCatalogData=z.infer<typeof mobileCatalogDataSchema>;
 export type MobileCustomerAddressesData=z.infer<typeof mobileCustomerAddressesDataSchema>;

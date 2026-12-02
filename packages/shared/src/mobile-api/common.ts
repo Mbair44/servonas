@@ -17,6 +17,7 @@ export const mobileApiPaths = {
   conversationAttachmentUpload: "/api/v1/mobile/businesses/:businessId/conversation-attachments",
   markConversationRead: "/api/v1/mobile/businesses/:businessId/conversations/:conversationKey/read",
   bookingConfig: "/api/v1/mobile/businesses/:businessId/booking-config",
+  assignableEmployees: "/api/v1/mobile/businesses/:businessId/assignable-employees",
 } as const;
 
 export const uuidSchema = z.uuid();
