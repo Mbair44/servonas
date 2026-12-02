@@ -1,6 +1,14 @@
 # Mobile Build 3 release runbook
 
-Status: **blocked pending isolated PostgreSQL V2 transaction validation and physical-device acceptance.**
+Status: **NO-GO pending isolated PostgreSQL V2 booking transaction validation and physical-device acceptance.**
+
+## Phase C native database results
+
+On PostgreSQL 16.16, `PATH=/opt/homebrew/opt/postgresql@16/bin:$PATH PRICING_DB_MODE=native bash scripts/test-pricing-migrations.sh` passed against a newly initialized temporary cluster. The harness creates and destroys its own cluster and database; it does not use Supabase, staging, or production.
+
+The run executed real concurrent allowance and platform-fee transactions, verified service-role-only RPC grants, tenant RLS, idempotent receipt claims, fee-reservation release/capture behavior, and tenant migration rollback recovery. During validation, the harness was corrected to derive fee cycle bounds from the tenant billing anchor, its subscription fixture was aligned with the required primary key, and the subscription receipt claim migration now supplies its required processing state.
+
+This is not yet the required booking-V2 transactional evidence. A native fixture must still apply the rental dependency chain and execute `create_assisted_rental_booking_v2` for timed and multi-day reservations, shared-resource conflicts, add-on availability, concurrent attempts, durable idempotency, financial snapshots, rollback, and downstream job-creation recovery before production deployment.
 
 ## Database sequence
 
