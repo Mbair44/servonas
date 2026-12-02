@@ -16,13 +16,15 @@ test("mobile booking route reuses locked reservation, tenant entitlement, and jo
  const route=await readFile(new URL("../app/api/v1/mobile/businesses/[businessId]/bookings/rental/route.ts",import.meta.url),"utf8");
  for(const marker of ["createMobileAuthorizationContext","requireMobileWorkspace","canManageCustomers","claimManualBookingAllowance","finalizeManualBookingAllowance","create_assisted_rental_booking","ensureRentalBookingJob","p_request_key","p_business_id","business.industry_profile!==\"party_rental\""])assert.ok(route.includes(marker),marker);
  assert.match(route,/\.eq\("business_id",businessId\)/);
- assert.match(route,/unitPriceCents:Number\(item\.daily_price_cents\)/);
+ assert.match(route,/unitPriceCents:line\.unitPriceCents/);
  assert.doesNotMatch(route,/createRentalDepositPaymentRequest|sendRentalBookingConfirmationSms|stripe\./);
 });
 
 test("mobile booking route holds pricing, availability, and duplicate submissions on the server",async()=>{
  const [route,migration]=await Promise.all([readFile(new URL("../app/api/v1/mobile/businesses/[businessId]/bookings/rental/route.ts",import.meta.url),"utf8"),readFile(new URL("../supabase/migrations/20260929000100_assisted_multi_item_booking.sql",import.meta.url),"utf8")]);
- assert.match(route,/daily_price_cents/);assert.match(route,/quantities/);assert.match(route,/MobileApiError\("CONFLICT"/);
+ assert.match(route,/quote\.lines\.map/);assert.match(route,/quantity:line\.quantity/);assert.match(route,/MobileApiError\("CONFLICT"/);
+ assert.match(route,/Review a rental quote before submitting/);
+ assert.doesNotMatch(route,/\.rpc\("create_assisted_rental_booking",/);
  assert.match(migration,/p_request_key/);assert.match(migration,/pg_advisory_xact_lock/);assert.match(migration,/booking_items/);
 });
 

@@ -23,6 +23,7 @@ create table public.platform_business_admin_events(id uuid primary key default g
 SQL
 sql <"$root/bootstrap.sql"
 for f in 20261122000100_three_tier_pricing_phase_b.sql 20261122000200_three_tier_platform_fee_lifecycle.sql 20261122000300_platform_fee_reconciliation.sql 20261122000400_platform_fee_refunds_disputes.sql 20261123000100_platform_fee_application_fee_identity.sql 20261123000200_platform_fee_dispute_adjustments.sql 20261123000300_tenant_billing_dashboard_access.sql 20261123000400_pricing_tenant_migration_workflow.sql 20261123000500_subscription_webhook_receipts.sql 20261123000600_starter_twilio_resource_resolution.sql; do sql <"supabase/migrations/$f"; done
+sql <supabase/migrations/20261202000300_manual_booking_allowance_retry.sql
 sql <<'SQL'
 insert into auth.users values('00000000-0000-0000-0000-000000000011'),('00000000-0000-0000-0000-000000000012'),('00000000-0000-0000-0000-000000000099');
 insert into public.businesses(id,name) values('00000000-0000-0000-0000-000000000001','A'),('00000000-0000-0000-0000-000000000002','B'),('00000000-0000-0000-0000-000000000003','Legacy');

@@ -85,6 +85,9 @@ sql <supabase/migrations/20261106000300_assisted_booking_catalog_addons.sql
 sql <supabase/migrations/20261122000100_three_tier_pricing_phase_b.sql
 sql <supabase/migrations/20261202000100_assisted_rental_booking_v2.sql
 sql <supabase/migrations/20261202000200_assisted_rental_booking_v2_tenant_guard.sql
+sql <supabase/migrations/20261202000300_manual_booking_allowance_retry.sql
+sql -qc 'alter table public.job_addon_catalog add column inventory_item_id uuid references public.inventory_items(id)'
+sql <supabase/migrations/20261202000400_assisted_rental_v2_stock_addon_guard.sql
 sql <<'SQL'
 insert into public.businesses values('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002');
 insert into public.booking_settings(business_id) select id from public.businesses;
@@ -159,4 +162,46 @@ window_quote="$(quote windows 2031-06-14 2031-06-15 '')"
 window_booking="$(q "set role service_role; select booking_id from create_assisted_rental_booking_v2('$tenant','50000000-0000-0000-0000-000000000030','$items',jsonb_set('$window_quote','{schedule,deliveryDate}','\"2031-06-14\"') || jsonb_build_object('schedule',('$window_quote'::jsonb->'schedule') || '{\"deliveryDate\":\"2031-06-14\",\"deliveryTime\":\"08:15\"}'::jsonb))")"
 eq "$(q "select concat_ws(':',assisted_pricing_snapshot#>>'{schedule,deliveryDate}',assisted_pricing_snapshot#>>'{schedule,deliveryTime}',assisted_pricing_snapshot#>>'{schedule,pickupDate}',assisted_pricing_snapshot#>>'{schedule,pickupTime}') from bookings where id='$window_booking'")" '2031-06-14:08:15:2031-06-15:17:00' 'explicit delivery and pickup snapshot'
 expect_fail "set role service_role; select * from create_assisted_rental_booking_v2('$tenant','50000000-0000-0000-0000-000000000031','$items','$(quote limit 2031-06-20 2031-06-20 ',"addons":[{"catalogId":"40000000-0000-0000-0000-000000000001","quantity":3}]')')" 'add-on quantity limit'
-echo "Rental V2 PostgreSQL transaction harness passed using $backend (27 assertions)."
+loser="$(q "select request_key from manual_booking_usage_ledger where state='released'")"
+loser_usage="$(q "select id from manual_booking_usage_ledger where state='released'")"
+for n in $(seq 1 9); do
+  q "set role service_role; select usage_id from claim_manual_booking_allowance('$tenant','filler-$n',null) where allowed" >/dev/null
+done
+claim_retry="set role service_role; select allowed||':'||reason from claim_manual_booking_allowance('$tenant','$loser',null)"
+eq "$(q "$claim_retry")" 'false:limit_reached' 'released key cannot bypass a full cycle'
+eq "$(q "set role service_role; select finalize_manual_booking_allowance('$(
+  q "select id from manual_booking_usage_ledger where request_key='filler-1'"
+)',null,true)")" t 'free one allowance slot'
+q "$claim_retry" >"$root/retry-1" & retry_one=$!
+q "$claim_retry" >"$root/retry-2" & retry_two=$!
+wait "$retry_one"
+wait "$retry_two"
+eq "$(sort "$root/retry-1" "$root/retry-2")" "$(printf 'true:idempotent\ntrue:reserved')" 'concurrent retries share one allowance slot'
+eq "$(q "select id from manual_booking_usage_ledger where request_key='$loser' and state='reserved'")" "$loser_usage" 'retry reuses the released ledger row'
+eq "$(q "select count(*) from manual_booking_usage_ledger where state in ('reserved','consumed')")" 10 'retry respects total plan capacity'
+
+sql -qc "update job_addon_catalog set inventory_item_id='30000000-0000-0000-0000-000000000001'"
+stock_quote="$(quote stock 2031-06-22 2031-06-22 ',"addons":[{"catalogId":"40000000-0000-0000-0000-000000000001","quantity":1}]')"
+stock_counts="select (select count(*) from bookings)||':'||(select count(*) from booking_items)||':'||(select count(*) from booking_inventory_reservations)||':'||(select count(*) from job_addons)||':'||(select count(*) from booking_charge_lines)"
+before_stock="$(q "$stock_counts")"
+for n in 1 2; do
+  expect_fail "set role service_role; select * from create_assisted_rental_booking_v2('$tenant','50000000-0000-0000-0000-00000000004$n','$items','$stock_quote')" 'addon rollback' &
+  stock_workers[$n]=$!
+done
+wait "${stock_workers[1]}"
+wait "${stock_workers[2]}"
+eq "$(q "$stock_counts")" "$before_stock" 'stock-backed add-on rejection leaves no partial records'
+sql -qc 'create table public.jobs(id uuid primary key default gen_random_uuid(),business_id uuid not null references businesses(id))'
+sed -n '1,/^$/p' supabase/migrations/20260723000300_epic_5_checkpoint_3_job_idempotency.sql | sql
+finance_before="$(q "select assisted_pricing_snapshot::text from bookings where id='$winner_id'")"
+job="$(q "insert into jobs(business_id,request_key) values('$tenant','$winner_id') returning id")"
+# Simulate a committed insert with a failed link, then recover the existing job.
+if duplicate="$(q "insert into jobs(business_id,request_key) values('$tenant','$winner_id')" 2>&1)" ||
+  [[ "$duplicate" != *jobs_business_request_key_unique* ]]; then
+  printf 'Unexpected duplicate job result: %s\n' "$duplicate" >&2
+  exit 1
+fi
+sql -qc "update bookings set job_id=(select id from jobs where business_id='$tenant' and request_key='$winner_id') where id='$winner_id' and job_id is null"
+eq "$(q "select job_id from bookings where id='$winner_id'")" "$job" 'retry links the original persisted job'
+eq "$(q "select assisted_pricing_snapshot::text from bookings where id='$winner_id'")" "$finance_before" 'job recovery preserves financial snapshot'
+echo "Rental V2 PostgreSQL transaction harness passed using $backend (38 assertions)."

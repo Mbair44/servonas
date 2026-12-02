@@ -1,6 +1,8 @@
 # Mobile Build 3 release runbook
 
-Database migrations and backend deployment: **NO-GO.** The production migration ledger and Build 2 compatibility remain unverified, and V2 add-on stock coordination is unproven.
+Database migrations and backend deployment: **NO-GO** until the production migration ledger is reconciled and the Build 2 release artifact is matched to its source.
+
+TestFlight Build 3: **NO-GO for distribution** pending backend clearance.
 
 Public App Store release: **NO-GO.** Backend clearance and physical-device acceptance are both required. Physical-device acceptance is a separate gate from backend deployment.
 
@@ -24,17 +26,51 @@ The expanded run applies the rental amendment and date-pricing migrations, both 
 
 The focused application run passed 13 tests. The recovery integration test runs the real route with simulated persistence and a failed job link. The retry returns the saved financial total, skips quote revalidation and allowance claims, and calls the job recovery boundary. The database job request-key unique index protects duplicate inserts, but the test simulates that lower-level boundary.
 
-High severity: confirm the production ledger and resolve any pending duplicate migration versions before applying SQL. Repository review found duplicate versions `20261124000100` and `20261124000200`. The local fixture has no production ledger. Prove stock-backed add-on conflicts and Build 2 booking compatibility. The legacy mobile route passes a zero deposit while the current legacy SQL requires a positive one; the positive-deposit staff regression does not clear this compatibility gap. Prove same-key recovery after a released allowance at a full billing cycle.
+The current native run passed 38 assertions, including released-key retry denial at a full cycle, concurrent reclaim of one slot, and job recovery using the actual tenant/request-key unique index. Competing V2 requests for a stock-backed add-on mapped to the rental's shared resource both fail and leave the booking, item, inventory, add-on, and charge counts unchanged. V2 excludes stock-backed add-ons, matching existing public catalog eligibility. This demonstrates safe rejection, without claiming support for reserving stock-backed add-ons. The native pricing harness also passed with the allowance repair applied.
+
+Commit `33851831` raised the iOS build number to 2. In that source tree, `git grep -niE 'bookings/rental|createRentalBooking' 33851831 -- apps/mobile packages/shared` returns no matches. Confirm the released EAS artifact's commit in the Build 2 build record. The mobile endpoint now rejects submissions without a reviewed V2 quote. The web staff RPC is unchanged.
 
 Public-release gate: complete physical-device acceptance.
 
 ## Database sequence
+
+### Production ledger inspection
+
+Use an operator-configured PostgreSQL service named `servonas-production-readonly` with verified production host and a read-only credential. This query was prepared locally and has not been executed against production.
+
+```sh
+PGSERVICE=servonas-production-readonly PGSSLMODE=verify-full \
+  psql -X -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN READ ONLY;
+SELECT current_database(), current_user, inet_server_addr(), inet_server_port(),
+       current_setting('transaction_read_only');
+SELECT version, name, cardinality(statements) AS statement_count
+  FROM supabase_migrations.schema_migrations
+ ORDER BY version;
+SELECT version, name, statements
+  FROM supabase_migrations.schema_migrations
+ WHERE version IN ('20261124000100','20261124000200')
+ ORDER BY version;
+ROLLBACK;
+SQL
+```
+
+Compare recorded statements and deployed objects to both files for each version:
+
+| Version | Expected names and dependencies |
+| --- | --- |
+| `20261124000100` | `customer_merge_foundation` extends customers and creates merge tables. `routing_policy_technician_conflicts` requires `business_routing_policies` from `20260725000500`. |
+| `20261124000200` | `customer_merge_engine` requires the merge foundation and precedes merge read models and hardening. `job_level_rental_sms_suppression` requires the base jobs table. |
+
+If both effects are present, document the collision and agree on a ledger reconciliation plan. If one is absent, prepare a uniquely versioned forward migration for the missing effects, in dependency order. If the ledger and schema disagree, stop and compare the recorded SQL with the deployed objects before proposing any repair. Never infer that both files ran from one matching version row.
 
 Use a disposable PostgreSQL 16 database first. Apply repository migrations in their ordered filename sequence; the booking-critical dependency chain is `20260911000200_shared_rental_inventory.sql`, `20260921000100_add_rental_items_to_existing_booking.sql`, `20260928000200_rental_date_pricing.sql`, `20260929000100_assisted_multi_item_booking.sql`, `20260929000200_repair_staff_booking_sms_consent.sql`, `20261202000100_assisted_rental_booking_v2.sql`. Apply any chronologically intervening migration that defines referenced tables, columns, or functions.
 
 Before production, execute V2 transactions in the disposable database as `service_role` and verify: timed/multi-day conflicts, add-ons, tenant isolation, idempotency, financial snapshots, rollback, allowance coordination, and a downstream job-creation failure. Then apply the same ordered migration set to staging, verify, and only then apply it to production through the approved Supabase migration process. Never run `20261202000100_assisted_rental_booking_v2.sql` manually against production before the preceding migrations are recorded.
 
 For this release, verify that the current legacy add-on RPC migration `20261106000300` and pricing/allowance migration `20261122000100` are recorded first. After reconciling the pending ledger, the identified mobile-specific order is `20261201000100_mobile_push_delivery_idempotency.sql`, `20261202000100_assisted_rental_booking_v2.sql`, then `20261202000200_assisted_rental_booking_v2_tenant_guard.sql`. V2 and its repair issue the PostgREST reload notification. Verify API discovery and grants before deploying the caller. The two V2 migrations do not modify the legacy RPC, subscription processing, or platform-fee settings. The pricing migration seeds legacy profiles with rollout disabled. These observations do not replace a review of every pending migration against the deployed ledger.
+
+Continue with `20261202000300_manual_booking_allowance_retry.sql` then `20261202000400_assisted_rental_v2_stock_addon_guard.sql`. Both corrective migrations issue the schema reload notification and preserve existing RPC signatures and grants. The mobile push migration is outside the rental fixture and still needs ledger and staging verification.
 
 ## Backend and mobile sequence
 
