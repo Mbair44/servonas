@@ -1,6 +1,6 @@
 # Mobile Build 3 release runbook
 
-Status: **NO-GO pending isolated PostgreSQL V2 booking transaction validation and physical-device acceptance.**
+Status: **NO-GO pending completion of V2 transaction coverage and physical-device acceptance.**
 
 ## Phase C native database results
 
@@ -8,7 +8,17 @@ On PostgreSQL 16.16, `PATH=/opt/homebrew/opt/postgresql@16/bin:$PATH PRICING_DB_
 
 The run executed real concurrent allowance and platform-fee transactions, verified service-role-only RPC grants, tenant RLS, idempotent receipt claims, fee-reservation release/capture behavior, and tenant migration rollback recovery. During validation, the harness was corrected to derive fee cycle bounds from the tenant billing anchor, its subscription fixture was aligned with the required primary key, and the subscription receipt claim migration now supplies its required processing state.
 
-This is not yet the required booking-V2 transactional evidence. A native fixture must still apply the rental dependency chain and execute `create_assisted_rental_booking_v2` for timed and multi-day reservations, shared-resource conflicts, add-on availability, concurrent attempts, durable idempotency, financial snapshots, rollback, and downstream job-creation recovery before production deployment.
+The independent V2 harness passed 16 assertions with zero failures on native PostgreSQL 16. Run it from the repository root:
+
+```sh
+PATH="/opt/homebrew/opt/postgresql@16/bin:$PATH" bash scripts/test-assisted-rental-booking-v2.sh
+```
+
+The harness verifies its data directory before applying SQL and uses a private Unix socket. It loads the canonical reservation function from the shared inventory migration, followed by V2 and the forward repair migration. The repair binds rental items to the requested tenant and qualifies the add-on count column that PostgreSQL previously rejected as ambiguous.
+
+The run verified persisted event and pickup times, multi-day duration, quantity and shared-resource conflicts, one committed booking from competing requests, replay and quote fingerprint rejection, booking totals and add-on charges, rollback after add-on rejection, tenant boundaries, and authenticated role denial. Successful transactions executed as `service_role`.
+
+Remaining release gates include the complete dependency chain and current legacy RPC, explicit delivery and pickup window persistence, add-on inventory coordination, allowance coordination with V2, and application-level downstream job creation recovery. The isolated pricing harness result remains separate evidence for the allowance ledger.
 
 ## Database sequence
 
