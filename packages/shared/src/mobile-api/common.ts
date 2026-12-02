@@ -16,6 +16,13 @@ export const mobileApiPaths = {
   conversationMedia: "/api/v1/mobile/businesses/:businessId/conversation-media/:attachmentId",
   conversationAttachmentUpload: "/api/v1/mobile/businesses/:businessId/conversation-attachments",
   markConversationRead: "/api/v1/mobile/businesses/:businessId/conversations/:conversationKey/read",
+  bookingConfig: "/api/v1/mobile/businesses/:businessId/booking-config",
+  assignableEmployees: "/api/v1/mobile/businesses/:businessId/assignable-employees",
+  rentalAvailabilityPreview: "/api/v1/mobile/businesses/:businessId/rental-availability-preview",
+  rentalQuotePreview: "/api/v1/mobile/businesses/:businessId/rental-quote-preview",
+  rentalBooking: "/api/v1/mobile/businesses/:businessId/bookings/rental",
+  serviceJobPreview: "/api/v1/mobile/businesses/:businessId/service-jobs/preview",
+  serviceJobCreate: "/api/v1/mobile/businesses/:businessId/service-jobs",
 } as const;
 
 export const uuidSchema = z.uuid();
@@ -45,6 +52,7 @@ export const mobileErrorSchema = z.object({
   message: z.string().min(1).max(500),
   requestId: requestIdSchema,
   retryable: z.boolean(),
+  details: z.unknown().optional(),
 }).strict();
 
 export const mobileErrorEnvelopeSchema = z.object({

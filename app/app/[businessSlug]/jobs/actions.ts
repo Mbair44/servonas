@@ -20,6 +20,7 @@ import { requireWorkspaceCapability } from "@/lib/workspace";
 import {applyAssistedBookingAttribution} from "@/lib/assistedBookingAttribution";
 import {jobMarketingSource} from "@/lib/jobMarketingSource";
 import { changeJobStatusWorkflow, JobStatusWorkflowError } from "@/lib/jobs/changeJobStatus";
+import {createServiceJob} from "@/lib/jobs/createServiceJob";
 
 export type JobActionState = { error?: string; warning?: string; fieldErrors?: Record<string, string>; values?: Record<string, string>; technicianIds?: string[] };
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -53,7 +54,7 @@ async function ownedRecord(
   return data;
 }
 
-async function prepareJob(
+export async function prepareJob(
   formData: FormData,
   context: Awaited<ReturnType<typeof requireWorkspaceCapability>>,
   excludeJobId?: string,
@@ -181,30 +182,11 @@ export async function createJob(slug: string, _state: JobActionState, formData: 
   if (!canManageCustomers(role)) return { error: "You do not have permission to create jobs.", values };
   const requestKey = text(formData, "requestKey");
   if (!/^[0-9a-f-]{36}$/i.test(requestKey)) return { error: "Refresh the page before submitting.", values };
-  const { data: existing } = await supabase.from("jobs").select("id").eq("business_id", business.id).eq("request_key", requestKey).maybeSingle();
-  if (existing) redirect(`/app/${slug}/jobs/${existing.id}`);
   const prepared = await prepareJob(formData, context, undefined, true);
   if (!("payload" in prepared)) return { error: prepared.error, warning: prepared.warning, fieldErrors: prepared.errors, values: prepared.values, technicianIds: prepared.technicianIds };
   const payload = prepared.payload!;
-  const { data: job, error } = await supabase.from("jobs").insert({
-    ...payload, business_id: business.id, request_key: requestKey,
-    created_by: user.id, updated_by: user.id,
-  }).select("id").single();
-  if (error || !job) {
-    if (error?.code === "23505") {
-      const { data: winner } = await supabase.from("jobs").select("id").eq("business_id", business.id).eq("request_key", requestKey).maybeSingle();
-      if (winner) redirect(`/app/${slug}/jobs/${winner.id}`);
-    }
-    console.error("Office job creation failed", { code: error?.code, businessId: business.id });
-    return { error: "The job could not be created.", values };
-  }
-  const { error: assignmentError } = await supabase.rpc("set_job_technicians", { p_job_id: job.id, p_technician_ids: prepared.technicianIds });
-  if (assignmentError) console.error("Initial job assignment failed", { code: assignmentError.code, message: assignmentError.message, businessId: business.id, jobId: job.id });
-  await Promise.allSettled([
-    JobNotificationService.jobBooked(job.id),
-    payload.status === "confirmed" ? JobNotificationService.jobConfirmed(job.id) : Promise.resolve(),
-    !assignmentError && prepared.technicianId ? JobNotificationService.technicianAssigned(job.id) : Promise.resolve(),
-  ]);
+  let result;try{result=await createServiceJob({supabase,businessId:business.id,actorUserId:user.id,requestKey,payload,technicianIds:prepared.technicianIds??[],primaryTechnicianId:prepared.technicianId??null});}catch(error){console.error("Office job creation failed",{businessId:business.id});return{error:error instanceof Error?error.message:"The job could not be created.",values};}
+  const job={id:result.jobId},assignmentError=result.assignmentError;
   revalidatePath(`/app/${slug}`); revalidatePath(`/app/${slug}/jobs`);
   if (assignmentError) redirect(`/app/${slug}/jobs/${job.id}?error=${encodeURIComponent(`Job created, but ${jobAssignmentErrorMessage(assignmentError)}`)}`);
   redirect(`/app/${slug}/jobs/${job.id}?success=Job+created`);

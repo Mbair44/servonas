@@ -11,10 +11,10 @@ create or replace function public.claim_stripe_subscription_event(p_event_id tex
 returns boolean language plpgsql security definer set search_path=public as $$
 declare r public.stripe_subscription_event_receipts;
 begin
- insert into public.stripe_subscription_event_receipts(event_id,event_type,business_id,subscription_id,event_created_at) values(p_event_id,p_event_type,p_business_id,p_subscription_id,p_event_created_at) on conflict(event_id) do nothing;
+ insert into public.stripe_subscription_event_receipts(event_id,event_type,business_id,subscription_id,event_created_at,processing_state) values(p_event_id,p_event_type,p_business_id,p_subscription_id,p_event_created_at,'processing') on conflict(event_id) do nothing;
  select * into r from public.stripe_subscription_event_receipts where event_id=p_event_id for update;
  if r.processing_state in('applied','ignored') then return false; end if;
- if r.processing_state='processing' and r.updated_at>now()-interval '5 minutes' then return false; end if;
+ if r.processing_state='processing' and r.created_at<>r.updated_at and r.updated_at>now()-interval '5 minutes' then return false; end if;
  update public.stripe_subscription_event_receipts set processing_state='processing',attempts=r.attempts+case when r.created_at<>r.updated_at then 1 else 0 end,last_error=null,updated_at=now() where event_id=p_event_id;
  return true;
 end $$;

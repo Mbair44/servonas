@@ -19,6 +19,7 @@ import { requireWorkspaceCapability } from "@/lib/workspace";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {refreshAffectedTechnicianRoutes} from "@/lib/routing/automaticRouteRefresh";
 import {dateInTimeZone} from "@/lib/bookingTime";
+import {createCustomerRecord} from "@/lib/customers/mobileCustomerService";
 
 export type CrmActionState = {
   error?: string;
@@ -238,13 +239,7 @@ export async function createCustomer(
       values: { ...values, confirmDuplicate: "true" },
     };
   }
-  const { data, error } = await supabase.from("customers").insert({
-    business_id: business.id,
-    first_name: text(formData, "firstName"),
-    last_name: text(formData, "lastName"),
-    company_name: text(formData, "companyName") || null,
-    email: email || null,
-    phone: phone || null,
+  let data;try{const created=await createCustomerRecord(supabase,{businessId:business.id,userId:user.id,firstName:text(formData,"firstName"),lastName:text(formData,"lastName"),companyName:text(formData,"companyName"),email,phone,confirmDuplicate:true,fields:{
     secondary_phone: text(formData, "secondaryPhone") || null,
     preferred_contact_method: text(formData, "preferredContactMethod") || "email",
     notes: text(formData, "notes") || null,
@@ -253,15 +248,9 @@ export async function createCustomer(
     tags: text(formData, "tags").split(",").map((tag) => tag.trim()).filter(Boolean),
     lead_source: text(formData, "leadSource") || null,
     is_active: text(formData, "isActive") === "true",
-    created_by: user.id,
-    updated_by: user.id,
-  }).select("id").single();
-  if (error || !data) {
-    console.error("CRM customer creation failed", { code: error?.code, message:error?.message, hint:error?.hint, businessId: business.id });
-    return { error: customerWriteErrorMessage(error??undefined,"created"), values };
-  }
+  }});data=created.customer;}catch(error){return {error:error instanceof Error?error.message:"The customer could not be created.",values};}
   revalidatePath(`/app/${slug}/customers`);
-  redirect(`/app/${slug}/customers/${data.id}?success=Customer+created`);
+  redirect(`/app/${slug}/customers/${data!.id}?success=Customer+created`);
 }
 
 export async function updateCustomer(

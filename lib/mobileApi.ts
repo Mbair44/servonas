@@ -22,17 +22,18 @@ export class MobileApiError extends Error {
   readonly code: MobileErrorCode;
   readonly status: number;
   readonly retryable: boolean;
+  readonly details: unknown;
 
   constructor(
     code: MobileErrorCode,
     message: string,
     status: number,
-    retryable = false,
+    retryable = false, details: unknown = undefined,
   ) {
     super(message);
     this.code = code;
     this.status = status;
-    this.retryable = retryable;
+    this.retryable = retryable; this.details = details;
   }
 }
 export type MobileAuthorizationContext = {

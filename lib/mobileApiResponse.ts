@@ -8,7 +8,7 @@ export function mobileSuccess(data: unknown, requestId: string, init: ResponseIn
 }
 
 export function mobileError(error: MobileApiError, requestId: string, init: ResponseInit = {}) {
-  return NextResponse.json({ error: { code: error.code, message: error.message, requestId, retryable: error.retryable } }, {
+  return NextResponse.json({ error: { code: error.code, message: error.message, requestId, retryable: error.retryable, ...(error.details===undefined?{}:{details:error.details}) } }, {
     ...init, status: error.status, headers: { ...privateNoStoreHeaders, ...init.headers },
   });
 }

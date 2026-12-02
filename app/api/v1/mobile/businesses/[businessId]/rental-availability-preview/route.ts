@@ -1,0 +1,6 @@
+import { mobileRentalAvailabilityPreviewDataSchema, mobileRentalAvailabilityPreviewRequestSchema } from "@servonas/shared";
+import { createMobileAuthorizationContext, MobileApiError, newMobileRequestId, requireMobileMessagingWorkspace } from "@/lib/mobileApi";
+import { handleMobileApiError, mobileSuccess } from "@/lib/mobileApiResponse";
+import { previewMobileRentalAvailability } from "@/lib/mobileRentalPreview";
+export const dynamic="force-dynamic";
+export async function POST(request:Request,{params}:{params:Promise<{businessId:string}>}){const requestId=newMobileRequestId();try{const {businessId}=await params,parsed=mobileRentalAvailabilityPreviewRequestSchema.safeParse(await request.json().catch(()=>null));if(!parsed.success)throw new MobileApiError("VALIDATION_FAILED","Use valid rental items and event times.",400);const context=await createMobileAuthorizationContext(request),workspace=requireMobileMessagingWorkspace(context,businessId);let result;try{result=await previewMobileRentalAvailability(context.supabase,businessId,parsed.data);}catch(error){throw new MobileApiError("SERVICE_UNAVAILABLE",error instanceof Error?error.message:"Rental availability could not be checked.",503,true);}return mobileSuccess(mobileRentalAvailabilityPreviewDataSchema.parse({workspace,...result}),requestId);}catch(error){return handleMobileApiError(error,requestId);}}
