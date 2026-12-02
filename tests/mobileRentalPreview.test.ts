@@ -25,7 +25,7 @@ test("rental preview contracts strictly validate schedule, quantities, pricing r
 
 test("preview orchestration reuses authoritative read-only availability, delivery, tax, and pricing services",()=>{
  const source=readFileSync(new URL("../lib/mobileRentalPreview.ts",import.meta.url),"utf8");
- for(const token of ["booking_inventory_reservations","booking_amendment_inventory_holds","rental_listing_inventory_requirements","booking_blackouts","sharedInventoryCartConflict","quoteBusinessDeliveryReadOnly","loadAutomaticTaxPreviewConfiguration","quoteRental","validateRentalPromo"])assert.match(source,new RegExp(token));
+ for(const token of ["booking_inventory_reservations","booking_amendment_inventory_holds","rental_listing_inventory_requirements","booking_blackouts","blocked_dates","sharedInventoryCartConflict","quoteBusinessDeliveryReadOnly","loadAutomaticTaxPreviewConfiguration","quoteRental","validateRentalPromo"])assert.match(source,new RegExp(token));
  assert.doesNotMatch(source,/\.insert\(|\.update\(|\.upsert\(|\.delete\(|claimManualBookingAllowance|paymentIntents|charges\.create/);
  assert.match(source,/\.eq\("business_id",businessId\)/);
 });
