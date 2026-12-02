@@ -19,5 +19,5 @@ test("booking customer flow uses typed search, creation, addresses, and draft pr
  ]);
  for(const marker of ["mobileCustomers","createMobileCustomer","mobileCustomerAddresses","setTimeout","nextOffset","Possible duplicate","Use existing","Change customer"])assert.ok(wizard.includes(marker),marker);
  for(const marker of ["Map<string,BookingDraft>","businessId","clearBookingDraftForWorkspace"])assert.ok(draft.includes(marker),marker);
- assert.match(wizard,/Products, scheduling, assignment, pricing, and confirmation arrive in Phase B2/);
+ assert.match(wizard,/BookingDetails/);
 });

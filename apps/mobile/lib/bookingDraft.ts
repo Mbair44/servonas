@@ -1,10 +1,12 @@
 import {useCallback, useEffect, useState} from "react";
-import type {MobileCustomerAddress, MobileCustomer} from "@servonas/shared";
+import type {MobileCustomerAddress, MobileCustomer, MobileRentalQuotePreviewData, MobileServiceJobPreviewData} from "@servonas/shared";
 
 export type BookingKind="rental"|"service";
-export type BookingDraft={businessId:string;kind:BookingKind|null;customer:MobileCustomer|null;address:MobileCustomerAddress|null};
+export type DraftRentalLine={inventoryItemId:string;quantity:number};
+export type DraftDelivery={address:string;city:string;state:string;postalCode:string;country:string};
+export type BookingDraft={businessId:string;kind:BookingKind|null;customer:MobileCustomer|null;address:MobileCustomerAddress|null;rentalLines:DraftRentalLine[];serviceId:string|null;serviceTitle:string;serviceDurationMinutes:number;staffSubtotalCents:number;staffTaxCents:number;staffDiscountCents:number;paymentStatus:"unpaid"|"pending"|"partially_paid"|"paid"|"refunded"|"void";eventDate:string;eventStartTime:string;pickupDate:string;pickupTime:string;delivery:DraftDelivery|null;technicianProfileIds:string[];rentalQuote:MobileRentalQuotePreviewData|null;servicePreview:MobileServiceJobPreviewData|null};
 const drafts=new Map<string,BookingDraft>();
-const blank=(businessId:string):BookingDraft=>({businessId,kind:null,customer:null,address:null});
+const blank=(businessId:string):BookingDraft=>({businessId,kind:null,customer:null,address:null,rentalLines:[],serviceId:null,serviceTitle:"",serviceDurationMinutes:60,staffSubtotalCents:0,staffTaxCents:0,staffDiscountCents:0,paymentStatus:"unpaid",eventDate:"",eventStartTime:"",pickupDate:"",pickupTime:"",delivery:null,technicianProfileIds:[],rentalQuote:null,servicePreview:null});
 
 /** In-memory, tenant-keyed drafts survive wizard navigation but never cross workspaces. */
 export function useBookingDraft(businessId:string){
