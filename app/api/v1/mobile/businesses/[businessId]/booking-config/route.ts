@@ -2,6 +2,7 @@ import { canManageCustomers } from "@/lib/access";
 import { loadMobileBookingConfig } from "@/lib/mobileBookingConfig";
 import { createMobileAuthorizationContext, MobileApiError, newMobileRequestId, requireMobileWorkspace } from "@/lib/mobileApi";
 import { handleMobileApiError, mobileSuccess } from "@/lib/mobileApiResponse";
+import { mobileBookingConfigDataSchema } from "@servonas/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ busi
     if (!canManageCustomers(workspace.membershipRole)) throw new MobileApiError("FORBIDDEN", "Office booking access is required.", 403);
     const config = await loadMobileBookingConfig(context.supabase, businessId);
     if (!config) throw new MobileApiError("FORBIDDEN", "This workspace is unavailable.", 403);
-    return mobileSuccess(config, requestId);
+    return mobileSuccess(mobileBookingConfigDataSchema.parse(config), requestId);
   } catch (error) {
     return handleMobileApiError(error, requestId);
   }
