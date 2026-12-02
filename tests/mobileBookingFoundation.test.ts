@@ -28,7 +28,7 @@ test("mobile booking route holds pricing, availability, and duplicate submission
 
 test("v2 mobile booking revalidates the authoritative quote before invoking the versioned RPC",async()=>{
  const route=await readFile(new URL("../app/api/v1/mobile/businesses/[businessId]/bookings/rental/route.ts",import.meta.url),"utf8");
- for(const marker of ["previewMobileRentalQuote","mobileRentalQuoteFingerprint","reviewedQuoteFingerprint","create_assisted_rental_booking_v2","PRECONDITION_FAILED"])assert.ok(route.includes(marker),marker);
+ for(const marker of ["previewMobileRentalQuote","mobileRentalQuoteFingerprint","reviewedQuoteFingerprint","create_assisted_rental_booking_v2","PRECONDITION_FAILED","quoteFingerprint:fingerprint","quote:finalQuote.quote"])assert.ok(route.includes(marker),marker);
  assert.match(route,/p_quote:details/);assert.match(route,/claimManualBookingAllowance/);
 });
 

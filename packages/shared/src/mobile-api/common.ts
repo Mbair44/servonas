@@ -50,6 +50,7 @@ export const mobileErrorSchema = z.object({
   message: z.string().min(1).max(500),
   requestId: requestIdSchema,
   retryable: z.boolean(),
+  details: z.unknown().optional(),
 }).strict();
 
 export const mobileErrorEnvelopeSchema = z.object({
