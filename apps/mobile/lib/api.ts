@@ -26,6 +26,7 @@ import {
   mobileAssignableEmployeesResponseSchema,type MobileAssignableEmployeesData,
   mobileRentalAvailabilityPreviewResponseSchema,mobileRentalQuotePreviewResponseSchema,type MobileRentalAvailabilityPreviewData,type MobileRentalAvailabilityPreviewRequest,type MobileRentalQuotePreviewData,type MobileRentalQuotePreviewRequest,
   mobileRentalBookingResponseSchema,type MobileRentalBookingRequest,type MobileRentalBookingData,
+  mobileServiceJobCreateResponseSchema,mobileServiceJobPreviewResponseSchema,type MobileServiceJobCreateRequest,type MobileServiceJobCreateData,type MobileServiceJobPreviewRequest,type MobileServiceJobPreviewData,
 } from "@servonas/shared";
 import { supabase } from "./supabase";
 export class MobileApiError extends Error{constructor(public status:number,message:string,public details?:unknown){super(message)}}
@@ -105,4 +106,6 @@ export async function mobileAssignableEmployees(businessId:string,signal?:AbortS
 export async function mobileRentalAvailabilityPreview(businessId:string,input:MobileRentalAvailabilityPreviewRequest):Promise<MobileRentalAvailabilityPreviewData>{return mobilePost(mobileApiPaths.rentalAvailabilityPreview.replace(":businessId",encodeURIComponent(businessId)),input,mobileRentalAvailabilityPreviewResponseSchema);}
 export async function mobileRentalQuotePreview(businessId:string,input:MobileRentalQuotePreviewRequest):Promise<MobileRentalQuotePreviewData>{return mobilePost(mobileApiPaths.rentalQuotePreview.replace(":businessId",encodeURIComponent(businessId)),input,mobileRentalQuotePreviewResponseSchema);}
 export async function mobileRentalBooking(businessId:string,input:MobileRentalBookingRequest):Promise<MobileRentalBookingData>{return mobilePost(mobileApiPaths.rentalBooking.replace(":businessId",encodeURIComponent(businessId)),input,mobileRentalBookingResponseSchema);}
+export async function mobileServiceJobPreview(businessId:string,input:MobileServiceJobPreviewRequest):Promise<MobileServiceJobPreviewData>{return mobilePost(mobileApiPaths.serviceJobPreview.replace(":businessId",encodeURIComponent(businessId)),input,mobileServiceJobPreviewResponseSchema);}
+export async function createMobileServiceJob(businessId:string,input:MobileServiceJobCreateRequest):Promise<MobileServiceJobCreateData>{return mobilePost(mobileApiPaths.serviceJobCreate.replace(":businessId",encodeURIComponent(businessId)),input,mobileServiceJobCreateResponseSchema);}
 export async function mobileCustomerAddresses(businessId:string,customerId:string,signal?:AbortSignal):Promise<MobileCustomerAddressesData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/customers/${encodeURIComponent(customerId)}/addresses`,mobileCustomerAddressesResponseSchema,signal);}
