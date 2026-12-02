@@ -22,6 +22,7 @@ import {
   type MobileClockInData,type MobileClockOutData,type MobileStartBreakData,type MobileEndBreakData,
   mobileCustomerSearchResponseSchema,mobileCustomerCreateResponseSchema,type MobileCustomerSearchData,type MobileCustomerCreateRequest,
   mobileCatalogResponseSchema,type MobileCatalogData,mobileCustomerAddressesResponseSchema,type MobileCustomerAddressesData,
+  mobileApiPaths,mobileBookingConfigResponseSchema,type MobileBookingConfigData,
 } from "@servonas/shared";
 import { supabase } from "./supabase";
 export class MobileApiError extends Error{constructor(public status:number,message:string){super(message)}}
@@ -96,4 +97,5 @@ export async function transitionJobStatus(businessId:string,jobId:string,input:T
 export async function mobileCustomers(businessId:string,q="",offset=0,signal?:AbortSignal):Promise<MobileCustomerSearchData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/customers?q=${encodeURIComponent(q)}&offset=${offset}`,mobileCustomerSearchResponseSchema,signal);}
 export async function createMobileCustomer(businessId:string,input:MobileCustomerCreateRequest){return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/customers`,input,mobileCustomerCreateResponseSchema);}
 export async function mobileBookingCatalog(businessId:string,signal?:AbortSignal):Promise<MobileCatalogData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/catalog`,mobileCatalogResponseSchema,signal);}
+export async function mobileBookingConfig(businessId:string,signal?:AbortSignal):Promise<MobileBookingConfigData>{return mobileGet(mobileApiPaths.bookingConfig.replace(":businessId",encodeURIComponent(businessId)),mobileBookingConfigResponseSchema,signal);}
 export async function mobileCustomerAddresses(businessId:string,customerId:string,signal?:AbortSignal):Promise<MobileCustomerAddressesData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/customers/${encodeURIComponent(customerId)}/addresses`,mobileCustomerAddressesResponseSchema,signal);}
