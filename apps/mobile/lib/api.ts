@@ -24,6 +24,7 @@ import {
   mobileCatalogResponseSchema,type MobileCatalogData,mobileCustomerAddressesResponseSchema,type MobileCustomerAddressesData,
   mobileApiPaths,mobileBookingConfigResponseSchema,type MobileBookingConfigData,
   mobileAssignableEmployeesResponseSchema,type MobileAssignableEmployeesData,
+  mobileRentalAvailabilityPreviewResponseSchema,mobileRentalQuotePreviewResponseSchema,type MobileRentalAvailabilityPreviewData,type MobileRentalAvailabilityPreviewRequest,type MobileRentalQuotePreviewData,type MobileRentalQuotePreviewRequest,
 } from "@servonas/shared";
 import { supabase } from "./supabase";
 export class MobileApiError extends Error{constructor(public status:number,message:string){super(message)}}
@@ -100,4 +101,6 @@ export async function createMobileCustomer(businessId:string,input:MobileCustome
 export async function mobileBookingCatalog(businessId:string,signal?:AbortSignal):Promise<MobileCatalogData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/catalog`,mobileCatalogResponseSchema,signal);}
 export async function mobileBookingConfig(businessId:string,signal?:AbortSignal):Promise<MobileBookingConfigData>{return mobileGet(mobileApiPaths.bookingConfig.replace(":businessId",encodeURIComponent(businessId)),mobileBookingConfigResponseSchema,signal);}
 export async function mobileAssignableEmployees(businessId:string,signal?:AbortSignal):Promise<MobileAssignableEmployeesData>{return mobileGet(mobileApiPaths.assignableEmployees.replace(":businessId",encodeURIComponent(businessId)),mobileAssignableEmployeesResponseSchema,signal);}
+export async function mobileRentalAvailabilityPreview(businessId:string,input:MobileRentalAvailabilityPreviewRequest):Promise<MobileRentalAvailabilityPreviewData>{return mobilePost(mobileApiPaths.rentalAvailabilityPreview.replace(":businessId",encodeURIComponent(businessId)),input,mobileRentalAvailabilityPreviewResponseSchema);}
+export async function mobileRentalQuotePreview(businessId:string,input:MobileRentalQuotePreviewRequest):Promise<MobileRentalQuotePreviewData>{return mobilePost(mobileApiPaths.rentalQuotePreview.replace(":businessId",encodeURIComponent(businessId)),input,mobileRentalQuotePreviewResponseSchema);}
 export async function mobileCustomerAddresses(businessId:string,customerId:string,signal?:AbortSignal):Promise<MobileCustomerAddressesData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/customers/${encodeURIComponent(customerId)}/addresses`,mobileCustomerAddressesResponseSchema,signal);}

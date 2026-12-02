@@ -47,6 +47,7 @@ export type AutomaticTaxPreviewDependencies = {
   /** Injectable only for server tests; production continues to use Stripe Tax. */
   createProvider?: (accountId: string, address: AutomaticTaxPreviewAddress, displayMode: "exclusive" | "inclusive") => BookingTaxProvider;
 };
+export type AutomaticTaxPreviewConfiguration = { settings: BusinessTaxSettings; provider: BookingTaxProvider };
 
 function settingsFromRow(row: TaxSettingsRow | null): BusinessTaxSettings {
   if (!row) throw new AutomaticTaxPreviewError("TAX_CONFIGURATION_UNAVAILABLE", "Tax settings are unavailable for this business.");
@@ -66,21 +67,26 @@ function assertAddress(address: AutomaticTaxPreviewAddress) {
  * Calculates a booking tax preview from the same persisted tenant settings and Stripe Tax provider used by checkout.
  * It performs SELECTs and a provider calculation only: no booking, payment, tax transaction, or local record is written.
  */
-export async function previewBookingTax(db: AutomaticTaxPreviewDb, input: AutomaticTaxPreviewInput, dependencies: AutomaticTaxPreviewDependencies = {}) {
+export async function loadAutomaticTaxPreviewConfiguration(db: AutomaticTaxPreviewDb, businessId: string, address: AutomaticTaxPreviewAddress, dependencies: AutomaticTaxPreviewDependencies = {}): Promise<AutomaticTaxPreviewConfiguration> {
   const { data: settingsRow, error: settingsError } = await db.from("business_billing_settings")
     .select("tax_enabled,tax_calculation_method,tax_display_mode,default_tax_rate_basis_points,default_invoice_item_taxable")
-    .eq("business_id", input.businessId).maybeSingle();
+    .eq("business_id", businessId).maybeSingle();
   if (settingsError) throw new AutomaticTaxPreviewError("TAX_CONFIGURATION_UNAVAILABLE", "Tax settings could not be loaded.", settingsError);
   const settings = settingsFromRow(settingsRow);
 
   let provider: BookingTaxProvider = async () => ({ calculationId: "not-required", lines: [] });
   if (settings.taxEnabled && settings.calculationMethod === "automatic") {
-    assertAddress(input.address);
+    assertAddress(address);
     const { data: account, error: accountError } = await db.from("business_payment_accounts")
-      .select("provider_account_id").eq("business_id", input.businessId).eq("provider", "stripe").maybeSingle();
+      .select("provider_account_id").eq("business_id", businessId).eq("provider", "stripe").maybeSingle();
     if (accountError || !account?.provider_account_id) throw new AutomaticTaxPreviewError("TAX_CONFIGURATION_UNAVAILABLE", "Automatic tax is not configured for this business.", accountError);
-    provider = (dependencies.createProvider ?? bookingTaxProvider)(account.provider_account_id, input.address, settings.displayMode);
+    provider = (dependencies.createProvider ?? bookingTaxProvider)(account.provider_account_id, address, settings.displayMode);
   }
+  return { settings, provider };
+}
+
+export async function previewBookingTax(db: AutomaticTaxPreviewDb, input: AutomaticTaxPreviewInput, dependencies: AutomaticTaxPreviewDependencies = {}) {
+  const { settings, provider } = await loadAutomaticTaxPreviewConfiguration(db, input.businessId, input.address, dependencies);
 
   try {
     return await calculateBookingTax({
