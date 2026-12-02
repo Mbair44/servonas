@@ -32,7 +32,7 @@ expect_fail(){
     'quote fingerprint mismatch') expected='different quote' ;;
     'cross tenant item') expected='selected rental items are unavailable' ;;
     'quantity conflict'|'shared resource conflict') expected='already reserved' ;;
-    'addon rollback') expected='selected add-ons are unavailable' ;;
+    'addon rollback'|'add-on quantity limit') expected='selected add-ons are unavailable' ;;
     'service-role only') expected='permission denied for function' ;;
     *) return 2 ;;
   esac
@@ -68,6 +68,21 @@ sql -c 'alter table public.inventory_items rename column additional_day_flat_rat
 # migrations. The fixture above only supplies its pre-existing tables.
 sed -n '168,244p' supabase/migrations/20260911000200_shared_rental_inventory.sql >"$root/canonical.sql"
 sql <"$root/canonical.sql"
+sql <<'SQL'
+create function public.has_business_role(uuid,text[]) returns boolean language sql as $$select false$$;
+create function public.is_servonas_platform_admin() returns boolean language sql as $$select false$$;
+create table auth.users(id uuid primary key);
+create table public.business_entitlements(entitlement_key text);
+create table public.business_platform_subscriptions(id uuid primary key);
+create table public.booking_change_audit(booking_id uuid,business_id uuid,change_source text,change_type text,new_values jsonb,resulting_total_cents integer,resulting_balance_due_cents integer);
+create table public.job_addon_audit_events(business_id uuid,booking_id uuid,addon_id uuid,action text,before_values jsonb,after_values jsonb);
+create table public.booking_amendments(id uuid primary key,business_id uuid,booking_id uuid,status text,expires_at timestamptz,requested_items jsonb,pricing_snapshot jsonb,old_totals jsonb,new_totals jsonb);
+SQL
+sql <supabase/migrations/20260921000100_add_rental_items_to_existing_booking.sql
+sql <supabase/migrations/20260928000200_rental_date_pricing.sql
+sql <supabase/migrations/20260929000100_assisted_multi_item_booking.sql
+sql <supabase/migrations/20261106000300_assisted_booking_catalog_addons.sql
+sql <supabase/migrations/20261122000100_three_tier_pricing_phase_b.sql
 sql <supabase/migrations/20261202000100_assisted_rental_booking_v2.sql
 sql <supabase/migrations/20261202000200_assisted_rental_booking_v2_tenant_guard.sql
 sql <<'SQL'
@@ -108,4 +123,40 @@ eq "$(q "select count(*) from public.bookings where business_id='00000000-0000-0
 expect_fail "set role authenticated; select * from public.create_assisted_rental_booking_v2('00000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000007','$items'::jsonb,'$(quote denied 2031-05-21 2031-05-21 '')'::jsonb)" 'service-role only'
 for n in 1 2; do sql -Atqc "select booking_id from public.create_assisted_rental_booking_v2('00000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-00000000000$((7+n))','$items'::jsonb,'$(quote concurrent$n 2031-05-25 2031-05-25 '')'::jsonb)" >"$root/concurrent-$n" 2>&1 & done; wait || true
 eq "$(q "select count(*) from public.bookings where (rental_starts_at at time zone 'America/Phoenix')::date='2031-05-25'")" 1 'concurrent inventory lock'
-echo "Rental V2 PostgreSQL transaction harness passed using $backend (16 assertions)."
+legacy="$(q "set role service_role; select booking_id from public.create_assisted_rental_booking(
+ '00000000-0000-0000-0000-000000000001','50000000-0000-0000-0000-000000000010',
+ '[{\"inventoryItemId\":\"10000000-0000-0000-0000-000000000001\",\"quantity\":1,\"unitPriceCents\":11000}]',
+ '{\"rentalDate\":\"2031-06-01\",\"firstName\":\"Ada\",\"lastName\":\"Lovelace\",\"email\":\"ada@example.test\",\"phone\":\"5551234567\",\"address\":\"1 Test Way\",\"city\":\"Mesa\",\"zip\":\"85201\",\"discount\":0,\"delivery\":0,\"tax\":0,\"deposit\":1000}')")"
+eq "$(q "select total_cents||':'||deposit_cents||':'||(assisted_pricing_snapshot->>'source') from bookings where id='$legacy'")" '11000:1000:staff' 'legacy persisted financial snapshot'
+eq "$(q "select date_pricing_snapshot->>'version' from booking_items where booking_id='$legacy'")" 1 'canonical date pricing snapshot'
+expect_fail "set role anon; select * from public.create_assisted_rental_booking_v2(null,null,null,null)" 'service-role only'
+expect_fail "set role authenticated; select * from public.create_assisted_rental_booking(null,null,null,null)" 'service-role only'
+tenant='00000000-0000-0000-0000-000000000001'
+sql -qc "insert into business_pricing_profiles(business_id,plan_key,billing_anchor_at,rollout_enabled) values('$tenant','starter',now(),true)"
+for n in 1 2; do
+  (
+    key="50000000-0000-0000-0000-00000000002$n"
+    usage="$(q "set role service_role; select usage_id from claim_manual_booking_allowance('$tenant','$key',null) where allowed")"
+    [[ -n "$usage" ]] || exit 1
+    if result="$(call_v2 "$key" "metered$n" 2031-06-10 2031-06-10 '' 2>&1)"; then
+      eq "$(q "set role service_role; select finalize_manual_booking_allowance('$usage','$result',false)")" t 'consume winning allowance'
+    else
+      [[ "$result" == *'already reserved'* ]] || { printf '%s\n' "$result" >&2; exit 1; }
+      eq "$(q "set role service_role; select finalize_manual_booking_allowance('$usage',null,true)")" t 'release losing allowance'
+    fi
+  ) &
+  workers[$n]=$!
+done
+wait "${workers[1]}"
+wait "${workers[2]}"
+eq "$(q "select string_agg(state,',' order by state) from manual_booking_usage_ledger")" 'consumed,released' 'one allowance consumed and one released'
+eq "$(q "select count(*) from manual_booking_usage_ledger l join bookings b on b.id=l.booking_id and b.business_id=l.business_id where l.state='consumed' and b.assisted_request_key::text=l.request_key")" 1 'consumed allowance linked to winning booking'
+winner="$(q "select request_key from manual_booking_usage_ledger where state='consumed'")"
+winner_id="$(q "select booking_id from manual_booking_usage_ledger where state='consumed'")"
+eq "$(call_v2 "$winner" "metered${winner: -1}" 2031-06-10 2031-06-10 '')" "$winner_id" 'metered booking replay'
+eq "$(q "select count(*) from manual_booking_usage_ledger where state='consumed'")" 1 'replay leaves one consumed allowance'
+window_quote="$(quote windows 2031-06-14 2031-06-15 '')"
+window_booking="$(q "set role service_role; select booking_id from create_assisted_rental_booking_v2('$tenant','50000000-0000-0000-0000-000000000030','$items',jsonb_set('$window_quote','{schedule,deliveryDate}','\"2031-06-14\"') || jsonb_build_object('schedule',('$window_quote'::jsonb->'schedule') || '{\"deliveryDate\":\"2031-06-14\",\"deliveryTime\":\"08:15\"}'::jsonb))")"
+eq "$(q "select concat_ws(':',assisted_pricing_snapshot#>>'{schedule,deliveryDate}',assisted_pricing_snapshot#>>'{schedule,deliveryTime}',assisted_pricing_snapshot#>>'{schedule,pickupDate}',assisted_pricing_snapshot#>>'{schedule,pickupTime}') from bookings where id='$window_booking'")" '2031-06-14:08:15:2031-06-15:17:00' 'explicit delivery and pickup snapshot'
+expect_fail "set role service_role; select * from create_assisted_rental_booking_v2('$tenant','50000000-0000-0000-0000-000000000031','$items','$(quote limit 2031-06-20 2031-06-20 ',"addons":[{"catalogId":"40000000-0000-0000-0000-000000000001","quantity":3}]')')" 'add-on quantity limit'
+echo "Rental V2 PostgreSQL transaction harness passed using $backend (27 assertions)."

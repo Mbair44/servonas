@@ -26,6 +26,16 @@ export async function POST(request:Request,{params}:{params:Promise<{businessId:
   const {data:business,error:businessError}=await context.supabase.from("businesses").select("id,name,timezone,industry_profile").eq("id",businessId).maybeSingle();
   if(businessError||!business)throw new MobileApiError("FORBIDDEN","This workspace is unavailable.",403);
   if(business.industry_profile!=="party_rental")throw new MobileApiError("VALIDATION_FAILED","Rental booking is not enabled for this workspace.",409);
+  const reviewedFingerprint=input.data.reviewedQuoteFingerprint;
+  if(reviewedFingerprint){
+   const {data:existing,error}=await db.from("bookings").select("id,booking_number,assisted_pricing_snapshot,status,total_cents").eq("business_id",businessId).eq("assisted_request_key",input.data.idempotencyKey).maybeSingle();
+   if(error)throw new MobileApiError("SERVICE_UNAVAILABLE","The booking could not be recovered.",503,true);
+   if(existing){
+    if(existing.assisted_pricing_snapshot?.quoteFingerprint!==reviewedFingerprint)throw new MobileApiError("CONFLICT","This request already created a booking with a different quote.",409);
+    const jobId=await ensureRentalBookingJob(db,existing.id);
+    return mobileSuccess(mobileRentalBookingDataSchema.parse({bookingId:existing.id,bookingNumber:existing.booking_number,jobId,timezone:business.timezone,status:existing.status,totalCents:Number(existing.total_cents),duplicate:true}),requestId);
+   }
+  }
   let customer=input.data.customer;
   if(customer.existingCustomerId){const {data:existing,error}=await context.supabase.from("customers").select("first_name,last_name,email,phone").eq("business_id",businessId).eq("id",customer.existingCustomerId).eq("is_deleted",false).maybeSingle();if(error||!existing)throw new MobileApiError("NOT_FOUND","Customer not found.",404);customer={...customer,firstName:existing.first_name??undefined,lastName:existing.last_name??undefined,email:existing.email??undefined,phone:existing.phone??undefined};}
   // V2 is opt-in so released clients retain the legacy reservation-only flow.
