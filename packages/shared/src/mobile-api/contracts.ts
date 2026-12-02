@@ -322,6 +322,7 @@ export type MobileServiceJobCreateData=z.infer<typeof mobileServiceJobCreateData
 export type MobileBookingConfigData=z.infer<typeof mobileBookingConfigDataSchema>;export type MobileBookingConfigResponse=z.infer<typeof mobileBookingConfigResponseSchema>;
 export type MobileAssignableEmployee=z.infer<typeof mobileAssignableEmployeeSchema>;export type MobileAssignableEmployeesData=z.infer<typeof mobileAssignableEmployeesDataSchema>;export type MobileAssignableEmployeesResponse=z.infer<typeof mobileAssignableEmployeesResponseSchema>;
 export type MobileCustomerSearchData=z.infer<typeof mobileCustomerSearchDataSchema>;export type MobileCustomerCreateRequest=z.infer<typeof mobileCustomerCreateRequestSchema>;
+export type MobileCustomer=z.infer<typeof mobileCustomerSchema>;export type MobileCustomerAddress=z.infer<typeof mobileCustomerAddressSchema>;
 export type MobileCatalogRental=z.infer<typeof mobileCatalogRentalSchema>;export type MobileCatalogService=z.infer<typeof mobileCatalogServiceSchema>;export type MobileCatalogData=z.infer<typeof mobileCatalogDataSchema>;
 export type MobileCustomerAddressesData=z.infer<typeof mobileCustomerAddressesDataSchema>;
 export type MobileRentalAvailabilityPreviewRequest=z.infer<typeof mobileRentalAvailabilityPreviewRequestSchema>;export type MobileRentalAvailabilityPreviewData=z.infer<typeof mobileRentalAvailabilityPreviewDataSchema>;export type MobileRentalAvailabilityPreviewResponse=z.infer<typeof mobileRentalAvailabilityPreviewResponseSchema>;

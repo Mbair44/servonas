@@ -8,6 +8,7 @@ import { preferences, type Experience } from "../lib/preferences";
 import { allowedExperiences, selectedExperience, selectedWorkspace } from "../lib/navigation";
 import { clearForAccountChange, clearForExperienceChange, clearForWorkspaceChange, mobileMeQueryKey, refreshAuthorizedWorkspaces } from "../lib/queryState";
 import { deactivateIncomingMessageNotifications, enableIncomingMessageNotifications, watchIncomingMessagePushToken } from "../lib/deviceNotifications";
+import { clearBookingDraftForWorkspace } from "../lib/bookingDraft";
 
 export default function FoundationScreen() {
   const [session, setSession] = useState<any>();
@@ -75,6 +76,8 @@ export default function FoundationScreen() {
     if (id === workspace.id || !workspaces.some((item) => item.id === id)) return;
     // All future tenant-scoped query keys must start with "tenant".
     await deactivateIncomingMessageNotifications([workspace.id]);
+    clearBookingDraftForWorkspace(workspace.id);
+    clearBookingDraftForWorkspace(id);
     clearForWorkspaceChange(client);
     setSavedWorkspace(id);
     setSavedExperience(null);
