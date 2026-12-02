@@ -20,6 +20,7 @@ export const mobileApiPaths = {
   assignableEmployees: "/api/v1/mobile/businesses/:businessId/assignable-employees",
   rentalAvailabilityPreview: "/api/v1/mobile/businesses/:businessId/rental-availability-preview",
   rentalQuotePreview: "/api/v1/mobile/businesses/:businessId/rental-quote-preview",
+  rentalBooking: "/api/v1/mobile/businesses/:businessId/bookings/rental",
 } as const;
 
 export const uuidSchema = z.uuid();

@@ -25,3 +25,14 @@ test("mobile booking route holds pricing, availability, and duplicate submission
  assert.match(route,/daily_price_cents/);assert.match(route,/quantities/);assert.match(route,/MobileApiError\("CONFLICT"/);
  assert.match(migration,/p_request_key/);assert.match(migration,/pg_advisory_xact_lock/);assert.match(migration,/booking_items/);
 });
+
+test("v2 mobile booking revalidates the authoritative quote before invoking the versioned RPC",async()=>{
+ const route=await readFile(new URL("../app/api/v1/mobile/businesses/[businessId]/bookings/rental/route.ts",import.meta.url),"utf8");
+ for(const marker of ["previewMobileRentalQuote","mobileRentalQuoteFingerprint","reviewedQuoteFingerprint","create_assisted_rental_booking_v2","PRECONDITION_FAILED"])assert.ok(route.includes(marker),marker);
+ assert.match(route,/p_quote:details/);assert.match(route,/claimManualBookingAllowance/);
+});
+
+test("typed mobile booking client reuses the shared booking path and parser",async()=>{
+ const client=await readFile(new URL("../apps/mobile/lib/api.ts",import.meta.url),"utf8");
+ assert.match(client,/mobileRentalBooking\(businessId:string,input:MobileRentalBookingRequest\)/);assert.match(client,/mobileApiPaths\.rentalBooking/);assert.match(client,/mobileRentalBookingResponseSchema/);
+});

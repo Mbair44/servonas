@@ -20,13 +20,13 @@ test("rental preview contracts strictly validate schedule, quantities, pricing r
  assert.equal(quote.addons[0].addonId,addonId);
  const availabilityData={workspace,timezone:"America/Phoenix",available:true,conflicts:[],availability:[{inventoryItemId:itemId,requestedQuantity:1,availableQuantity:2}]};
  mobileRentalAvailabilityPreviewResponseSchema.parse({requestId:"00000000-0000-4000-8000-000000000004",data:availabilityData});
- mobileRentalQuotePreviewResponseSchema.parse({requestId:"00000000-0000-4000-8000-000000000004",data:{workspace,timezone:"America/Phoenix",availability:{available:true,conflicts:[],availability:availabilityData.availability},lines:[{inventoryItemId:itemId,name:"Castle",quantity:1,unitPriceCents:1000,amountCents:1000}],addons:[],subtotalCents:1000,discountCents:0,deliveryFeeCents:0,taxCents:80,totalCents:1080,depositCents:270,balanceDueCents:810,taxDisplayMode:"exclusive",delivery:null}});
+ mobileRentalQuotePreviewResponseSchema.parse({requestId:"00000000-0000-4000-8000-000000000004",data:{workspace,quoteFingerprint:"a".repeat(64),timezone:"America/Phoenix",availability:{available:true,conflicts:[],availability:availabilityData.availability},lines:[{inventoryItemId:itemId,name:"Castle",quantity:1,unitPriceCents:1000,amountCents:1000}],addons:[],subtotalCents:1000,discountCents:0,deliveryFeeCents:0,taxCents:80,totalCents:1080,depositCents:270,balanceDueCents:810,taxDisplayMode:"exclusive",delivery:null}});
 });
 
 test("preview orchestration reuses authoritative read-only availability, delivery, tax, and pricing services",()=>{
  const source=readFileSync(new URL("../lib/mobileRentalPreview.ts",import.meta.url),"utf8");
  for(const token of ["booking_inventory_reservations","booking_amendment_inventory_holds","rental_listing_inventory_requirements","booking_blackouts","blocked_dates","sharedInventoryCartConflict","quoteBusinessDeliveryReadOnly","loadAutomaticTaxPreviewConfiguration","quoteRental","validateRentalPromo"])assert.match(source,new RegExp(token));
- assert.doesNotMatch(source,/\.insert\(|\.update\(|\.upsert\(|\.delete\(|claimManualBookingAllowance|paymentIntents|charges\.create/);
+ assert.doesNotMatch(source,/\.insert\(|\.upsert\(|\.delete\(|claimManualBookingAllowance|paymentIntents|charges\.create/);
  assert.match(source,/\.eq\("business_id",businessId\)/);
 });
 

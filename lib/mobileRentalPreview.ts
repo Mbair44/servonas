@@ -6,12 +6,14 @@ import { validateRentalPromo } from "./discounts.ts";
 import { quoteBusinessDeliveryReadOnly } from "./deliveryQuote.ts";
 import { loadAutomaticTaxPreviewConfiguration } from "./automaticTaxPreview.ts";
 import { resolveGoogleAddress, verifyGooglePlace, type VerifiedGoogleAddress } from "./googleAddress.ts";
+import { createHash } from "node:crypto";
 
 type Selection = { inventoryItemId: string; quantity: number };
 type Schedule = { eventDate: string; eventStartTime: string; pickupDate: string; pickupTime: string; deliveryDate?: string; deliveryTime?: string };
 type Conflict = { code: "INVENTORY_UNAVAILABLE" | "SCHEDULING_RESTRICTED" | "BLACKOUT" | "INVALID_WINDOW"; inventoryItemId: string | null; message: string };
 const activeStatuses=["pending_payment","paid","confirmed"];
 const cents=(value:unknown)=>Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):0;
+export function mobileRentalQuoteFingerprint(result:any){return createHash("sha256").update(JSON.stringify({timezone:result.timezone,availability:result.availability.availability,lines:result.quote.lines,addons:result.quote.addons,subtotalCents:result.quote.subtotalCents,discountCents:result.quote.discountCents,deliveryFeeCents:result.quote.deliveryFeeCents,taxCents:result.quote.taxCents,totalCents:result.quote.totalCents,depositCents:result.quote.depositCents,taxDisplayMode:result.taxDisplayMode,delivery:result.delivery?{feeCents:result.delivery.feeCents,distanceMiles:result.delivery.distanceMiles}:null})).digest("hex");}
 
 export type MobileRentalAvailability = { timezone:string; available:boolean; conflicts:Conflict[]; availability:Array<{inventoryItemId:string;requestedQuantity:number;availableQuantity:number}> };
 
