@@ -6,13 +6,14 @@ import { validateRentalPromo } from "./discounts.ts";
 import { quoteBusinessDeliveryReadOnly } from "./deliveryQuote.ts";
 import { loadAutomaticTaxPreviewConfiguration } from "./automaticTaxPreview.ts";
 import { resolveGoogleAddress, verifyGooglePlace, type VerifiedGoogleAddress } from "./googleAddress.ts";
+import { resolveRentalItemPrice } from "./rentalDatePricing.ts";
+import { resolveRentalStripeTaxCode } from "./stripeTaxCodes.ts";
 import { createHash } from "node:crypto";
 
 type Selection = { inventoryItemId: string; quantity: number };
 type Schedule = { eventDate: string; eventStartTime: string; pickupDate: string; pickupTime: string; deliveryDate?: string; deliveryTime?: string };
 type Conflict = { code: "INVENTORY_UNAVAILABLE" | "SCHEDULING_RESTRICTED" | "BLACKOUT" | "INVALID_WINDOW"; inventoryItemId: string | null; message: string };
 const activeStatuses=["pending_payment","paid","confirmed"];
-const cents=(value:unknown)=>Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):0;
 export function mobileRentalQuoteFingerprint(result:any){return createHash("sha256").update(JSON.stringify({timezone:result.timezone,availability:result.availability.availability,lines:result.quote.lines,addons:result.quote.addons,subtotalCents:result.quote.subtotalCents,discountCents:result.quote.discountCents,deliveryFeeCents:result.quote.deliveryFeeCents,taxCents:result.quote.taxCents,totalCents:result.quote.totalCents,depositCents:result.quote.depositCents,taxDisplayMode:result.taxDisplayMode,delivery:result.delivery?{feeCents:result.delivery.feeCents,distanceMiles:result.delivery.distanceMiles}:null})).digest("hex");}
 
 export type MobileRentalAvailability = { timezone:string; available:boolean; conflicts:Conflict[]; availability:Array<{inventoryItemId:string;requestedQuantity:number;availableQuantity:number}> };
@@ -73,22 +74,45 @@ async function verifiedDelivery(input:{placeId?:string;address?:{line1:string;ci
  throw new Error("Delivery address could not be verified.");
 }
 
-export async function previewMobileRentalQuote(db:SupabaseClient,businessId:string,input:{items:Selection[];addons:Array<{addonId:string;quantity:number}>;schedule:Schedule;promoCode?:string;customerId?:string;customerTaxExempt?:boolean;delivery?:{placeId?:string;address?:{line1:string;city:string;state:string;postalCode:string;country:string}};authorizedUnitPriceOverrides?:Array<{inventoryItemId:string;unitPriceCents:number}>},staffPricingOverrideAuthorized:boolean){
+export async function previewMobileRentalQuote(db:SupabaseClient,businessId:string,input:{items:Selection[];addons:Array<{addonId:string;quantity:number}>;schedule:Schedule;promoCode?:string;customerId?:string;customerEmail?:string;delivery?:{placeId?:string;address?:{line1:string;city:string;state:string;postalCode:string;country:string}};authorizedUnitPriceOverrides?:Array<{inventoryItemId:string;unitPriceCents:number}>},staffPricingOverrideAuthorized:boolean){
  const availability=await previewMobileRentalAvailability(db,businessId,input);if(!availability.available)throw new Error(availability.conflicts[0]?.message??"The requested rentals are unavailable.");
  const ids=[...new Set(input.items.map(item=>item.inventoryItemId))],addonIds=[...new Set(input.addons.map(addon=>addon.addonId))];
  const [{data:inventory,error:inventoryError},{data:addons,error:addonError},{data:settings,error:settingsError}]=await Promise.all([
-  db.from("inventory_items").select("id,name,daily_price_cents,stock_quantity,allow_quantity,active,is_taxable,tax_code").eq("business_id",businessId).in("id",ids),
-  addonIds.length?db.from("job_addon_catalog").select("id,name,default_unit_price_cents,is_taxable,is_active,customer_visible,visibility").eq("business_id",businessId).in("id",addonIds):Promise.resolve({data:[],error:null}),
+  db.from("inventory_items").select("id,name,daily_price_cents,stock_quantity,allow_quantity,active,is_taxable,tax_code,rental_inventory_categories(tax_code)").eq("business_id",businessId).in("id",ids),
+  addonIds.length?db.from("job_addon_catalog").select("id,name,default_unit_price_cents,is_taxable,is_active,customer_visible,visibility,inventory_item_id").eq("business_id",businessId).in("id",addonIds):Promise.resolve({data:[],error:null}),
   db.from("booking_settings").select("timezone,rental_deposit_percent").eq("business_id",businessId).maybeSingle(),
  ]);if(inventoryError||addonError||settingsError)throw new Error("Rental quote is unavailable.");
  const overrides=new Map((input.authorizedUnitPriceOverrides??[]).map(item=>[item.inventoryItemId,item.unitPriceCents]));if(overrides.size&&!staffPricingOverrideAuthorized)throw new Error("A staff pricing override is not authorized.");
  const verifiedAddress=input.delivery?await verifiedDelivery(input.delivery):null;
  const delivery=verifiedAddress?await quoteBusinessDeliveryReadOnly(db,businessId,verifiedAddress):null;if(delivery&&!delivery.eligible&&!delivery.requiresQuote)throw new Error("Delivery is outside the service area.");
  const deliveryFeeCents=delivery?.feeCents??0;
- const promo=input.promoCode?await validateRentalPromo(db,{businessId,code:input.promoCode,items:input.items.map(item=>({id:item.inventoryItemId,quantity:item.quantity,unitPriceCents:Number((inventory??[]).find((row:any)=>row.id===item.inventoryItemId)?.daily_price_cents??0)})),customerId:input.customerId,deliveryFeeCents}):null;if(promo&&!promo.ok&&promo.reason!=="below_minimum")throw new Error(promo.error);
- const taxAddress=verifiedAddress?{line1:verifiedAddress.streetAddress,city:verifiedAddress.city,state:verifiedAddress.state,postal_code:verifiedAddress.postalCode,country:verifiedAddress.country}:{line1:"Tax preview",city:"Tax preview",state:"AZ",postal_code:"00000",country:"US"};
- const tax=await loadAutomaticTaxPreviewConfiguration(db as any,businessId,taxAddress);
- const customer=input.customerId?await db.from("customers").select("tax_exempt").eq("business_id",businessId).eq("id",input.customerId).eq("is_deleted",false).maybeSingle():{data:null,error:null};if(customer.error)throw new Error("Customer tax status could not be verified.");
- const quote=await quoteRental({businessId,items:(inventory??[]).map((row:any)=>({id:row.id,businessId,name:row.name,dailyPriceCents:cents(row.daily_price_cents),stockQuantity:Number(row.stock_quantity),allowQuantity:Boolean(row.allow_quantity),active:Boolean(row.active),taxable:Boolean(row.is_taxable??tax.settings.defaultInvoiceItemTaxable),taxCode:row.tax_code??null})),lines:input.items.map(item=>({inventoryItemId:item.inventoryItemId,quantity:item.quantity,authorizedUnitPriceCents:overrides.get(item.inventoryItemId)})),addons:(addons??[]).filter((row:any)=>row.is_active&&row.customer_visible&&row.visibility==="public_future").map((row:any)=>({id:row.id,businessId,name:row.name,unitPriceCents:cents(row.default_unit_price_cents),active:true,taxable:Boolean(row.is_taxable)})),addonLines:input.addons.map(item=>({addonId:item.addonId,quantity:item.quantity})),discount:promo?.ok?await (async()=>{const {data}=await db.from("discounts").select("*").eq("business_id",businessId).eq("normalized_code",input.promoCode!.trim().toUpperCase()).maybeSingle();return data as any;})():null,delivery:{feeCents:deliveryFeeCents,taxable:Boolean(delivery?.taxable)},tax:tax.settings,depositPercent:Number(settings?.rental_deposit_percent??0),customerTaxExempt:Boolean(customer.data?.tax_exempt),automaticTaxProvider:tax.provider,staffPricingOverrideAuthorized});
+ const prices=new Map(await Promise.all(ids.map(async id=>{
+  if(overrides.has(id))return [id,overrides.get(id)!] as const;
+  const price=await resolveRentalItemPrice(db,{businessId,rentalItemId:id,rentalDate:input.schedule.eventDate,rentalEndDate:input.schedule.pickupDate});
+  return [id,price.finalRentalPriceCents] as const;
+ })));
+ const promo=input.promoCode?await validateRentalPromo(db,{businessId,code:input.promoCode,items:input.items.map(item=>({id:item.inventoryItemId,quantity:item.quantity,unitPriceCents:prices.get(item.inventoryItemId)!})),customerId:input.customerId,email:input.customerEmail,deliveryFeeCents}):null;
+ if(promo&&!promo.ok&&promo.reason!=="below_minimum")throw new Error(promo.error);
+ const tax=await loadAutomaticTaxPreviewConfiguration(db as any,businessId,async()=>{
+  if(!verifiedAddress)throw new Error("Verify the delivery address before calculating automatic tax.");
+  return {line1:verifiedAddress.streetAddress,city:verifiedAddress.city,state:verifiedAddress.state,postal_code:verifiedAddress.postalCode,country:verifiedAddress.country};
+ });
+ const customerQuery=db.from("customers").select("tax_exempt").eq("business_id",businessId).eq("is_deleted",false);
+ const customer=input.customerId?await customerQuery.eq("id",input.customerId).maybeSingle():input.customerEmail?await customerQuery.ilike("email",input.customerEmail.trim().replace(/[\\%_]/g,c=>"\\"+c)).maybeSingle():null;
+ if(customer?.error||(input.customerId&&!customer?.data))throw new Error("Customer tax status could not be verified.");
+ const quote=await quoteRental({
+  businessId,
+  items:(inventory??[]).map(row=>({id:row.id,businessId,name:row.name,dailyPriceCents:prices.get(row.id)!,stockQuantity:Number(row.stock_quantity),allowQuantity:row.allow_quantity,active:row.active,taxable:row.is_taxable??tax.settings.defaultInvoiceItemTaxable,taxCode:resolveRentalStripeTaxCode({itemTaxCode:row.tax_code,categoryTaxCode:(row.rental_inventory_categories as {tax_code?:string|null}|null)?.tax_code,businessDefaultTaxCode:tax.defaultTaxCode}).taxCode})),
+  lines:input.items.map(item=>({inventoryItemId:item.inventoryItemId,quantity:item.quantity})),
+  addons:(addons??[]).filter(row=>row.is_active&&row.customer_visible&&row.visibility==="public_future"&&!row.inventory_item_id).map(row=>({id:row.id,businessId,name:row.name,unitPriceCents:row.default_unit_price_cents,active:true,taxable:row.is_taxable})),
+  addonLines:input.addons,
+  validatedDiscount:promo?.ok?promo:null,
+  discountEligibleItemIds:promo?.ok?promo.eligibleItemIds:undefined,
+  delivery:{feeCents:deliveryFeeCents,taxable:Boolean(delivery?.taxable)},
+  tax:tax.settings,
+  depositPercent:Number(settings?.rental_deposit_percent??0),
+  customerTaxExempt:customer?.data?.tax_exempt===true,
+  automaticTaxProvider:tax.provider,
+ });
  return{availability,timezone:availability.timezone,quote,delivery,taxDisplayMode:tax.settings.displayMode};
 }

@@ -9,7 +9,7 @@ import {DEFAULT_WEATHER_POLICY,DEFAULT_RENTAL_WAIVER_POLICY} from "@/lib/rentalP
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import {verifyGooglePlace} from "@/lib/googleAddress";
+import {resolveGoogleAddress,verifyGooglePlace} from "@/lib/googleAddress";
 import {ensureRentalBookingJob} from "@/lib/rentalBookingJob";
 import {sendRentalBookingBusinessNotification,sendRentalBookingConfirmationEmail} from "@/lib/communications/rentalBookingEmailService";
 import {sendRentalBookingConfirmationSms} from "@/lib/communications/rentalBookingConfirmationSms";
@@ -281,7 +281,7 @@ export async function POST(request: Request) {
     const operatorTotalCents=pricedItems.reduce((sum,item)=>sum+item.operator.chargeCents,0);
     const bundleLineAllocations=resolvedBundle?allocateBundleRevenue(pricedItems.map(item=>({inventoryItemId:item.id,quantity:item.quantity,listUnitPriceCents:item.totalUnitPriceCents})),resolvedBundle.rentalSubtotalCents):null;
     const allocationByItem=new Map(bundleLineAllocations?.map(line=>[line.inventoryItemId,line.lineTotalCents]));
-    const rentalTaxLines=pricedItems.map(item=>{const resolved=resolveRentalStripeTaxCode({itemTaxCode:item.tax_code,categoryTaxCode:(item.rental_inventory_categories as {tax_code?:string|null}|null)?.tax_code,businessDefaultTaxCode:billing?.default_stripe_tax_code});return {id:item.id,amountCents:allocationByItem.get(item.id)??(item.totalUnitPriceCents+item.optionAdjustmentCents+item.durationAdjustmentCents)*item.quantity+item.operator.chargeCents,taxable:item.is_taxable??taxSettings.defaultInvoiceItemTaxable,taxCode:resolved.taxCode,taxCodeSource:resolved.source};});
+    const rentalTaxLines=pricedItems.map(item=>{const resolved=resolveRentalStripeTaxCode({itemTaxCode:item.tax_code,categoryTaxCode:(item.rental_inventory_categories as {tax_code?:string|null}|null)?.tax_code,businessDefaultTaxCode:billing?.default_stripe_tax_code});return {id:item.id,amountCents:allocationByItem.get(item.id)??(item.totalUnitPriceCents+item.optionAdjustmentCents+item.durationAdjustmentCents)*item.quantity+item.operator.chargeCents,taxable:item.is_taxable??taxSettings.defaultInvoiceItemTaxable,taxCode:resolved.taxCode,taxCodeSource:resolved.source,discountEligible:!promo?.ok||promo.snapshot.appliesTo==="order"||promo.eligibleItemIds?.has(resolvedBundle?body.bundleId!.trim():item.id)!==false};});
     const customerAddonTaxLines=selectedCatalogAddons.map(selection=>({id:`customer_addon:${selection.catalogId}`,amountCents:selection.quantity*Number(selection.addon!.default_unit_price_cents),taxable:Boolean(selection.addon!.is_taxable),taxCode:null,discountEligible:false}));
     const themedBannerTaxLines=selectedThemedBanners.map(selection=>({id:`themed_banner:${selection.bannerId}:${selection.inventoryItemId}`,amountCents:Number(selection.banner!.default_unit_price_cents),taxable:Boolean(selection.banner!.is_taxable),taxCode:null,discountEligible:false}));
     const taxLines=[...rentalTaxLines,...customerAddonTaxLines,...themedBannerTaxLines];
@@ -293,7 +293,12 @@ export async function POST(request: Request) {
         discountIncludesDelivery:promo?.ok&&promo.snapshot.appliesTo==="order",
         delivery:{id:"delivery",amountCents:deliveryQuote?.feeCents??0,taxable:deliverySettings?.delivery_taxable??false},
         settings:taxSettings,exempt:Boolean(taxCustomer?.tax_exempt),depositPercent:onlinePaymentsReady?depositPercent:0,
-      },bookingTaxProvider(paymentAccount?.provider_account_id,{line1:verifiedDestination?.streetAddress??body.address!,city:verifiedDestination?.city??body.city!,state:verifiedDestination?.state??"",postal_code:verifiedDestination?.postalCode??body.zipCode!,country:verifiedDestination?.country??"US"},taxSettings.displayMode));
+      },async lines=>{
+        const enteredAddress=verifiedDestination?null:await resolveGoogleAddress({line1:body.address!,city:body.city!,region:"",postalCode:body.zipCode!,countryCode:"US"});
+        const normalized=enteredAddress?.status==="verified"?enteredAddress.normalizedAddress:null;
+        const address={line1:verifiedDestination?.streetAddress??normalized?.line1??"",city:verifiedDestination?.city??normalized?.city??"",state:verifiedDestination?.state??normalized?.region??"",postal_code:verifiedDestination?.postalCode??normalized?.postalCode??"",country:verifiedDestination?.country??normalized?.countryCode??""};
+        return bookingTaxProvider(paymentAccount?.provider_account_id,address,taxSettings.displayMode)(lines);
+      });
     }catch(error){
       if((error as {code?:unknown})?.code==="stripe_tax_inactive"){
         await logInactiveBookingTaxSettings(business.id,paymentAccount?.provider_account_id);
@@ -309,19 +314,9 @@ export async function POST(request: Request) {
         errorType:(error as {type?:unknown})?.type??null,
         errorMessage:error instanceof Error?error.message:String(error),
       });
-      // Automatic tax is advisory for booking completion. Re-run the same
-      // canonical calculation with tax disabled so no manual-rate fallback can
-      // occur, while preserving an immutable audit marker in the snapshot.
-      taxCalculation=await calculateBookingTax({
-        lines:taxLines,
-        discountCents:promo?.ok?promo.discountCents:0,
-        discountIncludesDelivery:promo?.ok&&promo.snapshot.appliesTo==="order",
-        delivery:{id:"delivery",amountCents:deliveryQuote?.feeCents??0,taxable:deliverySettings?.delivery_taxable??false},
-        settings:{...taxSettings,taxEnabled:false},exempt:Boolean(taxCustomer?.tax_exempt),depositPercent:onlinePaymentsReady?depositPercent:0,
-      },async()=>({calculationId:"automatic_failed",lines:[]}));
-      taxCalculation.snapshot={...taxCalculation.snapshot,taxCalculationStatus:"automatic_failed",automaticTaxError:{code:(error as {code?:unknown})?.code??null,type:(error as {type?:unknown})?.type??null,message:error instanceof Error?error.message:String(error)}} as typeof taxCalculation.snapshot;
+      return NextResponse.json({error:"Booking tax could not be calculated. Please try again."},{status:503});
     }
-    if(taxSettings.taxEnabled&&taxSettings.calculationMethod==="automatic"&&!taxCustomer?.tax_exempt&&(taxCalculation.snapshot as {taxCalculationStatus?:string}).taxCalculationStatus!=="automatic_failed")console.info("Checkout Stripe Tax line diagnostics",{businessId:business.id,operation:"automatic_booking_tax",accountId:paymentAccount?.provider_account_id??null,lines:bookingTaxLineDiagnostics({items:pricedItems,lines:rentalTaxLines.filter(line=>line.taxable&&line.amountCents>0),snapshots:taxCalculation.snapshot.lines})});
+    if(taxSettings.taxEnabled&&taxSettings.calculationMethod==="automatic"&&!taxCustomer?.tax_exempt)console.info("Checkout Stripe Tax line diagnostics",{businessId:business.id,operation:"automatic_booking_tax",accountId:paymentAccount?.provider_account_id??null,lines:bookingTaxLineDiagnostics({items:pricedItems,lines:rentalTaxLines.filter(line=>line.taxable&&line.amountCents>0),snapshots:taxCalculation.snapshot.lines})});
     const {subtotalCents,discountCents,deliveryFeeCents,taxCents,totalCents,depositCents}=taxCalculation;
     if(!cancellationPolicy?.cancellation_policy_enabled&&onlinePaymentsReady&&depositCents>0&&body.depositAccepted!=="true"&&body.depositAccepted!==true)return NextResponse.json({error:"Please acknowledge the non-refundable deposit policy."},{status:400});
     if(onlinePaymentsReady&&depositCents>0&&depositCents<totalCents&&body.finalPaymentAccepted!=="true"&&body.finalPaymentAccepted!==true)return NextResponse.json({error:"Please authorize the remaining balance to be charged after the job is completed."},{status:400});

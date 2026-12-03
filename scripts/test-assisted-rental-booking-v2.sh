@@ -204,4 +204,8 @@ fi
 sql -qc "update bookings set job_id=(select id from jobs where business_id='$tenant' and request_key='$winner_id') where id='$winner_id' and job_id is null"
 eq "$(q "select job_id from bookings where id='$winner_id'")" "$job" 'retry links the original persisted job'
 eq "$(q "select assisted_pricing_snapshot::text from bookings where id='$winner_id'")" "$finance_before" 'job recovery preserves financial snapshot'
+sql -qc 'alter table public.booking_items add column tax_snapshot jsonb'
+sql -f supabase/migrations/20261118000200_fix_zero_total_assisted_bookings.sql
+sql -f supabase/migrations/20261203000600_authoritative_assisted_rental_tax.sql
+source tests/fixtures/authoritativeAssistedRentalTax.sh
 echo "Rental V2 PostgreSQL transaction harness passed using $backend (38 assertions)."

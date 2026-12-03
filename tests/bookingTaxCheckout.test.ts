@@ -15,6 +15,11 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
  const modules:Record<string,unknown>={
   'next/server':{NextResponse:{json:(value:unknown,init?:ResponseInit)=>Response.json(value,init)}},
   stripe:class{checkout={sessions:{create:async(body:unknown,options:unknown)=>{payments.push({body,options});return {id:'cs_test',url:'https://checkout.stripe.com/test'};}}};},
+  '@/lib/thanksgivingRentalOffer':{qualifiesForThanksgivingRentalOffer:()=>false,qualifiesForChristmasRentalOffer:()=>false},
+  '@/lib/rentalPower':{rentalPowerRequirement:()=>({hasUnconfiguredItems:false,totalOutlets:0,instructions:[]})},
+  '@/lib/rentalPaymentPolicy':{rentalPublicPaymentPolicy:()=>({depositPercent:payLater?0:50,requiresOnlineDeposit:!payLater,onlinePaymentsReady:!payLater})},
+  '@/lib/pricing/persistPaymentAllocation':{persistPaymentAllocation:async()=>null,associatePaymentAllocationCheckout:noop},
+  '@/lib/pricing/platformFeeEngine':{preparePlatformFee:async()=>null},
   '@/lib/bookingTax':{calculateBookingTax},
   '@/lib/stripeTaxCodes':{resolveRentalStripeTaxCode:({itemTaxCode,categoryTaxCode,businessDefaultTaxCode}:any)=>({taxCode:itemTaxCode??categoryTaxCode??businessDefaultTaxCode??null,source:null})},
   '@/lib/bookingTaxDiagnostics':{bookingTaxLineDiagnostics:()=>[]},
@@ -56,11 +61,20 @@ test('real checkout reviews first, then persists tax and charges precisely the r
 });
 test('order-wide promo discounts the authoritative delivery fee before tax and payment',async()=>{const f=checkoutFixture({orderWidePromo:true});const review=await (await f.post()).json();assert.equal(review.totalCents,24720);assert.equal(review.depositCents,12360);assert.deepEqual(f.providerLines[0].map((line:any)=>[line.id,line.amountCents]),[['rental',15254]]);const result=await f.post({acceptedTotalCents:review.totalCents,acceptedDepositCents:review.depositCents});assert.equal(result.status,200);const saved=f.writes.find(row=>row.table==='bookings'&&row.value.tax_snapshot)!.value;assert.equal(saved.discount_cents,5000);assert.equal(saved.total_cents,24720);assert.equal(saved.tax_snapshot.lines.find((line:any)=>line.id==='delivery').discountCents,1754);assert.equal(f.payments[0].body.line_items[0].price_data.unit_amount,12360);});
 test('real invoice-later checkout stores full tax-inclusive balance without a Stripe payment',async()=>{const f=checkoutFixture({payLater:true});const review=await (await f.post()).json();assert.equal(review.depositCents,0);const result=await (await f.post({acceptedTotalCents:review.totalCents,acceptedDepositCents:0})).json();assert.equal(result.paymentMode,'invoice_later');assert.equal(f.payments.length,0);const confirmed=f.writes.find(row=>row.value.status==='confirmed'&&row.table==='bookings')!.value;assert.equal(confirmed.balance_due_cents,24580);});
-test('tax provider outage continues with zero tax and records an audit marker',async()=>{const f=checkoutFixture({providerFailure:true});const review=await (await f.post()).json();assert.equal(review.totalCents,23500);assert.equal(review.taxCents,0);const result=await f.post({acceptedTotalCents:review.totalCents,acceptedDepositCents:review.depositCents});assert.equal(result.status,200);const saved=f.writes.find(row=>row.table==='bookings'&&row.value.tax_snapshot)!.value;assert.equal(f.diagnosticCalls.length,0);assert.equal(saved.tax_cents,0);assert.equal(saved.total_cents,23500);assert.equal(saved.tax_snapshot.taxCalculationStatus,'automatic_failed');assert.equal(f.payments[0].body.line_items[0].price_data.unit_amount,11750);});
+test('tax provider outage blocks reservation and payment',async()=>{
+ const f=checkoutFixture({providerFailure:true});
+ assert.equal((await f.post({acceptedTotalCents:23500,acceptedDepositCents:11750})).status,503);
+ assert.equal(f.rpcCalls.length,0);assert.equal(f.writes.length,0);assert.equal(f.payments.length,0);
+});
 test('tax snapshot persistence failure expires the new hold before payment',async()=>{const f=checkoutFixture({persistenceFailure:true});assert.equal((await f.post({acceptedTotalCents:24580,acceptedDepositCents:12290})).status,500);assert.equal(f.payments.length,0);assert.ok(f.writes.some(row=>row.table==='bookings'&&row.value.status==='expired'));});
 test('stale accepted total is reviewed again without creating a booking',async()=>{const f=checkoutFixture();const response=await (await f.post({acceptedTotalCents:23500,acceptedDepositCents:11750})).json();assert.equal(response.requiresPriceReview,true);assert.equal(f.rpcCalls.length,0);});
 
-test('inactive automatic tax still completes checkout with zero tax and unchanged deposit',async()=>{const f=checkoutFixture({providerFailure:true,inactiveTax:true});const response=await f.post({acceptedTotalCents:23500,acceptedDepositCents:11750});assert.equal(response.status,200);assert.deepEqual(f.diagnosticCalls,[['tenant','acct_tenant']]);const saved=f.writes.find(row=>row.table==='bookings'&&row.value.tax_snapshot)!.value;assert.equal(saved.tax_cents,0);assert.equal(saved.tax_snapshot.taxCalculationStatus,'automatic_failed');assert.equal(f.payments.length,1);assert.equal(f.payments[0].body.line_items[0].price_data.unit_amount,11750);});
+test('inactive automatic tax reports the account diagnostic and blocks checkout',async()=>{
+ const f=checkoutFixture({providerFailure:true,inactiveTax:true});
+ assert.equal((await f.post({acceptedTotalCents:23500,acceptedDepositCents:11750})).status,503);
+ assert.deepEqual(f.diagnosticCalls,[['tenant','acct_tenant']]);
+ assert.equal(f.rpcCalls.length,0);assert.equal(f.payments.length,0);
+});
 
 test('catalog add-ons are revalidated, excluded from rental promotions, and included in the reviewed Stripe deposit',async()=>{
  const f=checkoutFixture({customerAddon:true});

@@ -6,33 +6,87 @@ import {ensureRentalBookingJob} from "@/lib/rentalBookingJob";
 import {createRentalDepositPaymentRequest} from "@/lib/communications/rentalPaymentRequest";
 import {sendRentalBookingConfirmationSms} from "@/lib/communications/rentalBookingConfirmationSms";
 import {STAFF_BOOKING_SMS_CONSENT_VERSION,webBookingSmsConsentDisclosure} from "@/lib/smsConsent";
-import {assistedMoneyCents,assistedRentalTotals,normalizeAssistedRentalLines,type AssistedRentalLine} from "@/lib/assistedRentalItems";
+import {assistedMoneyCents,normalizeAssistedRentalLines,type AssistedRentalLine} from "@/lib/assistedRentalItems";
 import {claimManualBookingAllowance,finalizeManualBookingAllowance} from "@/lib/pricing/manualBookings";
+import {createHash} from "node:crypto";
+import {loadAutomaticTaxPreviewConfiguration} from "@/lib/automaticTaxPreview";
+import {calculateBookingTax} from "@/lib/bookingTax";
+import {resolveGoogleAddress} from "@/lib/googleAddress";
+import {resolveRentalStripeTaxCode} from "@/lib/stripeTaxCodes";
+import {resolveRentalDatePrice} from "@/lib/rentalDatePricing";
+import {allocateBundleRevenue} from "@/lib/rentalBundleResolver";
+
 const text=(f:FormData,k:string)=>String(f.get(k)??"").trim();
-export async function createEmergencyAssistedBooking(slug:string,form:FormData):Promise<{error?:string;url?:string}>{
+export async function createEmergencyAssistedBooking(slug:string,form:FormData):Promise<{error?:string;url?:string;quote?:{fingerprint:string;subtotalCents:number;taxCents:number;totalCents:number;depositCents:number;remainingBalanceCents:number}}>{
  const {supabase,business,role,user}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role)||business.industry_profile!=="party_rental")return {error:"Not authorized."};
  // Elevated RPC is used only after workspace authorization and explicit tenant validation.
  const db=getSupabaseAdmin();if(!db)return {error:"Booking service is unavailable."};
  let created:{booking_id:string;booking_number:number}|null=null,zeroTotal=false;
  try{
-  const {data:inventory,error:inventoryError}=await supabase.from("inventory_items").select("id,name,daily_price_cents,allow_quantity,stock_quantity").eq("business_id",business.id).eq("active",true);
+  const {data:inventory,error:inventoryError}=await supabase.from("inventory_items").select("id,name,daily_price_cents,allow_quantity,stock_quantity,is_taxable,tax_code,rental_inventory_categories(tax_code)").eq("business_id",business.id).eq("active",true);
   if(inventoryError)throw new Error("Rental inventory could not be loaded.");
   const lines=normalizeAssistedRentalLines(JSON.parse(text(form,"rentalItems")) as AssistedRentalLine[],inventory??[]);
   const staffAddons=JSON.parse(text(form,"staffAddons")||"[]");
   if(!Array.isArray(staffAddons))throw new Error("Booking add-ons are invalid.");
-  const amounts={discount:assistedMoneyCents(text(form,"discount")),delivery:assistedMoneyCents(text(form,"delivery")),tax:assistedMoneyCents(text(form,"tax")),deposit:assistedMoneyCents(text(form,"deposit")),staffAddons,...(text(form,"overrideSubtotal")==="true"?{subtotalOverride:assistedMoneyCents(text(form,"subtotal"))}:{})};
-  const totals=assistedRentalTotals(lines,amounts);zeroTotal=totals.total===0;if(totals.total<0||totals.deposit<0||(zeroTotal&&totals.deposit!==0)||(!zeroTotal&&totals.deposit<=0))throw new Error(zeroTotal?"A free booking must have a $0 deposit.":"Enter a deposit greater than zero to create a payment link.");
   const date=text(form,"rentalDate"),requestKey=text(form,"requestKey");
   let first=text(form,"firstName"),last=text(form,"lastName"),email=text(form,"email"),phone=text(form,"phone");
+  let exempt=false;
   const customerId=text(form,"existingCustomer");
   if(customerId){
-   const {data:customer,error}=await supabase.from("customers").select("first_name,last_name,email,phone").eq("id",customerId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle();
+   const {data:customer,error}=await supabase.from("customers").select("first_name,last_name,email,phone,tax_exempt").eq("id",customerId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle();
    if(error||!customer)throw new Error("Customer not found.");
+   exempt=customer.tax_exempt===true;
    first=customer.first_name??"";last=customer.last_name??"";email=customer.email??"";phone=customer.phone??"";
   }
   const address=text(form,"address"),city=text(form,"city"),zip=text(form,"zip");
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(`${date}T12:00:00Z`))||new Date(`${date}T12:00:00Z`)<new Date(new Date().toDateString())||!first||!last||!phone||!address||!zip||!requestKey)throw new Error("Complete all required fields.");
+  if(!customerId&&email){
+   const {data,error}=await db.from("customers").select("tax_exempt").eq("business_id",business.id).eq("is_deleted",false).ilike("email",email.replace(/[\\%_]/g,c=>"\\"+c)).maybeSingle();
+   if(error)throw new Error("Customer tax status could not be verified.");
+   exempt=data?.tax_exempt===true;
+  }
+  const [{data:settings,error:settingsError},{data:deliverySettings,error:deliveryError},{data:catalog,error:addonError},tax]=await Promise.all([
+   db.from("booking_settings").select("timezone,rental_deposit_percent").eq("business_id",business.id).maybeSingle(),
+   db.from("delivery_fee_settings").select("delivery_taxable").eq("business_id",business.id).maybeSingle(),
+   db.from("job_addon_catalog").select("id,default_unit_price_cents,is_taxable").eq("business_id",business.id).eq("is_active",true).eq("visibility","admin_only"),
+   loadAutomaticTaxPreviewConfiguration(db as any,business.id,async()=>{
+    const result=await resolveGoogleAddress({line1:address,city,region:"",postalCode:zip,countryCode:"US"});
+    const value=result.status==="verified"?result.normalizedAddress:null;
+    if(!value)throw new Error("Verify the delivery address before calculating automatic tax.");
+    return {line1:value.line1??"",city:value.city??"",state:value.region??"",postal_code:value.postalCode??"",country:value.countryCode??""};
+   }),
+  ]);
+  if(settingsError||deliveryError||addonError)throw new Error("Booking pricing settings could not be verified.");
+  const pricedLines=await Promise.all(lines.map(async line=>{
+   const item=inventory!.find(row=>row.id===line.inventoryItemId)!;
+   if(line.unitPriceCents!==item.daily_price_cents)return line;
+   const price=await resolveRentalDatePrice(db,{businessId:business.id,rentalItemId:item.id,rentalDate:date,timeZone:settings?.timezone??business.timezone});
+   return {...line,unitPriceCents:price.dateAdjustedBasePriceCents};
+  }));
+  const subtotalOverride=text(form,"overrideSubtotal")==="true"?assistedMoneyCents(text(form,"subtotal")):undefined;
+  const allocations=subtotalOverride===undefined?null:new Map(allocateBundleRevenue(pricedLines.map(line=>({...line,listUnitPriceCents:line.unitPriceCents})),subtotalOverride).map(line=>[line.inventoryItemId,line.lineTotalCents]));
+  const rentalLines=pricedLines.map(line=>{
+   const item=inventory!.find(row=>row.id===line.inventoryItemId)!;
+   const code=resolveRentalStripeTaxCode({itemTaxCode:item.tax_code,categoryTaxCode:(item.rental_inventory_categories as {tax_code?:string|null}|null)?.tax_code,businessDefaultTaxCode:tax.defaultTaxCode});
+   return {id:item.id,amountCents:allocations?.get(item.id)??line.unitPriceCents*line.quantity,taxable:item.is_taxable??tax.settings.defaultInvoiceItemTaxable,taxCode:code.taxCode};
+  });
+  const seenAddons=new Set<string>();
+  const addonLines=staffAddons.map(({catalogId,quantity})=>{
+   const addon=catalog?.find(row=>row.id===catalogId);
+   if(!addon||seenAddons.has(catalogId)||!Number.isInteger(quantity)||quantity<1||quantity>10000)throw new Error("One or more selected add-ons are unavailable.");
+   seenAddons.add(catalogId);
+   return {id:`addon:${catalogId}`,amountCents:addon.default_unit_price_cents*quantity,taxable:addon.is_taxable};
+  });
+  const discount=assistedMoneyCents(text(form,"discount")),delivery=assistedMoneyCents(text(form,"delivery"));
+  const calculated=await calculateBookingTax({lines:[...rentalLines,...addonLines],discountCents:discount,delivery:{id:"delivery",amountCents:delivery,taxable:deliverySettings?.delivery_taxable??false},settings:tax.settings,exempt,depositPercent:Number(settings?.rental_deposit_percent??25)},tax.provider);
+  const deposit=text(form,"overrideDeposit")==="true"?assistedMoneyCents(text(form,"deposit")):calculated.depositCents;
+  zeroTotal=calculated.totalCents===0;
+  if(discount!==calculated.discountCents||deposit>calculated.totalCents||(!zeroTotal&&deposit<=0))throw new Error("Check the discount and deposit amounts before continuing.");
+  const {snapshot,...totals}=calculated;
+  const fingerprint=createHash("sha256").update(JSON.stringify({date,first,last,email,phone,address,city,zip,customerId,pricedLines,staffAddons,subtotalOverride,totals,deposit,settings:snapshot.settings,exempt,lines:snapshot.lines.map(({providerDetails,...line})=>line)})).digest("hex");
+  if(text(form,"reviewedQuote")!==fingerprint)return {quote:{fingerprint,subtotalCents:totals.subtotalCents,taxCents:totals.taxCents,totalCents:totals.totalCents,depositCents:deposit,remainingBalanceCents:totals.totalCents-deposit}};
+  const amounts={discount,delivery,tax:totals.taxCents,deposit,staffAddons,subtotalOverride,taxSnapshot:snapshot,taxableSubtotalCents:totals.taxableSubtotalCents,quoteFingerprint:fingerprint};
   // The canonical rental reservation function predates phone-first assisted
   // bookings and requires an email. Supply a deterministic internal placeholder
   // only for that call, then immediately clear it from the customer record.
@@ -41,7 +95,7 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   const reservationEmail=email||`assisted-${requestKey}@no-email.servonas.invalid`;
   const allowance=await claimManualBookingAllowance(db,{businessId:business.id,requestKey,actorUserId:user.id});
   if(!allowance.allowed)throw new Error("The Starter plan’s monthly manual booking allowance has been reached. Upgrade to continue creating staff bookings.");
-  const {data,error}=await db.rpc("create_assisted_rental_booking",{p_business_id:business.id,p_request_key:requestKey,p_items:lines,p_details:{rentalDate:date,firstName:first,lastName:last,email:reservationEmail,phone,address,city,zip,...amounts,smsConsent:text(form,"smsConsent")==="true",smsDisclosure:webBookingSmsConsentDisclosure(business.name),smsDisclosureVersion:STAFF_BOOKING_SMS_CONSENT_VERSION}});
+  const {data,error}=await db.rpc("create_assisted_rental_booking",{p_business_id:business.id,p_request_key:requestKey,p_items:pricedLines,p_details:{rentalDate:date,firstName:first,lastName:last,email:reservationEmail,phone,address,city,zip,...amounts,smsConsent:text(form,"smsConsent")==="true",smsDisclosure:webBookingSmsConsentDisclosure(business.name),smsDisclosureVersion:STAFF_BOOKING_SMS_CONSENT_VERSION}});
   if(error){await finalizeManualBookingAllowance(db,{usageId:allowance.usageId,failed:true});throw new Error(error.message);}
   created=Array.isArray(data)?data[0]:data;
   if(!created?.booking_id){await finalizeManualBookingAllowance(db,{usageId:allowance.usageId,failed:true});throw new Error("Booking could not be created.");}

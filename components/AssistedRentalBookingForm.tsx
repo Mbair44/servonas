@@ -15,7 +15,8 @@ export function AssistedRentalBookingForm({slug,items,customers,addons,disclosur
  const router=useRouter(),submitting=useRef(false),nextKey=useRef(1);
  const [rows,setRows]=useState<Row[]>([{key:0,id:'',quantity:'1',price:'0.00'}]);
  const [override,setOverride]=useState(false),[subtotal,setSubtotal]=useState('0.00');
- const [discount,setDiscount]=useState('0'),[delivery,setDelivery]=useState('0'),[tax,setTax]=useState('0');
+ const [discount,setDiscount]=useState('0'),[delivery,setDelivery]=useState('0');
+ const [quote,setQuote]=useState<Awaited<ReturnType<typeof createEmergencyAssistedBooking>>['quote']>();
  const [depositOverride,setDepositOverride]=useState(false),[deposit,setDeposit]=useState('0');
  const [addonQuantities,setAddonQuantities]=useState<Record<string,number>>({});
  const [error,setError]=useState(''),[pending,setPending]=useState(false);
@@ -30,17 +31,18 @@ export function AssistedRentalBookingForm({slug,items,customers,addons,disclosur
   lines=rows.map(row=>({inventoryItemId:row.id,quantity:Number(row.quantity),unitPriceCents:assistedMoneyCents(row.price)}));
   if(lines.some(line=>!Number.isSafeInteger(line.quantity)||line.quantity<1))throw Error('Invalid quantity');
   const rentalSubtotal=override?assistedMoneyCents(subtotal):lines.reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0);
-  totals=assistedRentalTotals(lines,{discount:assistedMoneyCents(discount),delivery:assistedMoneyCents(delivery),tax:assistedMoneyCents(tax),deposit:0,subtotalOverride:rentalSubtotal+addonSubtotal});
+  totals=assistedRentalTotals(lines,{discount:assistedMoneyCents(discount),delivery:assistedMoneyCents(delivery),tax:0,deposit:0,subtotalOverride:rentalSubtotal+addonSubtotal});
  }catch{/* Invalid/incomplete input remains visible for correction, never submitted as zero. */}
- const zeroTotal=totals?.total===0,depositValue=zeroTotal?'0.00':depositOverride?deposit:totals?(Math.round(totals.total*depositPercent/100)/100).toFixed(2):'';
- return <form className="booking-settings-form" onSubmit={async event=>{
+ const zeroTotal=quote?.totalCents===0,depositValue=depositOverride?deposit:quote?(quote.depositCents/100).toFixed(2):'';
+ return <form className="booking-settings-form" onChange={()=>setQuote(undefined)} onSubmit={async event=>{
   event.preventDefault();if(submitting.current)return;
   submitting.current=true;setPending(true);setError('');
   const form=new FormData(event.currentTarget);let navigating=false;
-  try{const result=await createEmergencyAssistedBooking(slug,form);if(result.error)setError(result.error);else if(result.url){navigating=true;router.push(result.url);return;}}
+  try{const result=await createEmergencyAssistedBooking(slug,form);if(result.error)setError(result.error);else if(result.quote)setQuote(result.quote);else if(result.url){navigating=true;router.push(result.url);return;}}
   catch{setError('Could not complete the booking. Your entries are preserved; retry to continue the same request.');}
   finally{if(!navigating){submitting.current=false;setPending(false);}}
  }}>
+  <input type="hidden" name="reviewedQuote" value={quote?.fingerprint??""}/>
   <input type="hidden" name="requestKey" value={requestKey}/>
   <input type="hidden" name="rentalItems" value={JSON.stringify(lines)}/>
   <input type="hidden" name="staffAddons" value={JSON.stringify(selectedAddons.map(({catalogId,quantity})=>({catalogId,quantity})) )}/>
@@ -56,11 +58,11 @@ export function AssistedRentalBookingForm({slug,items,customers,addons,disclosur
      <label>Unit price<input aria-label={`Unit price for rental ${index+1}`} required type="number" min="0" step="0.01" value={row.price} onChange={e=>update(row.key,{price:e.target.value})}/></label>
      <label>Quantity<input aria-label={`Quantity for rental ${index+1}`} required type="number" min="1" step="1" max={item?.allow_quantity?item.stock_quantity:1} value={row.quantity} onChange={e=>update(row.key,{quantity:e.target.value})}/></label>
      <div><small>Line total</small><p>{lineTotal}</p></div>
-     <button type="button" className="text-button" aria-label={`Remove rental ${index+1}`} onClick={()=>setRows(current=>current.filter(other=>other.key!==row.key))}>Remove</button>
+     <button type="button" className="text-button" aria-label={`Remove rental ${index+1}`} onClick={()=>{setQuote(undefined);setRows(current=>current.filter(other=>other.key!==row.key));}}>Remove</button>
     </div>;
    })}
-   <button type="button" className="button secondary" onClick={()=>setRows(current=>[...current,{key:nextKey.current++,id:'',quantity:'1',price:'0.00'}])}>+ Add another rental</button>
-   <p>For more than one of the same rental, increase its quantity. Unit prices start at the catalog price; confirm any date-specific or agreed pricing before sending.</p>
+   <button type="button" className="button secondary" onClick={()=>{setQuote(undefined);setRows(current=>[...current,{key:nextKey.current++,id:'',quantity:'1',price:'0.00'}]);}}>+ Add another rental</button>
+   <p>For more than one of the same rental, increase its quantity. The quote applies date pricing to catalog rates. Enter an agreed unit price to override it.</p>
   </fieldset>
   {addons.length>0&&<fieldset className="wide assisted-rental-items"><legend>Booking add-ons</legend><p>Add these before sending the quote. They are included in the total and deposit calculation.</p>{addons.map(addon=>{const quantity=addonQuantities[addon.id]??0;return <label className="toggle-row" key={addon.id}><input type="checkbox" checked={quantity>0} onChange={event=>setAddonQuantities(current=>({...current,[addon.id]:event.target.checked?1:0}))}/><span><b>{addon.name} · {money(addon.unitPriceCents)}</b>{addon.description&&<small>{addon.description}</small>}{addon.isTaxable&&<small>Taxable; review the tax amount below.</small>}</span></label>;})}</fieldset>}
   <label>Address<input required name="address" value={customerDetails.address} onChange={event=>updateCustomer({address:event.target.value})}/></label><label>City<input name="city" value={customerDetails.city} onChange={event=>updateCustomer({city:event.target.value})}/></label><label>ZIP<input required name="zip" value={customerDetails.zip} onChange={event=>updateCustomer({zip:event.target.value})}/></label>
@@ -68,12 +70,13 @@ export function AssistedRentalBookingForm({slug,items,customers,addons,disclosur
   <label className="toggle-row"><input name="overrideSubtotal" type="checkbox" value="true" checked={override} onChange={e=>{setSubtotal(((totals?.itemSubtotal??0)/100).toFixed(2));setOverride(e.target.checked);}}/>Override subtotal</label>
   <label>Discount<input required name="discount" type="number" min="0" step="0.01" value={discount} onChange={e=>setDiscount(e.target.value)}/></label>
   <label>Delivery<input required name="delivery" type="number" min="0" step="0.01" value={delivery} onChange={e=>setDelivery(e.target.value)}/></label>
-  <label>Tax<input required name="tax" type="number" min="0" step="0.01" value={tax} onChange={e=>setTax(e.target.value)}/></label>
-  <label>Total<input readOnly value={totals?money(totals.total):'Check amounts'}/><small>Rental subtotal − discount + delivery + tax.</small></label>
-  <label>Deposit due<input required name="deposit" type="number" min="0" step="0.01" readOnly={zeroTotal||!depositOverride} value={depositValue} onChange={e=>setDeposit(e.target.value)}/><small>{zeroTotal?"No deposit is required for a $0 booking.":`${depositPercent}% of the full booking total unless overridden.`}</small></label>
-  <label className="toggle-row"><input type="checkbox" disabled={zeroTotal} checked={depositOverride} onChange={e=>{setDeposit(depositValue);setDepositOverride(e.target.checked);}}/>Override deposit</label>
+  <label>Tax<input readOnly value={quote?money(quote.taxCents):''}/></label>
+  <label>Total<input readOnly value={quote?money(quote.totalCents):''}/></label>
+  <label>Deposit due<input required={depositOverride} name="deposit" type="number" min="0" step="0.01" readOnly={!depositOverride} value={depositValue} onChange={e=>setDeposit(e.target.value)}/><small>{`${depositPercent}% of the full booking total unless overridden.`}</small></label>
+  <label className="toggle-row"><input name="overrideDeposit" value="true" type="checkbox" checked={depositOverride} onChange={e=>{setDeposit(depositValue||'0');setDepositOverride(e.target.checked);}}/>Override deposit</label>
+  {quote&&<p className="wide">Quoted subtotal {money(quote.subtotalCents)} · Remaining balance {money(quote.remainingBalanceCents)}</p>}
   {error&&<p className="workspace-notice error wide" role="alert">{error}</p>}
-  <button className="button" disabled={pending||!totals||!rows.length||rows.some(row=>!row.id)}>{pending?'Creating booking…':zeroTotal?'Create & Confirm Booking':'Create & Send Payment Link'}</button>
+  <button className="button" disabled={pending||!lines.length||!rows.length||rows.some(row=>!row.id)}>{pending?'Checking booking…':!quote?'Review quote':zeroTotal?'Create & Confirm Booking':'Create & Send Payment Link'}</button>
   <Link href={`/app/${slug}/jobs`}>Cancel</Link>
  </form>;
 }

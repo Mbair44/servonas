@@ -1,5 +1,5 @@
 import { calculateBookingTax, type BookingTaxProvider } from "./bookingTax.ts";
-import { calculateDiscount, type DiscountRule } from "./discounts.ts";
+import { calculateDiscount, type DiscountEvaluation, type DiscountRule } from "./discounts.ts";
 import type { BusinessTaxSettings } from "./financial/tax.ts";
 
 export type RentalQuoteCatalogItem = { id: string; businessId: string; name: string; dailyPriceCents: number; stockQuantity: number; allowQuantity: boolean; active: boolean; taxable: boolean; taxCode?: string | null };
@@ -14,7 +14,7 @@ export type RentalQuoteAddonLine = { addonId: string; quantity: number };
  */
 export async function quoteRental(input: {
   businessId: string; items: RentalQuoteCatalogItem[]; lines: RentalQuoteLine[]; addons?: RentalQuoteAddon[]; addonLines?: RentalQuoteAddonLine[];
-  discount?: DiscountRule | null; discountEligibleItemIds?: Set<string>; delivery: { feeCents: number; taxable: boolean; taxCode?: string | null };
+  discount?: DiscountRule | null; validatedDiscount?: Extract<DiscountEvaluation,{ok:true}> | null; discountEligibleItemIds?: Set<string>; delivery: { feeCents: number; taxable: boolean; taxCode?: string | null };
   tax: BusinessTaxSettings; depositPercent: number; customerTaxExempt?: boolean; automaticTaxProvider?: BookingTaxProvider;
   staffPricingOverrideAuthorized?: boolean;
 }) {
@@ -35,10 +35,10 @@ export async function quoteRental(input: {
   const addonCatalog = new Map((input.addons ?? []).filter(addon => addon.businessId === input.businessId && addon.active).map(addon => [addon.id, addon]));
   const addonLines = (input.addonLines ?? []).map(line => { const addon = addonCatalog.get(line.addonId); if (!addon || !Number.isSafeInteger(line.quantity) || line.quantity < 1) throw new Error("A selected add-on is unavailable."); const unitPriceCents = cents(addon.unitPriceCents, "add-on price"); return { id: `addon:${addon.id}`, name: addon.name, quantity: line.quantity, unitPriceCents, amountCents: unitPriceCents * line.quantity, taxable: addon.taxable, taxCode: addon.taxCode ?? null }; });
   const delivery = { feeCents: cents(input.delivery.feeCents, "delivery fee"), taxable: input.delivery.taxable, taxCode: input.delivery.taxCode ?? null };
-  const discountResult = input.discount ? calculateDiscount(input.discount, itemLines.map(line => ({ id: line.id, quantity: line.quantity, unitPriceCents: line.unitPriceCents })), input.discountEligibleItemIds ?? new Set(itemLines.map(line => line.id)), new Date(), {}, delivery.feeCents) : null;
+  const discountResult = input.validatedDiscount ?? (input.discount ? calculateDiscount(input.discount, itemLines.map(line => ({ id: line.id, quantity: line.quantity, unitPriceCents: line.unitPriceCents })), input.discountEligibleItemIds ?? new Set(itemLines.map(line => line.id)), new Date(), {}, delivery.feeCents) : null);
   if (discountResult && !discountResult.ok && discountResult.reason !== "below_minimum") throw new Error(discountResult.error);
   const discountCents = discountResult?.ok ? discountResult.discountCents : 0;
-  if (input.tax.calculationMethod === "automatic" && !input.automaticTaxProvider) throw new Error("Automatic tax requires an authoritative tax provider.");
-  const tax = await calculateBookingTax({ lines: [...itemLines, ...addonLines.map(line => ({ ...line, discountEligible: false }))], discountCents, discountIncludesDelivery: input.discount?.applies_to === "order", delivery: { id: "delivery", amountCents: delivery.feeCents, taxable: delivery.taxable, taxCode: delivery.taxCode, discountEligible: input.discount?.applies_to === "order" }, settings: input.tax, exempt: input.customerTaxExempt === true, depositPercent: input.depositPercent }, input.automaticTaxProvider ?? (async () => ({ calculationId: "manual", lines: [] })));
-  return { lines: itemLines, addons: addonLines, subtotalCents: tax.subtotalCents, discountCents, deliveryFeeCents: tax.deliveryFeeCents, taxCents: tax.taxCents, totalCents: tax.totalCents, depositCents: tax.depositCents, balanceDueCents: tax.remainingBalanceCents, discount: discountResult?.ok ? discountResult.snapshot : null, taxSnapshot: tax.snapshot };
+  const orderDiscount = discountResult?.ok && discountResult.snapshot.appliesTo === "order";
+  const tax = await calculateBookingTax({ lines: [...itemLines.map(line => ({...line, discountEligible: orderDiscount || input.discountEligibleItemIds?.has(line.id) !== false})), ...addonLines.map(line => ({ ...line, discountEligible: false }))], discountCents, discountIncludesDelivery: orderDiscount, delivery: { id: "delivery", amountCents: delivery.feeCents, taxable: delivery.taxable, taxCode: delivery.taxCode, discountEligible: orderDiscount }, settings: input.tax, exempt: input.customerTaxExempt === true, depositPercent: input.depositPercent }, input.automaticTaxProvider ?? (async () => { throw new Error("Automatic tax requires an authoritative tax provider."); }));
+  return { lines: itemLines, addons: addonLines, subtotalCents: tax.subtotalCents, discountCents, deliveryFeeCents: tax.deliveryFeeCents, taxCents: tax.taxCents, taxableSubtotalCents: tax.taxableSubtotalCents, totalCents: tax.totalCents, depositCents: tax.depositCents, balanceDueCents: tax.remainingBalanceCents, discount: discountResult?.ok ? discountResult.snapshot : null, taxSnapshot: tax.snapshot };
 }
