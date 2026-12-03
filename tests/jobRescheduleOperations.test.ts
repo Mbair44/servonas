@@ -9,6 +9,8 @@ test("rescheduling a job keeps its agreed price while atomically moving linked r
  assert.match(sql,/booking_inventory_reservations set rental_starts_at=new\.starts_at,rental_ends_at=new\.ends_at/);
  assert.match(sql,/r\.booking_id<>v_booking\.id/);
  assert.match(sql,/pg_advisory_xact_lock/);
+ assert.match(sql,/reminder_sms_sent_at=null/);
+ assert.match(sql,/template_key='reminder'/);
  assert.match(sql,/balance_charge_scheduled_for=case/);
  assert.match(sql,/rental_rescheduled_keep_existing_pricing/);
 });
