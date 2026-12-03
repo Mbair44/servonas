@@ -162,7 +162,9 @@ export async function POST(request: Request) {
     if(business){
       const {data:deliveryConfig,error:deliveryConfigError}=await supabase.from("delivery_fee_settings").select("enabled").eq("business_id",business.id).maybeSingle();
       if(deliveryConfigError)return NextResponse.json({error:"Delivery settings could not be verified. Please try again."},{status:503});
-      if(deliveryConfig?.enabled&&verifiedDestination){
+      if(deliveryConfig?.enabled){
+        if(!process.env.GOOGLE_MAPS_API_KEY||!process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY)return NextResponse.json({error:"Delivery address verification is temporarily unavailable. Please try again shortly."},{status:503,headers:{"cache-control":"no-store"}});
+        if(!verifiedDestination)return NextResponse.json({error:"Choose a verified delivery address so we can calculate delivery before payment."},{status:400});
         try{deliveryQuote=await quoteBusinessDelivery(supabase,business.id,verifiedDestination);}catch(error){console.error("Checkout delivery calculation failed",{businessId:business.id,operation:"authoritative_delivery_quote",errorCode:error instanceof Error?error.message:"unknown"});return NextResponse.json({error:deliveryQuoteMessage(error),code:"delivery_quote_unavailable"},{status:503});}
         if(deliveryQuote&&!deliveryQuote.eligible)return NextResponse.json({error:deliveryQuote.requiresQuote?"This address is outside our normal service area. Send us a request and we'll let you know if we can accommodate it.":"This address is outside the area available for online booking.",code:deliveryQuote.requiresQuote?"delivery_quote_required":"outside_service_area",delivery:deliveryQuote},{status:422});
       }
