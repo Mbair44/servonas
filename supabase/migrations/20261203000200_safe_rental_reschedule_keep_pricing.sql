@@ -61,9 +61,18 @@ begin
   v_before:=jsonb_build_object('rental_starts_at',v_booking.rental_starts_at,'rental_ends_at',v_booking.rental_ends_at,'subtotal_cents',v_booking.subtotal_cents,'discount_cents',v_booking.discount_cents,'tax_cents',v_booking.tax_cents,'total_cents',v_booking.total_cents,'amount_paid_cents',v_booking.amount_paid_cents,'balance_due_cents',v_booking.balance_due_cents);
   update public.bookings set rental_starts_at=new.starts_at,rental_ends_at=new.ends_at,
     balance_charge_scheduled_for=case when balance_charge_scheduled_for is not null and coalesce(balance_due_cents,0)>0 then new.ends_at else balance_charge_scheduled_for end,
+    -- A reminder is specific to the old event date. Preserve its delivered
+    -- history below, then make the new date eligible for the normal cron.
+    reminder_sms_sent_at=null,
     updated_at=now() where id=v_booking.id and business_id=new.business_id;
   update public.booking_inventory_reservations set rental_starts_at=new.starts_at,rental_ends_at=new.ends_at where booking_id=v_booking.id and business_id=new.business_id;
   update public.booking_items set rental_date=v_start_date where booking_id=v_booking.id;
+  -- The lifecycle sender deduplicates reminders by booking. Retain the prior
+  -- sent event under an immutable old-date key so it cannot block the newly
+  -- scheduled reminder from being claimed for this reschedule.
+  update public.job_communication_events set event_key=event_key||':rescheduled:'||extract(epoch from new.starts_at)::bigint::text
+  where job_id=new.id and channel='sms' and template_key='reminder' and status='sent'
+    and event_key='booking:'||v_booking.id::text;
   -- Do not send an offer containing the old event date. Only unsent records are
   -- changed; customer-visible history remains immutable.
   update public.smart_upsell_sms_deliveries d set status='skipped',skipped_at=now(),
