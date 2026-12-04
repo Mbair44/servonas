@@ -4,6 +4,7 @@ import {readFile} from "node:fs/promises";
 import {sendExpoIncomingMessagePush} from "../lib/mobilePush/expoPush.ts";
 
 const migration=()=>readFile(new URL("../supabase/migrations/20261201000100_mobile_push_delivery_idempotency.sql",import.meta.url),"utf8");
+const deliveryGuard=()=>readFile(new URL("../supabase/migrations/20261204000100_mobile_push_installation_delivery_guard.sql",import.meta.url),"utf8");
 
 test("push delivery migration makes Twilio replay and duplicate registration safe",async()=>{
  const sql=await migration();
@@ -15,6 +16,15 @@ test("push delivery migration makes Twilio replay and duplicate registration saf
  assert.match(sql,/where installation_id is not null and is_active/);
  assert.match(sql,/installation_id=v_installation_id and expo_push_token<>p_expo_push_token and is_active/);
  assert.match(sql,/business_id=p_business_id and user_id=auth\.uid\(\)/);
+});
+
+test("legacy unidentified registrations cannot fan one event out to stale tokens",async()=>{
+ const sql=await deliveryGuard();
+ assert.match(sql,/d\.is_active and d\.installation_id is not null/);
+ assert.match(sql,/join public\.mobile_device_registrations d on d\.business_id=r\.business_id and d\.is_active and d\.installation_id is not null/);
+ assert.match(sql,/on conflict\(business_id,message_id,device_registration_id\) do nothing/);
+ assert.match(sql,/drop function if exists public\.register_mobile_device\(uuid,text\)/);
+ assert.doesNotMatch(sql,/delete from public\.mobile_device_registrations/i);
 });
 
 test("exclusive submission state prevents concurrent workers and repeat runs from resending",async()=>{
@@ -46,4 +56,6 @@ test("worker retains tenant-scoped eligibility and multi-device intent fanout",a
  assert.match(worker,/begin_inbound_message_push_submission/);
  assert.match(worker,/complete_inbound_message_push_submission/);
  assert.match(worker,/quarantine_expired_inbound_message_push_submissions/);
+ assert.match(worker,/expo_push_token,installation_id,is_active/);
+ assert.match(worker,/!device\.installation_id/);
 });

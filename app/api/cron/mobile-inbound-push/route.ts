@@ -22,10 +22,10 @@ export async function GET(request:Request){
  for(const item of claimed??[]){
   const [{data:message},{data:device},{data:business}]=await Promise.all([
    db.from("customer_messages").select("id,business_id,direction,customer_id").eq("id",item.message_id).eq("business_id",item.business_id).maybeSingle(),
-   db.from("mobile_device_registrations").select("id,user_id,expo_push_token,is_active").eq("id",item.device_registration_id).eq("business_id",item.business_id).maybeSingle(),
+   db.from("mobile_device_registrations").select("id,user_id,expo_push_token,installation_id,is_active").eq("id",item.device_registration_id).eq("business_id",item.business_id).maybeSingle(),
    db.from("businesses").select("name").eq("id",item.business_id).maybeSingle(),
   ]);
-  if(!message||message.direction!=="inbound"||!device?.is_active||!business){await finish(db,item.id,owner,"terminal_failure",{provider_outcome:{reason:"source_or_device_unavailable"}});skipped++;continue;}
+  if(!message||message.direction!=="inbound"||!device?.is_active||!device.installation_id||!business){await finish(db,item.id,owner,"terminal_failure",{provider_outcome:{reason:"source_or_device_unavailable"}});skipped++;continue;}
   const [{data:employee},{data:membership}]=await Promise.all([
    db.from("employees").select("id,is_active").eq("business_id",item.business_id).eq("auth_user_id",device.user_id).eq("is_active",true).maybeSingle(),
    db.from("business_members").select("role").eq("business_id",item.business_id).eq("user_id",device.user_id).in("role",["owner","admin","manager"]).maybeSingle(),
