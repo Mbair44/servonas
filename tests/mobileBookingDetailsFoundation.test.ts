@@ -14,3 +14,7 @@ test("review preserves staff service pricing before final submission",async()=>{
  const details=await readFile(new URL("../apps/mobile/components/booking-details.tsx",import.meta.url),"utf8");
  for(const marker of ["Staff-entered amounts remain authoritative","Catalog suggestion","Refresh service total","Create booking","assignment profile"])assert.ok(details.includes(marker),marker);
 });
+test("rental availability feedback is visible, deduplicated, and invalidated before quote review",async()=>{
+ const details=await readFile(new URL("../apps/mobile/components/booking-details.tsx",import.meta.url),"utf8");
+ for(const marker of ["previewInFlight.current","availabilityInputKey","Check availability again after changing rental dates, quantities, or inventory.","Inventory is available for the selected dates and quantities.","loading={checking}","ErrorState message={error} onRetry={()=>void preview(\"availability\")}","editable={!checking}"])assert.ok(details.includes(marker),marker);
+});
