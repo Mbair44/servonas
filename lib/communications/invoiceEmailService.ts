@@ -6,7 +6,7 @@ const esc=(v:string)=>v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;
 export async function sendInvoiceFinancialEmail(invoiceId:string,event:FinancialEmailEvent,options:{paymentId?:string;refundId?:string;publicUrl?:string;forceResend?:boolean}={}){
  event=canonicalFinancialEmailEvent(event);
  const db=getSupabaseAdmin();if(!db)return {ok:false};
- const {data:i,error}=await db.from("invoices").select("id,business_id,customer_id,invoice_number,currency,amount_paid_cents,amount_refunded_cents,balance_due_cents,businesses(name,email),customers!invoices_customer_fk(first_name,last_name,email)").eq("id",invoiceId).maybeSingle();
+ const {data:i,error}=await db.from("invoices").select("id,business_id,job_id,customer_id,invoice_number,subtotal_cents,discount_total_cents,tax_total_cents,fee_total_cents,grand_total_cents,currency,amount_paid_cents,amount_refunded_cents,balance_due_cents,businesses(name,email),customers!invoices_customer_fk(first_name,last_name,email)").eq("id",invoiceId).maybeSingle();
  if(error||!i){console.error("Financial email invoice lookup failed",{invoiceId,event,code:error?.code});return {ok:false};}
  const business=Array.isArray(i.businesses)?i.businesses[0]:i.businesses,customer=Array.isArray(i.customers)?i.customers[0]:i.customers;
  const {data:billingProfile}=customer?await db.from("customer_billing_profiles").select("billing_email").eq("business_id",i.business_id).eq("customer_id",i.customer_id).maybeSingle():{data:null};
@@ -25,9 +25,21 @@ export async function sendInvoiceFinancialEmail(invoiceId:string,event:Financial
  existingQuery=options.refundId?existingQuery.eq("refund_id",options.refundId):existingQuery.is("refund_id",null);
  const {data:existing}=await existingQuery.maybeSingle();
  if(existing&&["sent","queued"].includes(existing.status)&&!options.forceResend)return {ok:true,duplicate:true};
+ const {data:mixedDocument}=i.job_id?await db.from("invoice_events").select("id").eq("business_id",i.business_id)
+  .eq("invoice_id",invoiceId).eq("metadata->>source","mixed_booking_snapshot").limit(1).maybeSingle():{data:null};
+ const {data:mixedLines,error:mixedLinesError}=mixedDocument?await db.from("invoice_line_items").select("name_snapshot,description_snapshot,quantity,unit_price_cents")
+  .eq("business_id",i.business_id).eq("invoice_id",invoiceId).order("sort_order"):{data:null,error:null};
+ if(mixedLinesError)return {ok:false};
+ const rentalLines=mixedLines?.flatMap(line=>[`${line.quantity} × ${line.name_snapshot} at ${formatCents(line.unit_price_cents,i.currency)}`,line.description_snapshot].filter((value):value is string=>Boolean(value)));
+ const mixedTotals=mixedDocument?[
+  `Rental subtotal: ${formatCents(i.subtotal_cents,i.currency)}`,`Discount: ${formatCents(i.discount_total_cents,i.currency)}`,
+  `Delivery: ${formatCents(i.fee_total_cents,i.currency)}`,`Sales tax: ${formatCents(i.tax_total_cents,i.currency)}`,
+  `Invoice total: ${formatCents(i.grand_total_cents,i.currency)}`,
+  `Payment received: ${formatCents(i.amount_paid_cents-i.amount_refunded_cents,i.currency)}`,
+ ]:[];
  const labels:Record<FinancialEmailEvent,string>={invoice_sent:"Invoice sent",invoice_viewed:"Invoice viewed",payment_link_sent:"Payment link",payment_succeeded:"Payment received",payment_failed:"Payment failed",partial_payment:"Partial payment received",invoice_paid:"Invoice paid",invoice_overdue:"Invoice overdue",refund_issued:"Refund issued",receipt_sent:"Payment receipt"};
- const lines=[labels[event],`Business: ${business?.name||"Servonas"}`,`Customer: ${customer?.first_name||""} ${customer?.last_name||""}`.trim(),`Invoice: ${i.invoice_number}`,payment?`Payment date: ${payment.paid_at||payment.received_at||payment.created_at}`:null,payment?`Payment amount: ${formatCents(payment.amount_cents,i.currency)}`:null,payment?`Payment method: ${(payment.payment_method_type||"card").replaceAll("_"," ")}`:null,`Remaining balance: ${formatCents(i.balance_due_cents,i.currency)}`,refund?`Refund: ${formatCents(refund.amount_cents,i.currency)} — ${refund.reason}`:null,options.publicUrl?`Secure invoice link: ${options.publicUrl}`:null].filter(Boolean) as string[];
- const receipt=event==="receipt_sent"&&payment?renderPaymentReceipt({businessName:business?.name||"Servonas",customerName:customer?.first_name||"there",invoiceNumber:i.invoice_number,amountCents:Math.max(0,Number(i.amount_paid_cents??0)-Number(i.amount_refunded_cents??0)),balanceCents:i.balance_due_cents,currency:i.currency,paidAt:payment.paid_at||payment.received_at||payment.created_at,method:payment.payment_method_type}):null;
+ const lines=[labels[event],`Business: ${business?.name||"Servonas"}`,`Customer: ${customer?.first_name||""} ${customer?.last_name||""}`.trim(),`Invoice: ${i.invoice_number}`,...(rentalLines??[]),...mixedTotals,payment?`Payment date: ${payment.paid_at||payment.received_at||payment.created_at}`:null,payment?`Payment amount: ${formatCents(payment.amount_cents,i.currency)}`:null,payment?`Payment method: ${(payment.payment_method_type||"card").replaceAll("_"," ")}`:null,`Remaining balance: ${formatCents(i.balance_due_cents,i.currency)}`,refund?`Refund: ${formatCents(refund.amount_cents,i.currency)} — ${refund.reason}`:null,options.publicUrl?`Secure invoice link: ${options.publicUrl}`:null].filter(Boolean) as string[];
+ const receipt=event==="receipt_sent"&&payment?renderPaymentReceipt({businessName:business?.name||"Servonas",customerName:customer?.first_name||"there",invoiceNumber:i.invoice_number,amountCents:Math.max(0,Number(i.amount_paid_cents??0)-Number(i.amount_refunded_cents??0)),balanceCents:i.balance_due_cents,currency:i.currency,rentalLines,paidAt:payment.paid_at||payment.received_at||payment.created_at,method:payment.payment_method_type}):null;
  const key=process.env.RESEND_API_KEY?.trim(),from=process.env.EMAIL_FROM?.trim();
  const payload={business_id:i.business_id,invoice_id:invoiceId,payment_id:options.paymentId??null,refund_id:options.refundId??null,event_type:event,recipient_email:recipient,status:key&&from?"queued":"failed",error_message:key&&from?null:"Email delivery is not configured."};
  const saved=existing?await db.from("financial_notification_events").update(payload).eq("id",existing.id).select("id").single():await db.from("financial_notification_events").insert(payload).select("id").single();

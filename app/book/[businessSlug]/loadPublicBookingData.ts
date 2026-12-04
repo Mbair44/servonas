@@ -1,4 +1,5 @@
 import {loadPromotionEligibility,filterPromotionInventory} from "@/lib/promotionEligibility";
+import {loadPublicRentalPackages,type PublicRentalPackage} from "@/lib/publicRentalPackages";
 import {unstable_cache} from "next/cache";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import {stripePaymentsReady} from "@/lib/stripeConnect";
@@ -83,9 +84,14 @@ async function queryPublicBookingData(businessSlug:string,promotionCode?:string,
   const rentalResourceCapacity: Record<string,number> = {};
   let rentalUpsells: Record<string,string[]> = {};
   let rentalOnlinePaymentsReady = false;
+  let rentalPackages:PublicRentalPackage[]=[];
   const rentalBlockedDates: string[] = [];
   const rentalBlockedDatesByItem: Record<string,string[]> = {};
   if (isPartyRental) {
+    if(!promotionCode){
+      try{rentalPackages=(await loadPublicRentalPackages(supabase,settings.business_id)).map(entry=>entry.card);}
+      catch(error){console.error("Booking packages could not load",{businessSlug,error});}
+    }
     const {data:paymentAccount}=await supabase.from("business_payment_accounts")
       .select("onboarding_status,charges_enabled,payouts_enabled")
       .eq("business_id",settings.business_id).eq("provider","stripe").maybeSingle();
@@ -132,7 +138,7 @@ async function queryPublicBookingData(businessSlug:string,promotionCode?:string,
     }
   }
   const metaPixelId=typeof websiteSettings?.meta_pixel_id==="string"&&/^[0-9]{8,24}$/.test(websiteSettings.meta_pixel_id.trim())?websiteSettings.meta_pixel_id.trim():null;
-  return {fullDayRentalMessage:websiteSettings?.full_day_rental_message,cancellationPolicy:websiteSettings,settings,services:services??[],schedule,businessName,bookingLogo,metaPixelId,metaPixelDefaultMeasurementEnabled:Boolean(websiteSettings?.meta_pixel_default_measurement_enabled),isPartyRental,rentalInventory,rentalCapacity,rentalResourceCapacity,rentalUpsells,rentalOnlinePaymentsReady,rentalBlockedDates,rentalBlockedDatesByItem};
+  return {fullDayRentalMessage:websiteSettings?.full_day_rental_message,cancellationPolicy:websiteSettings,settings,services:services??[],schedule,businessName,bookingLogo,metaPixelId,metaPixelDefaultMeasurementEnabled:Boolean(websiteSettings?.meta_pixel_default_measurement_enabled),isPartyRental,rentalInventory,rentalPackages,rentalCapacity,rentalResourceCapacity,rentalUpsells,rentalOnlinePaymentsReady,rentalBlockedDates,rentalBlockedDatesByItem};
 }
 
 const loadCachedPublicBookingData=unstable_cache(queryPublicBookingData,["public-booking-page"],{revalidate:300,tags:["public-promotion-inventory"]});

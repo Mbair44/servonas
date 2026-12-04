@@ -1,0 +1,80 @@
+import {NextResponse} from "next/server";
+import {loadPublicBookingSettings} from "@/app/book/[businessSlug]/loadPublicBookingData";
+import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
+import {mixedPackageCheckoutEnabled,mixedPackageCheckoutDisabledMessage} from "@/lib/mixedCheckoutGate";
+import {quoteMixedCheckout} from "@/lib/mixedCheckoutQuote";
+import {issueMixedCheckoutIdentity,acceptServerMixedCheckout} from "@/lib/mixedCheckoutIdentity";
+import {startOrRecoverMixedStripe} from "@/lib/mixedCheckoutStripe";
+import {stripeClient} from "@/lib/stripeConnect";
+import {rentalPublicPaymentPolicy} from "@/lib/rentalPaymentPolicy";
+import {verifyGooglePlace} from "@/lib/googleAddress";
+import {readAcceptedRentalSetup} from "@/lib/rentalSetupService";
+import {randomUUID} from "node:crypto";
+import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
+
+/**
+ * Browser entry point for the mixed checkout contract.  The release gate is
+ * deliberately checked before accepting any customer payload; enabling this
+ * route therefore requires an explicit server deployment configuration.
+ * Quote acceptance/reservation/payment remain in the transactional services.
+ */
+export async function POST(request: Request, {params}:{params:Promise<{businessSlug:string}>}) {
+  const {businessSlug}=await params;
+  const settings=await loadPublicBookingSettings(businessSlug);
+  if (!settings) return NextResponse.json({error:"Booking page not found."},{status:404});
+  if (!mixedPackageCheckoutEnabled(settings.business_id)) {
+    return NextResponse.json({error:mixedPackageCheckoutDisabledMessage,code:"MIXED_CHECKOUT_DISABLED"},{status:409,headers:{"Cache-Control":"no-store"}});
+  }
+  const db=getSupabaseAdmin();
+  if (!db) return NextResponse.json({error:"Checkout is temporarily unavailable."},{status:503});
+  const secret=process.env.MIXED_CHECKOUT_IDENTITY_SECRET||process.env.CHECKOUT_IDENTITY_SECRET;
+  if (!secret || secret.length<32) return NextResponse.json({error:"Checkout is temporarily unavailable."},{status:503});
+  let body:Record<string,unknown>;
+  try { body=await request.json(); } catch { return NextResponse.json({error:"Review your checkout details and try again."},{status:400}); }
+  const action=body.action==="quote"?"quote":body.action==="submit"?"submit":null;
+  if (!action) return NextResponse.json({error:"A checkout action is required."},{status:400});
+  const sessionCookie=request.headers.get("cookie")?.match(/(?:^|;\s*)servonas-mixed-checkout=([^;]+)/)?.[1];
+  const sessionId=sessionCookie&&/^[a-f0-9-]{36}$/i.test(sessionCookie)?sessionCookie:randomUUID();
+  const destination=body.destination;
+  if(!destination||typeof destination!=="object")return NextResponse.json({error:"Enter a delivery address before continuing."},{status:400});
+  const d=destination as Record<string,unknown>;
+  const entered={streetAddress:String(d.streetAddress??d.address??""),city:String(d.city??""),state:String(d.state??""),postalCode:String(d.postalCode??d.zipCode??""),country:String(d.country??"US"),formattedAddress:String(d.formattedAddress??d.streetAddress??d.address??""),unit:"",latitude:null,longitude:null};
+  if(!entered.streetAddress||!entered.city||!entered.postalCode)return NextResponse.json({error:"Enter a complete delivery address."},{status:400});
+  try {
+    const placeId=typeof body.googlePlaceId==="string"?body.googlePlaceId.trim():"";
+    const verified=placeId&&process.env.GOOGLE_MAPS_API_KEY?await verifyGooglePlace(placeId)??entered:entered;
+    const {selections,start,end,promoCode,email,setupSelected,options,operators,themedBanners,themedBannerSelections,additionalHours,overnight,offer}=body;
+    const quoteRequest={selections,start,end,promoCode,email,setupSelected,options,operators,themedBanners,themedBannerSelections,additionalHours,overnight,offer};
+    const {data:account,error:accountError}=await db.from("business_payment_accounts")
+      .select("provider_account_id,charges_enabled,payouts_enabled,onboarding_status").eq("business_id",settings.business_id).eq("provider","stripe").maybeSingle();
+    if(accountError)throw Error("The payment account could not be verified.");
+    const accountId=rentalPublicPaymentPolicy({depositPercent:100,stripeSecretConfigured:Boolean(process.env.STRIPE_SECRET_KEY),paymentAccount:account}).onlinePaymentsReady?account?.provider_account_id??null:null;
+    const quote=action==="quote"?await quoteMixedCheckout(db,{businessId:settings.business_id,destination:verified,onlinePaymentsReady:Boolean(accountId),connectedAccountId:accountId??undefined},quoteRequest as never):body.quote as Record<string,unknown>;
+    if(!quote||typeof quote!=="object")throw Error("Review your checkout quote and try again.");
+    const window={selections,firstName:body.firstName,lastName:body.lastName,email,phone:body.phone,address:verified.streetAddress,city:verified.city,zipCode:verified.postalCode,rentalDate:String((quote.schedule as Record<string,unknown>)?.eventDate),rentalEndDate:String((quote.schedule as Record<string,unknown>)?.pickupDate),startTime:String((quote.schedule as Record<string,unknown>)?.eventStartTime),endTime:String((quote.schedule as Record<string,unknown>)?.pickupTime)};
+    const context={businessId:settings.business_id,verifiedCheckoutSessionId:sessionId,expiresAt:action==="quote"?Date.now()+30*60_000:Number(body.expiresAt)};
+    if(action==="quote"){
+      const token=issueMixedCheckoutIdentity(secret,context,{window,quote,account:accountId});
+      const response=NextResponse.json({quote,identity:token,expiresAt:context.expiresAt,checkoutSessionId:sessionId},{headers:{"Cache-Control":"no-store"}});
+      response.cookies.set("servonas-mixed-checkout",sessionId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",maxAge:1800,path:"/"});
+      return response;
+    }
+    if(body.agreementAccepted!==true&&body.agreementAccepted!=="true")
+      throw Error("Please accept the rental agreement and safety rules.");
+    const token=String(body.identity??"");
+    const accepted={window,quote,account:accountId};
+    if(!setupServiceCheckoutEnabledForBusiness(settings.business_id)&&readAcceptedRentalSetup((quote as Record<string,unknown>).snapshot)?.selected)
+      throw Error("Setup service checkout is not enabled.");
+    const acceptedResult=await acceptServerMixedCheckout(db,secret,context,accepted,token);
+    if(acceptedResult.status==="invoice_later"||acceptedResult.status==="finalized"){
+      const {data:booking}=await db.from("bookings").select("booking_number").eq("business_id",settings.business_id).eq("id",acceptedResult.bookingId).single();
+      return NextResponse.json({status:acceptedResult.status,bookingId:acceptedResult.bookingId,bookingNumber:booking?.booking_number},{headers:{"Cache-Control":"no-store"}});
+    }
+    const origin=new URL(request.url).origin;
+    const payment=await startOrRecoverMixedStripe(db,stripeClient(),{businessId:settings.business_id,bookingId:acceptedResult.bookingId,successUrl:`${origin}/book/${businessSlug}/success?session_id={CHECKOUT_SESSION_ID}`,cancelUrl:`${origin}/book/${businessSlug}/booking`});
+    return NextResponse.json({status:payment.kind,...(payment.kind==="checkout"?{url:payment.url}:{}),bookingId:acceptedResult.bookingId},{headers:{"Cache-Control":"no-store"}});
+  } catch(error) {
+    const message=error instanceof Error?error.message:"Checkout could not be completed.";
+    return NextResponse.json({error:message,code:"MIXED_CHECKOUT_REJECTED"},{status:409,headers:{"Cache-Control":"no-store"}});
+  }
+}

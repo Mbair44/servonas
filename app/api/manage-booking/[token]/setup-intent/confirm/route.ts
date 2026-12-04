@@ -1,3 +1,4 @@
+import {assertLegacyBookingChange} from "@/lib/rentalBookingPresentation";
 import { NextResponse } from "next/server";
 import { resolveBookingManageToken } from "@/lib/bookingManage/tokens";
 import { stripeClient } from "@/lib/stripeConnect";
@@ -11,6 +12,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   const setupIntentId = typeof body?.setupIntentId === "string" ? body.setupIntentId : null;
   const db = getSupabaseAdmin();
   if (!access || !setupIntentId || !db) return NextResponse.json({ error: "Unable to update the payment method." }, { status: 404 });
+ try{await assertLegacyBookingChange(db,access.business_id,access.booking_id);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Booking changes are unavailable."},{status:409});}
   const { data: booking } = await db.from("bookings").select("id,business_id,stripe_customer_id").eq("id", access.booking_id).eq("business_id", access.business_id).maybeSingle();
   const { data: account } = booking ? await db.from("business_payment_accounts").select("provider_account_id,charges_enabled").eq("business_id", booking.business_id).eq("provider", "stripe").maybeSingle() : { data: null };
   if (!booking || !booking.stripe_customer_id || !account?.provider_account_id || !account.charges_enabled) return NextResponse.json({ error: "Unable to update the payment method." }, { status: 409 });
