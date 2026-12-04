@@ -33,6 +33,16 @@ test("reporting range retains the tenant timezone and has stable bounds",()=>{
 test("dashboard keeps activation locked and omits secure tokens",()=>{
  assert.match(page,/smartUpsellActivationEnabled/);assert.match(page,/Activation is unavailable/);assert.match(page,/Offer history/);assert.doesNotMatch(page,/token_hash|secure offer token/);
 });
+test("offer history reads its own tenant-scoped result rather than package settings",()=>{
+ assert.match(page,/let historyQuery=db\.from\("smart_upsell_offers"\)/);
+ assert.match(page,/customers!smart_upsell_offers_customer_id_fkey/);
+ assert.match(page,/bookings!smart_upsell_offers_booking_id_fkey/);
+ assert.match(page,/inventory_items!smart_upsell_offers_inventory_item_id_fkey/);
+ assert.match(page,/historyQuery\.range\(historyFrom,historyFrom\+historyPageSize-1\)/);
+ assert.match(page,/const \[settingsResult,inventoryResult,eligibleResult,excludedResult,offersResult,packageTargetsResult,packagesResult,historyResult\]=await Promise\.all/);
+ assert.match(page,/historyError=historyResult\.error/);
+ assert.match(page,/historyCount=historyResult\.count\?\?0/);
+});
 test("settings action validates tenant inventory and refuses ungated activation",()=>{
  assert.match(actions,/requireWorkspace/);assert.match(actions,/canManageBusiness/);assert.match(actions,/validateSmartUpsellSettings/);assert.match(actions,/Activation is unavailable until isolated staging validation is complete/);assert.match(actions,/p_business_id:business\.id/);assert.match(actions,/replace_smart_upsell_settings/);assert.match(actions,/ids\.some\(id=>excluded\.includes\(id\)\)/);
 });
