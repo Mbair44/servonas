@@ -43,7 +43,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const equipment=mixedCartEquipment(selections,new Map([...packages].map(([id,pkg])=>[id,pkg.items])));
  const ids=equipment.map(item=>item.inventoryItemId);
  const [availability,billing,customer,deliverySettings,bookingSettings,options,delivery]=await Promise.all([
-  previewMobileRentalAvailability(db,businessId,{items:equipment,schedule},true),
+  previewMobileRentalAvailability(db,businessId,{items:equipment,schedule}),
   db.from("business_billing_settings").select("tax_enabled,tax_calculation_method,tax_display_mode,default_tax_rate_basis_points,default_invoice_item_taxable,default_stripe_tax_code").eq("business_id",businessId).maybeSingle(),
   db.from("customers").select("id,tax_exempt").eq("business_id",businessId).eq("is_deleted",false).ilike("email",request.email.trim().replace(/[\\%_]/g,value=>"\\"+value)).maybeSingle(),
   db.from("delivery_fee_settings").select("delivery_taxable").eq("business_id",businessId).maybeSingle(),
@@ -54,8 +54,8 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  if(billing.error||customer.error||deliverySettings.error||bookingSettings.error||options.error)throw Error("Checkout settings could not be verified.");
  if(options.data?.length)throw Error("A rental requires a booking option that is unsupported in mixed checkout.");
  if(delivery&&!delivery.eligible)throw Error("This address requires a delivery quote or is outside the service area.");
- const issue=availability.conflicts[0]?.message??mixedResourceShortfalls(availability.packageResources??[])[0];
- if(issue||!availability.packageResources?.length)throw Error(issue??"Equipment availability could not be verified.");
+ const issue=availability.conflicts[0]?.message;
+ if(issue||!availability.available)throw Error(issue??"Equipment availability could not be verified.");
  const rentals=new Map(await Promise.all(ids.map(async id=>[id,await resolveRentalItemPrice(db,{businessId,rentalItemId:id,rentalDate:schedule.eventDate,rentalEndDate:schedule.pickupDate})] as const)));
  if([...rentals.values()].some(price=>price.item.operator_mode==="required"||(price.item.operator_mode==="optional"&&price.item.operator_default_selected===true)))
   throw Error("A rental requires an operator selection that is unsupported in mixed checkout.");

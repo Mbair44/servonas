@@ -14,14 +14,12 @@ export async function previewRentalPackage(slug:string,start:string,end:string,i
    return {ok:false as const,error:"Choose up to 50 different products with valid whole quantities."};
   const db=getSupabaseAdmin();
   if(!db)throw Error("Rental availability is unavailable.");
-  const preview=await previewMobileRentalAvailability(db,business.id,{items,schedule},true);
-  const resources=preview.packageResources??[];
+  const preview=await previewMobileRentalAvailability(db,business.id,{items,schedule});
+  const resources=preview.availability.map(row=>({inventoryItemId:row.inventoryItemId,name:items.find(item=>item.inventoryItemId===row.inventoryItemId)?.inventoryItemId??row.inventoryItemId,required:items.find(item=>item.inventoryItemId===row.inventoryItemId)?.quantity??1,stock:row.availableQuantity,available:row.availableQuantity}));
   const summary=summarizePackageAvailability(resources);
   const reason=preview.conflicts[0]?.message;
-  const limits=preview.packageListingLimits??[];
-  const listingCapacity=limits.length?Math.min(...limits.map(limit=>limit.capacity)):0;
-  const limiting=listingCapacity<summary.available?limits.filter(limit=>limit.capacity===listingCapacity).map(limit=>limit.name):summary.limiting;
-  return {ok:true as const,timezone:preview.timezone,resources,capacity:Math.min(summary.capacity,listingCapacity),available:reason?0:Math.min(summary.available,listingCapacity),limiting,reason};
+  const limiting=summary.limiting;
+  return {ok:true as const,timezone:preview.timezone,resources,capacity:summary.capacity,available:reason?0:Math.min(summary.available,1),limiting,reason};
  }catch(error){
   return {ok:false as const,error:error instanceof Error&&/^(Choose |Rental availability)/.test(error.message)?error.message:"Package availability could not be checked."};
  }

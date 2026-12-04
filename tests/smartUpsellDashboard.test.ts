@@ -39,9 +39,12 @@ test("offer history reads its own tenant-scoped result rather than package setti
  assert.match(page,/bookings!smart_upsell_offers_booking_id_fkey/);
  assert.match(page,/inventory_items!smart_upsell_offers_inventory_item_id_fkey/);
  assert.match(page,/historyQuery\.range\(historyFrom,historyFrom\+historyPageSize-1\)/);
- assert.match(page,/const \[settingsResult,inventoryResult,eligibleResult,excludedResult,offersResult,packageTargetsResult,packagesResult,historyResult\]=await Promise\.all/);
+ assert.match(page,/const \[settingsResult,inventoryResult,eligibleResult,excludedResult,offersResult,packageTargetsResult,packagesResult,categoryTargetsResult,categoriesResult,historyResult\]=await Promise\.all/);
  assert.match(page,/historyError=historyResult\.error/);
  assert.match(page,/historyCount=historyResult\.count\?\?0/);
+});
+test("package recommendations and trigger categories use tenant-owned records",()=>{
+ assert.match(page,/weekday_price_cents/);assert.match(page,/selectedPackageIds/);assert.match(page,/selectedCategories/);assert.match(page,/rental_inventory_categories/);assert.match(page,/checkout_upsell_eligible/);assert.match(actions,/Only published, customer-visible, checkout-eligible packages can be recommended/);assert.match(actions,/A selected trigger category is unavailable in this workspace/);
 });
 test("settings action validates tenant inventory and refuses ungated activation",()=>{
  assert.match(actions,/requireWorkspace/);assert.match(actions,/canManageBusiness/);assert.match(actions,/validateSmartUpsellSettings/);assert.match(actions,/Activation is unavailable until isolated staging validation is complete/);assert.match(actions,/p_business_id:business\.id/);assert.match(actions,/replace_smart_upsell_settings/);assert.match(actions,/ids\.some\(id=>excluded\.includes\(id\)\)/);
