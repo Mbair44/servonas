@@ -2,7 +2,7 @@ import {NextResponse} from "next/server";
 import {loadPublicBookingSettings} from "@/app/book/[businessSlug]/loadPublicBookingData";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {loadPublicRentalPackages} from "@/lib/publicRentalPackages";
-import {packagePreviewSchedule,summarizePackageAvailability} from "@/lib/packageAvailability";
+import {packagePreviewSchedule} from "@/lib/packageAvailability";
 import {previewMobileRentalAvailability} from "@/lib/mobileRentalPreview";
 
 export async function GET(request:Request,{params}:{params:Promise<{businessSlug:string}>}){
@@ -21,10 +21,8 @@ export async function GET(request:Request,{params}:{params:Promise<{businessSlug
   if(!settings)return send({error:"Package not found."},404);
   const [pkg]=await loadPublicRentalPackages(db,settings.business_id,id);
   if(!pkg)return send({error:"Package not found."},404);
-  const preview=await previewMobileRentalAvailability(db,settings.business_id,{items:pkg.items,schedule},true);
-  const physical=summarizePackageAvailability(preview.packageResources??[]);
-  const limits=preview.packageListingLimits??[];
-  const available=preview.conflicts.length||!limits.length?0:Math.min(physical.available,...limits.map(limit=>limit.capacity));
+  const preview=await previewMobileRentalAvailability(db,settings.business_id,{items:pkg.items,schedule});
+  const available=preview.available?1:0;
   return send({available,timezone:preview.timezone,priceCents:pkg.priceForDate(schedule.eventDate)});
  }catch(error){
   if(error instanceof Error&&error.message==="Choose times that exist in the workspace timezone.")return send({error:error.message},400);
