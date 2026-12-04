@@ -135,3 +135,34 @@ body:has(.mechanical-bull-landing)>.sv-header,body:has(.mechanical-bull-landing)
 /* Gilbert Water Heater Pro: readable quote form without changing other tenants. */
 .website-plumbing .business-site-water-heater-form{gap:15px}.website-plumbing .business-site-water-heater-form>label{color:#24334d;font-size:.84rem;font-weight:800}.website-plumbing .business-site-water-heater-form input,.website-plumbing .business-site-water-heater-form select,.website-plumbing .business-site-water-heater-form textarea{min-height:46px;border-color:#9fb2cc;color:#13233d;font-size:1rem}.website-plumbing .business-site-water-heater-form textarea{min-height:76px!important}.website-plumbing .business-site-field-label{color:#24334d}.website-plumbing .business-site-field-label small{color:#9b1c1c;font-weight:800}.website-plumbing .business-site-referral-consent{color:#1d2b42;font-size:.86rem;font-weight:650}.website-plumbing .business-site-referral-consent input{width:20px;height:20px;border:2px solid #33527a;outline-offset:3px}.website-plumbing .business-site-referral-consent input:focus-visible{outline:3px solid #1769f5}.website-plumbing .business-site-referral-consent a{color:#075fbd;font-weight:850}.website-plumbing .business-site-request-trust{color:#24334d;font-size:.78rem;font-weight:750}.website-plumbing .business-site-hero h1{max-width:11ch;font-size:clamp(3rem,4.5vw,4.7rem);line-height:.98}.website-plumbing .business-site-hero-request header small{color:#344b6b;font-size:.84rem;line-height:1.45}@media(max-width:760px){.website-plumbing .business-site-hero h1{max-width:none;font-size:clamp(2.35rem,11vw,3.3rem);line-height:1.02}.website-plumbing .business-site-water-heater-form{gap:16px}.website-plumbing .business-site-water-heater-form input,.website-plumbing .business-site-water-heater-form select,.website-plumbing .business-site-water-heater-form textarea{font-size:16px}.website-plumbing .business-site-referral-consent{font-size:.9rem;line-height:1.5}}
 @keyframes business-site-ken-burns{0%{transform:scale(1.04) translate3d(0,0,0)}50%{transform:scale(1.08) translate3d(-1.25%,1%,0)}100%{transform:scale(1.12) translate3d(1.5%,-1.25%,0)}}@media(prefers-reduced-motion:reduce){.business-site-industry-image,.business-site-hero-background{animation:none;transform:none}}
+
+.business-site-category{padding-bottom:clamp(32px,6vw,72px)}
+.business-site-category-intro{
+ padding:clamp(28px,5vw,56px) 7vw;
+ background:linear-gradient(125deg,color-mix(in srgb,var(--site-primary) 12%,#fff),#fff);
+}
+.business-site-category-intro h1{max-width:28ch;margin:0;font-size:clamp(1.85rem,4vw,3.25rem);line-height:1.12}
+.business-site-category-intro p{max-width:68ch;margin:12px 0 0;line-height:1.6}
+.business-site-category-intro img{display:block;width:min(100%,720px);max-height:300px;object-fit:cover;margin-top:20px;border-radius:18px}
+.business-site-category-section{width:min(1240px,86%);margin:clamp(24px,4vw,44px) auto;scroll-margin-top:100px}
+.business-site-category-section h2{margin:0 0 14px;font-size:clamp(1.25rem,2.5vw,1.75rem);line-height:1.25}
+.business-site-category-section details{padding:12px 0;border-bottom:1px solid #dce4ef}
+.business-site-category-section summary{cursor:pointer;font-weight:700}
+.business-site-category-section .business-site-area-list{display:flex;flex-wrap:wrap;gap:8px}
+.business-site-category-section .business-site-area-list a{
+ display:inline-flex;align-items:center;min-height:44px;padding:8px 14px;border:1px solid #dce4ef;
+ border-radius:999px;background:#fff;color:var(--site-secondary);font-size:.875rem;font-weight:700;
+}
+.business-site-category-section .business-site-area-list a:hover,
+.business-site-category-section .business-site-area-list a[aria-current="page"]{
+ border-color:var(--site-primary);background:color-mix(in srgb,var(--site-primary) 8%,#fff);
+}
+.business-site-category .business-site-rental-copy h3 a{color:inherit;text-underline-offset:3px}
+.business-site-category .business-site-rental-copy h3 a:hover,
+.business-site-category .business-site-rental-copy h3 a:focus-visible{text-decoration:underline}
+.business-site-category .business-site-rental-media img{padding:12px}
+.business-site-category .rental-pricing-footer{padding-bottom:0}
+@media(max-width:720px){
+ .business-site-category-intro{padding-inline:18px}
+ .business-site-category-section{width:calc(100% - 36px)}
+}
