@@ -1,3 +1,4 @@
+import {mixedBookingMayConfirm,resolveMixedBookingPresentation,rentalLineDescription} from "@/lib/rentalBookingPresentation";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { sendTenantTwilioMessage } from "@/lib/twilio/messageUsage";
 import {createBookingManageToken} from "@/lib/bookingManage/tokens";
@@ -14,7 +15,7 @@ export async function sendRentalBookingConfirmationSms(bookingId: string, jobId:
  const db = getSupabaseAdmin();
  if (!db) return { ok: false, error: "Supabase is unavailable." };
  const { data: booking, error: bookingError } = await db.from("bookings")
-  .select("business_id,status,sms_consent,businesses(name),customers(phone_normalized,sms_consent_status),booking_items(rental_date,item_name_snapshot,inventory_items(name))")
+  .select("business_id,status,sms_consent,booking_bundle_selections(rental_subtotal_cents,bundle_snapshot,selection_snapshot),businesses(name),customers(phone_normalized,sms_consent_status),booking_items(rental_date,item_name_snapshot,inventory_items(name))")
   .eq("id", bookingId).maybeSingle();
  if (bookingError || !booking) return { ok: false, error: "Booking details are unavailable." };
  if (booking.status !== "confirmed") return { ok: true, skipped: true, reason: "booking_not_confirmed" };
@@ -22,14 +23,16 @@ export async function sendRentalBookingConfirmationSms(bookingId: string, jobId:
  const customer = first(booking.customers), business = first(booking.businesses), item = first(booking.booking_items);
  if (!booking.business_id || !customer?.phone_normalized) return { ok: true, skipped: true, reason: "customer_phone_missing" };
  if (customer.sms_consent_status === "opted_out") return { ok: true, skipped: true, reason: "sms_opted_out" };
- const rentalItemNames = (booking.booking_items ?? []).flatMap(row => {
+ const mixed=resolveMixedBookingPresentation(booking.booking_bundle_selections);
+ if(mixed&&!await mixedBookingMayConfirm(db,booking.business_id,bookingId,booking.status))return {ok:true,skipped:true,reason:"booking_under_review"};
+ const rentalItemNames = mixed?mixed.lines.map(line=>`${line.quantity} × ${line.name}`):(booking.booking_items ?? []).flatMap(row => {
   const name = (row.item_name_snapshot??first(row.inventory_items)?.name)?.trim();
   return name ? [name] : [];
  });
  let manageBookingUrl:string|null=null;
  const {data:activeToken}=await db.from("booking_manage_tokens").select("id").eq("booking_id",bookingId).eq("business_id",booking.business_id).is("revoked_at",null).maybeSingle();
  if(!activeToken){try{const token=await createBookingManageToken(bookingId,booking.business_id);manageBookingUrl=`${(process.env.NEXT_PUBLIC_SITE_URL||"http://localhost:3000").replace(/\/$/,"")}/manage-booking/${token}`;}catch{console.error("Manage booking link generation failed",{bookingId,businessId:booking.business_id});}}
- const body = rentalBookingConfirmationSmsBody(business?.name ?? "Your rental business", rentalItemNames, item?.rental_date ?? null,manageBookingUrl);
+ const body = (mixed?`${business?.name??"Your rental business"}: Your rental is confirmed. ${mixed.lines.map((line,index)=>[rentalItemNames[index],rentalLineDescription(line)].filter(Boolean).join(" • ")).join("; ")}.${item?.rental_date?` Rental date ${item.rental_date}.`:""}${manageBookingUrl?` Manage booking: ${manageBookingUrl}`:""} Reply STOP to opt out.`:rentalBookingConfirmationSmsBody(business?.name ?? "Your rental business", rentalItemNames, item?.rental_date ?? null,manageBookingUrl));
  const event = await db.from("job_communication_events").insert({ job_id: jobId, channel: "sms", template_key: "booking_confirmation", status: "queued", message_body: body }).select("id").single();
  if (event.error?.code === "23505") return { ok: true, duplicate: true };
  if (event.error || !event.data) return { ok: false, error: "SMS event could not be claimed." };

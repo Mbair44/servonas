@@ -1,0 +1,84 @@
+import {createHmac,timingSafeEqual} from "node:crypto";
+import type {SupabaseClient} from "@supabase/supabase-js";
+import {finalizeMixedInvoiceLater} from "./mixedCheckoutFinalization";
+
+type CheckoutContext={businessId:string;verifiedCheckoutSessionId:string;expiresAt:number};
+type Acceptance={window:Record<string,unknown>;quote:Record<string,unknown>;account:string|null};
+type RecordValue=Record<string,unknown>;
+const record=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as RecordValue:{};
+
+function canonical(value:unknown):unknown {
+ if(Array.isArray(value))return value.map(canonical);
+ if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value)
+  .sort(([left],[right])=>left<right?-1:left>right?1:0).map(([key,part])=>[key,canonical(part)]));
+ return value;
+}
+
+function ordered(value:unknown,key:string){
+ if(!Array.isArray(value))return value;
+ return [...value].sort((left,right)=>String(record(left)[key]).localeCompare(String(record(right)[key]),"en-US"));
+}
+
+function normalizedAcceptance(accepted:Acceptance){
+ const snapshot=record(accepted.quote.snapshot);
+ const lines=Array.isArray(accepted.quote.lines)?accepted.quote.lines.map(line=>{
+  const value=record(line);
+  return value.components?{...value,components:ordered(value.components,"inventoryItemId")}:value;
+ }).sort((left,right)=>`${left.kind}:${left.id}`.localeCompare(`${right.kind}:${right.id}`,"en-US")):accepted.quote.lines;
+ const quote={...accepted.quote,lines,equipment:ordered(accepted.quote.equipment,"inventoryItemId"),
+  snapshot:{...snapshot,lines:ordered(snapshot.lines,"id")}};
+ return {...accepted,quote};
+}
+
+function identityDigest(secret:string,context:CheckoutContext,accepted:Acceptance){
+ const {snapshot,...quote}=normalizedAcceptance(accepted).quote;
+ const {settings,customerExempt,lines,setupService}=record(snapshot);
+ const financialLines=Array.isArray(lines)?lines.map(line=>Object.fromEntries(
+  Object.entries(record(line)).filter(([key])=>key!=="providerDetails"),
+ )):lines;
+ return createHmac("sha256",secret).update(JSON.stringify(canonical({
+  scope:"mixed-checkout-v1",tenant:context.businessId,session:context.verifiedCheckoutSessionId,
+  window:accepted.window,quote,account:accepted.account,tax:{settings,customerExempt,lines:financialLines,setupService},
+ })));
+}
+
+function checkContext(secret:string,context:CheckoutContext,now:number){
+ if(Buffer.byteLength(secret)<32||!context.verifiedCheckoutSessionId||!context.businessId||
+  !Number.isSafeInteger(context.expiresAt)||now>=context.expiresAt)throw Error("Checkout identity is no longer available.");
+}
+
+/** Call only after authenticating the server-owned checkout session and
+ * regenerating the accepted authoritative quote. Never accept the context
+ * or quote directly from a request body. */
+export function issueMixedCheckoutIdentity(secret:string,context:CheckoutContext,accepted:Acceptance,now=Date.now()){
+ checkContext(secret,context,now);
+ const digest=identityDigest(secret,context,accepted).digest();
+ const signature=createHmac("sha256",secret).update("mixed-checkout-token-v1:").update(digest)
+  .update(String(context.expiresAt)).digest("base64url");
+ return `v1.${signature}`;
+}
+
+export function verifyMixedCheckoutIdentity(secret:string,context:CheckoutContext,accepted:Acceptance,token:string,now=Date.now()){
+ const expected=issueMixedCheckoutIdentity(secret,context,accepted,now);
+ if(!/^v1\.[A-Za-z0-9_-]{43}$/.test(token)||!timingSafeEqual(Buffer.from(token),Buffer.from(expected))){
+  throw Error("This checkout identity does not match your accepted quote.");
+ }
+ const id=identityDigest(secret,context,accepted).digest().subarray(0,16);
+ id[6]=(id[6]&0x0f)|0x80;
+ id[8]=(id[8]&0x3f)|0x80;
+ const hex=id.toString("hex");
+ return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+}
+
+export async function acceptServerMixedCheckout(db:SupabaseClient,secret:string,context:CheckoutContext,accepted:Acceptance,token:string){
+ const requestId=verifyMixedCheckoutIdentity(secret,context,accepted,token);
+ const normalized=normalizedAcceptance(accepted);
+ const result=await db.rpc("accept_mixed_checkout_quote",{p_business:context.businessId,p_request:requestId,
+  p_window:normalized.window,p_quote:normalized.quote,p_account:normalized.account});
+ if(result.error||!result.data)throw Error("The accepted checkout could not be reserved.");
+ const state=result.data;
+ const status=state.status==="invoice_later"?await finalizeMixedInvoiceLater(db,{
+  businessId:context.businessId,bookingId:state.booking_id,
+ },state.quote_fingerprint):state.status;
+ return {bookingId:state.booking_id,status};
+}

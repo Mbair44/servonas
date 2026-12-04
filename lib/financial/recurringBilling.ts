@@ -1,3 +1,4 @@
+import {isMixedBookingSnapshot,loadRentalBundlePresentation} from "@/lib/rentalBookingPresentation";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {generatePublicDocumentToken,publicDocumentTokenHash} from "@/lib/publicDocumentToken";
 import {sendInvoiceFinancialEmail} from "@/lib/communications/invoiceEmailService";
@@ -18,7 +19,12 @@ type CompletionResult={
 export async function processCompletedJobBilling(jobId:string,options:{force?:boolean;forceAutoCharge?:boolean}={}):Promise<CompletionResult>{
  const db=getSupabaseAdmin();
  if(!db)return{ok:false,error:"Supabase is unavailable."};
- const {data:scheduledBooking}=await db.from("bookings").select("id,balance_charge_scheduled_for,final_payment_authorized_at,balance_due_cents").eq("job_id",jobId).maybeSingle();
+ const {data:scheduledBooking}=await db.from("bookings").select("id,business_id,balance_charge_scheduled_for,final_payment_authorized_at,balance_due_cents").eq("job_id",jobId).maybeSingle();
+ if(scheduledBooking&&isMixedBookingSnapshot(await loadRentalBundlePresentation(db,scheduledBooking.business_id,scheduledBooking.id))){
+  if(options.forceAutoCharge)return {ok:false,error:"Mixed booking payments require review."};
+  const result=await db.rpc("create_mixed_booking_invoice",{p_business:scheduledBooking.business_id,p_job:jobId});
+  return result.error||!result.data?{ok:false,error:"Mixed booking invoicing requires review."}:{ok:true,invoiceId:String(result.data),action:"draft"};
+ }
  if(!options.force&&scheduledBooking?.final_payment_authorized_at&&Number(scheduledBooking.balance_due_cents)>0&&scheduledBooking.balance_charge_scheduled_for&&new Date(scheduledBooking.balance_charge_scheduled_for).getTime()>Date.now())return{ok:true,action:"scheduled"};
  const {data:created,error:createError}=await db.rpc("create_completed_job_invoice",{p_job_id:jobId});
  if(createError){

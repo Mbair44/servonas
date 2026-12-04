@@ -1,3 +1,4 @@
+import {assertLegacyBookingChange} from "@/lib/rentalBookingPresentation";
 import {resolveRentalDatePrice} from "@/lib/rentalDatePricing";
 import {validateRentalPromo} from "@/lib/discounts";
 import {calculateRentalCalendarDays,applyRentalDatePrice,resolveRentalPricingRules} from "@/lib/rentalPricing";
@@ -6,6 +7,7 @@ import type {RentalItemAddition} from "@/lib/bookingManage/addRentalItems";
 
 type Db=any;
 export async function previewBookingItemAmendment(db:Db,input:{businessId:string;bookingId:string;items:RentalItemAddition[]}){
+ await assertLegacyBookingChange(db,input.businessId,input.bookingId);
  const {data:booking,error}=await db.from("bookings").select("id,business_id,customer_id,status,rental_starts_at,rental_ends_at,subtotal_cents,discount_cents,tax_cents,delivery_fee_cents,total_cents,amount_paid_cents,discount_code,discount_snapshot,booking_items(inventory_item_id,quantity,unit_price_cents,operator_charge_cents)").eq("id",input.bookingId).eq("business_id",input.businessId).maybeSingle();
  if(error||!booking||!["pending_payment","paid","confirmed"].includes(booking.status))throw new Error("This booking cannot be amended.");
  const ids=[...new Set(input.items.map(item=>item.inventoryItemId))];if(!ids.length||ids.length!==input.items.length)throw new Error("Choose one or more different rentals.");
