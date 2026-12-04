@@ -1,5 +1,9 @@
 "use server";
 
+import { readAcceptedRentalSetup } from "@/lib/rentalSetupService";
+
+import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
+import {isMixedBookingJob} from "@/lib/rentalBookingPresentation";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
@@ -119,90 +123,97 @@ async function finalizeAndSendInvoice(
   const { supabase, business, user } = context;
   const {data:invoice}=await supabase.from("invoices").select("id,business_id,customer_id,service_location_id,job_id,title,currency,deposit_type,deposit_value,amount_paid_cents,amount_refunded_cents,document_discount_type,document_discount_value,issue_date,due_date,status,allow_partial_payments,minimum_partial_payment_cents").eq("id",invoiceId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle();
   if(!invoice||invoice.status!=="draft")return { ok:false, error:"Only a complete draft invoice can be sent." };
-  const [{data:lines},{data:fees},{data:customer},{data:billingSettings},{data:paymentAccount},{data:billingAddress}] = await Promise.all([
-    supabase.from("invoice_line_items").select("id,name_snapshot,quantity,unit_price_cents,is_taxable,discount_type,discount_value,tax_code_snapshot").eq("invoice_id",invoiceId).eq("business_id",business.id).order("sort_order"),
-    supabase.from("invoice_fees").select("amount_cents").eq("invoice_id",invoiceId).eq("business_id",business.id).order("sort_order"),
-    supabase.from("customers").select("id,tax_exempt,tax_exemption_reference").eq("id",invoice.customer_id).eq("business_id",business.id).eq("is_deleted",false).maybeSingle(),
-    supabase.from("business_billing_settings").select("tax_enabled,default_tax_rate_basis_points,tax_calculation_method,tax_display_mode,default_invoice_item_taxable").eq("business_id",business.id).maybeSingle(),
-    supabase.from("business_payment_accounts").select("provider_account_id,onboarding_status,charges_enabled,payouts_enabled,disabled_reason,last_provider_error,capabilities").eq("business_id",business.id).eq("provider","stripe").maybeSingle(),
-    supabase.from("customer_addresses").select("street_address,unit,city,state,postal_code,country").eq("business_id",business.id).eq("customer_id",invoice.customer_id).eq("address_type","billing").eq("is_active",true).order("is_primary",{ascending:false}).limit(1).maybeSingle(),
-  ]);
-  const {data:invoiceLocation}=invoice.service_location_id
-    ? await supabase.from("service_locations").select("street_address,unit,city,state,postal_code,country").eq("id",invoice.service_location_id).eq("business_id",business.id).eq("is_deleted",false).maybeSingle()
-    : {data:null};
-  const {data:job}=invoice.job_id
-    ? await supabase.from("jobs").select("service_location_id").eq("id",invoice.job_id).eq("business_id",business.id).eq("is_deleted",false).maybeSingle()
-    : {data:null};
-  const {data:jobLocation}=job?.service_location_id
-    ? await supabase.from("service_locations").select("street_address,unit,city,state,postal_code,country").eq("id",job.service_location_id).eq("business_id",business.id).eq("is_deleted",false).maybeSingle()
-    : {data:null};
-  const taxSettings:BusinessTaxSettings={
-    taxEnabled:Boolean(billingSettings?.tax_enabled),
-    calculationMethod:billingSettings?.tax_calculation_method==="automatic"?"automatic":"manual",
-    manualTaxRateBasisPoints:Number(billingSettings?.default_tax_rate_basis_points??0),
-    displayMode:billingSettings?.tax_display_mode==="inclusive"?"inclusive":"exclusive",
-    defaultInvoiceItemTaxable:Boolean(billingSettings?.default_invoice_item_taxable??true),
-  };
-  let taxComputation;
-  try{
-    taxComputation=await calculateInvoiceTotalsForBusiness({
-      settings:taxSettings,
-      customer:customer??null,
-      paymentAccount:paymentAccount??null,
-      jobServiceLocation:jobLocation as InvoiceTaxAddressRecord|null|undefined,
-      invoiceServiceLocation:invoiceLocation as InvoiceTaxAddressRecord|null|undefined,
-      customerBillingAddress:billingAddress as InvoiceTaxAddressRecord|null|undefined,
-      currency:String(invoice.currency).toUpperCase(),
-      lines:(lines??[]).map((line)=>({
-        id:line.id,
-        name:line.name_snapshot,
-        quantity:String(line.quantity),
-        unitPriceCents:Number(line.unit_price_cents),
-        taxable:Boolean(line.is_taxable),
-        taxCode:line.tax_code_snapshot??null,
-        discount:{type:line.discount_type as "none"|"fixed"|"percentage",value:Number(line.discount_value)} as Discount,
-      })),
-      feesCents:(fees??[]).map((fee)=>Number(fee.amount_cents)),
-      documentDiscount:{type:String(invoice.document_discount_type) as "none"|"fixed"|"percentage",value:Number(invoice.document_discount_value??0)} as Discount,
-      deposit:{type:String(invoice.deposit_type) as "none"|"fixed"|"percentage",value:Number(invoice.deposit_value??0)} as Discount,
-      amountPaidCents:Number(invoice.amount_paid_cents??0),
-      amountRefundedCents:Number(invoice.amount_refunded_cents??0),
-    });
-  }catch(error){
-    return { ok:false, error:error instanceof Error ? error.message : "Automatic tax could not be finalized." };
+  const mixed=invoice.job_id&&await isMixedBookingJob(supabase,business.id,invoice.job_id);
+  if(mixed){
+    const {data:snapshotEvent,error}=await supabase.from("invoice_events").select("id").eq("business_id",business.id)
+      .eq("invoice_id",invoiceId).eq("metadata->>source","mixed_booking_snapshot").limit(1).maybeSingle();
+    if(error||!snapshotEvent)return {ok:false,error:"This invoice requires review against the accepted rental booking."};
+  }else{
+    const [{data:lines},{data:fees},{data:customer},{data:billingSettings},{data:paymentAccount},{data:billingAddress}] = await Promise.all([
+      supabase.from("invoice_line_items").select("id,name_snapshot,quantity,unit_price_cents,is_taxable,discount_type,discount_value,tax_code_snapshot").eq("invoice_id",invoiceId).eq("business_id",business.id).order("sort_order"),
+      supabase.from("invoice_fees").select("amount_cents").eq("invoice_id",invoiceId).eq("business_id",business.id).order("sort_order"),
+      supabase.from("customers").select("id,tax_exempt,tax_exemption_reference").eq("id",invoice.customer_id).eq("business_id",business.id).eq("is_deleted",false).maybeSingle(),
+      supabase.from("business_billing_settings").select("tax_enabled,default_tax_rate_basis_points,tax_calculation_method,tax_display_mode,default_invoice_item_taxable").eq("business_id",business.id).maybeSingle(),
+      supabase.from("business_payment_accounts").select("provider_account_id,onboarding_status,charges_enabled,payouts_enabled,disabled_reason,last_provider_error,capabilities").eq("business_id",business.id).eq("provider","stripe").maybeSingle(),
+      supabase.from("customer_addresses").select("street_address,unit,city,state,postal_code,country").eq("business_id",business.id).eq("customer_id",invoice.customer_id).eq("address_type","billing").eq("is_active",true).order("is_primary",{ascending:false}).limit(1).maybeSingle(),
+    ]);
+    const {data:invoiceLocation}=invoice.service_location_id
+      ? await supabase.from("service_locations").select("street_address,unit,city,state,postal_code,country").eq("id",invoice.service_location_id).eq("business_id",business.id).eq("is_deleted",false).maybeSingle()
+      : {data:null};
+    const {data:job}=invoice.job_id
+      ? await supabase.from("jobs").select("service_location_id").eq("id",invoice.job_id).eq("business_id",business.id).eq("is_deleted",false).maybeSingle()
+      : {data:null};
+    const {data:jobLocation}=job?.service_location_id
+      ? await supabase.from("service_locations").select("street_address,unit,city,state,postal_code,country").eq("id",job.service_location_id).eq("business_id",business.id).eq("is_deleted",false).maybeSingle()
+      : {data:null};
+    const taxSettings:BusinessTaxSettings={
+      taxEnabled:Boolean(billingSettings?.tax_enabled),
+      calculationMethod:billingSettings?.tax_calculation_method==="automatic"?"automatic":"manual",
+      manualTaxRateBasisPoints:Number(billingSettings?.default_tax_rate_basis_points??0),
+      displayMode:billingSettings?.tax_display_mode==="inclusive"?"inclusive":"exclusive",
+      defaultInvoiceItemTaxable:Boolean(billingSettings?.default_invoice_item_taxable??true),
+    };
+    let taxComputation;
+    try{
+      taxComputation=await calculateInvoiceTotalsForBusiness({
+        settings:taxSettings,
+        customer:customer??null,
+        paymentAccount:paymentAccount??null,
+        jobServiceLocation:jobLocation as InvoiceTaxAddressRecord|null|undefined,
+        invoiceServiceLocation:invoiceLocation as InvoiceTaxAddressRecord|null|undefined,
+        customerBillingAddress:billingAddress as InvoiceTaxAddressRecord|null|undefined,
+        currency:String(invoice.currency).toUpperCase(),
+        lines:(lines??[]).map((line)=>({
+          id:line.id,
+          name:line.name_snapshot,
+          quantity:String(line.quantity),
+          unitPriceCents:Number(line.unit_price_cents),
+          taxable:Boolean(line.is_taxable),
+          taxCode:line.tax_code_snapshot??null,
+          discount:{type:line.discount_type as "none"|"fixed"|"percentage",value:Number(line.discount_value)} as Discount,
+        })),
+        feesCents:(fees??[]).map((fee)=>Number(fee.amount_cents)),
+        documentDiscount:{type:String(invoice.document_discount_type) as "none"|"fixed"|"percentage",value:Number(invoice.document_discount_value??0)} as Discount,
+        deposit:{type:String(invoice.deposit_type) as "none"|"fixed"|"percentage",value:Number(invoice.deposit_value??0)} as Discount,
+        amountPaidCents:Number(invoice.amount_paid_cents??0),
+        amountRefundedCents:Number(invoice.amount_refunded_cents??0),
+      });
+    }catch(error){
+      return { ok:false, error:error instanceof Error ? error.message : "Automatic tax could not be finalized." };
+    }
+    await supabase.from("invoices").update({
+      subtotal_cents:taxComputation.totals.subtotalCents,
+      discount_total_cents:taxComputation.totals.discountTotalCents,
+      tax_total_cents:taxComputation.totals.taxTotalCents,
+      fee_total_cents:taxComputation.totals.feeTotalCents,
+      grand_total_cents:taxComputation.totals.grandTotalCents,
+      deposit_required_cents:taxComputation.totals.depositRequiredCents,
+      balance_due_cents:taxComputation.totals.balanceDueCents,
+      tax_rate_basis_points:taxComputation.totals.taxSnapshot.taxRateBasisPoints,
+      taxable_subtotal_cents:taxComputation.totals.taxSnapshot.taxableSubtotalCents,
+      tax_calculation_method:taxComputation.totals.taxSnapshot.taxCalculationMethod,
+      tax_display_mode:taxComputation.totals.taxSnapshot.taxDisplayMode,
+      tax_provider:taxComputation.totals.taxSnapshot.taxProvider,
+      tax_source:taxComputation.totals.taxSnapshot.taxSource,
+      tax_jurisdiction:taxComputation.totals.taxSnapshot.taxJurisdiction,
+      external_tax_calculation_id:taxComputation.totals.taxSnapshot.externalTaxCalculationId,
+      tax_calculated_at:taxComputation.totals.taxSnapshot.taxCalculatedAt,
+      tax_customer_exempt:taxComputation.totals.taxSnapshot.taxExemptCustomer,
+      tax_exemption_reference_snapshot:taxComputation.totals.taxSnapshot.taxExemptionReference,
+      tax_provider_metadata:taxComputation.totals.taxSnapshot.taxProviderMetadata??{},
+      tax_source_address_snapshot:taxComputation.totals.taxSnapshot.taxSourceAddressSnapshot??null,
+      updated_by:user.id,
+    }).eq("id",invoiceId).eq("business_id",business.id).eq("status","draft");
+    await Promise.all((lines??[]).map((line,index)=>supabase.from("invoice_line_items").update({
+      tax_rate_basis_points:taxComputation.lineArtifacts[index]?.taxRateBasisPoints??0,
+      taxable_amount_cents:taxComputation.totals.lines[index]?.taxableAmountCents??0,
+      tax_amount_cents:taxComputation.totals.lines[index]?.taxCents??0,
+      line_total_cents:taxComputation.totals.lines[index]?.lineTotalCents??0,
+      tax_provider_metadata:taxComputation.lineArtifacts[index]?.taxProviderMetadata??{},
+      tax_source:taxComputation.lineArtifacts[index]?.taxSource??taxComputation.totals.taxSnapshot.taxSource,
+      external_tax_calculation_id:taxComputation.lineArtifacts[index]?.externalTaxCalculationId??taxComputation.totals.taxSnapshot.externalTaxCalculationId,
+    }).eq("id",line.id).eq("business_id",business.id)));
   }
-  await supabase.from("invoices").update({
-    subtotal_cents:taxComputation.totals.subtotalCents,
-    discount_total_cents:taxComputation.totals.discountTotalCents,
-    tax_total_cents:taxComputation.totals.taxTotalCents,
-    fee_total_cents:taxComputation.totals.feeTotalCents,
-    grand_total_cents:taxComputation.totals.grandTotalCents,
-    deposit_required_cents:taxComputation.totals.depositRequiredCents,
-    balance_due_cents:taxComputation.totals.balanceDueCents,
-    tax_rate_basis_points:taxComputation.totals.taxSnapshot.taxRateBasisPoints,
-    taxable_subtotal_cents:taxComputation.totals.taxSnapshot.taxableSubtotalCents,
-    tax_calculation_method:taxComputation.totals.taxSnapshot.taxCalculationMethod,
-    tax_display_mode:taxComputation.totals.taxSnapshot.taxDisplayMode,
-    tax_provider:taxComputation.totals.taxSnapshot.taxProvider,
-    tax_source:taxComputation.totals.taxSnapshot.taxSource,
-    tax_jurisdiction:taxComputation.totals.taxSnapshot.taxJurisdiction,
-    external_tax_calculation_id:taxComputation.totals.taxSnapshot.externalTaxCalculationId,
-    tax_calculated_at:taxComputation.totals.taxSnapshot.taxCalculatedAt,
-    tax_customer_exempt:taxComputation.totals.taxSnapshot.taxExemptCustomer,
-    tax_exemption_reference_snapshot:taxComputation.totals.taxSnapshot.taxExemptionReference,
-    tax_provider_metadata:taxComputation.totals.taxSnapshot.taxProviderMetadata??{},
-    tax_source_address_snapshot:taxComputation.totals.taxSnapshot.taxSourceAddressSnapshot??null,
-    updated_by:user.id,
-  }).eq("id",invoiceId).eq("business_id",business.id).eq("status","draft");
-  await Promise.all((lines??[]).map((line,index)=>supabase.from("invoice_line_items").update({
-    tax_rate_basis_points:taxComputation.lineArtifacts[index]?.taxRateBasisPoints??0,
-    taxable_amount_cents:taxComputation.totals.lines[index]?.taxableAmountCents??0,
-    tax_amount_cents:taxComputation.totals.lines[index]?.taxCents??0,
-    line_total_cents:taxComputation.totals.lines[index]?.lineTotalCents??0,
-    tax_provider_metadata:taxComputation.lineArtifacts[index]?.taxProviderMetadata??{},
-    tax_source:taxComputation.lineArtifacts[index]?.taxSource??taxComputation.totals.taxSnapshot.taxSource,
-    external_tax_calculation_id:taxComputation.lineArtifacts[index]?.externalTaxCalculationId??taxComputation.totals.taxSnapshot.externalTaxCalculationId,
-  }).eq("id",line.id).eq("business_id",business.id)));
   const token=generatePublicDocumentToken(),tokenHash=await publicDocumentTokenHash(token);
   const expiresAt=new Date(Date.now()+365*24*60*60*1000).toISOString();
   const {data,error}=await supabase.from("invoices").update({
@@ -534,6 +545,32 @@ async function replaceChildren(context:Awaited<ReturnType<typeof requireWorkspac
   return lineInsert.error??feeInsert.error;
 }
 
+export async function createMixedBookingInvoice(slug:string,jobId:string){
+ const context=await requireWorkspaceCapability(slug,"invoices");
+ if(!canManageCustomers(context.role))throw Error("You do not have permission to create invoices.");
+ const db=getSupabaseAdmin();
+ if(!db)throw Error("Invoice service is unavailable.");
+ const {data,error}=await db.rpc("create_mixed_booking_invoice",{p_business:context.business.id,p_job:jobId});
+ if(error||!data)redirect(`/app/${slug}/invoices/new?jobId=${encodeURIComponent(jobId)}&review=required`);
+ redirect(`/app/${slug}/invoices/${data}`);
+}
+
+export async function createIndividualSetupInvoice(slug:string,jobId:string){
+ const context=await requireWorkspaceCapability(slug,"invoices");
+ if(!canManageCustomers(context.role))throw Error("You do not have permission to create invoices.");
+ const {supabase,business}=context;
+ const [{data:booking},{data:job}]=await Promise.all([
+  supabase.from("bookings").select("tax_snapshot").eq("business_id",business.id).eq("job_id",jobId).maybeSingle(),
+  supabase.from("jobs").select("id,status").eq("business_id",business.id).eq("id",jobId).eq("is_deleted",false).maybeSingle(),
+ ]);
+ const review=`/app/${slug}/invoices/new?jobId=${encodeURIComponent(jobId)}&review=required`;
+ if(job?.status!=="completed"||!readAcceptedRentalSetup(booking?.tax_snapshot)?.selected)redirect(review);
+ const {data,error}=await supabase.rpc("create_completed_job_invoice",{p_job_id:jobId});
+ const invoiceId=(Array.isArray(data)?data[0]:data)?.invoice_id;
+ if(error||!invoiceId)redirect(review);
+ redirect(`/app/${slug}/invoices/${invoiceId}`);
+}
+
 export async function createInvoice(slug:string,_state:InvoiceActionState,data:FormData):Promise<InvoiceActionState>{
   const context=await requireWorkspaceCapability(slug,"invoices"),values=valuesFrom(data);
   if(!canManageCustomers(context.role))return {error:"You do not have permission to create invoices.",values};
@@ -545,6 +582,12 @@ export async function createInvoice(slug:string,_state:InvoiceActionState,data:F
   const prepared=await prepare(data,context);
   if(!prepared.payload||!prepared.lines||!prepared.fees||!prepared.totals)return {error:prepared.error,fieldErrors:prepared.errors,values:prepared.values};
   if(prepared.payload.job_id){
+    const {data:sourceBooking,error:sourceBookingError}=await context.supabase.from("bookings").select("tax_snapshot")
+      .eq("business_id",context.business.id).eq("job_id",prepared.payload.job_id).maybeSingle();
+    if(sourceBookingError)return {error:"The linked booking could not be verified.",values};
+    if(readAcceptedRentalSetup(sourceBooking?.tax_snapshot)?.selected||await isMixedBookingJob(context.supabase,context.business.id,prepared.payload.job_id))
+      return {error:"Open the rental booking invoice preview to use its accepted prices.",values};
+
     const {data:sourceInvoice}=await context.supabase.from("invoices").select("id")
       .eq("business_id",context.business.id).eq("source_key",prepared.payload.job_id).maybeSingle();
     if(sourceInvoice)redirect(`/app/${slug}/invoices/${sourceInvoice.id}?success=Invoice+already+exists+for+this+job`);
@@ -583,9 +626,10 @@ export async function createInvoice(slug:string,_state:InvoiceActionState,data:F
 export async function updateInvoice(slug:string,invoiceId:string,_state:InvoiceActionState,data:FormData):Promise<InvoiceActionState>{
   const context=await requireWorkspaceCapability(slug,"invoices");
   if(!canManageCustomers(context.role))return {error:"You do not have permission to edit invoices."};
-  const {data:current}=await context.supabase.from("invoices").select("status,subtotal_cents,discount_total_cents,discount_snapshot").eq("id",invoiceId).eq("business_id",context.business.id).eq("is_deleted",false).maybeSingle();
+  const {data:current}=await context.supabase.from("invoices").select("status,job_id,subtotal_cents,discount_total_cents,discount_snapshot").eq("id",invoiceId).eq("business_id",context.business.id).eq("is_deleted",false).maybeSingle();
   if(!current)return {error:"Invoice not found."};
   if(current.status!=="draft")return {error:"Only draft invoices can be edited. Paid invoices are immutable."};
+  if(current?.job_id&&await isMixedBookingJob(context.supabase,context.business.id,current.job_id))return {error:"The accepted mixed-booking invoice is read-only."};
   const prepared=await prepare(data,context,invoiceId);
   if(!prepared.payload||!prepared.lines||!prepared.fees||!prepared.totals)return {error:prepared.error,fieldErrors:prepared.errors,values:prepared.values};
   if(!text(data,"promoCode")&&current.discount_snapshot&&Number(current.subtotal_cents)===prepared.payload.subtotal_cents&&Number(current.discount_total_cents)===prepared.payload.discount_total_cents)prepared.payload.discount_snapshot=current.discount_snapshot;
@@ -633,6 +677,8 @@ export async function duplicateInvoice(slug:string,invoiceId:string){
     supabase.from("invoice_fees").select("*").eq("invoice_id",invoiceId).eq("business_id",business.id).order("sort_order"),
   ]);
   if(!source)redirect(`/app/${slug}/invoices?error=Invoice+not+found`);
+  if(source.job_id&&await isMixedBookingJob(supabase,business.id,source.job_id))
+    redirect(path(slug,invoiceId,"error","Create invoices for mixed rentals from the accepted booking."));
   const number=await nextInvoiceNumberWithFallback(supabase,business.id);
   if(!number)redirect(path(slug,invoiceId,"error","Invoice numbering is unavailable right now"));
   const copy={...source};

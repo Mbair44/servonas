@@ -1,0 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+
+const client = fs.readFileSync("components/PartyRentalBookingClient.tsx", "utf8");
+const checkout = fs.readFileSync("app/api/checkout/route.ts", "utf8");
+const quote = fs.readFileSync("app/api/public-booking/[businessSlug]/setup-service/quote/route.ts", "utf8");
+
+test("checkout exposes setup pricing and server-derived quote totals", () => {
+  assert.match(client, /name="setupSelected"/);
+  assert.match(client, /setupFeeCents/);
+  assert.match(client, /setup-service\/quote/);
+  assert.doesNotMatch(client, /base:\{totalCents/);
+  assert.doesNotMatch(quote, /base\.totalCents/);
+});
+
+test("individual checkout rejects setup selections while the release gate is disabled", () => {
+  assert.match(checkout, /SETUP_SERVICE_CHECKOUT_ENABLED/);
+  assert.match(checkout, /Setup service checkout is not enabled/);
+});

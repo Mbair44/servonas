@@ -1,0 +1,14 @@
+begin;
+alter table public.category_website_pages add column if not exists selected_category_ids jsonb not null default '[]'::jsonb;
+alter table public.category_website_pages add column if not exists location_slug text;
+alter table public.category_website_pages add column if not exists hero_image_url text;
+alter table public.category_website_pages add column if not exists delivery_info text;
+alter table public.category_website_pages add column if not exists faqs jsonb not null default '[]'::jsonb;
+alter table public.category_website_pages drop constraint if exists category_website_pages_selected_category_ids_check;
+alter table public.category_website_pages add constraint category_website_pages_selected_category_ids_check check(jsonb_typeof(selected_category_ids)='array');
+alter table public.category_website_pages drop constraint if exists category_website_pages_faqs_check;
+alter table public.category_website_pages add constraint category_website_pages_faqs_check check(jsonb_typeof(faqs)='array');
+create index if not exists category_website_pages_public_location_idx on public.category_website_pages(business_id,status,location_slug);
+comment on column public.category_website_pages.selected_category_ids is 'Optional tenant-selected complementary rental categories; category_id remains the primary category.';
+comment on column public.category_website_pages.location_slug is 'Optional published service-area slug used for a location-specific category page.';
+commit;
