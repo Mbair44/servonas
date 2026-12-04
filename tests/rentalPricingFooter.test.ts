@@ -5,7 +5,7 @@ import {readFile} from "node:fs/promises";
 const read=(path:string)=>readFile(new URL(`../${path}`,import.meta.url),"utf8");
 
 test("public rental inventory and booking cards share the same white pricing footer",async()=>{
- const [catalog,booking,footer,styles]=await Promise.all([read("components/BusinessRentalCatalog.tsx"),read("components/PartyRentalBookingClient.tsx"),read("components/RentalPricingFooter.tsx"),read("app/globals.css")]);
+ const [catalog,booking,footer,styles]=await Promise.all([read("components/BusinessRentalProductCard.tsx"),read("components/PartyRentalBookingClient.tsx"),read("components/RentalPricingFooter.tsx"),read("app/globals.css")]);
  assert.match(catalog,/<RentalPricingFooter/);
  assert.match(booking,/<RentalPricingFooter/);
  assert.match(footer,/Up to \{rentalHours\}-hour rental/);
