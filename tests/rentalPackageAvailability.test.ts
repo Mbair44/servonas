@@ -31,7 +31,7 @@ test("preview uses tenant-authorized read-only reservations, buffered overlap, m
 });
 
 test("changing components or dates invalidates results without resetting the editor",()=>{
- assert.match(read("components/RentalPackageEditor.tsx"),/<RentalPackageAvailability key=\{JSON.stringify\(rows\)\}/);
+ assert.match(read("components/RentalPackageEditor.tsx"),/<RentalPackageAvailability key=\{JSON.stringify\(numericRows\)\} slug=\{slug\} rows=\{numericRows\}/);
  const preview=read("components/RentalPackageAvailability.tsx");
  assert.match(preview,/revision.current\+\+/);
  assert.match(preview,/request===revision.current/);
