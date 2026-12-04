@@ -32,7 +32,7 @@ export function thanksgivingOfferPricingRules(rules:RentalPricingRules):RentalPr
  return {...rules,allowMultiDay:true,additionalDayPricingType:"percentage_discount",additionalDayDiscountPercent:100};
 }
 
-export function christmasRentalWindow(){return {delivery:"2026-12-24",christmas:"2026-12-25",pickup:"2026-12-26"};}
+export function christmasRentalWindow(){return {delivery:"2026-12-23",christmas:"2026-12-25",pickup:"2026-12-26"};}
 export function christmasPricingDate(){return "2026-12-25";}
 export function qualifiesForChristmasRentalOffer(input:{offer?:unknown;businessId?:string|null;rentalDate:string;rentalEndDate:string;item:{name?:string|null;category?:string|null}}){
  if(input.businessId!==COPPER_STATE_BOUNCE_BUSINESS_ID||!datePattern.test(input.rentalDate)||!datePattern.test(input.rentalEndDate)||!isThanksgivingInflatable(input.item))return false;
