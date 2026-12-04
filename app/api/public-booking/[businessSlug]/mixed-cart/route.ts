@@ -8,7 +8,7 @@ import {mixedCartEquipment,mixedCartSubtotals,mixedResourceShortfalls,parseRenta
 import {resolveRentalDatePrice,resolveRentalItemPrice} from "@/lib/rentalDatePricing";
 import {eligibleCustomerAddons} from "@/lib/customerAddonEligibility";
 import {validateRentalPromo} from "@/lib/discounts";
-import {qualifiesForChristmasRentalOffer,qualifiesForThanksgivingRentalOffer,thanksgivingOfferPricingRules,thanksgivingPricingDate,christmasPricingDate} from "@/lib/thanksgivingRentalOffer";
+import {rentalOfferPricingContext,thanksgivingOfferPricingRules} from "@/lib/thanksgivingRentalOffer";
 import {applyRentalDatePrice} from "@/lib/rentalPricing";
 
 const send=(body:object,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"no-store"}});
@@ -50,14 +50,13 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
    if(directIds.has(inventoryItemId)&&["thanksgiving","christmas"].includes(body.offer)){
     const {data:item,error}=await db.from("inventory_items").select("name,category").eq("business_id",businessId).eq("id",inventoryItemId).eq("active",true).maybeSingle();
     if(error)throw error;
-    const offer={offer:body.offer,businessId,rentalDate,rentalEndDate,item:item??{}};
-    const christmas=qualifiesForChristmasRentalOffer(offer);
-    if(item&&(christmas||qualifiesForThanksgivingRentalOffer(offer))){
+    const offer=item?rentalOfferPricingContext({offer:body.offer,businessId,rentalDate,rentalEndDate,item}):null;
+    if(offer){
      const pricingRulesOverride={standardRentalHours:24,allowMultiDay:true,additionalDayPricingType:"percentage_discount" as const,additionalDayDiscountPercent:100,additionalDayFlatRateCents:null,maxRentalDays:null};
      const price=await resolveRentalItemPrice(db,{businessId,rentalItemId:inventoryItemId,rentalDate,rentalEndDate,pricingRulesOverride});
-     const base=await resolveRentalDatePrice(db,{businessId,rentalItemId:inventoryItemId,rentalDate:christmas?christmasPricingDate():thanksgivingPricingDate(rentalDate),timeZone:"America/Phoenix"});
+     const base=await resolveRentalDatePrice(db,{businessId,rentalItemId:inventoryItemId,rentalDate:offer.pricingDate,timeZone:"America/Phoenix"});
      holidayPrice=applyRentalDatePrice(base,price.rentalDays,thanksgivingOfferPricingRules(price.rules)).totalUnitPriceCents+price.durationAdjustmentCents;
-     holidayName=item.name;
+     holidayName=item!.name;
     }
    }
    const price=holidayPrice===undefined||usedInPackage?await normal():null;

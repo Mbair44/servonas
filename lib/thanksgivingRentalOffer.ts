@@ -35,7 +35,17 @@ export function thanksgivingOfferPricingRules(rules:RentalPricingRules):RentalPr
 export function christmasRentalWindow(){return {delivery:"2026-12-23",christmas:"2026-12-25",pickup:"2026-12-26"};}
 export function christmasPricingDate(){return "2026-12-25";}
 export function qualifiesForChristmasRentalOffer(input:{offer?:unknown;businessId?:string|null;rentalDate:string;rentalEndDate:string;item:{name?:string|null;category?:string|null}}){
- if(input.businessId!==COPPER_STATE_BOUNCE_BUSINESS_ID||!datePattern.test(input.rentalDate)||!datePattern.test(input.rentalEndDate)||!isThanksgivingInflatable(input.item))return false;
+ if(input.offer!==CHRISTMAS_RENTAL_OFFER||input.businessId!==COPPER_STATE_BOUNCE_BUSINESS_ID||!datePattern.test(input.rentalDate)||!datePattern.test(input.rentalEndDate)||!isThanksgivingInflatable(input.item))return false;
  const {delivery,pickup}=christmasRentalWindow();
  return input.rentalDate===delivery&&input.rentalEndDate===pickup;
+}
+
+/**
+ * Server-owned promotion decision.  The rental window remains the inventory
+ * window; pricing is deliberately resolved from the holiday reference date.
+ */
+export function rentalOfferPricingContext(input:{offer?:unknown;businessId?:string|null;rentalDate:string;rentalEndDate:string;item:{name?:string|null;category?:string|null}}){
+ if(qualifiesForChristmasRentalOffer(input))return {kind:CHRISTMAS_RENTAL_OFFER,pricingDate:christmasPricingDate()} as const;
+ if(qualifiesForThanksgivingRentalOffer(input))return {kind:THANKSGIVING_RENTAL_OFFER,pricingDate:thanksgivingPricingDate(input.rentalDate)} as const;
+ return null;
 }
