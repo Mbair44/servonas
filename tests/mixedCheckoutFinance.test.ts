@@ -161,3 +161,11 @@ test("accepted setup uses product eligibility and minimum once, with no repricin
  assert.equal(setupService.calculateSetupServiceFee(rule,{blocked:5}).eligible,false);
  assert.equal(setupService.readAcceptedRentalSetup({}),null);
 });
+
+test("furniture setup applies physical-unit rates and the configured minimum",()=>{
+ const rule={enabled:true,name:"Furniture setup",description:null,minimumChargeCents:1500,pricesByCategory:{Chairs:50,Tables:300}};
+ assert.equal(setupService.calculateSetupServiceFee(rule,{Chairs:10}).feeCents,1500);
+ assert.equal(setupService.calculateSetupServiceFee(rule,{Tables:2,Chairs:12}).feeCents,1500);
+ assert.equal(setupService.calculateSetupServiceFee(rule,{Tables:4,Chairs:24}).feeCents,2400);
+ assert.equal(setupService.calculateSetupServiceFee(rule,{Tables:10,Chairs:60}).feeCents,6000);
+});
