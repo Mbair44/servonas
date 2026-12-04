@@ -16,5 +16,5 @@ test("review preserves staff service pricing before final submission",async()=>{
 });
 test("rental availability feedback is visible, deduplicated, and invalidated before quote review",async()=>{
  const details=await readFile(new URL("../apps/mobile/components/booking-details.tsx",import.meta.url),"utf8");
- for(const marker of ["previewInFlight.current","availabilityInputKey","Check availability again after changing rental dates, quantities, or inventory.","Inventory is available for the selected dates and quantities.","loading={checking}","ErrorState message={error} onRetry={()=>void preview(\"availability\")}","editable={!checking}","defaultRentalSchedule","validateRentalSchedule","disabled={checking||!!scheduleError}"])assert.ok(details.includes(marker),marker);
+ for(const marker of ["previewInFlight.current","availabilityInputKey","Check availability again after changing rental dates, quantities, or inventory.","Inventory is available for the selected dates and quantities.","loading={checking}","ErrorState message={error} onRetry={()=>void preview(\"availability\")}","defaultRentalSchedule","validateRentalSchedule","disabled={checking||!!scheduleError}","@react-native-community/datetimepicker","PickerField","event.type!==\"dismissed\"","timeZoneName={timeZone}"])assert.ok(details.includes(marker),marker);
 });
