@@ -9,6 +9,7 @@ import { resolveGoogleAddress, verifyGooglePlace, type VerifiedGoogleAddress } f
 import { resolveRentalItemPrice } from "./rentalDatePricing.ts";
 import { resolveRentalStripeTaxCode } from "./stripeTaxCodes.ts";
 import { createHash } from "node:crypto";
+import { validateRentalSchedule } from "@servonas/shared";
 
 type Selection = { inventoryItemId: string; quantity: number };
 type Schedule = { eventDate: string; eventStartTime: string; pickupDate: string; pickupTime: string; deliveryDate?: string; deliveryTime?: string };
@@ -26,12 +27,14 @@ export type MobileRentalAvailability = { timezone:string; available:boolean; con
 export async function previewMobileRentalAvailability(db:SupabaseClient,businessId:string,input:{items:Selection[];schedule:Schedule}):Promise<MobileRentalAvailability>{
  const [{data:business,error:businessError},{data:settings,error:settingsError},{data:hours,error:hoursError}]=await Promise.all([
   db.from("businesses").select("id,timezone,industry_profile").eq("id",businessId).maybeSingle(),
-  db.from("booking_settings").select("timezone,buffer_minutes").eq("business_id",businessId).maybeSingle(),
+  db.from("booking_settings").select("timezone,buffer_minutes,minimum_notice_hours,maximum_days_ahead,rental_duration_minutes,standard_rental_hours,allow_multi_day_rentals,max_rental_days").eq("business_id",businessId).maybeSingle(),
   db.from("booking_availability").select("weekday,start_time,end_time").eq("business_id",businessId).eq("active",true),
  ]);
  if(businessError||settingsError||hoursError||!business)throw new Error("Rental availability is unavailable.");
  if(business.industry_profile!=="party_rental")throw new Error("Rental booking is not enabled for this workspace.");
  const timezone=settings?.timezone??business.timezone, buffer=Math.max(0,Number(settings?.buffer_minutes??0));
+ const scheduleError=validateRentalSchedule(input.schedule,{minimumNoticeHours:Number(settings?.minimum_notice_hours??0),maximumDaysAhead:Number(settings?.maximum_days_ahead??365),rentalDurationMinutes:Number(settings?.rental_duration_minutes??0),standardRentalHours:Number(settings?.standard_rental_hours??24),allowMultiDayRentals:Boolean(settings?.allow_multi_day_rentals),maxRentalDays:settings?.max_rental_days==null?null:Number(settings.max_rental_days)},timezone);
+ if(scheduleError)return{timezone,available:false,conflicts:[{code:"INVALID_WINDOW",inventoryItemId:null,message:scheduleError}],availability:[]};
  const startsAt=zonedDateTimeToUtc(input.schedule.eventDate,input.schedule.eventStartTime,timezone),endsAt=zonedDateTimeToUtc(input.schedule.pickupDate,input.schedule.pickupTime,timezone);
  if(endsAt<=startsAt)return{timezone,available:false,conflicts:[{code:"INVALID_WINDOW",inventoryItemId:null,message:"Choose a pickup time after the event start."}],availability:[]};
  const ids=[...new Set(input.items.map(item=>item.inventoryItemId))];
