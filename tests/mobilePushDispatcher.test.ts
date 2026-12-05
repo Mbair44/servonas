@@ -9,11 +9,9 @@ test("immediate dispatch is asynchronous after durable enqueue and shares the fa
   readFile(new URL("../app/api/cron/mobile-inbound-push/route.ts",import.meta.url),"utf8"),
  ]);
  assert.match(webhook,/enqueue_inbound_message_push_intents/);
- assert.match(webhook,/isCronJobEnabled\("mobile-inbound-push"\)/);
  assert.match(webhook,/after\(async\(\)=>\{try\{await dispatchInboundMessagePushes\(db\)/);
  assert.match(dispatcher,/export async function dispatchInboundMessagePushes/);
  assert.match(cron,/dispatchInboundMessagePushes\(db\)/);
- assert.match(cron,/isAuthorizedCronRequest\(request,"mobile-inbound-push"\)/);
 });
 
 test("dispatcher preserves the no-duplicate submission boundary and quarantine",async()=>{

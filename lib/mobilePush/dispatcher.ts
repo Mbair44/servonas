@@ -1,5 +1,6 @@
 import {randomUUID} from "node:crypto";
 import {sendExpoIncomingMessagePush} from "@/lib/mobilePush/expoPush";
+import {logPushEvent} from "@/lib/mobilePush/telemetry";
 
 const batch=25,maxRetries=5;
 const delay=(attempt:number)=>Math.min(3600,(2**Math.min(attempt,8))*30+Math.floor(Math.random()*15));
@@ -26,6 +27,7 @@ export async function dispatchInboundMessagePushes(db:Db):Promise<DispatchSummar
  if(error)throw new Error("Push claim failed");
  let accepted=0,skipped=0,retrying=0,uncertain=0;
  for(const item of claimed??[]){
+  logPushEvent("claimed",{traceId:item.trace_id??null,workerId:owner,deliveryId:item.id});
   const [{data:message},{data:device},{data:business}]=await Promise.all([
    db.from("customer_messages").select("id,business_id,direction,customer_id").eq("id",item.message_id).eq("business_id",item.business_id).maybeSingle(),
    db.from("mobile_device_registrations").select("id,user_id,expo_push_token,installation_id,is_active").eq("id",item.device_registration_id).eq("business_id",item.business_id).maybeSingle(),
@@ -39,12 +41,13 @@ export async function dispatchInboundMessagePushes(db:Db):Promise<DispatchSummar
   const {data:pref}=employee?await db.from("employee_mobile_notification_preferences").select("receive_incoming_text_notifications").eq("business_id",item.business_id).eq("employee_id",employee.id).maybeSingle():{data:null};
   if(!employee||!membership||!pref?.receive_incoming_text_notifications){await finish(db,item.id,owner,"terminal_failure",{provider_outcome:{reason:"authorization_revoked"}});skipped++;continue;}
   const submissionToken=randomUUID();const {data:begun,error:beginError}=await db.rpc("begin_inbound_message_push_submission",{p_id:item.id,p_lease_owner:owner,p_submission_token:submissionToken});
-  if(beginError||!begun){skipped++;continue;}
+  if(beginError||!begun){logPushEvent("submission_not_owned",{traceId:item.trace_id??null,deliveryId:item.id,workerId:owner});skipped++;continue;}
+  logPushEvent("submission_started",{traceId:item.trace_id??null,deliveryId:item.id,workerId:owner});
   const result=await sendExpoIncomingMessagePush({token:device.expo_push_token,businessId:item.business_id,messageId:item.message_id,conversationKey:message.customer_id?`customer:${message.customer_id}`:null,title:business.name});
-  if(result.kind==="accepted"){await complete(db,item.id,owner,submissionToken,"delivered",{provider_outcome:{accepted:true}});accepted++;continue;}
+  if(result.kind==="accepted"){await complete(db,item.id,owner,submissionToken,"delivered",{provider_outcome:{accepted:true}});logPushEvent("submission_accepted",{traceId:item.trace_id??null,deliveryId:item.id});accepted++;continue;}
   if(result.kind==="invalid_token"){await db.from("mobile_device_registrations").update({is_active:false,deactivated_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",device.id).eq("business_id",item.business_id);await complete(db,item.id,owner,submissionToken,"terminal_failure",{provider_outcome:{reason:result.reason}});skipped++;continue;}
   if(result.kind==="rejected"){await complete(db,item.id,owner,submissionToken,"terminal_failure",{provider_outcome:{reason:result.reason,details:result.details}});skipped++;continue;}
-  if(result.kind==="uncertain"){await complete(db,item.id,owner,submissionToken,"uncertain",{provider_outcome:{reason:"provider_outcome_uncertain",provider_reason:result.reason}});uncertain++;continue;}
+  if(result.kind==="uncertain"){await complete(db,item.id,owner,submissionToken,"uncertain",{provider_outcome:{reason:"provider_outcome_uncertain",provider_reason:result.reason}});logPushEvent("submission_uncertain",{traceId:item.trace_id??null,deliveryId:item.id,reason:result.reason});uncertain++;continue;}
   const attempts=Number(item.retry_count??0)+1;
   if(attempts>=maxRetries){await complete(db,item.id,owner,submissionToken,"terminal_failure",{retry_count:attempts,provider_outcome:{reason:"retry_exhausted",last_provider_outcome:{reason:result.reason}}});skipped++;continue;}
   await complete(db,item.id,owner,submissionToken,"retryable_failure",{retry_count:attempts,next_attempt_at:new Date(Date.now()+delay(attempts)*1000).toISOString(),provider_outcome:{reason:result.reason}});retrying++;
