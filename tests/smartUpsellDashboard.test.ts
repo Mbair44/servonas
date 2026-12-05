@@ -14,6 +14,13 @@ test("accepted offers alone contribute incremental booked revenue and deposits",
  ]);
  assert.equal(summary.bookedRevenueCents,9250);assert.equal(summary.depositsCollectedCents,4625);assert.equal(summary.remainingBalanceCents,4625);assert.equal(summary.offersSent,2);assert.equal(summary.acceptedOffers,1);assert.equal(summary.conversionRate,.5);
 });
+test("accepted offers without a checkout timestamp are reported separately",()=>{
+ const summary=summarizeSmartUpsells([
+  {status:"accepted",created_at:"2026-10-01",accepted_at:"2026-10-01",discounted_price_cents:1000,additional_delivery_fee_cents:0,deposit_cents:1000,remaining_balance_increment_cents:0},
+  {status:"accepted",created_at:"2026-10-01",checkout_started_at:"2026-10-01",accepted_at:"2026-10-01",discounted_price_cents:2000,additional_delivery_fee_cents:0,deposit_cents:1000,remaining_balance_increment_cents:1000},
+ ],{});
+ assert.equal(summary.acceptedOffers,2);assert.equal(summary.checkoutStarts,1);assert.equal(summary.acceptedWithoutCheckoutStarts,1);
+});
 test("accepted revenue uses the acceptance period rather than offer creation",()=>{
  const summary=summarizeSmartUpsells([{status:"accepted",created_at:"2026-09-30T12:00:00Z",sent_at:"2026-09-30T12:00:00Z",accepted_at:"2026-10-02T12:00:00Z",discounted_price_cents:9250,additional_delivery_fee_cents:0,deposit_cents:4625,remaining_balance_increment_cents:4625}],{from:"2026-10-01T00:00:00Z",to:"2026-10-03T00:00:00Z"});
  assert.equal(summary.eligibleBookings,0);assert.equal(summary.bookedRevenueCents,9250);assert.equal(summary.acceptedOffers,1);
@@ -32,6 +39,9 @@ test("reporting range retains the tenant timezone and has stable bounds",()=>{
 });
 test("dashboard keeps activation locked and omits secure tokens",()=>{
  assert.match(page,/smartUpsellActivationEnabled/);assert.match(page,/Activation is unavailable/);assert.match(page,/Offer history/);assert.doesNotMatch(page,/token_hash|secure offer token/);
+});
+test("dashboard labels tracked checkout starts and tax-inclusive revenue",()=>{
+ assert.match(page,/Checkout starts \(tracked\)/);assert.match(page,/includes applicable tax/);assert.match(page,/Accepted without tracked checkout/);
 });
 test("offer history reads its own tenant-scoped result rather than package settings",()=>{
  assert.match(page,/let historyQuery=db\.from\("smart_upsell_offers"\)/);
