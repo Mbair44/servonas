@@ -9,7 +9,6 @@ import {sendInboundSmsEmailAlert} from "@/lib/communications/inboundSmsEmailServ
 import {maxCustomerMediaAttachments,processCustomerMessageMedia,supportedCustomerMedia} from "@/lib/customerMessages/media";
 import {isBusinessTwilioEnabled} from "@/lib/twilio/access";
 import {dispatchInboundMessagePushes} from "@/lib/mobilePush/dispatcher";
-import {isCronJobEnabled} from "@/lib/cronAuth";
 
 export const runtime="nodejs";
 
@@ -58,10 +57,9 @@ export async function POST(request:Request){
  if(!timelineMessageId){const {data:existing,error:existingError}=await db.from("customer_messages").select("id").eq("business_id",result.business_id).eq("provider","twilio").eq("provider_message_id",sid).maybeSingle();if(existingError||!existing)return NextResponse.json({error:"Timeline persistence failed"},{status:503});timelineMessageId=existing.id;}
  const {error:pushIntentError}=await db.rpc("enqueue_inbound_message_push_intents",{p_business_id:result.business_id,p_message_id:timelineMessageId});
  if(pushIntentError){console.error("Inbound push intent enqueue failed",{businessId:result.business_id,messageId:timelineMessageId,code:pushIntentError.code});return NextResponse.json({error:"Notification persistence failed"},{status:503});}
- // The durable intent is acknowledged before dispatch begins. `after` lets the
- // platform run the fast path after the Twilio response while the five-minute
- // cron remains the recovery path if this task is delayed or interrupted.
- if(isCronJobEnabled("mobile-inbound-push"))after(async()=>{try{await dispatchInboundMessagePushes(db);}catch(error){console.error("Inbound push fast worker failed",{messageSid:sid,errorName:error instanceof Error?error.name:"unknown"});}});
+ // Durable enqueue is acknowledged first; the shared worker runs after the
+ // response and cron remains the recovery path if the task is interrupted.
+ after(async()=>{try{await dispatchInboundMessagePushes(db);}catch(error){console.error("Inbound push fast worker failed",{messageSid:sid,errorName:error instanceof Error?error.name:"unknown"});}});
  if(!result.duplicate)console.info("Twilio inbound SMS received",{messageSid:sid,from,to,businessId:result.business_id,customerId:result.customer_id});
  if(!result.duplicate){
   const {data:alertSettings,error:alertSettingsError}=await db.from("business_inbound_sms_settings").select("email_alerts_enabled").eq("business_id",result.business_id).maybeSingle();
