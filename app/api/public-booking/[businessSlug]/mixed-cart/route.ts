@@ -34,9 +34,10 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   const packages=new Map((await loadPublicRentalPackages(db,businessId,packageIds)).map(pkg=>[pkg.card.id,pkg]));
   if(packages.size!==packageIds.length)return send({error:"A package in your cart is no longer available. Remove it to continue."},409);
   const equipment=mixedCartEquipment(selections,new Map([...packages].map(([id,pkg])=>[id,pkg.items])));
-  const preview=await previewMobileRentalAvailability(db,businessId,{items:equipment,schedule});
+  const preview=await previewMobileRentalAvailability(db,businessId,{items:equipment,schedule},true);
   const issues=[...new Set(preview.conflicts.map(conflict=>conflict.message))];
-  if(!preview.available&&issues.length===0)issues.push("Equipment availability could not be verified.");
+  issues.push(...mixedResourceShortfalls(preview.packageResources??[]));
+  if(!preview.packageResources?.length&&issues.length===0)issues.push("Equipment availability could not be verified.");
   const {eventDate:rentalDate,pickupDate:rentalEndDate}=schedule;
   const directIds=new Set(selections.filter(line=>line.kind==="rental").map(line=>line.id));
   const prices=new Map(await Promise.all(equipment.map(async ({inventoryItemId})=>{
