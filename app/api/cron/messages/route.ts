@@ -12,7 +12,7 @@ function phoenixDate(offsetDays: number) {
   return date.toISOString().slice(0, 10);
 }
 export async function GET(request: Request) {
-  if (!isAuthorizedCronRequest(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isAuthorizedCronRequest(request, "messages")) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const supabase = getSupabaseAdmin(); if (!supabase) return NextResponse.json({ error: "Supabase unavailable" }, { status: 503 });
   const tomorrow = phoenixDate(1), yesterday = phoenixDate(-1);
   const [reminders, reviews, pendingReviewEvents] = await Promise.all([

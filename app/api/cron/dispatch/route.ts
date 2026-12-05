@@ -5,7 +5,7 @@ import {isAuthorizedCronRequest} from "@/lib/cronAuth";
 export const runtime="nodejs";
 
 export async function GET(request:Request){
- if(!isAuthorizedCronRequest(request))return NextResponse.json({error:"Unauthorized"},{status:401});
+ if(!isAuthorizedCronRequest(request,"dispatch"))return NextResponse.json({error:"Unauthorized"},{status:401});
  const db=getSupabaseAdmin();
  if(!db)return NextResponse.json({error:"Unavailable"},{status:503});
  const {data,error}=await db.rpc("dispatch_due_recurring_jobs");

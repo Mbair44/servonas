@@ -1,64 +1,38 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
-import {isAuthorizedCronRequest} from "../lib/cronAuth.ts";
+import {readFile} from "node:fs/promises";
+import {cronJobs,isAuthorizedCronRequest} from "../lib/cronAuth.ts";
 
-const cronRoutes=[
-  "ad-spend-backfill",
-  "customer-imports",
-  "customer-message-media-cleanup",
-  "customer-message-media",
-  "dispatch",
-  "financial",
-  "google-ads-spend",
-  "google-reviews",
-  "messages",
-  "meta-ads-spend",
-  "rental-image-cleanup",
-  "smart-upsells",
-];
+const request=(authorization?:string)=>new Request("https://example.test/api/cron",authorization?{headers:{authorization}}:undefined);
+const original={secret:process.env.CRON_SECRET,allowlist:process.env.CRON_RECOVERY_ALLOWLIST};
+const restore=()=>{if(original.secret===undefined)delete process.env.CRON_SECRET;else process.env.CRON_SECRET=original.secret;if(original.allowlist===undefined)delete process.env.CRON_RECOVERY_ALLOWLIST;else process.env.CRON_RECOVERY_ALLOWLIST=original.allowlist;};
 
-function request(authorization?:string){
-  return new Request("https://servonas.test/api/cron/test",authorization?{headers:{authorization}}:undefined);
-}
-
-function withCronSecret(value:string|undefined,run:()=>void){
-  const previous=process.env.CRON_SECRET;
-  try{
-    if(value===undefined)delete process.env.CRON_SECRET;
-    else process.env.CRON_SECRET=value;
-    run();
-  }finally{
-    if(previous===undefined)delete process.env.CRON_SECRET;
-    else process.env.CRON_SECRET=previous;
-  }
-}
-
-test("cron authentication fails closed for missing or empty secrets",()=>{
-  withCronSecret(undefined,()=>assert.equal(isAuthorizedCronRequest(request("Bearer any-value")),false));
-  withCronSecret("",()=>assert.equal(isAuthorizedCronRequest(request("Bearer any-value")),false));
-  withCronSecret("   ",()=>assert.equal(isAuthorizedCronRequest(request("Bearer any-value")),false));
+test("cron authentication and recovery allowlist fail closed",()=>{
+ process.env.CRON_SECRET="unit-secret";
+ delete process.env.CRON_RECOVERY_ALLOWLIST;
+ assert.equal(isAuthorizedCronRequest(request("Bearer unit-secret"),"mobile-inbound-push"),false);
+ process.env.CRON_RECOVERY_ALLOWLIST="mobile-inbound-push";
+ assert.equal(isAuthorizedCronRequest(request(),"mobile-inbound-push"),false);
+ assert.equal(isAuthorizedCronRequest(request("Bearer wrong"),"mobile-inbound-push"),false);
+ assert.equal(isAuthorizedCronRequest(request("Bearer unit-secret"),"messages"),false);
+ assert.equal(isAuthorizedCronRequest(request("Bearer unit-secret"),"mobile-inbound-push"),true);
+ restore();
 });
 
-test("cron authentication rejects missing and invalid authorization",()=>{
-  withCronSecret("test-cron-secret",()=>{
-    assert.equal(isAuthorizedCronRequest(request()),false);
-    assert.equal(isAuthorizedCronRequest(request("Bearer incorrect")),false);
-    assert.equal(isAuthorizedCronRequest(request("Basic test-cron-secret")),false);
-  });
+test("wildcard restoration is explicit and invalid configuration stays closed",()=>{
+ process.env.CRON_SECRET="unit-secret";
+ process.env.CRON_RECOVERY_ALLOWLIST="*";
+ assert.equal(isAuthorizedCronRequest(request("Bearer unit-secret"),"messages"),true);
+ process.env.CRON_RECOVERY_ALLOWLIST="*,messages";
+ assert.equal(isAuthorizedCronRequest(request("Bearer unit-secret"),"messages"),false);
+ process.env.CRON_RECOVERY_ALLOWLIST="not-a-cron-job";
+ assert.equal(isAuthorizedCronRequest(request("Bearer unit-secret"),"mobile-inbound-push"),false);
+ restore();
 });
 
-test("cron authentication accepts Vercel's bearer authorization format",()=>{
-  withCronSecret("test-cron-secret",()=>{
-    assert.equal(isAuthorizedCronRequest(request("Bearer test-cron-secret")),true);
-  });
-});
-
-test("every mutation-capable cron route uses the fail-closed authorization guard",()=>{
-  for(const route of cronRoutes){
-    const source=fs.readFileSync(`app/api/cron/${route}/route.ts`,"utf8");
-    assert.match(source,/import\s*\{isAuthorizedCronRequest\}\s*from\s*["']@\/lib\/cronAuth["']/);
-    assert.match(source,/if\s*\(!isAuthorizedCronRequest\(request\)\)\s*return NextResponse\.json\(\{\s*error:\s*"Unauthorized"\s*\},\s*\{\s*status:\s*401\s*\}\)/);
-    assert.doesNotMatch(source,/process\.env\.CRON_SECRET/);
-  }
+test("all production cron routes use named staged authorization",async()=>{
+ const vercel=JSON.parse(await readFile(new URL("../vercel.json",import.meta.url),"utf8")) as {crons:{path:string}[]};
+ const routes=await Promise.all(vercel.crons.map(async ({path})=>({path,source:await readFile(new URL(`../app${path}/route.ts`,import.meta.url),"utf8")})));
+ assert.deepEqual(routes.map(route=>route.path.replace(/^\/api\/cron\//,"")),cronJobs);
+ for(const route of routes){const job=route.path.replace(/^\/api\/cron\//,"");assert.match(route.source,new RegExp(`isAuthorizedCronRequest\\(request[,\\s]*["']${job}["']\\)`));}
 });

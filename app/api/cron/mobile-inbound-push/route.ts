@@ -9,7 +9,7 @@ const delay=(attempt:number)=>Math.min(3600,(2**Math.min(attempt,8))*30+Math.flo
 async function finish(db:NonNullable<ReturnType<typeof getSupabaseAdmin>>,id:string,owner:string,status:string,extra:Record<string,unknown>={}){return db.from("inbound_message_push_outbox").update({status,lease_owner:null,lease_expires_at:null,updated_at:new Date().toISOString(),...extra}).eq("id",id).eq("status","processing").eq("lease_owner",owner);}
 async function complete(db:NonNullable<ReturnType<typeof getSupabaseAdmin>>,id:string,owner:string,submissionToken:string,status:string,extra:Record<string,unknown>={}){const {data,error}=await db.rpc("complete_inbound_message_push_submission",{p_id:id,p_lease_owner:owner,p_submission_token:submissionToken,p_status:status,p_extra:extra});if(error||data!==true){console.error("Mobile push completion was not recorded",{id,status,code:error?.code});return false;}return true;}
 export async function GET(request:Request){
- if(!isAuthorizedCronRequest(request))return NextResponse.json({error:"Unauthorized"},{status:401});
+ if(!isAuthorizedCronRequest(request,"mobile-inbound-push"))return NextResponse.json({error:"Unauthorized"},{status:401});
  const db=getSupabaseAdmin();if(!db)return NextResponse.json({error:"Unavailable"},{status:503});
  const {error:quarantineError}=await db.rpc("quarantine_expired_inbound_message_push_submissions");
  if(quarantineError){console.error("Mobile push uncertainty reconciliation failed",{code:quarantineError.code});return NextResponse.json({error:"Push reconciliation failed"},{status:500});}

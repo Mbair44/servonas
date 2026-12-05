@@ -5,7 +5,7 @@ import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {isAuthorizedCronRequest} from "@/lib/cronAuth";
 export const runtime="nodejs";
 export async function GET(request:Request){
- if(!isAuthorizedCronRequest(request))return NextResponse.json({error:"Unauthorized"},{status:401});
+ if(!isAuthorizedCronRequest(request,"ad-spend-backfill"))return NextResponse.json({error:"Unauthorized"},{status:401});
  const params=new URL(request.url).searchParams,slug=params.get("business_slug")??"",dateFrom=params.get("date_from")??undefined,dateThrough=params.get("date_through")??undefined,providers=(params.get("providers")??"").split(",").filter((provider):provider is "google_ads"|"meta"=>provider==="google_ads"||provider==="meta");
  if(!slug||!dateFrom||!dateThrough||!providers.length)return NextResponse.json({error:"business_slug, date_from, date_through, and providers are required."},{status:400});
  const db=getSupabaseAdmin();if(!db)return NextResponse.json({error:"Unavailable"},{status:503});
