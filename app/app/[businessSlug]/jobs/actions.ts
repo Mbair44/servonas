@@ -1,6 +1,5 @@
 "use server";
-import {previewRentalDateChange} from "@/lib/bookingManage/datePricePreview";
-
+import {isMixedBookingJob,mixedBookingChangeMessage} from "@/lib/rentalBookingPresentation";
 import {jobAssignmentErrorMessage} from "@/lib/jobAssignmentErrors";
 import {validateRentalPromo,type DiscountSnapshot} from "@/lib/discounts";
 import { revalidatePath } from "next/cache";
@@ -199,23 +198,13 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   if (!canManageCustomers(role)) return { error: "You do not have permission to edit jobs.", values };
   const { data: owned } = await supabase.from("jobs").select("id,status,starts_at,ends_at,assigned_technician_id,subtotal,tax_amount,discount_amount").eq("id", jobId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();
   if (!owned) return { error: "Job not found.", values };
+  if(await isMixedBookingJob(supabase,business.id,jobId))return {error:mixedBookingChangeMessage,values};
   const prepared = await prepareJob(formData, context, jobId);
   if (!("payload" in prepared)) return { error: prepared.error, fieldErrors: prepared.errors, values: prepared.values, technicianIds: prepared.technicianIds };
   const payload = prepared.payload!;
-  if(payload.starts_at!==owned.starts_at||payload.ends_at!==owned.ends_at){
-    const {data:linked,error:linkedError}=await supabase.from("bookings").select("id,booking_items(inventory_item_id,date_pricing_snapshot)").eq("business_id",business.id).eq("job_id",jobId).maybeSingle();
-    if(linkedError)return {error:"Booking pricing could not be verified. Please retry.",values};
-    const rentalIds=(linked?.booking_items??[]).map(item=>item.inventory_item_id);
-    const {count:dateRuleCount,error:dateRuleError}=rentalIds.length?await supabase.from("rental_item_pricing_rules").select("id",{count:"exact",head:true}).eq("business_id",business.id).in("rental_item_id",rentalIds).eq("active",true):{count:0,error:null};
-    if(dateRuleError)return {error:"Rental date pricing could not be verified. Please retry.",values};
-    if(linked&&((dateRuleCount??0)>0||linked.booking_items.some(item=>item.date_pricing_snapshot?.appliedDateRuleId))){
-      if(!payload.starts_at||!payload.ends_at)return {error:"Linked rental bookings require a rental start and end date.",values};
-      try{
-        const impact=await previewRentalDateChange(supabase,{businessId:business.id,bookingId:linked.id,rentalDate:new Date(payload.starts_at),rentalEndDate:new Date(payload.ends_at)});
-        if(impact.requiresConfirmation&&impact.items.some(item=>item.hasDatePricing))return {error:`This date change affects rental pricing by ${new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(impact.differenceCents/100)}. A confirmed pricing amendment is required. The booking and its prices have not changed.`,values};
-      }catch(error){return {error:error instanceof Error?error.message:"Unable to preview rental pricing.",values};}
-    }
-  }
+  // Linked rental bookings retain their agreed financial snapshot during a job
+  // reschedule. The database trigger owns availability, reservation movement,
+  // and the immutable scheduling audit in the same transaction as this update.
   const { error } = await supabase.from("jobs").update({ ...payload, updated_by: user.id }).eq("id", jobId).eq("business_id", business.id);
   if (error) {
     console.error("Office job update failed", { code: error.code, businessId: business.id, jobId });
@@ -359,6 +348,7 @@ export async function changeJobStatus(slug: string, jobId: string, formData: For
   const { supabase, user, business, role } = await requireWorkspaceCapability(slug,"job_management");
   if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
   const status = text(formData, "status");
+  if(status==="canceled"&&await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
   let result;
   try {
     result = await changeJobStatusWorkflow({ supabase, businessId: business.id, actorUserId: user.id, jobId, status });
@@ -374,6 +364,7 @@ export async function changeJobStatus(slug: string, jobId: string, formData: For
 export async function saveJobAddon(slug:string,jobId:string,formData:FormData){
  const {supabase,business,role}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+ if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
  const addonId=text(formData,"addonId")||null,catalogId=text(formData,"catalogId")||null,name=text(formData,"name"),description=text(formData,"description"),quantity=Number(text(formData,"quantity")||"1"),unitPrice=Math.round(Number(text(formData,"unitPrice"))*100),isTaxable=formData.get("isTaxable")==="on";
  if(!name||!Number.isInteger(quantity)||quantity<1||quantity>10000||!Number.isSafeInteger(unitPrice)||unitPrice<0)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Enter a name, a whole quantity, and a valid non-negative price.")}`);
  const {error}=await supabase.rpc("save_job_addon",{p_business_id:business.id,p_job_id:jobId,p_addon_id:addonId,p_catalog_id:catalogId,p_name:name,p_description:description,p_quantity:quantity,p_unit_price_cents:unitPrice,p_is_taxable:isTaxable});
@@ -384,6 +375,7 @@ export async function saveJobAddon(slug:string,jobId:string,formData:FormData){
 export async function removeJobAddon(slug:string,jobId:string,formData:FormData){
  const {supabase,business,role}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+ if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
  const addonId=text(formData,"addonId");if(!addonId)redirect(`/app/${slug}/jobs/${jobId}?error=Add-on+not+found`);
  const {error}=await supabase.rpc("remove_job_addon",{p_business_id:business.id,p_job_id:jobId,p_addon_id:addonId});
  if(error){console.error("Job add-on removal failed",{code:error.code,message:error.message,businessId:business.id,jobId,addonId});redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("The add-on could not be removed.")}`);}
@@ -403,6 +395,7 @@ export async function saveJobAddonCatalog(slug:string,jobId:string,formData:Form
 export async function overrideBookingDeliveryFee(slug:string,jobId:string,formData:FormData){
  const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+ if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
  const amount=Number(text(formData,"deliveryFee")),reason=text(formData,"overrideReason");
  if(!Number.isFinite(amount)||amount<0||amount>100000)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Enter a valid delivery fee.")}`);
  const [{data:booking},{data:invoice},{data:job}]=await Promise.all([
@@ -459,6 +452,7 @@ export async function resendJobReceipt(slug: string, jobId: string) {
 export async function cancelJob(slug: string, jobId: string, formData: FormData) {
   const { supabase, user, business, role } = await requireWorkspaceCapability(slug,"job_management");
   if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+ if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
   const { data: currentJob } = await supabase.from("jobs").select("status").eq("id", jobId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();
   if (!currentJob || !canTransitionJob(currentJob.status as JobStatus, "canceled")) {
     redirect(`/app/${slug}/jobs/${jobId}?error=This+job+can+no+longer+be+cancelled`);
@@ -564,6 +558,7 @@ export async function removeJobPhoto(slug: string, jobId: string, formData: Form
 export async function archiveJob(slug: string, jobId: string) {
   const { supabase, user, business, role } = await requireWorkspaceCapability(slug,"job_management");
   if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs?error=Permission+denied`);
+ if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
   await supabase.from("jobs").update({ is_deleted: true, updated_by: user.id }).eq("id", jobId).eq("business_id", business.id);
   revalidatePath(`/app/${slug}/jobs`); redirect(`/app/${slug}/jobs?success=Job+archived`);
 }

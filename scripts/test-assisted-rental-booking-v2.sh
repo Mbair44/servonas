@@ -204,4 +204,54 @@ fi
 sql -qc "update bookings set job_id=(select id from jobs where business_id='$tenant' and request_key='$winner_id') where id='$winner_id' and job_id is null"
 eq "$(q "select job_id from bookings where id='$winner_id'")" "$job" 'retry links the original persisted job'
 eq "$(q "select assisted_pricing_snapshot::text from bookings where id='$winner_id'")" "$finance_before" 'job recovery preserves financial snapshot'
+sql -qc 'alter table public.booking_items add column tax_snapshot jsonb'
+sql -f supabase/migrations/20261118000200_fix_zero_total_assisted_bookings.sql
+sql -f supabase/migrations/20261203000600_authoritative_assisted_rental_tax.sql
+source tests/fixtures/authoritativeAssistedRentalTax.sh
 echo "Rental V2 PostgreSQL transaction harness passed using $backend (38 assertions)."
+if [[ "${TEST_RENTAL_RECOVERY:-}" == 1 ]]; then
+ sql -qc 'create function public.is_business_member(uuid) returns boolean language sql stable as $$select false$$'
+ sql -f supabase/migrations/20261016000100_rental_bundles.sql
+ legacy_package="$(q "insert into rental_bundles(business_id,name,slug,status,weekday_price_cents,weekend_price_cents) values('$tenant','Legacy','legacy','published',4500,4500) returning id")"
+ sql -f supabase/migrations/20261202000600_rental_bundle_inventory_admin.sql
+ eq "$(q "select concat_ws(':',status,customer_visible,checkout_upsell_eligible,display_order,image_url is null) from rental_bundles where id='$legacy_package'")" 'published:t:f:0:t' 'legacy published package defaults'
+ eq "$(q "update rental_bundles set display_order=7,image_url='https://example.test/test-image.webp' where id='$legacy_package' returning display_order || ':' || image_url")" '7:https://example.test/test-image.webp' 'presentation persistence'
+ if [[ "${TEST_RENTAL_PACKAGE_TRANSACTIONS:-}" == 1 ]]; then
+  sql -qc 'grant insert,update,delete,truncate on rental_bundles,rental_bundle_groups,rental_bundle_group_items,rental_bundle_addons to authenticated'
+  sql -f supabase/migrations/20261202000800_transactional_rental_package_admin.sql
+  source tests/fixtures/rentalPackageTransactions.sh
+ fi
+ if [[ "${TEST_MIXED_PACKAGE_RESERVATION:-}" == 1 ]]; then
+  sed -n '23,54p' supabase/migrations/20260921000200_staged_booking_item_amendments.sql | sql
+  sql -f supabase/migrations/20261203000100_mixed_package_reservation.sql
+  source tests/fixtures/mixedPackageReservation.sh
+  if [[ "${TEST_MIXED_CHECKOUT_PAYMENT:-}" == 1 ]]; then
+   sql -f supabase/migrations/20261203000250_mixed_checkout_payment_state.sql
+   source tests/fixtures/mixedCheckoutPayment.sh
+   if [[ "${TEST_MIXED_SHARED_LISTINGS:-}" == 1 ]]; then
+    sql -f supabase/migrations/20261203000300_mixed_shared_listing_allocation.sql
+    source tests/fixtures/mixedSharedListings.sh
+    if [[ "${TEST_CHRISTMAS_EXTENSIONS:-}" == 1 ]]; then
+     sql -f supabase/migrations/20261204001000_christmas_rental_extensions.sql
+     sql -f tests/fixtures/christmasRentalExtensions.sql
+    fi
+    if [[ "${TEST_MIXED_BOOKING_DOCUMENTS:-}" == 1 ]]; then
+     source tests/fixtures/mixedBookingDocuments.sh
+     if [[ "${TEST_MIXED_CHECKOUT_FINALIZATION:-}" == 1 ]]; then
+      source tests/fixtures/mixedCheckoutFinalization.sh
+      if [[ "${TEST_RENTAL_MANIFEST:-}" == 1 ]]; then
+       source tests/fixtures/rentalEquipmentManifest.sh
+       if [[ "${TEST_RENTAL_PERFORMANCE:-}" == 1 ]]; then
+        source tests/fixtures/rentalPerformanceReporting.sh
+       fi
+      fi
+     fi
+    fi
+   fi
+  fi
+ fi
+ sql -qc 'create database rental_recovery_harness'
+ PSQL=("$pg/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -d rental_recovery_harness)
+ sql -f tests/fixtures/rentalRecovery.sql
+ echo "Rental recovery PostgreSQL fixture passed."
+fi

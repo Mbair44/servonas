@@ -1,0 +1,171 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {calculateMixedCheckoutFinance,mixedPackageTaxLines} from "../lib/mixedCheckoutFinance.ts";
+import type {BookingTaxProvider} from "../lib/bookingTax.ts";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+import ts from "typescript";
+import * as deliveryRules from "../lib/rentalDeliveryRules.ts";
+import * as setupService from "../lib/rentalSetupService.ts";
+import * as finance from "../lib/mixedCheckoutFinance.ts";
+import * as cart from "../lib/mixedRentalCart.ts";
+import * as schedule from "../lib/packageAvailability.ts";
+import {combinedEligibleAllocation} from "../lib/pricing/paymentAllocation.ts";
+
+const manual={taxEnabled:true,calculationMethod:"manual" as const,displayMode:"exclusive" as const,manualTaxRateBasisPoints:1000,defaultInvoiceItemTaxable:true};
+const unused:BookingTaxProvider=async()=>{throw Error("Unexpected automatic-tax call");};
+const parts=[
+ {inventoryItemId:"table",quantity:4,listUnitPriceCents:1000,taxable:true},
+ {inventoryItemId:"chair",quantity:24,listUnitPriceCents:250,taxable:false},
+];
+const delivery={id:"delivery",amountCents:2500,taxable:true};
+
+test("mixed-tax package is charged once alongside direct rentals and one delivery",async()=>{
+ const packageLines=mixedPackageTaxLines("seating",9000,parts,true);
+ const quote=await calculateMixedCheckoutFinance({lines:[{id:"house",amountCents:19500,taxable:true},
+  {id:"table",amountCents:2000,taxable:true},...packageLines],delivery,discountCents:0,discountIncludesDelivery:false,settings:manual,exempt:false,depositPercent:25},unused);
+ assert.equal(quote.subtotalCents,30500);
+ assert.equal(quote.deliveryFeeCents,2500);
+ assert.equal(quote.taxableSubtotalCents,27600);
+ assert.equal(quote.taxCents,2760);
+ assert.equal(quote.totalCents,35760);
+ assert.equal(quote.depositCents,8940);
+ assert.equal(quote.remainingBalanceCents,26820);
+});
+
+test("coupon uses selected direct lines and excludes included parts, fees and add-ons",async()=>{
+ const lines=[{id:"direct",amountCents:10000,taxable:true},...mixedPackageTaxLines("seating",18001,parts,false),
+  {id:"addon",amountCents:250,taxable:false,discountEligible:false}];
+ const quote=await calculateMixedCheckoutFinance({lines,delivery,discountCents:1000,discountIncludesDelivery:false,settings:manual,exempt:false,depositPercent:100},unused);
+ assert.equal(quote.subtotalCents,28251);
+ assert.equal(quote.snapshot.lines.find(line=>line.id==="direct")?.discountCents,1000);
+ assert.ok(quote.snapshot.lines.filter(line=>line.id!=="direct").every(line=>line.discountCents===0));
+ assert.equal(quote.depositCents,quote.totalCents);
+ assert.equal(quote.remainingBalanceCents,0);
+});
+
+test("automatic tax receives discounted component allocations and preserves individual tax codes",async()=>{
+ const lines=mixedPackageTaxLines("seating",9001,parts.map(part=>({...part,taxCode:"txcd_10000000"})),true);
+ const quote=await calculateMixedCheckoutFinance({lines,delivery:{...delivery,taxable:false},discountCents:1001,discountIncludesDelivery:true,
+  settings:{...manual,calculationMethod:"automatic"},exempt:false,depositPercent:33},async taxable=>{
+   assert.equal(taxable.length,1);
+   assert.equal(taxable[0].taxCode,"txcd_10000000");
+   assert.ok(taxable[0].amountCents<3601);
+   return {calculationId:"fixture",lines:taxable.map(line=>({id:line.id,taxCents:321}))};
+  });
+ assert.equal(quote.taxCents,321);
+ assert.equal(quote.totalCents,10821);
+ assert.equal(quote.depositCents+quote.remainingBalanceCents,10821);
+});
+
+test("fully discounted zero-tax quote and invalid amounts fail safely",async()=>{
+ const input={lines:mixedPackageTaxLines("seating",9000,parts,true),delivery:{...delivery,amountCents:0},
+  discountCents:9000,discountIncludesDelivery:false,settings:{...manual,taxEnabled:false},exempt:false,depositPercent:100};
+ assert.equal((await calculateMixedCheckoutFinance(input,unused)).totalCents,0);
+ await assert.rejects(calculateMixedCheckoutFinance({...input,discountCents:9001},unused),/reconciled/);
+ await assert.rejects(calculateMixedCheckoutFinance({...input,depositPercent:NaN},unused),/reconciled/);
+});
+
+test("server quote resolves tenant packages and eligible accessories and rejects unsupported input",async()=>{
+ const tenant="business",id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
+ const packageId=id(1),house=id(2),equipmentId=id(3),accessory=id(4);
+ let setupScenario=false;
+ const env:Record<string,string|undefined>={};
+ const data:Record<string,unknown>={
+  business_billing_settings:{tax_enabled:true,default_tax_rate_basis_points:1000},
+  booking_settings:{rental_deposit_percent:25},customers:null,delivery_fee_settings:{delivery_taxable:true},inventory_item_booking_options:[],rental_setup_service_settings:{enabled:true,service_name:"Furniture setup",minimum_charge_cents:1500,prices_by_category:{Tables:300,Chairs:50}},
+ };
+ const db={from(table:string){
+  const q={then(resolve:Function){resolve({data:data[table],error:null});}};
+  for(const method of ["select","eq","ilike","in","limit","maybeSingle","single"])Object.assign(q,{[method]:()=>q});
+  return q;
+ }};
+ const modules:Record<string,unknown>={
+  "./publicRentalPackages":{loadPublicRentalPackages:async(_db:unknown,business:string)=>business===tenant?[{
+   card:{id:packageId,name:"Seating"},items:[{inventoryItemId:equipmentId,quantity:setupScenario?24:4}],revision:"2026-12-03T12:00:00Z",
+   allowPromotions:true,priceForDate:()=>9000,
+  }]:[]},
+  "./mixedRentalCart":cart,"./packageAvailability":schedule,
+  "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({conflicts:[],packageResources:[{required:1,available:1}]})},
+  "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({
+   item:{name:input.rentalItemId,category:input.rentalItemId===house?"Tables":"Chairs",is_taxable:input.rentalItemId===house},finalRentalPriceCents:setupScenario?0:input.rentalItemId===house?19500:2500,
+  })},
+  "./customerAddonEligibility":{eligibleCustomerAddons:async()=>[{id:accessory,name:"Accessory",max_customer_quantity:1,default_unit_price_cents:1000,is_taxable:false}]},
+  "./discounts":{validateRentalPromo:async()=>({ok:true,discountCents:500,discountId:"coupon",snapshot:{appliesTo:"selected_items"}})},
+  "./promotionEligibility":{loadPromotionEligibility:async()=>({eligibleIds:new Set([house])})},
+  "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>({eligible:true,feeCents:2500})},
+  "./bookingTaxProvider":{},"./mixedCheckoutFinance":finance,
+  "./stripeTaxCodes":{resolveRentalStripeTaxCode:()=>({taxCode:null})},
+  "./rentalSetupService":setupService,
+  "./rentalDeliveryRules":deliveryRules,
+  "./pricing/paymentAllocation":{combinedEligibleAllocation},
+ };
+ const exports:{quoteMixedCheckout?:Function}={};
+ const source=readFileSync(new URL("../lib/mixedCheckoutQuote.ts",import.meta.url),"utf8");
+ runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{
+  exports,process:{env},require:(name:string)=>{assert.ok(name in modules,name);return modules[name];},
+ });
+ const request={start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"renter@example.test",promoCode:"SAVE",selections:[
+  {kind:"rental",id:house,quantity:1},{kind:"package",id:packageId,quantity:2},{kind:"addon",id:accessory,quantity:1},
+ ]};
+ const context={businessId:tenant,destination:{},onlinePaymentsReady:true,taxProvider:unused};
+ const quote=await exports.quoteMixedCheckout!(db,context,request);
+ assert.equal(quote.rentalSubtotalCents,37500);
+ assert.equal(quote.subtotalCents,38500);
+ assert.equal(quote.deliveryFeeCents,2500);
+ assert.equal(quote.taxCents,2150);
+ assert.equal(quote.totalCents,42650);
+ assert.equal(quote.depositCents,10663);
+ assert.equal(quote.paymentAllocation.expectedPaymentCents,10663);
+ await assert.rejects(exports.quoteMixedCheckout!(db,{...context,businessId:"other"},request),/package is unavailable/);
+ await assert.rejects(exports.quoteMixedCheckout!(db,context,{...request,operators:[{}]}),/unavailable in mixed checkout/);
+ await assert.rejects(exports.quoteMixedCheckout!(db,context,{...request,acceptedTotalCents:1}),/unsupported fields/);
+ setupScenario=true;
+ data.business_billing_settings={tax_enabled:false};
+ data.booking_settings={rental_deposit_percent:50};
+ const selection={...request,promoCode:undefined,selections:[
+   {kind:"rental",id:house,quantity:4},{kind:"package",id:packageId,quantity:1},
+ ]};
+ await assert.rejects(exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:true}),/not enabled/);
+ env.SETUP_SERVICE_CHECKOUT_ENABLED="true";
+ const purchased=await exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:true});
+ assert.equal(purchased.rentalSubtotalCents,9000);
+ assert.deepEqual(purchased.setupService.quantities,{Tables:4,Chairs:24});
+ assert.equal(purchased.setupService.feeCents,2400);
+ assert.equal(purchased.totalCents,13900);
+ assert.equal(purchased.depositCents,6950);
+ assert.equal(purchased.remainingBalanceCents,6950);
+ const declined=await exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:false});
+ assert.equal(declined.setupService.selected,false);
+ assert.equal(declined.setupService.feeCents,0);
+ assert.equal(declined.totalCents,11500);
+ assert.equal(declined.depositCents,5750);
+ assert.equal(declined.remainingBalanceCents,5750);
+ data.rental_delivery_rules={active:true,categories:[],minimum_rental_subtotal_cents:10000};
+ await assert.rejects(exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:true}),/minimum rental order/);
+});
+
+test("accepted setup uses product eligibility and minimum once, with no repricing",()=>{
+ const rule={enabled:true,name:"Furniture setup",description:null,minimumChargeCents:1500,pricesByCategory:{Tables:300,Chairs:50},productOverrides:{blocked:null}};
+ const quantities=setupService.groupSetupQuantities([
+   {id:"a",category:"Tables",quantity:2},{id:"b",category:"Tables",quantity:1},
+   {id:"blocked",category:"Tables",quantity:5},{id:"c",category:"Chairs",quantity:1},
+ ],rule.productOverrides);
+ const price=setupService.calculateSetupServiceFee(rule,quantities);
+ assert.deepEqual(price,{eligible:true,feeCents:1500});
+ const saved={setupService:setupService.setupServiceSnapshot(rule,quantities,price.feeCents,true)};
+ rule.minimumChargeCents=2000;
+ rule.pricesByCategory.Tables=9000;
+ assert.equal(setupService.readAcceptedRentalSetup(saved)?.feeCents,1500);
+ assert.deepEqual(setupService.readAcceptedRentalSetup(saved)?.equipment.map(({key,quantity})=>[key,quantity]),[["Tables",3],["Chairs",1]]);
+ assert.equal(setupService.calculateSetupServiceFee(rule,{blocked:5}).eligible,false);
+ assert.equal(setupService.readAcceptedRentalSetup({}),null);
+});
+
+test("furniture setup applies physical-unit rates and the configured minimum",()=>{
+ const rule={enabled:true,name:"Furniture setup",description:null,minimumChargeCents:1500,pricesByCategory:{Chairs:50,Tables:300}};
+ assert.equal(setupService.calculateSetupServiceFee(rule,{Chairs:10}).feeCents,1500);
+ assert.equal(setupService.calculateSetupServiceFee(rule,{Tables:2,Chairs:12}).feeCents,1500);
+ assert.equal(setupService.calculateSetupServiceFee(rule,{Tables:4,Chairs:24}).feeCents,2400);
+ assert.equal(setupService.calculateSetupServiceFee(rule,{Tables:10,Chairs:60}).feeCents,6000);
+});

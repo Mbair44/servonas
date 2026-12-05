@@ -279,7 +279,8 @@ export async function updateCategoryWebsitePage(slug:string,pageId:string,data:F
  if(!canManageBusiness(role))redirect(path(slug,"error","Only owners and administrators can edit website pages."));
  const title=text(data,"title"),intro=text(data,"intro"),seoTitle=text(data,"seoTitle"),metaDescription=text(data,"metaDescription");
  if(!title||title.length>140||!intro||intro.length>3000||!seoTitle||seoTitle.length>180||!metaDescription||metaDescription.length>320)redirect(path(slug,"error","Enter a title, content, SEO title, and meta description within the displayed limits."));
- const {data:page,error}=await supabase.from("category_website_pages").update({title,intro,seo_title:seoTitle,meta_description:metaDescription,updated_at:new Date().toISOString()}).eq("id",pageId).eq("business_id",business.id).select("slug").maybeSingle();
+ const selectedCategoryIds=data.getAll("selectedCategoryIds").map(String).filter(Boolean); const faqs=data.getAll("faqQuestion").map((question,index)=>({question:String(question).trim(),answer:String(data.getAll("faqAnswer")[index]??"").trim()})).filter(faq=>faq.question&&faq.answer); const locationSlug=text(data,"locationSlug")||null,heroImageUrl=text(data,"heroImageUrl")||null,deliveryInfo=text(data,"deliveryInfo")||null;
+ const {data:page,error}=await supabase.from("category_website_pages").update({title,intro,seo_title:seoTitle,meta_description:metaDescription,selected_category_ids:selectedCategoryIds,location_slug:locationSlug,hero_image_url:heroImageUrl,delivery_info:deliveryInfo,faqs,updated_at:new Date().toISOString()}).eq("id",pageId).eq("business_id",business.id).select("slug").maybeSingle();
  if(error||!page)redirect(path(slug,"error","The category website page could not be updated."));
  revalidatePath(`/app/${slug}/rental-inventory`);revalidatePath(`/sites/[siteSlug]/${page.slug}`);revalidatePath(`/sites/domain/[domain]/${page.slug}`);
  redirect(path(slug,"success","Category website page updated."));

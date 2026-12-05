@@ -1,5 +1,7 @@
 "use server";
 import {revalidatePath} from "next/cache";
+import {packageImagePath} from "@/lib/packageImage";
+import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {redirect} from "next/navigation";
 import {canManageBusiness} from "@/lib/access";
 import {requireWorkspace} from "@/lib/workspace";
@@ -7,12 +9,87 @@ import {requireWorkspace} from "@/lib/workspace";
 type Item={inventoryItemId:string;quantity:number;upgradePriceCents:number};
 type Group={name:string;selectionMode:"fixed"|"customer_selectable";minSelections:number;maxSelections:number;items:Item[]};
 type Addon={inventoryItemId:string;quantity:number;priceAdjustmentCents:number;required:boolean};
+type SavedPackage={id:string;updated_at:string;status:string;[key:string]:any};
+export type PackageMutationResult={ok:true;bundleId:string;message:string;bundle:SavedPackage}|{ok:false;error:string};
 const path=(slug:string,message:string)=>`/app/${encodeURIComponent(slug)}/marketing/bundles?${message}`;
 const integer=(value:unknown,min=0)=>{const result=Number(value);if(!Number.isSafeInteger(result)||result<min)throw Error("Review the bundle prices and quantities.");return result;};
-function structure(value:FormDataEntryValue|null):{groups:Group[];addons:Addon[]}{let parsed:unknown;try{parsed=JSON.parse(String(value??""));}catch{throw Error("The bundle configuration is invalid.");}const input=parsed as {groups?:unknown;addons?:unknown};if(!Array.isArray(input.groups)||!Array.isArray(input.addons))throw Error("Add at least one included-item group.");const groups:Group[]=input.groups.map((raw:any)=>{const items:Item[]=Array.isArray(raw.items)?raw.items.map((item:any)=>({inventoryItemId:String(item.inventoryItemId??""),quantity:integer(item.quantity,1),upgradePriceCents:integer(item.upgradePriceCents)})):[];const selectionMode:Group["selectionMode"]=raw.selectionMode==="customer_selectable"?"customer_selectable":"fixed";const min=integer(raw.minSelections),max=integer(raw.maxSelections);if(!String(raw.name??"").trim()||!items.length||max<min||(selectionMode==="fixed"&&(min!==items.length||max!==items.length)))throw Error("Review each bundle group.");if(new Set(items.map((item:Item)=>item.inventoryItemId)).size!==items.length||items.some((item:Item)=>!item.inventoryItemId))throw Error("Each bundle item can appear only once per group.");return{name:String(raw.name).trim().slice(0,120),selectionMode,minSelections:min,maxSelections:max,items};});const addons:Addon[]=input.addons.map((raw:any)=>({inventoryItemId:String(raw.inventoryItemId??""),quantity:integer(raw.quantity,1),priceAdjustmentCents:integer(raw.priceAdjustmentCents),required:raw.required===true}));if(new Set(addons.map((item:Addon)=>item.inventoryItemId)).size!==addons.length||addons.some((item:Addon)=>!item.inventoryItemId))throw Error("Review the bundle add-ons.");return{groups,addons};}
-export async function saveBundle(slug:string,data:FormData){try{const {supabase,business,user,role}=await requireWorkspace(slug);if(!canManageBusiness(role))throw Error("Only owners and administrators can manage bundles.");const id=String(data.get("id")??"").trim()||null,name=String(data.get("name")??"").trim(),rawSlug=String(data.get("slug")??"").trim().toLowerCase(),weekday=integer(data.get("weekdayPriceCents")),weekend=integer(data.get("weekendPriceCents")),allow=data.get("allowPromotions")==="on",description=String(data.get("description")??"").trim()||null,{groups,addons}=structure(data.get("structure"));if(!name||!/^[-a-z0-9]+$/.test(rawSlug))throw Error("Enter a name and a lowercase URL slug.");const inventoryIds=[...groups.flatMap(group=>group.items.map(item=>item.inventoryItemId)),...addons.map(item=>item.inventoryItemId)],{count}=await supabase.from("inventory_items").select("id",{count:"exact",head:true}).eq("business_id",business.id).eq("active",true).in("id",inventoryIds);if(Number(count??0)!==new Set(inventoryIds).size)throw Error("A selected rental is unavailable for this business.");let bundleId=id;if(id){const {error}=await supabase.from("rental_bundles").update({name,slug:rawSlug,weekday_price_cents:weekday,weekend_price_cents:weekend,allow_promotional_discounts:allow,description,updated_at:new Date().toISOString(),updated_by:user.id}).eq("id",id).eq("business_id",business.id).eq("status","draft");if(error)throw Error("Only draft bundles can be edited.");await supabase.from("rental_bundle_groups").delete().eq("bundle_id",id).eq("business_id",business.id);await supabase.from("rental_bundle_addons").delete().eq("bundle_id",id).eq("business_id",business.id);
-}else{const {data:created,error}=await supabase.from("rental_bundles").insert({business_id:business.id,name,slug:rawSlug,weekday_price_cents:weekday,weekend_price_cents:weekend,allow_promotional_discounts:allow,description,created_by:user.id,updated_by:user.id,status:"draft"}).select("id").single();if(error||!created)throw Error("The bundle could not be created.");bundleId=created.id;}
-for(const [index,group] of groups.entries()){const {data:created,error}=await supabase.from("rental_bundle_groups").insert({business_id:business.id,bundle_id:bundleId,name:group.name,selection_mode:group.selectionMode,min_selections:group.minSelections,max_selections:group.maxSelections,sort_order:index}).select("id").single();if(error||!created)throw Error("The bundle group could not be saved.");const {error:itemError}=await supabase.from("rental_bundle_group_items").insert(group.items.map((item,sortOrder)=>({business_id:business.id,group_id:created.id,inventory_item_id:item.inventoryItemId,quantity:item.quantity,upgrade_price_cents:item.upgradePriceCents,sort_order:sortOrder})));if(itemError)throw Error("The bundle items could not be saved.");}
-if(addons.length){const {error}=await supabase.from("rental_bundle_addons").insert(addons.map((addon,sortOrder)=>({business_id:business.id,bundle_id:bundleId,inventory_item_id:addon.inventoryItemId,quantity:addon.quantity,price_adjustment_cents:addon.priceAdjustmentCents,is_required:addon.required,sort_order:sortOrder})));if(error)throw Error("The bundle add-ons could not be saved.");}
-revalidatePath(`/app/${slug}/marketing/bundles`);redirect(path(slug,"success=Bundle+saved+as+a+draft."));}catch(error){redirect(path(slug,`error=${encodeURIComponent(error instanceof Error?error.message:"Could not save bundle.")}`));}}
-export async function duplicateBundle(slug:string,id:string){const {supabase,business,role,user}=await requireWorkspace(slug);if(!canManageBusiness(role))throw Error("Not authorized.");const {data:source}=await supabase.from("rental_bundles").select("*,rental_bundle_groups(*,rental_bundle_group_items(*)),rental_bundle_addons(*) ").eq("id",id).eq("business_id",business.id).maybeSingle();if(!source)throw Error("Bundle not found.");const {data:copy,error}=await supabase.from("rental_bundles").insert({business_id:business.id,name:`${source.name} copy`,slug:`${source.slug}-copy-${Date.now().toString().slice(-5)}`,weekday_price_cents:source.weekday_price_cents,weekend_price_cents:source.weekend_price_cents,allow_promotional_discounts:source.allow_promotional_discounts,description:source.description,status:"draft",created_by:user.id,updated_by:user.id}).select("id").single();if(error||!copy)throw Error("Could not duplicate bundle.");for(const group of source.rental_bundle_groups??[]){const {data:newGroup}=await supabase.from("rental_bundle_groups").insert({business_id:business.id,bundle_id:copy.id,name:group.name,selection_mode:group.selection_mode,min_selections:group.min_selections,max_selections:group.max_selections,sort_order:group.sort_order}).select("id").single();if(newGroup)await supabase.from("rental_bundle_group_items").insert((group.rental_bundle_group_items??[]).map((item:any)=>({business_id:business.id,group_id:newGroup.id,inventory_item_id:item.inventory_item_id,quantity:item.quantity,upgrade_price_cents:item.upgrade_price_cents,sort_order:item.sort_order})));}if(source.rental_bundle_addons?.length)await supabase.from("rental_bundle_addons").insert(source.rental_bundle_addons.map((addon:any)=>({business_id:business.id,bundle_id:copy.id,inventory_item_id:addon.inventory_item_id,quantity:addon.quantity,price_adjustment_cents:addon.price_adjustment_cents,is_required:addon.is_required,sort_order:addon.sort_order})));revalidatePath(`/app/${slug}/marketing/bundles`);redirect(path(slug,"success=Draft+bundle+duplicated."));}
+function structure(value:FormDataEntryValue|null):{groups:Group[];addons:Addon[]}{let parsed:unknown;try{parsed=JSON.parse(String(value??""));}catch{throw Error("The bundle configuration is invalid.");}const input=parsed as {groups?:unknown;addons?:unknown};if(!input||!Array.isArray(input.groups)||!input.groups.length||!Array.isArray(input.addons))throw Error("Add at least one included-item group.");const groups:Group[]=input.groups.map((raw:any)=>{const items:Item[]=Array.isArray(raw.items)?raw.items.map((item:any)=>({inventoryItemId:String(item.inventoryItemId??""),quantity:integer(item.quantity,1),upgradePriceCents:integer(item.upgradePriceCents)})):[];const selectionMode:Group["selectionMode"]=raw.selectionMode==="customer_selectable"?"customer_selectable":"fixed",min=integer(raw.minSelections),max=integer(raw.maxSelections);if(!String(raw.name??"").trim()||!items.length||max<min||(selectionMode==="fixed"&&(min!==items.length||max!==items.length))||new Set(items.map(item=>item.inventoryItemId)).size!==items.length||items.some(item=>!item.inventoryItemId))throw Error("Review each bundle group.");return{name:String(raw.name).trim().slice(0,120),selectionMode,minSelections:min,maxSelections:max,items};});const addons:Addon[]=input.addons.map((raw:any)=>({inventoryItemId:String(raw.inventoryItemId??""),quantity:integer(raw.quantity,1),priceAdjustmentCents:integer(raw.priceAdjustmentCents),required:raw.required===true}));if(new Set(addons.map(item=>item.inventoryItemId)).size!==addons.length||addons.some(item=>!item.inventoryItemId))throw Error("Review the bundle add-ons.");return{groups,addons};}
+
+async function adminContext(slug:string){
+ const {business,user,role}=await requireWorkspace(slug);
+ if(!canManageBusiness(role))throw Error("Only owners and administrators can manage bundles.");
+ return {business,user};
+}
+
+type Context=Awaited<ReturnType<typeof adminContext>>;
+
+async function transact(context:Context,id:string|null,operation:string,input:object,message:string,requestId=crypto.randomUUID()):Promise<PackageMutationResult>{
+ const db=getSupabaseAdmin();
+ if(!db)throw Error("Package administration is unavailable.");
+ const {data,error}=await db.rpc("mutate_rental_package",{
+  p_business:context.business.id,p_actor:context.user.id,p_id:id,
+  p_operation:operation,p_request:requestId,p_input:input,
+ });
+ if(error||!data){
+  if(error?.code==="40001"||error?.code==="22023")return {ok:false,error:error.message};
+  if(error?.code==="23505")return {ok:false,error:"A package or component with these details already exists."};
+  return {ok:false,error:"Package changes could not be saved. Check the details or retry."};
+ }
+ return {ok:true,bundleId:data.id,bundle:data,message};
+}
+
+function failure(error:unknown):PackageMutationResult{
+ return {ok:false,error:error instanceof Error?error.message:"Package changes could not be saved."};
+}
+
+/** Canonical mutation for localized package editors. */
+export async function mutateBundle(slug:string,data:FormData):Promise<PackageMutationResult>{
+ try{
+  const context=await adminContext(slug), id=String(data.get("id")??"").trim()||null;
+  return await transact(context,id,"save",{
+   name:String(data.get("name")??"").trim(),slug:String(data.get("slug")??"").trim().toLowerCase(),
+   weekday:integer(data.get("weekdayPriceCents")),weekend:integer(data.get("weekendPriceCents")),
+   allowPromotions:data.get("allowPromotions")==="on",description:String(data.get("description")??"").trim()||null,
+   revision:String(data.get("revision")??"")||null,...structure(data.get("structure")),
+  },id?"Package saved.":"Package created as a draft.",String(data.get("requestId")??"")||undefined);
+ }catch(error){return failure(error);}
+}
+
+export async function saveBundle(slug:string,data:FormData){
+ const result=await mutateBundle(slug,data);
+ revalidatePath(`/app/${slug}/marketing/bundles`);
+ redirect(result.ok?path(slug,"success="+encodeURIComponent(result.message)):path(slug,"error="+encodeURIComponent(result.error)));
+}
+
+export async function mutateDuplicateBundle(slug:string,id:string,requestId?:string):Promise<PackageMutationResult>{
+ try{return await transact(await adminContext(slug),id,"duplicate",{},"Package duplicated as a private draft.",requestId);}
+ catch(error){return failure(error);}
+}
+
+export async function mutatePackageStatus(slug:string,id:string,status:"draft"|"published"|"archived",revision?:string,requestId?:string):Promise<PackageMutationResult>{
+ try{return await transact(await adminContext(slug),id,"status",{status,revision},`Package ${status}.`,requestId);}
+ catch(error){return failure(error);}
+}
+
+export async function mutatePackagePresentation(slug:string,id:string,changes:{customerVisible?:boolean;checkoutUpsellEligible?:boolean;displayOrder?:number;imageUrl?:string|null},revision?:string,requestId?:string):Promise<PackageMutationResult>{
+ try{
+  const context=await adminContext(slug);
+  const {displayOrder,customerVisible,checkoutUpsellEligible,imageUrl}=changes;
+  if(imageUrl!==undefined&&imageUrl!==null){
+   const imagePath=packageImagePath(imageUrl,context.business.id,process.env.NEXT_PUBLIC_SUPABASE_URL);
+   if(!imagePath)throw Error("Choose an uploaded package image from this business.");
+   const storage=getSupabaseAdmin()?.storage.from("inventory-images");
+   if(!storage)throw Error("Package image storage is unavailable.");
+   const {data,error}=await storage.list(imagePath.slice(0,imagePath.lastIndexOf("/")));
+   if(error||!data?.some(file=>file.name==="display.webp")||!data.some(file=>file.name==="thumb.webp"))
+    throw Error("Package image upload is incomplete. Upload it again before saving.");
+  }
+  return await transact(context,id,"presentation",{displayOrder,customerVisible,checkoutUpsellEligible,imageUrl,revision},"Package presentation updated.",requestId);
+ }catch(error){return failure(error);}
+}
+
+export async function duplicateBundle(slug:string,id:string){
+ const result=await mutateDuplicateBundle(slug,id);
+ revalidatePath(`/app/${slug}/marketing/bundles`);
+ redirect(result.ok?path(slug,"success="+encodeURIComponent(result.message)):path(slug,"error="+encodeURIComponent(result.error)));
+}

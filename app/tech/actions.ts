@@ -1,5 +1,6 @@
 "use server";
 
+import { saveAuthorizedRentalManifestProgress } from "@/lib/rentalEquipmentManifestServer";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
@@ -28,6 +29,19 @@ async function technicianJob(jobId: string) {
   const { data: job } = await supabase.from("jobs").select("id,business_id,assigned_technician_id,status").eq("id", jobId).eq("is_deleted", false).maybeSingle();
   if (!job) redirect("/tech?error=Assigned+job+not+found");
   return { supabase, user, job };
+}
+
+export async function saveTechnicianRentalManifest(jobId: string, form: FormData) {
+  const { supabase, user, job } = await technicianJob(jobId);
+  const { data: assigned } = await supabase.rpc("is_active_assigned_job_technician", {
+    p_business_id: job.business_id, p_job_id: jobId,
+  });
+  const path = `/tech/jobs/${jobId}`;
+  if (!assigned || job.status === "canceled") redirect(`${path}?error=Checklist+access+is+unavailable`);
+  if (!await saveAuthorizedRentalManifestProgress({ businessId: job.business_id, jobId, userId: user.id }, form))
+    redirect(`${path}?error=Checklist+could+not+be+saved.+Review+the+quantities+and+try+again`);
+  revalidatePath(path);
+  redirect(`${path}?success=Equipment+checklist+saved#rental-manifest-title`);
 }
 
 export async function transitionTechnicianJob(jobId: string, formData: FormData) {

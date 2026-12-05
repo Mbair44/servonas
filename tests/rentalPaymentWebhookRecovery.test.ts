@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {fulfillPaidRentalBooking} from "../lib/rentalPaymentFulfillment.ts";
+import {calculateSetupServiceFee,setupServiceSnapshot} from "../lib/rentalSetupService.ts";
+import {acceptedSetupDepositState,fulfillPaidRentalBooking} from "../lib/rentalPaymentFulfillment.ts";
 
 function fulfillment(overrides:Partial<Parameters<typeof fulfillPaidRentalBooking>[0]>={}){
  const calls:string[]=[];
@@ -67,4 +68,22 @@ test("webhook recovery uses stable Stripe and booking identifiers without creati
  assert.match(job,/jobError\?\.code==="23505"/);
  assert.match(migration,/jobs_business_request_key_unique/);
  assert.match(migration,/bookings_stripe_checkout_session_unique/);
+});
+
+test("accepted setup deposits reject financial drift and replay after balance payment",()=>{
+ const rule={enabled:true,name:"Setup",description:null,minimumChargeCents:1500,pricesByCategory:{Tables:300,Chairs:50}};
+ const quantities={Tables:4,Chairs:24};
+ const setupService=setupServiceSnapshot(rule,quantities,calculateSetupServiceFee(rule,quantities).feeCents,true);
+ const booking={tax_snapshot:{setupService},status:"pending_payment",total_cents:13900,deposit_cents:6950,
+  discount_cents:0,amount_paid_cents:0,stripe_checkout_session_id:"cs_original"};
+ const payment={sessionId:"cs_original",totalCents:13900,depositCents:6950,discountCents:0,currency:"usd"};
+ assert.equal(acceptedSetupDepositState(booking,payment),"confirm");
+ assert.throws(()=>acceptedSetupDepositState(booking,{...payment,depositCents:6949}),/does not reconcile/);
+ assert.throws(()=>acceptedSetupDepositState(booking,{...payment,sessionId:"cs_other"}),/does not reconcile/);
+ const paid={...booking,status:"completed",amount_paid_cents:13900};
+ rule.pricesByCategory.Chairs=5000;
+ assert.equal(acceptedSetupDepositState(paid,payment),"replay");
+ assert.equal(paid.tax_snapshot.setupService.feeCents,2400);
+ assert.equal(paid.amount_paid_cents,13900);
+ assert.equal(acceptedSetupDepositState({...booking,tax_snapshot:null},payment),"legacy");
 });

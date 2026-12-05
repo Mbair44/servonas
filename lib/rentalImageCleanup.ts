@@ -23,13 +23,14 @@ export async function cleanupOrphanedRentalImages(limit=100){
   const claim=await db.from("rental_image_cleanup_jobs").update({next_attempt_at:new Date(Date.now()+5*60_000).toISOString()}).eq("id",job.id).lte("next_attempt_at",new Date().toISOString()).select("id").maybeSingle();
   if(!claim.data)continue;
   try{
-   const [canonical,primary,compatibility]=await Promise.all([
+   const [canonical,primary,compatibility,packages]=await Promise.all([
     db.from("rental_item_images").select("id").eq("image_url",job.image_url).limit(1),
     db.from("inventory_items").select("id").eq("image_url",job.image_url).limit(1),
     db.from("inventory_items").select("id").contains("image_urls",[job.image_url]).limit(1),
+    db.from("rental_bundles").select("id").eq("image_url",job.image_url).limit(1),
    ]);
-   if(canonical.error||primary.error||compatibility.error)throw new Error("gallery_reference_check_failed");
-   if((canonical.data?.length??0)+(primary.data?.length??0)+(compatibility.data?.length??0)>0){await db.from("rental_image_cleanup_jobs").delete().eq("id",job.id);released++;continue;}
+   if(canonical.error||primary.error||compatibility.error||packages.error)throw new Error("gallery_reference_check_failed");
+   if([canonical,primary,compatibility,packages].some(reference=>reference.data?.length)){await db.from("rental_image_cleanup_jobs").delete().eq("id",job.id);released++;continue;}
    const paths=managedImageVariantPathsFromPublicUrl(job.image_url,bucket);
    if(paths.length){const result=await db.storage.from(bucket).remove(paths);if(result.error)throw result.error;}
    const deletion=await db.from("rental_image_cleanup_jobs").delete().eq("id",job.id);if(deletion.error)throw deletion.error;removed++;

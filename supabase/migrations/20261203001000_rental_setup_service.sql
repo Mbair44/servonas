@@ -1,0 +1,4 @@
+create table if not exists public.rental_setup_service_settings(business_id uuid primary key references public.businesses(id) on delete cascade,enabled boolean not null default false,service_name text not null default 'Setup and teardown',service_description text,minimum_charge_cents bigint not null default 0,prices_by_category jsonb not null default '{}'::jsonb,updated_at timestamptz not null default now());
+alter table public.rental_setup_service_settings enable row level security;
+create policy "members view setup settings" on public.rental_setup_service_settings for select to authenticated using(public.is_business_member(business_id));
+create policy "owners manage setup settings" on public.rental_setup_service_settings for all to authenticated using(public.has_business_role(business_id,array['owner','admin'])) with check(public.has_business_role(business_id,array['owner','admin']));

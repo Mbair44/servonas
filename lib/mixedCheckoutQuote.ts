@@ -1,0 +1,128 @@
+import type {SupabaseClient} from "@supabase/supabase-js";
+import {loadPublicRentalPackages} from "./publicRentalPackages";
+import {mixedCartEquipment,parseRentalSelections,mixedResourceShortfalls} from "./mixedRentalCart";
+import {packagePreviewSchedule} from "./packageAvailability";
+import {previewMobileRentalAvailability} from "./mobileRentalPreview";
+import {resolveRentalItemPrice} from "./rentalDatePricing";
+import {eligibleCustomerAddons} from "./customerAddonEligibility";
+import {validateRentalPromo} from "./discounts";
+import {loadPromotionEligibility} from "./promotionEligibility";
+import {quoteBusinessDeliveryReadOnly} from "./deliveryQuote";
+import type {VerifiedGoogleAddress} from "./googleAddress";
+import {bookingTaxProvider} from "./bookingTaxProvider";
+import type {BookingTaxProvider,BookingTaxLine} from "./bookingTax";
+import {calculateMixedCheckoutFinance,mixedCheckoutPaymentAllocation,mixedPackageTaxLines} from "./mixedCheckoutFinance";
+import {resolveRentalStripeTaxCode} from "./stripeTaxCodes";
+import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRow} from "./rentalDeliveryRules";
+import {setupServiceCheckoutEnabledForBusiness} from "./setupCheckoutGate";
+
+type QuoteRequest={
+ selections:unknown;start:string;end:string;promoCode?:string;email:string;
+ setupSelected?:boolean;
+ options?:unknown[];operators?:unknown[];themedBanners?:unknown[];themedBannerSelections?:unknown;additionalHours?:number;overnight?:boolean;offer?:string;
+};
+
+/** Internal read-only financial contract. Tenant, verified address, and
+ * payment-account readiness come from the existing checkout server context. */
+export async function quoteMixedCheckout(db:SupabaseClient,context:{
+ businessId:string;destination:VerifiedGoogleAddress;onlinePaymentsReady:boolean;connectedAccountId?:string;taxProvider?:BookingTaxProvider;
+},request:QuoteRequest){
+ if(Object.keys(request).some(key=>!["selections","start","end","promoCode","email","setupSelected","options","operators","themedBanners","themedBannerSelections","additionalHours","overnight","offer"].includes(key)))
+  throw Error("The mixed checkout request contains unsupported fields.");
+ if([request.options,request.operators,request.themedBanners].some(value=>value!==undefined&&(!Array.isArray(value)||value.length>0))||request.themedBannerSelections||
+  request.additionalHours||request.overnight||request.offer)
+  throw Error("Product options, operators, themed banners, extended-hours selections and special event offers are unavailable in mixed checkout.");
+ if(request.setupSelected!==undefined&&typeof request.setupSelected!=="boolean")throw Error("Invalid setup selection.");
+ if(request.setupSelected&&!setupServiceCheckoutEnabledForBusiness(context.businessId))throw Error("Setup service checkout is not enabled.");
+ const selections=parseRentalSelections(request.selections),schedule=packagePreviewSchedule(request.start,request.end);
+ const {businessId,destination}=context;
+ const packageIds=selections.filter(line=>line.kind==="package").map(line=>line.id);
+ if(!packageIds.length)throw Error("Choose a package for mixed checkout.");
+ const packages=new Map((await loadPublicRentalPackages(db,businessId,packageIds)).map(pkg=>[pkg.card.id,pkg]));
+ if(packages.size!==packageIds.length||[...packages.values()].some(pkg=>!pkg.revision))throw Error("A selected package is unavailable.");
+ const equipment=mixedCartEquipment(selections,new Map([...packages].map(([id,pkg])=>[id,pkg.items])));
+ const ids=equipment.map(item=>item.inventoryItemId);
+ const [availability,billing,customer,deliverySettings,bookingSettings,options,delivery]=await Promise.all([
+  previewMobileRentalAvailability(db,businessId,{items:equipment,schedule}),
+  db.from("business_billing_settings").select("tax_enabled,tax_calculation_method,tax_display_mode,default_tax_rate_basis_points,default_invoice_item_taxable,default_stripe_tax_code").eq("business_id",businessId).maybeSingle(),
+  db.from("customers").select("id,tax_exempt").eq("business_id",businessId).eq("is_deleted",false).ilike("email",request.email.trim().replace(/[\\%_]/g,value=>"\\"+value)).maybeSingle(),
+  db.from("delivery_fee_settings").select("delivery_taxable").eq("business_id",businessId).maybeSingle(),
+  db.from("booking_settings").select("rental_deposit_percent").eq("business_id",businessId).single(),
+  db.from("inventory_item_booking_options").select("id").eq("business_id",businessId).eq("required",true).in("inventory_item_id",ids).limit(1),
+  quoteBusinessDeliveryReadOnly(db,businessId,destination),
+ ]);
+ if(billing.error||customer.error||deliverySettings.error||bookingSettings.error||options.error)throw Error("Checkout settings could not be verified.");
+ if(options.data?.length)throw Error("A rental requires a booking option that is unsupported in mixed checkout.");
+ if(delivery&&!delivery.eligible)throw Error("This address requires a delivery quote or is outside the service area.");
+ const issue=availability.conflicts[0]?.message;
+ if(issue||!availability.available)throw Error(issue??"Equipment availability could not be verified.");
+ const rentals=new Map(await Promise.all(ids.map(async id=>[id,await resolveRentalItemPrice(db,{businessId,rentalItemId:id,rentalDate:schedule.eventDate,rentalEndDate:schedule.pickupDate})] as const)));
+ if([...rentals.values()].some(price=>price.item.operator_mode==="required"||(price.item.operator_mode==="optional"&&price.item.operator_default_selected===true)))
+  throw Error("A rental requires an operator selection that is unsupported in mixed checkout.");
+ const addons=selections.some(line=>line.kind==="addon")?await eligibleCustomerAddons(db,{businessId,rentalItemIds:ids,date:schedule.eventDate,startTime:schedule.eventStartTime,endTime:schedule.pickupTime}):[];
+ const lines=selections.map(selection=>{
+  const pkg=selection.kind==="package"?packages.get(selection.id):undefined;
+  const rental=selection.kind==="rental"?rentals.get(selection.id):undefined;
+  const addon=selection.kind==="addon"?addons.find((row:{id:string})=>row.id===selection.id):undefined;
+  if(selection.kind==="addon"&&(!addon||selection.quantity>Number(addon.max_customer_quantity??1)))throw Error("A selected add-on is unavailable.");
+  return {...selection,name:String(pkg?.card.name??rental?.item.name??addon?.name),category:pkg?undefined:rental?.item.category,
+   unitPriceCents:Number(pkg?.priceForDate(schedule.eventDate)??rental?.finalRentalPriceCents??addon?.default_unit_price_cents),
+   ...(pkg?{revision:pkg.revision,components:pkg.items.map(item=>({...item,name:String(rentals.get(item.inventoryItemId)!.item.name),
+    listUnitPriceCents:rentals.get(item.inventoryItemId)!.finalRentalPriceCents}))}:{})};
+ });
+ const deliveryFeeRule=await db.from("rental_delivery_rules").select("*").eq("business_id",businessId).eq("active",true).limit(1).maybeSingle();
+ if(deliveryFeeRule.error&&deliveryFeeRule.error.code!=="42P01")throw Error("Rental delivery rules could not be verified.");
+ const classification=classifyRentalDelivery(equipment.map(item=>({
+  kind:"rental",category:rentals.get(item.inventoryItemId)?.item.category,quantity:item.quantity,
+ })));
+ const ruleResult=evaluateRentalDeliveryRule(rentalDeliveryRuleFromRow(deliveryFeeRule.data),{
+  classification,rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),pickup:false,zone:destination.city,
+ });
+ if(!ruleResult.eligible)throw Error(ruleResult.message);
+ const deliveryFee=ruleResult.feeCents??delivery?.feeCents??0,code=request.promoCode?.trim();
+ const promo=code?await validateRentalPromo(db,{businessId,code,customerId:customer.data?.id,email:request.email,
+  deliveryFeeCents:deliveryFee,items:lines.filter(line=>line.kind!=="addon").map(line=>({...line,rentalUnitPriceCents:line.unitPriceCents}))}):null;
+ if(promo&&!promo.ok)throw Error(promo.error);
+ const orderPromo=promo?.ok&&promo.snapshot.appliesTo==="order";
+ const eligible=promo?.ok&&!orderPromo?(await loadPromotionEligibility(db,businessId,promo.discountId)).eligibleIds:null;
+ const taxableDefault=billing.data?.default_invoice_item_taxable??true;
+ const categoryIds=[...new Set([...rentals.values()].map(price=>price.item.category_id).filter(Boolean))];
+ const categories=categoryIds.length?await db.from("rental_inventory_categories").select("id,tax_code").eq("business_id",businessId).in("id",categoryIds):{data:[],error:null};
+ if(categories.error)throw Error("Checkout tax settings could not be verified.");
+ const categoryTaxCodes=new Map(categories.data?.map(row=>[row.id,row.tax_code]));
+ const taxPart=(id:string)=>{
+  const item=rentals.get(id)!.item;
+  return {taxable:item.is_taxable??taxableDefault,taxCode:resolveRentalStripeTaxCode({itemTaxCode:item.tax_code,
+   categoryTaxCode:categoryTaxCodes.get(item.category_id),businessDefaultTaxCode:billing.data?.default_stripe_tax_code}).taxCode};
+ };
+ const setupModule=await import("./rentalSetupService");
+ const {data:setupSettings,error:setupError}=typeof request.setupSelected==="boolean"&&setupServiceCheckoutEnabledForBusiness(context.businessId)
+  ?await db.from("rental_setup_service_settings").select("*").eq("business_id",businessId).maybeSingle()
+  :{data:null,error:null};
+ if(setupError)throw Error("Setup pricing could not be verified.");
+ const setupRule=setupSettings?{enabled:Boolean(setupSettings.enabled),name:String(setupSettings.service_name),description:setupSettings.service_description??null,minimumChargeCents:Number(setupSettings.minimum_charge_cents??0),pricesByCategory:setupSettings.prices_by_category??{},productOverrides:setupSettings.product_overrides??{}}:undefined;
+ const setupQuantities=setupModule.groupSetupQuantities(equipment.map(item=>({
+  id:item.inventoryItemId,category:String(rentals.get(item.inventoryItemId)?.item.category??""),quantity:item.quantity,
+ })),setupRule?.productOverrides);
+ const setupFee=setupModule.calculateSetupServiceFee(setupRule,setupQuantities);
+ if(request.setupSelected&&!setupFee.eligible)throw Error("Setup and teardown is unavailable for the selected rentals.");
+
+ const taxLines=lines.flatMap((line):BookingTaxLine[]=>{
+  const amountCents=line.unitPriceCents*line.quantity,discountEligible=line.kind!=="addon"&&(!eligible||eligible.has(line.id));
+  if(line.kind==="addon")return [{id:`addon:${line.id}`,amountCents,taxable:Boolean(addons.find((row:{id:string})=>row.id===line.id)?.is_taxable),discountEligible:false}];
+  if(line.components)return mixedPackageTaxLines(line.id,amountCents,line.components.map(part=>({...part,...taxPart(part.inventoryItemId)})),discountEligible);
+  return [{id:line.id,amountCents,...taxPart(line.id),discountEligible}];
+ });if(request.setupSelected&&setupFee.eligible)taxLines.push({id:setupModule.RENTAL_SETUP_SERVICE_ID,amountCents:setupFee.feeCents,taxable:taxableDefault,discountEligible:false});
+ const settings={taxEnabled:Boolean(billing.data?.tax_enabled),calculationMethod:billing.data?.tax_calculation_method==="automatic"?"automatic" as const:"manual" as const,
+  displayMode:billing.data?.tax_display_mode==="inclusive"?"inclusive" as const:"exclusive" as const,manualTaxRateBasisPoints:Number(billing.data?.default_tax_rate_basis_points??0),defaultInvoiceItemTaxable:taxableDefault};
+ const depositPercent=Math.max(0,Math.min(100,Number(bookingSettings.data.rental_deposit_percent??25)));
+ if(depositPercent>0&&!context.onlinePaymentsReady)throw Error("Online payment is temporarily unavailable for this rental business.");
+ const tax=await calculateMixedCheckoutFinance({lines:taxLines,discountCents:promo?.ok?promo.discountCents:0,
+  discountIncludesDelivery:Boolean(orderPromo),delivery:{id:"delivery",amountCents:deliveryFee,taxable:deliverySettings.data?.delivery_taxable??false},
+  settings,exempt:Boolean(customer.data?.tax_exempt),depositPercent
+ },context.taxProvider??bookingTaxProvider(context.connectedAccountId,{line1:destination.streetAddress,city:destination.city,state:destination.state,postal_code:destination.postalCode,country:destination.country},settings.displayMode));
+ const setupSnapshot=setupRule&&setupFee.eligible&&typeof request.setupSelected==="boolean"?setupModule.setupServiceSnapshot(setupRule,setupQuantities,setupFee.feeCents,request.setupSelected):null;if(setupSnapshot)Object.assign(tax.snapshot,{setupService:setupSnapshot});
+ return {businessId,currency:"USD" as const,schedule,lines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...tax,
+  rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
+  paymentAllocation:mixedCheckoutPaymentAllocation(tax)};
+}

@@ -14,10 +14,14 @@ export async function calculateBookingTax(input:{lines:BookingTaxLine[];discount
  // Cumulative allocation preserves every cent and is deterministic across mixed eligibility.
  let cumulative=0,allocated=0;
  const allocatableLines=[...input.lines,{...input.delivery,amountCents:deliveryAmountCents}];
+ if(new Set(allocatableLines.map(line=>line.id)).size!==allocatableLines.length)throw new Error('Duplicate booking tax lines.');
  const lines=allocatableLines.map(line=>{const eligibleForOrderDiscount=line.discountEligible!==false&&(line.id!==input.delivery.id||Boolean(input.discountIncludesDelivery));cumulative+=eligibleForOrderDiscount?line.amountCents:0;const next=discountBaseCents?Math.round(discountCents*cumulative/discountBaseCents):0,discount=next-allocated;allocated=next;return {...line,discountCents:discount,amountCents:line.amountCents-discount};});
  const taxable=lines.filter(line=>settings.taxEnabled&&!input.exempt&&line.taxable&&line.amountCents>0);
  let result:Awaited<ReturnType<BookingTaxProvider>>|null=null;
- if(settings.calculationMethod==='automatic'&&taxable.length)result=await provider(taxable);
+ if(settings.calculationMethod==='automatic'&&taxable.length){
+  result=await provider(taxable);
+  if(!result.calculationId||result.lines.length!==taxable.length)throw new Error('Automatic tax response is incomplete.');
+ }
  const snapshots=lines.map(line=>{
   let taxCents=0;const eligible=taxable.some(row=>row.id===line.id);
   if(eligible&&settings.calculationMethod==='automatic'){

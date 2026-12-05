@@ -35,6 +35,24 @@ New tables have tenant RLS; authenticated users can only read their owner/admin/
 
 ## Verification
 
+Phase 2E.3 extends the Rental Inventory report with a read-only aggregate in
+`20261202000700_rental_inventory_recovery_report.sql`. Apply it after the existing
+equipment, bundle and booking charge-line migrations. It adds no ledger and
+writes no booking or payment data.
+
+Collected rental revenue uses the rental share of recorded booking collections
+after refunds, capped by the booking total. This is a proportional attribution
+for partial payments and refunds because booking-level payment records do not
+provide a universal per-item settlement split. Booked value uses the final
+discounted rental portion of the booking total. Deterministic cumulative
+rounding reconciles the component shares to the cent. Historical scope is
+limited to rental bookings with persisted booking items and collection totals.
+
+Gross recovery uses current stock-group cost, quantity and price. Editing these
+changes the planning estimate and leaves captured equipment assumptions and
+historical booking allocation weights intact. Contribution figures continue
+to report the existing reviewed or configured expense coverage.
+
 Run PostgreSQL-backed tests with `PGLITE_TEST_ROOT` pointing to an installed PGlite package:
 
 ```

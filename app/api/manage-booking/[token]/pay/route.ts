@@ -1,3 +1,4 @@
+import {assertLegacyBookingChange} from "@/lib/rentalBookingPresentation";
 import {NextResponse} from "next/server";
 import Stripe from "stripe";
 import {resolveBookingManageToken} from "@/lib/bookingManage/tokens";
@@ -10,6 +11,7 @@ import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
 export async function POST(request:Request,{params}:{params:Promise<{token:string}>}){
  const {token}=await params,access=await resolveBookingManageToken(token),db=getSupabaseAdmin(),key=process.env.STRIPE_SECRET_KEY;
  if(!access||!db||!key)return NextResponse.json({error:"This payment link is unavailable."},{status:404});
+ try{await assertLegacyBookingChange(db,access.business_id,access.booking_id);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Booking changes are unavailable."},{status:409});}
  const body=await request.json().catch(()=>null),authorizeFutureBalance=body?.authorizeFutureBalance===true;
  const {data:b,error}=await db.from("bookings").select("id,business_id,booking_number,balance_due_cents,deposit_cents,amount_paid_cents,total_cents,payment_request_expires_at,payment_request_never_expires,status").eq("id",access.booking_id).eq("business_id",access.business_id).maybeSingle();
  if(error||!b)return NextResponse.json({error:"This booking cannot accept payments."},{status:404});
