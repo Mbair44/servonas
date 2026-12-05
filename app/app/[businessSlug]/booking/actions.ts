@@ -122,7 +122,7 @@ export async function deleteTechnicianTimeOff(slug:string,formData:FormData){
  revalidatePath(`/app/${slug}/booking`);redirect(`/app/${slug}/booking?success=Technician+time+off+removed`);
 }
 export async function saveRentalDeliveryRule(slug:string,formData:FormData){const {supabase,business,role}=await requireWorkspaceCapability(slug,"online_booking");if(!canManageBusiness(role))redirect(`/app/${slug}/booking/delivery?error=Permission+denied`);const minimum=Math.round(number(formData,"minimumRentalSubtotal",0)*100),override=text(formData,"deliveryFeeOverride");if(minimum<0||(override&&override!=="inherit"&&Number(override)<0))redirect(`/app/${slug}/booking/delivery?error=Invalid+rental+delivery+rule`);const {error}=await supabase.from("rental_delivery_rules").upsert({business_id:business.id,name:text(formData,"name")||"Rental delivery rule",active:checked(formData,"active"),categories:formData.getAll("category").map(String).filter(Boolean),minimum_rental_subtotal_cents:minimum,delivery_fee_override_cents:override==="inherit"?null:(override?Math.round(Number(override)*100):0),zone_overrides:Object.fromEntries([...formData.keys()].filter(key=>key.startsWith("zoneOverride_")).map(key=>{const zone=key.slice(13),mode=text(formData,key),fee=text(formData,`zoneFee_${zone}`);return [zone,mode==="inherit"?null:mode==="free"?0:Math.round(Math.max(0,Number(fee||0))*100)]})),updated_at:new Date().toISOString()},{onConflict:"id"});if(error)redirect(`/app/${slug}/booking/delivery?error=Rental+delivery+rule+could+not+be+saved`);revalidatePath(`/app/${slug}/booking/delivery`);redirect(`/app/${slug}/booking/delivery?success=Rental+delivery+rule+updated`);}
-export type RentalSetupSaveState={status:"idle"|"success"|"error";message?:string};
+export type RentalSetupSaveState={status:"idle"|"success"|"error";message?:string;savedAt?:number};
 export async function saveRentalSetupService(slug:string,_previous:RentalSetupSaveState,formData:FormData):Promise<RentalSetupSaveState>{
  const {supabase,business,role}=await requireWorkspaceCapability(slug,"online_booking");
  if(!canManageBusiness(role))return{status:"error",message:"Only owners and admins can change setup pricing."};
@@ -131,18 +131,21 @@ export async function saveRentalSetupService(slug:string,_previous:RentalSetupSa
   const category=key.slice(11);if(text(formData,`setupCategoryMode_${category}`)!=="eligible")continue;
   const value=Number(raw);if(!Number.isFinite(value)||value<0)return{status:"error",message:`Enter a valid per-unit price for ${category}.`};prices[category]=Math.round(value*100);
  }
- const productOverrides:Record<string,number|null>={};
+ const submittedProductIds:string[]=[];
+ const submittedProductOverrides:Record<string,number|null>={};
  for(const [key,raw] of formData.entries())if(key.startsWith("setupProductMode_")){
-  const id=key.slice(17),mode=String(raw);
+  const id=key.slice(17),mode=String(raw); submittedProductIds.push(id);
   if(mode==="inherit")continue;
-  if(mode==="ineligible"){productOverrides[id]=null;continue;}
+  if(mode==="ineligible"){submittedProductOverrides[id]=null;continue;}
   const value=Number(text(formData,`setupProductPrice_${id}`));
   if(!Number.isFinite(value)||value<0)return{status:"error",message:"Enter a valid custom setup price."};
-  productOverrides[id]=mode==="complimentary"?0:Math.round(value*100);
+  submittedProductOverrides[id]=mode==="complimentary"?0:Math.round(value*100);
  }
  const minimumRaw=text(formData,"setupMinimum"),minimum=Number(minimumRaw);
  if(!Number.isFinite(minimum)||minimum<0)return{status:"error",message:"Enter a valid minimum setup charge."};
- const {error}=await supabase.from("rental_setup_service_settings").upsert({business_id:business.id,enabled:checked(formData,"setupEnabled"),service_name:text(formData,"setupName")||"Setup and teardown",service_description:text(formData,"setupDescription")||null,minimum_charge_cents:Math.round(minimum*100),prices_by_category:prices,product_overrides:productOverrides,updated_at:new Date().toISOString()},{onConflict:"business_id"});
+ const {data:saved,error}=await supabase.rpc("save_rental_setup_service_settings",{p_business_id:business.id,p_enabled:checked(formData,"setupEnabled"),p_service_name:text(formData,"setupName")||"Setup and teardown",p_service_description:text(formData,"setupDescription")||null,p_minimum_charge_cents:Math.round(minimum*100),p_prices_by_category:prices,p_submitted_product_ids:submittedProductIds,p_submitted_product_overrides:submittedProductOverrides});
  if(error){console.error("Setup service save failed",{businessId:business.id,code:error.code});return{status:"error",message:"Setup pricing could not be saved. Please try again."};}
- refresh(slug);revalidatePath(`/app/${slug}/booking/delivery`);return{status:"success",message:"Setup and teardown pricing saved."};
+ const expectedOverrides=saved?.product_overrides as Record<string,number|null>|undefined;
+ if(!saved||saved.business_id!==business.id||Number(saved.minimum_charge_cents)!==Math.round(minimum*100)||JSON.stringify(saved.prices_by_category??{})!==JSON.stringify(prices)||!expectedOverrides){console.error("Setup service settings verification failed",{businessId:business.id});return{status:"error",message:"Setup pricing could not be verified. Please try again."};}
+ refresh(slug);revalidatePath(`/app/${slug}/booking/delivery`);return{status:"success",message:"Setup and teardown pricing saved.",savedAt:Date.now()};
 }
