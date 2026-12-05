@@ -4,7 +4,9 @@ import {readFile} from "node:fs/promises";
 import {sendExpoIncomingMessagePush} from "../lib/mobilePush/expoPush.ts";
 const valid="ExponentPushToken[unit-test-token]",input={token:valid,businessId:"00000000-0000-0000-0000-000000000001",messageId:"00000000-0000-0000-0000-000000000002",conversationKey:"customer:00000000-0000-0000-0000-000000000003",title:"Acme"};
 test("Expo adapter is mockable and classifies provider outcomes without live calls",async()=>{
- const ok=await sendExpoIncomingMessagePush(input,async()=>new Response(JSON.stringify({data:[{status:"ok"}]}),{status:200}));assert.equal(ok.kind,"accepted");
+ const ok=await sendExpoIncomingMessagePush(input,async()=>new Response(JSON.stringify({data:[{status:"ok",id:"ticket-array"}]}),{status:200}));assert.equal(ok.kind,"accepted");
+ const single=await sendExpoIncomingMessagePush(input,async()=>new Response(JSON.stringify({data:{status:"ok",id:"ticket-object"}}),{status:200}));assert.equal(single.kind,"accepted");
+ const missingTicketId=await sendExpoIncomingMessagePush(input,async()=>new Response(JSON.stringify({data:{status:"ok"}}),{status:200}));assert.deepEqual(missingTicketId,{kind:"uncertain",reason:"missing_expo_ticket_id"});
  const invalid=await sendExpoIncomingMessagePush(input,async()=>new Response(JSON.stringify({data:[{status:"error",details:{error:"DeviceNotRegistered"}}]}),{status:200}));assert.deepEqual(invalid,{kind:"invalid_token",reason:"DeviceNotRegistered"});
  const retry=await sendExpoIncomingMessagePush(input,async()=>new Response(JSON.stringify({data:[{status:"error",details:{error:"MessageRateExceeded"}}]}),{status:200}));assert.deepEqual(retry,{kind:"temporary",reason:"MessageRateExceeded"});
  const rejected=await sendExpoIncomingMessagePush(input,async()=>new Response(JSON.stringify({data:[{status:"error",details:{error:"MessageTooBig"}}]}),{status:200}));assert.deepEqual(rejected,{kind:"rejected",reason:"MessageTooBig",details:{status:"error",error:"MessageTooBig"}});

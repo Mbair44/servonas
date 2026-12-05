@@ -9,12 +9,17 @@ export async function sendExpoIncomingMessagePush(input:{token:string;businessId
  if(response.status>=500)return {kind:"uncertain",reason:`http_${response.status}`};
  if(response.status===429)return {kind:"temporary",reason:"http_429"};
  if(!response.ok)return {kind:"uncertain",reason:`http_${response.status}`};
- const body=await response.json().catch(()=>null) as {data?:{status?:string;details?:{error?:string}}[]}|null;
- const result=body?.data?.[0];
- if(result?.status==="ok")return {kind:"accepted"};
+ const body=await response.json().catch(()=>null) as {data?:ExpoPushTicket|ExpoPushTicket[]}|null;
+ const result=Array.isArray(body?.data)?body.data[0]:body?.data;
+ if(result?.status==="ok"){
+  if(typeof result.id!=="string"||result.id.length===0)return {kind:"uncertain",reason:"missing_expo_ticket_id"};
+  return {kind:"accepted"};
+ }
  const providerError=result?.details?.error;
  if(providerError==="DeviceNotRegistered"||providerError==="InvalidCredentials")return {kind:"invalid_token",reason:providerError};
  if(providerError==="MessageRateExceeded")return {kind:"temporary",reason:providerError};
  if(result?.status==="error")return {kind:"rejected",reason:providerError??"expo_ticket_error",details:{status:result.status,error:providerError??null}};
  return {kind:"uncertain",reason:"malformed_expo_response"};
 }
+
+type ExpoPushTicket={status?:string;id?:unknown;details?:{error?:string}};
