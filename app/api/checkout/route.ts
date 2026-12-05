@@ -15,7 +15,7 @@ import {sendRentalBookingBusinessNotification,sendRentalBookingConfirmationEmail
 import {sendRentalBookingConfirmationSms} from "@/lib/communications/rentalBookingConfirmationSms";
 import {zonedDateTimeToUtc} from "@/lib/bookingTime";
 import {validateRentalPromo} from "@/lib/discounts";
-import {calculateRentalCalendarDays,applyRentalDatePrice,resolveRentalPricingRules,resolveRentalDurationRules,rentalDurationAdjustment} from "@/lib/rentalPricing";
+import {calculateRentalCalendarDays,resolveRentalPricingRules,resolveRentalDurationRules,rentalDurationAdjustment} from "@/lib/rentalPricing";
 import {operatorCharge} from "@/lib/rentalOperators";
 import {ensureCheckoutAttributionSession,recordBookingFunnelEvent,snapshotBookingAttribution,validSessionId} from "@/lib/bookingFunnel";
 import {deliveryQuoteMessage,quoteBusinessDelivery,type DeliveryQuote} from "@/lib/deliveryQuote";
@@ -24,7 +24,7 @@ import {WEB_BOOKING_SMS_CONSENT_VERSION,webBookingSmsConsentDisclosure} from "@/
 import {resolveTenantCheckoutReturnOrigin} from "@/lib/tenantCheckoutOrigin";
 import {allocateBundleRevenue,resolveRentalBundle} from "@/lib/rentalBundleResolver";
 import {eligibleCustomerAddons} from "@/lib/customerAddonEligibility";
-import {rentalOfferPricingContext,thanksgivingOfferPricingRules} from "@/lib/thanksgivingRentalOffer";
+import {rentalOfferPricingContext,applyRentalOfferPrice} from "@/lib/thanksgivingRentalOffer";
 import {rentalPowerRequirement} from "@/lib/rentalPower";
 import {rentalPublicPaymentPolicy} from "@/lib/rentalPaymentPolicy";
 import {persistPaymentAllocation,associatePaymentAllocationCheckout} from "@/lib/pricing/persistPaymentAllocation";
@@ -317,7 +317,7 @@ export async function POST(request: Request) {
     const requestedOvernight=body.overnight===true;
     const businessRules={standardRentalHours:Number(publicBooking?.standard_rental_hours??24),allowMultiDay:Boolean(publicBooking?.allow_multi_day_rentals),additionalDayPricingType:(publicBooking?.additional_day_pricing_type??"full_price") as "full_price"|"percentage_discount"|"flat_rate",additionalDayDiscountPercent:Number(publicBooking?.additional_day_discount_percent??0),additionalDayFlatRateCents:publicBooking?.additional_day_flat_rate_cents==null?null:Number(publicBooking.additional_day_flat_rate_cents),maxRentalDays:publicBooking?.max_rental_days==null?null:Number(publicBooking.max_rental_days)};
     const requestedOperators=new Map((Array.isArray(body.operators)?body.operators:[]).filter(row=>hasText(row.inventoryItemId)).map(row=>[row.inventoryItemId!.trim(),row.selected===true]));
-    let pricedItems;try{const rentalDays=calculateRentalCalendarDays(body.rentalDate!,body.rentalEndDate!);pricedItems=await Promise.all(orderedItems.map(async item=>{const rules=resolveRentalPricingRules(businessRules,item),offer=rentalOfferPricingContext({offer:body.offer,businessId:business!.id,rentalDate:body.rentalDate!,rentalEndDate:body.rentalEndDate!,item}),effectiveRules=offer?thanksgivingOfferPricingRules(rules):rules,price=applyRentalDatePrice(await resolveRentalDatePrice(supabase,{businessId:business!.id,rentalItemId:item.id,rentalDate:offer?.pricingDate??body.rentalDate!,timeZone:publicBooking?.timezone??"America/Phoenix"}),rentalDays,effectiveRules),operator=operatorCharge(item,startInstant,endInstant,item.quantity,requestedOperators.get(item.id));const duration= rentalDurationAdjustment(resolveRentalDurationRules(durationBusinessRules,item),requestedAdditionalHours,requestedOvernight),optionSelections=optionSnapshotsByItem.get(item.id)??[],optionAdjustmentCents=optionSelections.reduce((sum,selection)=>sum+selection.price_adjustment_cents,0);return {...item,...price,operator,...duration,optionSelections,optionAdjustmentCents};}));}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"The rental period is invalid."},{status:400});}
+    let pricedItems;try{const rentalDays=calculateRentalCalendarDays(body.rentalDate!,body.rentalEndDate!);pricedItems=await Promise.all(orderedItems.map(async item=>{const rules=resolveRentalPricingRules(businessRules,item),offer=rentalOfferPricingContext({offer:body.offer,businessId:business!.id,rentalDate:body.rentalDate!,rentalEndDate:body.rentalEndDate!,item}),price=applyRentalOfferPrice(await resolveRentalDatePrice(supabase,{businessId:business!.id,rentalItemId:item.id,rentalDate:offer?.pricingDate??body.rentalDate!,timeZone:publicBooking?.timezone??"America/Phoenix"}),rentalDays,rules,offer),operator=operatorCharge(item,startInstant,endInstant,item.quantity,requestedOperators.get(item.id));const duration= rentalDurationAdjustment(resolveRentalDurationRules(durationBusinessRules,item),requestedAdditionalHours,requestedOvernight),optionSelections=optionSnapshotsByItem.get(item.id)??[],optionAdjustmentCents=optionSelections.reduce((sum,selection)=>sum+selection.price_adjustment_cents,0);return {...item,...price,operator,...duration,optionSelections,optionAdjustmentCents};}));}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"The rental period is invalid."},{status:400});}
     const authoritativeItems=pricedItems.map(item=>({id:item.id,quantity:item.quantity,rentalUnitPriceCents:item.totalUnitPriceCents,unitPriceCents:item.totalUnitPriceCents+(item.operator.chargeCents/item.quantity)}));
     if(resolvedBundle&&hasText(body.promoCode)&&!resolvedBundle.allowPromotions)return NextResponse.json({error:"Promo codes do not apply to this bundle."},{status:400});
     const promoItems=resolvedBundle?[{id:body.bundleId!.trim(),quantity:1,rentalUnitPriceCents:resolvedBundle.rentalSubtotalCents,unitPriceCents:resolvedBundle.rentalSubtotalCents}]:authoritativeItems;
@@ -411,7 +411,7 @@ export async function POST(request: Request) {
     const powerRequestNote=(powerRequirement.totalOutlets>0||powerRequirement.hasUnconfiguredItems)?(powerSelection==="generator_request"?"Power request: Generator requested. Capacity requires staff confirmation and is not charged automatically.":powerSelection==="unsure"?"Power follow-up required: customer is unsure whether electricity is available.":powerRequirement.hasUnconfiguredItems?"Power review required: one or more selected rental items have no configured outlet requirement.":`Power requirement: ${powerRequirement.totalOutlets} electrical outlet${powerRequirement.totalOutlets===1?"":"s"} required.`):"";
     const bookingNotes=[body.notes?.trim(),powerRequestNote,!verifiedDestination?"Address verification required — confirm delivery address and fee before fulfillment.":null].filter(Boolean).join("\n");
     const reservationDetails={
-      p_items: requestedItems,
+      p_items: requestedItems.map((item,index)=>pricedItems[index].christmasExtraDays!==null&&!resolvedBundle?{...item,rentalOffer:"christmas"}:item),
       p_rental_date: body.rentalDate,
       p_rental_end_date: body.rentalEndDate,
       p_first_name: body.firstName!.trim(),

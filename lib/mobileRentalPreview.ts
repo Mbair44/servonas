@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { zonedDateTimeToUtc, weekdayForDate } from "./bookingTime.ts";
+import { zonedDateTimeToUtc, weekdayForDate, formatBusinessLocalInput } from "./bookingTime.ts";
 import { sharedInventoryCartConflict } from "./rentalSharedInventory.ts";
 import { quoteRental } from "./rentalQuote.ts";
 import { validateRentalPromo } from "./discounts.ts";
@@ -13,18 +13,19 @@ import { validateRentalSchedule } from "@servonas/shared";
 
 type Selection = { inventoryItemId: string; quantity: number };
 type Schedule = { eventDate: string; eventStartTime: string; pickupDate: string; pickupTime: string; deliveryDate?: string; deliveryTime?: string };
+type PackageResources = { inventoryItemId:string; name:string; required:number; stock:number; available:number }[];
 type Conflict = { code: "INVENTORY_UNAVAILABLE" | "SCHEDULING_RESTRICTED" | "BLACKOUT" | "INVALID_WINDOW"; inventoryItemId: string | null; message: string };
 const activeStatuses=["pending_payment","paid","confirmed"];
 export function mobileRentalQuoteFingerprint(result:any){return createHash("sha256").update(JSON.stringify({timezone:result.timezone,availability:result.availability.availability,lines:result.quote.lines,addons:result.quote.addons,subtotalCents:result.quote.subtotalCents,discountCents:result.quote.discountCents,deliveryFeeCents:result.quote.deliveryFeeCents,taxCents:result.quote.taxCents,totalCents:result.quote.totalCents,depositCents:result.quote.depositCents,taxDisplayMode:result.taxDisplayMode,delivery:result.delivery?{feeCents:result.delivery.feeCents,distanceMiles:result.delivery.distanceMiles}:null})).digest("hex");}
 
-export type MobileRentalAvailability = { timezone:string; available:boolean; conflicts:Conflict[]; availability:Array<{inventoryItemId:string;requestedQuantity:number;availableQuantity:number}> };
+export type MobileRentalAvailability = { timezone:string; available:boolean; conflicts:Conflict[]; availability:Array<{inventoryItemId:string;requestedQuantity:number;availableQuantity:number}>; packageResources?:PackageResources; packageListingLimits?:{name:string;capacity:number}[] };
 
 /**
  * The mobile version of the public rental availability read path. It reads the
  * same reservations, amendment holds, inventory requirements, blackouts, and
  * booking hours, but neither creates a reservation nor changes a hold.
  */
-export async function previewMobileRentalAvailability(db:SupabaseClient,businessId:string,input:{items:Selection[];schedule:Schedule}):Promise<MobileRentalAvailability>{
+export async function previewMobileRentalAvailability(db:SupabaseClient,businessId:string,input:{items:Selection[];schedule:Schedule},packagePreview=false):Promise<MobileRentalAvailability>{
  const [{data:business,error:businessError},{data:settings,error:settingsError},{data:hours,error:hoursError}]=await Promise.all([
   db.from("businesses").select("id,timezone,industry_profile").eq("id",businessId).maybeSingle(),
   db.from("booking_settings").select("timezone,buffer_minutes,minimum_notice_hours,maximum_days_ahead,rental_duration_minutes,standard_rental_hours,allow_multi_day_rentals,max_rental_days").eq("business_id",businessId).maybeSingle(),
@@ -32,10 +33,11 @@ export async function previewMobileRentalAvailability(db:SupabaseClient,business
  ]);
  if(businessError||settingsError||hoursError||!business)throw new Error("Rental availability is unavailable.");
  if(business.industry_profile!=="party_rental")throw new Error("Rental booking is not enabled for this workspace.");
- const timezone=settings?.timezone??business.timezone, buffer=Math.max(0,Number(settings?.buffer_minutes??0));
+ const timezone=settings?.timezone??business.timezone, buffer=Math.max(0,Number(settings?.buffer_minutes??(packagePreview?60:0)));
  const scheduleError=validateRentalSchedule(input.schedule,{minimumNoticeHours:Number(settings?.minimum_notice_hours??0),maximumDaysAhead:Number(settings?.maximum_days_ahead??365),rentalDurationMinutes:Number(settings?.rental_duration_minutes??0),standardRentalHours:Number(settings?.standard_rental_hours??24),allowMultiDayRentals:Boolean(settings?.allow_multi_day_rentals),maxRentalDays:settings?.max_rental_days==null?null:Number(settings.max_rental_days)},timezone);
  if(scheduleError)return{timezone,available:false,conflicts:[{code:"INVALID_WINDOW",inventoryItemId:null,message:scheduleError}],availability:[]};
  const startsAt=zonedDateTimeToUtc(input.schedule.eventDate,input.schedule.eventStartTime,timezone),endsAt=zonedDateTimeToUtc(input.schedule.pickupDate,input.schedule.pickupTime,timezone);
+ if(packagePreview&&(formatBusinessLocalInput(startsAt.toISOString(),timezone)!==`${input.schedule.eventDate}T${input.schedule.eventStartTime}`||formatBusinessLocalInput(endsAt.toISOString(),timezone)!==`${input.schedule.pickupDate}T${input.schedule.pickupTime}`))throw Error("Choose times that exist in the workspace timezone.");
  if(endsAt<=startsAt)return{timezone,available:false,conflicts:[{code:"INVALID_WINDOW",inventoryItemId:null,message:"Choose a pickup time after the event start."}],availability:[]};
  const ids=[...new Set(input.items.map(item=>item.inventoryItemId))];
  const [{data:listings,error:listingsError},{data:requirements,error:requirementsError},{data:blackouts,error:blackoutError}]=await Promise.all([
@@ -45,28 +47,51 @@ export async function previewMobileRentalAvailability(db:SupabaseClient,business
  ]);
  if(listingsError||requirementsError||blackoutError)throw new Error("Rental availability is unavailable.");
  const listingById=new Map((listings??[]).filter((row:any)=>row.active).map((row:any)=>[row.id,row]));
+ if(packagePreview&&listingById.size!==ids.length)throw new Error("Choose active products from this workspace.");
  const requirementsByListing=new Map<string,Array<{inventoryItemId:string;quantityRequired:number}>>();
  for(const row of requirements??[])(requirementsByListing.get(row.listing_inventory_item_id)??requirementsByListing.set(row.listing_inventory_item_id,[]).get(row.listing_inventory_item_id)!).push({inventoryItemId:row.resource_inventory_item_id,quantityRequired:Math.max(1,Number(row.quantity_required))});
+ if(packagePreview&&ids.some(id=>!requirementsByListing.has(id)))throw Error("Selected rentals are missing configured equipment.");
  const normalized=new Map<string,number>();for(const item of input.items)normalized.set(item.inventoryItemId,(normalized.get(item.inventoryItemId)??0)+item.quantity);
  const selected=[...normalized].map(([id,quantity])=>({id,name:listingById.get(id)?.name??"Rental",required_inventory:requirementsByListing.get(id)??[{inventoryItemId:id,quantityRequired:1}],quantity}));
  const conflicts:Conflict[]=[];
  for(const item of selected){const listing=listingById.get(item.id);if(!listing||item.quantity>(listing.allow_quantity?Number(listing.stock_quantity):Math.min(1,Number(listing.stock_quantity))))conflicts.push({code:"INVENTORY_UNAVAILABLE",inventoryItemId:item.id,message:"A selected rental is unavailable."});}
- const shared=sharedInventoryCartConflict(selected, Object.fromEntries(selected.map(item=>[item.id,item.quantity])));if(shared)conflicts.push({code:"INVENTORY_UNAVAILABLE",inventoryItemId:null,message:"These rentals use shared equipment and cannot be booked together."});
+ const shared=sharedInventoryCartConflict(selected, Object.fromEntries(selected.map(item=>[item.id,item.quantity])));if(shared&&!packagePreview)conflicts.push({code:"INVENTORY_UNAVAILABLE",inventoryItemId:null,message:"These rentals use shared equipment and cannot be booked together."});
  const weekday=weekdayForDate(input.schedule.eventDate),onSchedule=(hours??[]).some((row:any)=>Number(row.weekday)===weekday&&input.schedule.eventStartTime>=String(row.start_time).slice(0,5)&&input.schedule.eventStartTime<=String(row.end_time).slice(0,5));
  if(!onSchedule)conflicts.push({code:"SCHEDULING_RESTRICTED",inventoryItemId:null,message:"Choose an event start time within the business’s available hours."});
  if((blackouts??[]).length)conflicts.push({code:"BLACKOUT",inventoryItemId:null,message:"The selected rental time is blocked."});
  const resourceIds=[...new Set(selected.flatMap(item=>item.required_inventory.map(requirement=>requirement.inventoryItemId)))];
- const queryStart=new Date(startsAt.getTime()-buffer*60_000).toISOString(),queryEnd=new Date(endsAt.getTime()+buffer*60_000).toISOString();
+ // The package allocator reserves the entire tenant-local rental day.
+ const inventoryStart=packagePreview?zonedDateTimeToUtc(input.schedule.eventDate,"00:00",timezone):startsAt;
+ const inventoryEnd=packagePreview?zonedDateTimeToUtc(input.schedule.pickupDate,"23:59",timezone):endsAt;
+ const queryStart=new Date(inventoryStart.getTime()-buffer*60_000).toISOString();
+ const queryEnd=new Date(inventoryEnd.getTime()+buffer*60_000).toISOString();
  const [{data:resources,error:resourcesError},{data:reservations,error:reservationError},{data:holds,error:holdError},{data:blockedDates,error:blockedDatesError}]=await Promise.all([
-  resourceIds.length?db.from("inventory_items").select("id,stock_quantity,active").eq("business_id",businessId).in("id",resourceIds):Promise.resolve({data:[],error:null}),
+  resourceIds.length?db.from("inventory_items").select("id,name,stock_quantity,active").eq("business_id",businessId).in("id",resourceIds):Promise.resolve({data:[],error:null}),
   resourceIds.length?db.from("booking_inventory_reservations").select("resource_inventory_item_id,quantity,rental_starts_at,rental_ends_at,bookings!inner(status)").eq("business_id",businessId).in("resource_inventory_item_id",resourceIds).in("bookings.status",activeStatuses).lt("rental_starts_at",queryEnd).gt("rental_ends_at",queryStart):Promise.resolve({data:[],error:null}),
   resourceIds.length?db.from("booking_amendment_inventory_holds").select("resource_inventory_item_id,quantity,rental_starts_at,rental_ends_at,booking_amendments!inner(status,expires_at)").eq("business_id",businessId).in("resource_inventory_item_id",resourceIds).in("booking_amendments.status",["pending_payment","payment_processing"]).gt("booking_amendments.expires_at",new Date().toISOString()).lt("rental_starts_at",queryEnd).gt("rental_ends_at",queryStart):Promise.resolve({data:[],error:null}),
-  resourceIds.length?db.from("blocked_dates").select("inventory_item_id").eq("business_id",businessId).in("inventory_item_id",resourceIds).gte("blocked_date",input.schedule.eventDate).lte("blocked_date",input.schedule.pickupDate):Promise.resolve({data:[],error:null}),
+  resourceIds.length?db.from("blocked_dates").select("inventory_item_id").eq("business_id",businessId).in("inventory_item_id",packagePreview?[...new Set([...ids,...resourceIds])]:resourceIds).gte("blocked_date",input.schedule.eventDate).lte("blocked_date",input.schedule.pickupDate):Promise.resolve({data:[],error:null}),
  ]);
  if(resourcesError||reservationError||holdError||blockedDatesError)throw new Error("Rental availability is unavailable.");
  const capacity=new Map((resources??[]).filter((row:any)=>row.active).map((row:any)=>[row.id,Number(row.stock_quantity)]));
  const blockedResources=new Set((blockedDates??[]).map((row:any)=>row.inventory_item_id));
- const used=new Map<string,number>();for(const row of [...(reservations??[]),...(holds??[])] as any[]){const start=new Date(row.rental_starts_at),end=new Date(row.rental_ends_at);if(start<endsAt&&end>startsAt)used.set(row.resource_inventory_item_id,(used.get(row.resource_inventory_item_id)??0)+Number(row.quantity??0));}
+ const overlapStart=packagePreview?new Date(queryStart):startsAt,overlapEnd=packagePreview?new Date(queryEnd):endsAt;
+ const used=new Map<string,number>();for(const row of [...(reservations??[]),...(packagePreview?[]:holds??[])] as any[]){const start=new Date(row.rental_starts_at),end=new Date(row.rental_ends_at);if(start<overlapEnd&&end>overlapStart)used.set(row.resource_inventory_item_id,(used.get(row.resource_inventory_item_id)??0)+Number(row.quantity??0));}
+ if(packagePreview){
+  // The canonical insertion guard treats a live amendment hold as exclusive.
+  const heldResources=new Set((holds??[]).map(row=>row.resource_inventory_item_id));
+  const required=new Map<string,number>();
+  for(const item of selected)for(const resource of item.required_inventory)required.set(resource.inventoryItemId,(required.get(resource.inventoryItemId)??0)+item.quantity*resource.quantityRequired);
+  const packageResources=[...required].map(([id,quantity])=>{
+   const resource=resources?.find(row=>row.id===id),stock=capacity.get(id)??0;
+   const blocked=heldResources.has(id)||blockedResources.has(id)||selected.some(item=>blockedResources.has(item.id)&&item.required_inventory.some(requirement=>requirement.inventoryItemId===id));
+   return {inventoryItemId:id,name:resource?.name??"Unavailable equipment",required:quantity,stock,available:blocked?0:Math.max(0,stock-(used.get(id)??0))};
+  });
+  const packageListingLimits=selected.map(item=>{
+   const listing=listingById.get(item.id);
+   return {name:item.name,capacity:Math.floor((listing.allow_quantity?listing.stock_quantity:Math.min(1,listing.stock_quantity))/item.quantity)};
+  });
+  return {timezone,available:false,conflicts,availability:[],packageResources,packageListingLimits};
+ }
  const availability=selected.map(item=>{const itemBlocked=item.required_inventory.some(requirement=>blockedResources.has(requirement.inventoryItemId));const availableQuantity=itemBlocked?0:Math.max(0,Math.min(...item.required_inventory.map(requirement=>Math.floor(Math.max(0,(capacity.get(requirement.inventoryItemId)??0)-(used.get(requirement.inventoryItemId)??0))/requirement.quantityRequired))));if(itemBlocked)conflicts.push({code:"BLACKOUT",inventoryItemId:item.id,message:"A selected rental is blocked for that date."});else if(availableQuantity<item.quantity)conflicts.push({code:"INVENTORY_UNAVAILABLE",inventoryItemId:item.id,message:"The selected rental quantity is unavailable for that time."});return{inventoryItemId:item.id,requestedQuantity:item.quantity,availableQuantity};});
  return{timezone,available:conflicts.length===0,conflicts,availability};
 }
