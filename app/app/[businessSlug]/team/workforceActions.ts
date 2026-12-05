@@ -425,3 +425,19 @@ export async function setEmployeeIncomingTextNotifications(slug:string,employeeI
  revalidatePath(`/app/${slug}/team/${employeeId}`);
  redirect(employeePath(slug,employeeId,"success",enabled?"Incoming-text notifications enabled.":"Incoming-text notifications disabled."));
 }
+
+/** Per-employee push choices. Only events already dispatched by the mobile channel are enforced today. */
+export async function setEmployeeMobileNotificationPreferences(slug:string,employeeId:string,formData:FormData){
+ const {supabase,business,role}=await requireWorkspaceCapability(slug,"team_management");
+ if(!canManageBusiness(role))redirect(employeePath(slug,employeeId,"error","Only owners and administrators can change push preferences."));
+ const enabled=(name:string)=>formData.get(name)==="on";
+ const incoming=enabled("receiveIncomingTextNotifications");
+ const {data:employee,error:employeeError}=await supabase.from("employees").select("id,is_active,auth_user_id").eq("business_id",business.id).eq("id",employeeId).maybeSingle();
+ if(employeeError||!employee)redirect(employeePath(slug,employeeId,"error","Employee not found."));
+ if(!employee.is_active)redirect(employeePath(slug,employeeId,"error","Inactive employees cannot receive push notifications."));
+ if(incoming&&!employee.auth_user_id)redirect(employeePath(slug,employeeId,"error","Give this employee login access before enabling incoming-message notifications."));
+ const {error}=await supabase.rpc("set_employee_mobile_notification_preferences",{p_business_id:business.id,p_employee_id:employeeId,p_receive_incoming_text_notifications:incoming,p_receive_new_booking_notifications:enabled("receiveNewBookingNotifications"),p_receive_successful_payment_notifications:enabled("receiveSuccessfulPaymentNotifications"),p_receive_missed_call_notifications:enabled("receiveMissedCallNotifications"),p_receive_job_assignment_notifications:enabled("receiveJobAssignmentNotifications"),p_receive_booking_change_notifications:enabled("receiveBookingChangeNotifications")});
+ if(error){console.error("Employee mobile notification preferences save failed",{businessId:business.id,employeeId,code:error.code});redirect(employeePath(slug,employeeId,"error","Push notification preferences could not be saved."));}
+ revalidatePath(`/app/${slug}/team/${employeeId}`);
+ redirect(employeePath(slug,employeeId,"success","Push notification preferences saved."));
+}
