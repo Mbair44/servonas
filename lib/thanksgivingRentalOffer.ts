@@ -1,4 +1,4 @@
-import type {RentalPricingRules} from "@/lib/rentalPricing";
+import {applyRentalDatePrice,calculateRentalCalendarDays,type RentalDatePrice,type RentalPricingRules} from "./rentalPricing.ts";
 
 export const THANKSGIVING_RENTAL_OFFER="thanksgiving";
 export const CHRISTMAS_RENTAL_OFFER="christmas";
@@ -33,11 +33,12 @@ export function thanksgivingOfferPricingRules(rules:RentalPricingRules):RentalPr
 }
 
 export function christmasRentalWindow(){return {delivery:"2026-12-23",christmas:"2026-12-25",pickup:"2026-12-26"};}
-export function christmasPricingDate(){return "2026-12-25";}
+export function christmasPricingDate(){return christmasRentalWindow().christmas;}
+const validCivilDate=(value:string)=>datePattern.test(value)&&new Date(`${value}T00:00:00Z`).toJSON()?.slice(0,10)===value;
 export function qualifiesForChristmasRentalOffer(input:{offer?:unknown;businessId?:string|null;rentalDate:string;rentalEndDate:string;item:{name?:string|null;category?:string|null}}){
- if(input.offer!==CHRISTMAS_RENTAL_OFFER||input.businessId!==COPPER_STATE_BOUNCE_BUSINESS_ID||!datePattern.test(input.rentalDate)||!datePattern.test(input.rentalEndDate)||!isThanksgivingInflatable(input.item))return false;
+ if(input.offer!==CHRISTMAS_RENTAL_OFFER||input.businessId!==COPPER_STATE_BOUNCE_BUSINESS_ID||!validCivilDate(input.rentalDate)||!validCivilDate(input.rentalEndDate)||!isThanksgivingInflatable(input.item))return false;
  const {delivery,pickup}=christmasRentalWindow();
- return input.rentalDate===delivery&&input.rentalEndDate===pickup;
+ return input.rentalDate<=delivery&&input.rentalEndDate>=pickup;
 }
 
 /**
@@ -45,7 +46,15 @@ export function qualifiesForChristmasRentalOffer(input:{offer?:unknown;businessI
  * window; pricing is deliberately resolved from the holiday reference date.
  */
 export function rentalOfferPricingContext(input:{offer?:unknown;businessId?:string|null;rentalDate:string;rentalEndDate:string;item:{name?:string|null;category?:string|null}}){
- if(qualifiesForChristmasRentalOffer(input))return {kind:CHRISTMAS_RENTAL_OFFER,pricingDate:christmasPricingDate()} as const;
+ if(qualifiesForChristmasRentalOffer(input))return {kind:CHRISTMAS_RENTAL_OFFER,pricingDate:christmasPricingDate(),includedDays:calculateRentalCalendarDays(christmasRentalWindow().delivery,christmasRentalWindow().pickup)} as const;
  if(qualifiesForThanksgivingRentalOffer(input))return {kind:THANKSGIVING_RENTAL_OFFER,pricingDate:thanksgivingPricingDate(input.rentalDate)} as const;
  return null;
+}
+
+export function applyRentalOfferPrice(datePrice:RentalDatePrice,days:number,rules:RentalPricingRules,offer:ReturnType<typeof rentalOfferPricingContext>){
+ if(offer?.kind!=="christmas")return {...applyRentalDatePrice(datePrice,days,offer?thanksgivingOfferPricingRules(rules):rules),christmasExtraDays:null};
+ const christmasExtraDays=days-offer.includedDays;
+ if(rules.maxRentalDays!==null&&days>rules.maxRentalDays)throw new Error(`This rental is limited to ${rules.maxRentalDays} rental days.`);
+ const price=applyRentalDatePrice(datePrice,1+christmasExtraDays,{...rules,maxRentalDays:null,allowMultiDay:christmasExtraDays===0||rules.allowMultiDay});
+ return {...price,rentalDays:days,christmasExtraDays,datePricingSnapshot:{...price.datePricingSnapshot,christmasExtraDays}};
 }
