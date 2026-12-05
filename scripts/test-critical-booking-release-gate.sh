@@ -17,7 +17,7 @@ pnpm dlx tsx@4.19.3 --test \
   tests/assistedRentalPaymentTotal.test.ts \
   tests/bookingTax.test.ts \
   tests/directRentalCheckout.test.ts \
-  tests/mobileRentalQuantityLimits.test.ts \
-  tests/publicRentalPackages.test.ts
+  tests/mobileRentalPreview.test.ts \
+  tests/rentalPackageAvailability.test.ts
 
 echo "[booking-gate] PASS"
