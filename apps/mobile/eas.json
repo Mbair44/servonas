@@ -19,7 +19,8 @@
     "production": {
       "distribution": "store",
       "channel": "production",
-      "environment": "production"
+      "environment": "production",
+      "autoIncrement": true
     }
   },
   "submit": {
