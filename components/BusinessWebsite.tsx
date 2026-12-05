@@ -7,6 +7,7 @@ import {TenantBookingFunnelTracker} from "./TenantBookingFunnelTracker";
 import {WebsiteLeadCapturePopup} from "./WebsiteLeadCapturePopup";
 import {TenantMetaPixel} from "./TenantMetaPixel";
 import {storageImageThumbUrl} from "@/lib/storageImageVariants";
+import type {PublicRentalPackage} from "@/lib/publicRentalPackages";
 
 export type BusinessSiteService={id:string;name:string;description:string|null;price_amount:number|null;price_label:string|null};
 export type BusinessSiteRentalItem={id:string;name:string;category:string|null;description:string|null;dailyPriceCents:number;imageUrl:string|null;standardRentalHours:number;multiDayMessage:string|null;lengthFt:number|null;widthFt:number|null;heightFt:number|null};
@@ -20,7 +21,7 @@ export type BusinessSiteData={
  name:string;phone:string|null;email:string|null;logoUrl:string|null;publicAddress?:{streetAddress:string;addressLocality:string;addressRegion:string;postalCode?:string|null;addressCountry?:string}|null;industryProfile:string|null;websiteSource:string|null;template:"modern"|"traditional"|"bold";primaryColor:string;secondaryColor:string;floralFontStyle:"elegant"|"romantic"|"modern";floralAccentColor:string;floralBackgroundColor:string;floralPhotoLayout:"hero_right"|"hero_left"|"hero_full"|"gallery_first";
  heroHeading:string;heroSubheading:string;aboutText:string;instagramUrl:string|null;googleReviewUrl:string|null;googleRating:number|null;googleReviewCount:number|null;googleReviews:{author:string;rating:number;text:string;publishedAt?:string|null;fromGoogleProfile?:boolean}[];photoUrls:string[];photoMotionStyle:"static"|"ken_burns";requestEnabled:boolean;bookingEnabled:boolean;bookingUrl:string|null;
  seoTitle?:string|null;seoDescription?:string|null;
- services:BusinessSiteService[];rentalItems:BusinessSiteRentalItem[];hours:{weekday:number;start:string;end:string}[];serviceAreas:string[];publicSeoServiceAreas?:Array<{city:string;state:string}>;locationPages?:Array<{slug:string;city:string;state:string|null}>;categoryPages?:Array<{slug:string;title:string}>;
+ services:BusinessSiteService[];rentalPackages?:PublicRentalPackage[];rentalItems:BusinessSiteRentalItem[];hours:{weekday:number;start:string;end:string}[];serviceAreas:string[];publicSeoServiceAreas?:Array<{city:string;state:string}>;locationPages?:Array<{slug:string;city:string;state:string|null}>;categoryPages?:Array<{slug:string;title:string}>;
  announcementText:string|null;
  leadCapturePopup:{
   enabled:boolean;
