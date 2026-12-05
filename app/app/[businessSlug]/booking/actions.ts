@@ -131,10 +131,10 @@ export async function saveRentalSetupService(slug:string,_previous:RentalSetupSa
   const category=key.slice(11);if(text(formData,`setupCategoryMode_${category}`)!=="eligible")continue;
   const value=Number(raw);if(!Number.isFinite(value)||value<0)return{status:"error",message:`Enter a valid per-unit price for ${category}.`};prices[category]=Math.round(value*100);
  }
- const submittedProductIds=new Set<string>();
+ const submittedProductIds:string[]=[];
  const submittedProductOverrides:Record<string,number|null>={};
  for(const [key,raw] of formData.entries())if(key.startsWith("setupProductMode_")){
-  const id=key.slice(17),mode=String(raw); submittedProductIds.add(id);
+  const id=key.slice(17),mode=String(raw); submittedProductIds.push(id);
   if(mode==="inherit")continue;
   if(mode==="ineligible"){submittedProductOverrides[id]=null;continue;}
   const value=Number(text(formData,`setupProductPrice_${id}`));
@@ -143,13 +143,9 @@ export async function saveRentalSetupService(slug:string,_previous:RentalSetupSa
  }
  const minimumRaw=text(formData,"setupMinimum"),minimum=Number(minimumRaw);
  if(!Number.isFinite(minimum)||minimum<0)return{status:"error",message:"Enter a valid minimum setup charge."};
- const {data:existing,error:readError}=await supabase.from("rental_setup_service_settings").select("product_overrides").eq("business_id",business.id).maybeSingle();
- if(readError){console.error("Setup service settings read failed",{businessId:business.id,code:readError.code});return{status:"error",message:"Setup pricing could not be saved. Please try again."};}
- const productOverrides={...((existing?.product_overrides??{}) as Record<string,number|null>)};
- for(const id of submittedProductIds){if(Object.prototype.hasOwnProperty.call(submittedProductOverrides,id))productOverrides[id]=submittedProductOverrides[id];else delete productOverrides[id];}
- const {error}=await supabase.from("rental_setup_service_settings").upsert({business_id:business.id,enabled:checked(formData,"setupEnabled"),service_name:text(formData,"setupName")||"Setup and teardown",service_description:text(formData,"setupDescription")||null,minimum_charge_cents:Math.round(minimum*100),prices_by_category:prices,product_overrides:productOverrides,updated_at:new Date().toISOString()},{onConflict:"business_id"});
+ const {data:saved,error}=await supabase.rpc("save_rental_setup_service_settings",{p_business_id:business.id,p_enabled:checked(formData,"setupEnabled"),p_service_name:text(formData,"setupName")||"Setup and teardown",p_service_description:text(formData,"setupDescription")||null,p_minimum_charge_cents:Math.round(minimum*100),p_prices_by_category:prices,p_submitted_product_ids:submittedProductIds,p_submitted_product_overrides:submittedProductOverrides});
  if(error){console.error("Setup service save failed",{businessId:business.id,code:error.code});return{status:"error",message:"Setup pricing could not be saved. Please try again."};}
- const {data:saved,error:savedReadError}=await supabase.from("rental_setup_service_settings").select("*").eq("business_id",business.id).maybeSingle();
- if(savedReadError||!saved){console.error("Setup service settings verification failed",{businessId:business.id,code:savedReadError?.code});return{status:"error",message:"Setup pricing could not be verified. Please try again."};}
+ const expectedOverrides=saved?.product_overrides as Record<string,number|null>|undefined;
+ if(!saved||saved.business_id!==business.id||Number(saved.minimum_charge_cents)!==Math.round(minimum*100)||JSON.stringify(saved.prices_by_category??{})!==JSON.stringify(prices)||!expectedOverrides){console.error("Setup service settings verification failed",{businessId:business.id});return{status:"error",message:"Setup pricing could not be verified. Please try again."};}
  refresh(slug);revalidatePath(`/app/${slug}/booking/delivery`);return{status:"success",message:"Setup and teardown pricing saved.",savedAt:Date.now()};
 }
