@@ -149,6 +149,12 @@ export async function saveRentalSetupService(slug:string,_previous:RentalSetupSa
  const {data:saved,error}=await rpcSupabase.rpc("save_rental_setup_service_settings",{p_business_id:business.id,p_enabled:checked(formData,"setupEnabled"),p_service_name:text(formData,"setupName")||"Setup and teardown",p_service_description:text(formData,"setupDescription")||null,p_minimum_charge_cents:Math.round(minimum*100),p_prices_by_category:prices,p_submitted_product_ids:submittedProductIds,p_submitted_product_overrides:submittedProductOverrides});
  if(error){console.error("Setup service save failed",{businessId:business.id,code:error.code,message:error.message,details:error.details,hint:error.hint});return{status:"error",message:"Setup pricing could not be saved. Please try again."};}
  const expectedOverrides=saved?.product_overrides as Record<string,number|null>|undefined;
- if(!saved||saved.business_id!==business.id||Number(saved.minimum_charge_cents)!==Math.round(minimum*100)||JSON.stringify(saved.prices_by_category??{})!==JSON.stringify(prices)||!expectedOverrides){console.error("Setup service settings verification failed",{businessId:business.id,message:"RPC returned an unexpected persisted row"});return{status:"error",message:"Setup pricing could not be verified. Please try again."};}
+ const persistedOverrides=expectedOverrides??{};
+ const overridesMatch=submittedProductIds.every(id=>Object.prototype.hasOwnProperty.call(submittedProductOverrides,id)
+  ?Object.prototype.hasOwnProperty.call(persistedOverrides,id)&&persistedOverrides[id]===submittedProductOverrides[id]
+  :!Object.prototype.hasOwnProperty.call(persistedOverrides,id));
+ const persisted=Boolean(saved)&&saved.business_id===business.id&&Number(saved.minimum_charge_cents)===Math.round(minimum*100)
+  &&JSON.stringify(saved.prices_by_category??{})===JSON.stringify(prices)&&overridesMatch;
+ if(!persisted){console.error("Setup service settings verification failed",{businessId:business.id,message:"RPC readback did not match submitted pricing",submittedProductIds,submittedProductOverrides,persistedOverrides});return{status:"error",message:"Setup pricing was not saved. Your entries are still on this page; please try again."};}
  refresh(slug);revalidatePath(`/app/${slug}/booking/delivery`);return{status:"success",message:"Setup and teardown pricing saved.",savedAt:Date.now()};
 }
