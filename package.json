@@ -10,7 +10,8 @@
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.ts",
     "mobile": "pnpm --filter @servonas/mobile start",
     "mobile:ios": "pnpm --filter @servonas/mobile ios",
-    "mobile:typecheck": "pnpm --filter @servonas/mobile typecheck"
+    "mobile:typecheck": "pnpm --filter @servonas/mobile typecheck",
+    "test:booking-gate": "bash scripts/test-critical-booking-release-gate.sh"
   },
   "dependencies": {
     "@stripe/react-stripe-js": "^6.10.0",

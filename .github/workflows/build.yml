@@ -43,6 +43,9 @@ jobs:
       - name: Full test suite
         run: pnpm test
 
+      - name: Critical booking release gate
+        run: bash scripts/test-critical-booking-release-gate.sh
+
       - name: Build
         run: pnpm build
         env:
