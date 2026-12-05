@@ -5,6 +5,7 @@ import {runInNewContext} from "node:vm";
 import ts from "typescript";
 import * as bookingTime from "../lib/bookingTime.ts";
 import * as sharedInventory from "../lib/rentalSharedInventory.ts";
+import {validateRentalSchedule} from "../packages/shared/src/rental-schedule.ts";
 import type {previewMobileRentalAvailability as Preview} from "../lib/mobileRentalPreview.ts";
 
 const listing=(id:string,stock_quantity:number)=>({id,name:id,stock_quantity,allow_quantity:true,active:true});
@@ -18,7 +19,7 @@ const items=[{inventoryItemId:"tables",quantity:4},{inventoryItemId:"set",quanti
 function fixture({held=false,mapped=true}={}){
  const source=readFileSync(new URL("../lib/mobileRentalPreview.ts",import.meta.url),"utf8");
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const modules:Record<string,unknown>={"./bookingTime.ts":bookingTime,"./rentalSharedInventory.ts":sharedInventory};
+ const modules:Record<string,unknown>={"./bookingTime.ts":bookingTime,"./rentalSharedInventory.ts":sharedInventory,"@servonas/shared":{validateRentalSchedule}};
  const exports={} as {previewMobileRentalAvailability:typeof Preview};
  runInNewContext(code,{exports,require:(name:string)=>modules[name]??{},console});
  const filters:unknown[][]=[];
@@ -26,7 +27,7 @@ function fixture({held=false,mapped=true}={}){
  const db={from(table:string){
   let data:unknown=({
    businesses:{id:"tenant",timezone:"America/Phoenix",industry_profile:"party_rental"},
-   booking_settings:{timezone:"America/Phoenix",buffer_minutes:60},
+   booking_settings:{timezone:"America/Phoenix",buffer_minutes:60,minimum_notice_hours:0,maximum_days_ahead:5000,standard_rental_hours:24,allow_multi_day_rentals:true,max_rental_days:null},
    booking_availability:[{weekday:bookingTime.weekdayForDate(schedule.eventDate),start_time:"08:00",end_time:"18:00"}],
    rental_listing_inventory_requirements:mapped?mappings:mappings.slice(0,1),
    booking_blackouts:[],booking_inventory_reservations:[row],blocked_dates:[],
