@@ -49,7 +49,7 @@ begin
   case when coalesce(p_patch->>'time_to_first_interaction_milliseconds','') ~ '^\d+$' then (p_patch->>'time_to_first_interaction_milliseconds')::bigint else null end,
   greatest(v_interaction_increment,0),case when nullif(p_patch->>'automated_classification','') in ('human_likely','automated_likely','unknown') then p_patch->>'automated_classification' else 'unknown' end,nullif(p_patch->>'automated_classification_reason','')
  )
- on conflict (id) do update set
+ on conflict (business_id,id) do update set
   last_seen_at=greatest(public.booking_attribution_sessions.last_seen_at,v_now),
   updated_at=greatest(public.booking_attribution_sessions.updated_at,v_now),
   session_ended_at=case when v_final_flush then greatest(coalesce(public.booking_attribution_sessions.session_ended_at,v_now),v_now) else public.booking_attribution_sessions.session_ended_at end,
@@ -68,11 +68,9 @@ begin
   browser=coalesce(excluded.browser,public.booking_attribution_sessions.browser),operating_system=coalesce(excluded.operating_system,public.booking_attribution_sessions.operating_system),device_type=coalesce(excluded.device_type,public.booking_attribution_sessions.device_type),
   first_interaction_type=coalesce(public.booking_attribution_sessions.first_interaction_type,excluded.first_interaction_type),first_interaction_label=coalesce(public.booking_attribution_sessions.first_interaction_label,excluded.first_interaction_label),first_interaction_identifier=coalesce(public.booking_attribution_sessions.first_interaction_identifier,excluded.first_interaction_identifier),first_interaction_path=coalesce(public.booking_attribution_sessions.first_interaction_path,excluded.first_interaction_path),first_interaction_at=coalesce(public.booking_attribution_sessions.first_interaction_at,excluded.first_interaction_at),time_to_first_interaction_milliseconds=coalesce(public.booking_attribution_sessions.time_to_first_interaction_milliseconds,excluded.time_to_first_interaction_milliseconds),meaningful_interaction_count=greatest(coalesce(public.booking_attribution_sessions.meaningful_interaction_count,0)+greatest(v_interaction_increment,0),0),
   automated_classification=case when public.booking_attribution_sessions.automated_classification='automated_likely' then 'automated_likely' else excluded.automated_classification end,automated_classification_reason=case when public.booking_attribution_sessions.automated_classification='automated_likely' then public.booking_attribution_sessions.automated_classification_reason else coalesce(excluded.automated_classification_reason,public.booking_attribution_sessions.automated_classification_reason) end
- where public.booking_attribution_sessions.business_id=p_business_id;
-
- if not found then
-  raise exception 'Booking attribution session belongs to another business' using errcode='23505';
- end if;
+ -- The conflict target is the same tenant-scoped unique key used by the
+ -- table. The atomic INSERT ... ON CONFLICT serializes concurrent creation
+ -- and heartbeat requests for one tenant/session pair.
 end;
 $$;
 

@@ -13,7 +13,7 @@ const safeMetadata=(value:unknown)=>{if(!value||typeof value!=="object"||Array.i
 const legacyClickConstraint=(error:{code?:string;message?:string;details?:string}|null)=>Boolean(error?.code==="23514"&&(error.message?.includes("booking_funnel_events_event_name_check")||error.details?.includes("booking_funnel_events_event_name_check")));
 const diagnosticsEnabled=()=>process.env.BOOKING_FUNNEL_DIAGNOSTICS==="1";
 const logStage=(message:string,details:Record<string,unknown>)=>{if(diagnosticsEnabled())console.info(message,details);};
-const diagnosticResponse=(result:string)=>new NextResponse(null,{status:204,headers:diagnosticsEnabled()?{"x-servonas-funnel-result":result}:undefined});
+const diagnosticResponse=(result:string,status=204)=>new NextResponse(null,{status,headers:diagnosticsEnabled()?{"x-servonas-funnel-result":result}:undefined});
 const referrerHostname=(value:unknown)=>{try{return new URL(clean(value,2000)).hostname||null;}catch{return null;}};
 const diagnosticRequest=(body:{sessionId?:string;event?:string;path?:string;referrer?:string;attribution?:AttributionValues;metadata?:object}|null,businessSlug:string,stage:string,extra:Record<string,unknown>={})=>{
  const attribution=body?.attribution??{},metadata=safeMetadata(body?.metadata);
@@ -133,7 +133,7 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   const sessionPatch:Record<string,unknown>={first_landing_url:clean(body.landingUrl,2000)||null,first_landing_path:sessionPath,first_referrer:clean(body.referrer,2000)||null,last_path:sessionPath,last_page_type:sessionPageType,entry_page_type:sessionPageType,duration_increment_milliseconds:metricUpdate.incrementMilliseconds,duration_source:metricUpdate.source,duration_final_flush_received:metricUpdate.finalFlushReceived,duration_last_flush_reason:metricUpdate.flushReason,page_increment:pageIncrement,engaged_page_increment:engagedIncrement,browser:textValue(metadata.browser),operating_system:textValue(metadata.operating_system),device_type:textValue(metadata.device_type),first_interaction_type:interaction.occurred?interaction.type:null,first_interaction_label:interaction.occurred?interaction.label:null,first_interaction_identifier:interaction.occurred?interaction.identifier:null,first_interaction_path:interaction.occurred?interaction.path:null,time_to_first_interaction_milliseconds:interaction.occurred?interaction.milliseconds:null,meaningful_interaction_increment:interaction.occurred?1:0,automated_classification:automation.classification,automated_classification_reason:automation.reason};
   for(const key of attributionKeys)sessionPatch[key]=clean(attribution[key],500)||null;
   const {error:sessionError}=await db.rpc("upsert_booking_attribution_session",{p_business_id:businessId,p_session_id:sessionId,p_patch:sessionPatch});
-  if(sessionError){console.error("Booking attribution session save failed",{stage:"session_upsert",businessId,businessSlug,sessionId,event,code:sessionError.code,message:sessionError.message,details:sessionError.details,hint:sessionError.hint});diagnosticRequest(body,businessSlug,"rejected",{reason:"session_upsert_failed"});return diagnosticResponse("session_upsert_failed");}
+  if(sessionError){console.error("Booking attribution session save failed",{stage:"session_upsert",businessId,businessSlug,sessionId,event,code:sessionError.code,message:sessionError.message,details:sessionError.details,hint:sessionError.hint});diagnosticRequest(body,businessSlug,"rejected",{reason:"session_upsert_failed"});return diagnosticResponse("session_upsert_failed",500);}
   logStage("Booking funnel session upsert completed",{stage:"session_upsert",businessId,businessSlug,sessionId,event,source:normalizeMarketingSource(attribution),hasGclid:Boolean(attribution.gclid||attribution.gbraid||attribution.wbraid),hasFbclid:Boolean(attribution.fbclid),touchSession:Boolean(body.touchSession),touchOnly:Boolean(body.touchOnly),pageType:sessionPageType,activeMilliseconds:metricUpdate.incrementMilliseconds,durationSource:metricUpdate.source,finalFlushReceived:metricUpdate.finalFlushReceived,flushReason:metricUpdate.flushReason,meaningfulInteraction:interaction.occurred,automatedClassification:automation.classification});
  }
  if(body.touchOnly||event==="session_heartbeat")return diagnosticResponse("session_touched");
@@ -143,7 +143,7 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   const {error:parentError}=await db.rpc("upsert_booking_attribution_session",{p_business_id:businessId,p_session_id:sessionId,p_patch:sessionSeed});
   if(parentError){
    console.error("Booking attribution session guarantee failed",{stage:"session_parent_insert",businessId,businessSlug,sessionId,event,code:parentError.code,message:parentError.message,details:parentError.details,hint:parentError.hint});
-   return diagnosticResponse("session_parent_insert_failed");
+   return diagnosticResponse("session_parent_insert_failed",500);
   }
  }
  // Cross-session attribution is permitted only for the existing opt-in

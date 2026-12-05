@@ -19,6 +19,8 @@ test("booking funnel route persists service_id and structured diagnostics",async
  assert.match(route,/const diagnosticResponse=/);
  assert.match(route,/reason:"business_slug_unresolved"/);
  assert.match(route,/reason:"event_insert_failed"/);
+ assert.match(route,/diagnosticResponse\("session_upsert_failed",500\)/);
+ assert.match(route,/diagnosticResponse\("session_parent_insert_failed",500\)/);
  assert.match(route,/rpc\("upsert_booking_attribution_session"/);
 });
 
@@ -149,4 +151,24 @@ test("booking funnel route updates session metrics without inflating event count
  assert.match(qualityMigration,/time_to_first_interaction_milliseconds bigint/);
  assert.match(qualityMigration,/automated_classification text not null default 'unknown'/);
  assert.match(qualityMigration,/meaningful_interaction_count integer not null default 0/);
+});
+
+test("session upsert targets the tenant-scoped key and is safe for concurrent retries",async()=>{
+ const migration=await read("supabase/migrations/20261002000100_atomic_booking_attribution_session_upsert.sql");
+ assert.match(migration,/on conflict \(business_id,id\) do update set/);
+ assert.doesNotMatch(migration,/on conflict \(id\) do update/);
+ assert.match(migration,/atomic INSERT \.\.\. ON CONFLICT serializes concurrent creation/);
+ assert.doesNotMatch(migration,/if not found then[\s\S]*Booking attribution session belongs to another business/);
+ for(const field of ["gclid","gbraid","wbraid","fbclid","utm_source","utm_medium","utm_campaign","utm_content","utm_term","utm_id"]){
+  assert.match(migration,new RegExp(`coalesce\\(public\\.booking_attribution_sessions\\.${field},excluded\\.${field}\\)`));
+ }
+ assert.match(migration,/meaningful_interaction_count=greatest/);
+});
+
+test("session and funnel event writes remain idempotent under repeated requests",async()=>{
+ const [route,schema]=await Promise.all([read("app/api/public-booking/[businessSlug]/funnel/route.ts"),read("supabase/migrations/20260817000100_booking_funnel_attribution.sql")]);
+ assert.match(route,/rpc\("upsert_booking_attribution_session"/);
+ assert.match(route,/eventKeyFor/);
+ assert.match(route,/error\.code!=="23505"/);
+ assert.match(schema,/event_key text unique/);
 });
