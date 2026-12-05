@@ -23,6 +23,8 @@ test("only the existing incoming-message event is dispatched",async()=>{
  assert.match(dispatcher,/MobileNotificationEvent="incoming_customer_message"/);
  assert.match(dispatcher,/return key\?preference\?\.\[key\]===true:false/);
  assert.match(cron,/shouldDispatchMobileNotification\("incoming_customer_message",pref\)/);
+ assert.match(cron,/MOBILE_NOTIFICATION_PREFERENCES_ENABLED===\"true\"/);
+ assert.match(cron,/notificationPreferencesEnabled&&employee/);
  assert.match(twilio,/enqueue_inbound_message_push_intents/);
  assert.doesNotMatch(dispatcher,/new_booking|successful_payment|missed_call|job_assignment|booking_change/);
 });
