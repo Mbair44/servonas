@@ -43,8 +43,10 @@ sql -f supabase/migrations/20261203001000_rental_setup_service.sql
 sql -f supabase/migrations/20261203001100_rental_setup_product_overrides.sql
 sql -f supabase/migrations/20261204000500_atomic_rental_setup_pricing_save.sql
 sql -f supabase/migrations/20261204000600_fix_rental_setup_authorization.sql
+sql -f supabase/migrations/20261204000700_harden_rental_setup_pricing_save.sql
 sql <<'SQL'
-grant select,insert,update on public.rental_setup_service_settings to authenticated;
+-- The RPC must not depend on caller table write grants. Reads remain RLS-gated.
+grant select on public.rental_setup_service_settings to authenticated;
 set role authenticated;
 set request.jwt.claim.role='authenticated';
 set request.jwt.claim.sub='00000000-0000-0000-0000-000000000011';
