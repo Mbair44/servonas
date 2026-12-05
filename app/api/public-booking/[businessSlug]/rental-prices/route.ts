@@ -9,11 +9,15 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   if(!settings)return NextResponse.json({error:"Booking page not found."},{status:404});
   const body=await request.json(),ids:unknown[]=Array.isArray(body.itemIds)?body.itemIds:[];
   if(!ids.length||ids.length>50||ids.some(id=>typeof id!=="string")||new Set(ids).size!==ids.length)throw new Error("Choose up to 50 different rental items.");
-  const prices=await Promise.all(ids.map(async id=>{
+  const results=await Promise.allSettled(ids.map(async id=>{
    const rentalDate=String(body.rentalDate??""),rentalEndDate=String(body.rentalEndDate??body.rentalDate??"");
    const offerPrice=await resolveRentalItemPrice(db,{businessId:settings.business_id,rentalItemId:id as string,rentalDate,rentalEndDate,additionalHours:body.additionalHours??0,overnight:body.overnight===true,offer:body.offer});
    // Internal rule IDs remain in server snapshots. Public callers only receive display metadata.
    return {rentalItemId:id,baseUnitPriceCents:offerPrice.dateAdjustedBasePriceCents,originalBasePriceCents:offerPrice.originalBasePriceCents,dateAdjustedBasePriceCents:offerPrice.dateAdjustedBasePriceCents,totalUnitPriceCents:offerPrice.totalUnitPriceCents,finalRentalPriceCents:offerPrice.finalRentalPriceCents,rentalDays:offerPrice.rentalDays,multiDayAdjustmentCents:offerPrice.totalUnitPriceCents-offerPrice.dateAdjustedBasePriceCents,additionalDayUnitPriceCents:offerPrice.additionalDayUnitPriceCents,durationAdjustmentCents:offerPrice.durationAdjustmentCents,christmasExtraDays:offerPrice.christmasExtraDays,appliedDateRuleType:offerPrice.appliedDateRuleType,appliedDateRuleName:offerPrice.appliedDateRuleName,rentalDate:offerPrice.rentalDate};
-  }));return NextResponse.json({prices},{headers:{"Cache-Control":"no-store"}});
+  }));
+  const prices=results.map((result,index)=>result.status==="fulfilled"
+   ?result.value
+   :{rentalItemId:ids[index],error:"Price unavailable for these dates."});
+  return NextResponse.json({prices},{headers:{"Cache-Control":"no-store"}});
  }catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Pricing could not be resolved. Please retry."},{status:400});}
 }
