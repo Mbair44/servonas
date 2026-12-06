@@ -6,6 +6,7 @@ import ts from 'typescript';
 import * as setupService from '../lib/rentalSetupService.ts';
 import * as deliveryRules from '../lib/rentalDeliveryRules.ts';
 import {calculateBookingTax} from '../lib/bookingTax.ts';
+import * as rentalOffer from '../lib/thanksgivingRentalOffer.ts';
 
 // Execute the real route, replacing only I/O and unrelated rental pricing dependencies.
 function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false,persistenceFailure=false,orderWidePromo=false,customerAddon=false, setupRates=null as Record<string,number>|null, setupGate=true, setupTax=false, deliveryMinimum=0}={}){
@@ -24,13 +25,14 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
  const modules:Record<string,unknown>={
   'next/server':{NextResponse:{json:(value:unknown,init?:ResponseInit)=>Response.json(value,init)}},
   stripe:class{checkout={sessions:{create:async(body:unknown,options:unknown)=>{payments.push({body,options});return {id:'cs_test',url:'https://checkout.stripe.com/test'};}}};},
-  '@/lib/thanksgivingRentalOffer':{qualifiesForThanksgivingRentalOffer:()=>false,qualifiesForChristmasRentalOffer:()=>false},
+  '@/lib/thanksgivingRentalOffer':rentalOffer,
   '@/lib/rentalPower':{rentalPowerRequirement:()=>({hasUnconfiguredItems:false,totalOutlets:0,instructions:[]})},
   '@/lib/rentalPaymentPolicy':{rentalPublicPaymentPolicy:()=>({depositPercent:payLater?0:50,requiresOnlineDeposit:!payLater,onlinePaymentsReady:!payLater})},
   '@/lib/pricing/persistPaymentAllocation':{persistPaymentAllocation:async()=>null,associatePaymentAllocationCheckout:noop},
   '@/lib/pricing/platformFeeEngine':{preparePlatformFee:async()=>null},
   '@/app/api/public-booking/[businessSlug]/mixed-cart/checkout/route':{},
   '@/lib/rentalSetupService':setupService,
+  '@/lib/setupCheckoutGate':{setupServiceCheckoutEnabledForBusiness:()=>setupGate},
   '@/lib/rentalDeliveryRules':deliveryRules,
   '@/lib/bookingTax':{calculateBookingTax},
   '@/lib/stripeTaxCodes':{resolveRentalStripeTaxCode:({itemTaxCode,categoryTaxCode,businessDefaultTaxCode}:any)=>({taxCode:itemTaxCode??categoryTaxCode??businessDefaultTaxCode??null,source:null})},
