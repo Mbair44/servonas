@@ -143,7 +143,7 @@ test("invoice projection splits legacy combined lines once and preserves persist
 });
 
 function loadDocument(path: string, dependencies: Record<string, unknown>) {
-  const exports: Record<string, Function> = {};
+  const exports: Record<string, (...args: any[]) => any> = {};
   runInNewContext(ts.transpileModule(fs.readFileSync(path,"utf8"),{
     compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
   }).outputText,{

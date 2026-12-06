@@ -10,6 +10,9 @@ cd "$root_dir"
 echo "[booking-gate] role-aware setup/RLS/RPC harness"
 bash scripts/test-rental-setup-authorization.sh
 
+echo "[booking-gate] tenant-scoped booking transaction harness"
+bash scripts/test-assisted-rental-booking-v2.sh
+
 echo "[booking-gate] manual/public/mobile booking regression tests"
 pnpm dlx tsx@4.19.3 --test \
   tests/criticalBookingReleaseGate.test.ts \
@@ -17,7 +20,7 @@ pnpm dlx tsx@4.19.3 --test \
   tests/assistedRentalPaymentTotal.test.ts \
   tests/bookingTax.test.ts \
   tests/directRentalCheckout.test.ts \
-  tests/mobileRentalQuantityLimits.test.ts \
-  tests/publicRentalPackages.test.ts
+  tests/mobileRentalPreview.test.ts \
+  tests/rentalPackageAvailability.test.ts
 
 echo "[booking-gate] PASS"

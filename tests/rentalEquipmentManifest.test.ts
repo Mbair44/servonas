@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import { renderToStaticMarkup } from "react-dom/server";
+import * as jsxRuntime from "react/jsx-runtime";
 import * as manifest from "../lib/rentalEquipmentManifest.ts";
 import { setupServiceSnapshot } from "../lib/rentalSetupService.ts";
 
@@ -123,10 +125,24 @@ test("partial loading and pickup progress remain separate and stale observations
 function useModule<T>(path:string, dependencies:Record<string,unknown>):T {
   const exports={};
   runInNewContext(ts.transpileModule(readFileSync(path,"utf8"),{
-    compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+    compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,
+      ...(path.endsWith("RentalEquipmentManifestSection.tsx") ? {jsx:ts.JsxEmit.ReactJSX} : {})},
   }).outputText,{exports,require:(name:string)=>dependencies[name],URL,console});
   return exports as T;
 }
+
+test("production booking detail manifest renders both checklists without identifiers and with images",()=>{
+  const section=useModule<typeof import("../components/RentalEquipmentManifestSection")>(
+    "components/RentalEquipmentManifestSection.tsx",{"@/lib/rentalEquipmentManifest":manifest,"react/jsx-runtime":jsxRuntime});
+  const html=renderToStaticMarkup(section.RentalEquipmentManifestSection({
+    manifest:{status:"ready",bookingId:"booking",editable:true,pickupAt:"2034-04-10T19:30:00.000Z",
+      setup:null,rows:[{key:"inventory:table-id",identifier:"table-id",name:"Historical tables",catalogName:null,
+        quantity:4,imageUrl:"/table.webp",loading:null,pickup:null}]},timeZone:"America/Phoenix",
+  }));
+  assert.equal((html.match(/src="\/table\.webp"/g) ?? []).length,2);
+  assert.doesNotMatch(html,/Equipment ID|table-id/);
+  assert.match(html,/Loading checklist/); assert.match(html,/Pickup checklist/);
+});
 
 test("authorized persistence reads tenant-scoped observations and writes only checklist progress",async()=>{
   const data: Record<string, Record<string,unknown>[]> = {

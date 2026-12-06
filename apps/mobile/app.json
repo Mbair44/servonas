@@ -2,6 +2,7 @@
   "expo": {
     "name": "Servonas",
     "slug": "servonas",
+    "platforms": ["ios", "android"],
     "version": "0.1.0",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
@@ -43,17 +44,9 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.servonas.mobile",
-      "buildNumber": "6",
-      "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
-      }
+      "buildNumber": "8"
     },
     "extra": {
-      "router": {
-        "asyncRoutes": {
-          "web": true
-        }
-      },
       "eas": {
         "projectId": "9647b427-726e-493f-933e-7b6fb815bf48"
       }

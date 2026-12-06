@@ -76,7 +76,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   booking_settings:{rental_deposit_percent:25},customers:null,delivery_fee_settings:{delivery_taxable:true},inventory_item_booking_options:[],rental_setup_service_settings:{enabled:true,service_name:"Furniture setup",minimum_charge_cents:1500,prices_by_category:{Tables:300,Chairs:50}},
  };
  const db={from(table:string){
-  const q={then(resolve:Function){resolve({data:data[table],error:null});}};
+  const q={then(resolve: (...args: any[]) => any){resolve({data:data[table],error:null});}};
   for(const method of ["select","eq","ilike","in","limit","maybeSingle","single"])Object.assign(q,{[method]:()=>q});
   return q;
  }};
@@ -100,7 +100,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./rentalDeliveryRules":deliveryRules,
   "./pricing/paymentAllocation":{combinedEligibleAllocation},
  };
- const exports:{quoteMixedCheckout?:Function}={};
+ const exports:{quoteMixedCheckout?: (...args: any[]) => any}={};
  const source=readFileSync(new URL("../lib/mixedCheckoutQuote.ts",import.meta.url),"utf8");
  runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{
   exports,process:{env},require:(name:string)=>{assert.ok(name in modules,name);return modules[name];},

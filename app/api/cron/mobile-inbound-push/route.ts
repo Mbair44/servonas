@@ -3,8 +3,10 @@ import {randomUUID} from "node:crypto";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {isAuthorizedCronRequest} from "@/lib/cronAuth";
 import {sendExpoIncomingMessagePush} from "@/lib/mobilePush/expoPush";
+import {shouldDispatchMobileNotification} from "@/lib/mobilePush/notificationPreferences";
 export const runtime="nodejs";
 const batch=25,maxRetries=5;
+const notificationPreferencesEnabled=process.env.MOBILE_NOTIFICATION_PREFERENCES_ENABLED==="true";
 const delay=(attempt:number)=>Math.min(3600,(2**Math.min(attempt,8))*30+Math.floor(Math.random()*15));
 async function finish(db:NonNullable<ReturnType<typeof getSupabaseAdmin>>,id:string,owner:string,status:string,extra:Record<string,unknown>={}){return db.from("inbound_message_push_outbox").update({status,lease_owner:null,lease_expires_at:null,updated_at:new Date().toISOString(),...extra}).eq("id",id).eq("status","processing").eq("lease_owner",owner);}
 async function complete(db:NonNullable<ReturnType<typeof getSupabaseAdmin>>,id:string,owner:string,submissionToken:string,status:string,extra:Record<string,unknown>={}){const {data,error}=await db.rpc("complete_inbound_message_push_submission",{p_id:id,p_lease_owner:owner,p_submission_token:submissionToken,p_status:status,p_extra:extra});if(error||data!==true){console.error("Mobile push completion was not recorded",{id,status,code:error?.code});return false;}return true;}
@@ -30,8 +32,8 @@ export async function GET(request:Request){
    db.from("employees").select("id,is_active").eq("business_id",item.business_id).eq("auth_user_id",device.user_id).eq("is_active",true).maybeSingle(),
    db.from("business_members").select("role").eq("business_id",item.business_id).eq("user_id",device.user_id).in("role",["owner","admin","manager"]).maybeSingle(),
   ]);
-  const {data:pref}=employee?await db.from("employee_mobile_notification_preferences").select("receive_incoming_text_notifications").eq("business_id",item.business_id).eq("employee_id",employee.id).maybeSingle():{data:null};
-  if(!employee||!membership||!pref?.receive_incoming_text_notifications){await finish(db,item.id,owner,"terminal_failure",{provider_outcome:{reason:"authorization_revoked"}});skipped++;continue;}
+  const {data:pref}=notificationPreferencesEnabled&&employee?await db.from("employee_mobile_notification_preferences").select("receive_incoming_text_notifications").eq("business_id",item.business_id).eq("employee_id",employee.id).maybeSingle():{data:null};
+  if(!employee||!membership||(!notificationPreferencesEnabled?false:!shouldDispatchMobileNotification("incoming_customer_message",pref))){await finish(db,item.id,owner,"terminal_failure",{provider_outcome:{reason:"authorization_revoked"}});skipped++;continue;}
   const submissionToken=randomUUID();const {data:begun,error:beginError}=await db.rpc("begin_inbound_message_push_submission",{p_id:item.id,p_lease_owner:owner,p_submission_token:submissionToken});
   if(beginError||!begun){console.error("Mobile push submission ownership lost",{id:item.id,code:beginError?.code});skipped++;continue;}
   const result=await sendExpoIncomingMessagePush({token:device.expo_push_token,businessId:item.business_id,messageId:item.message_id,conversationKey:message.customer_id?`customer:${message.customer_id}`:null,title:business.name});

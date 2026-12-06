@@ -9,6 +9,7 @@ import { allowedExperiences, selectedExperience, selectedWorkspace } from "../li
 import { clearForAccountChange, clearForExperienceChange, clearForWorkspaceChange, mobileMeQueryKey, refreshAuthorizedWorkspaces } from "../lib/queryState";
 import { deactivateIncomingMessageNotifications, enableIncomingMessageNotifications, watchIncomingMessagePushToken } from "../lib/deviceNotifications";
 import { clearBookingDraftForWorkspace } from "../lib/bookingDraft";
+import icon from "../assets/icon.png";
 
 export default function FoundationScreen() {
   const [session, setSession] = useState<any>();
@@ -157,7 +158,7 @@ function Login({ email, password, error, onEmail, onPassword, onError }: { email
       <ScrollView contentContainerStyle={styles.loginScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <View style={styles.loginContent}>
           <View style={styles.brand}>
-            <Image source={require("../assets/icon.png")} style={styles.logo} accessibilityLabel="Servonas" />
+            <Image source={icon} style={styles.logo} accessibilityLabel="Servonas" />
             <Text style={styles.wordmark}>Servonas</Text>
             <Text style={styles.welcome}>Welcome back</Text>
             <Text style={styles.loginDescription}>Sign in to manage your work with confidence.</Text>
