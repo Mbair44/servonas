@@ -20,7 +20,7 @@ export function rentalLifecycleSmsBody(type: LifecycleType, businessName: string
  return `${prefix}Payment received! We received your ${money(payment?.amountCents ?? 0)} payment for your ${items} rental.${payment?.balanceDueCents ? ` Remaining balance: ${money(payment.balanceDueCents)}.` : " Your rental is paid in full."}${payment?.receiptUrl ? ` View your receipt and full charges: ${payment.receiptUrl}` : ""} Thanks! Reply STOP to opt out.`;
 }
 
-export async function sendRentalLifecycleSms(input: { type: LifecycleType; bookingId?: string; jobId?: string; paymentId?: string; paymentReference?: string; forceResend?: boolean }) {
+export async function sendRentalLifecycleSms(input: { type: LifecycleType; bookingId?: string; jobId?: string; paymentId?: string; paymentReference?: string; forceResend?: boolean; authoritativeBalanceDueCents?: number; authoritativePaymentAmountCents?: number }) {
  const db = getSupabaseAdmin();
  if (!db) return { ok: false, error: "Supabase is unavailable." };
  let jobId = input.jobId, payment: { id: string; amount_cents: number; invoice_id: string | null } | null = null;
@@ -45,7 +45,7 @@ export async function sendRentalLifecycleSms(input: { type: LifecycleType; booki
  if (consentError || phoneConsent?.status !== "express") return { ok: true, skipped: true, reason: "sms_consent_not_current" };
  // Booking totals and its payment ledger are authoritative for a rental
  // receipt. Do not use a potentially stale linked invoice balance here.
- const balanceDueCents = input.type === "payment_receipt" ? authoritativeBookingBalance(booking.total_cents,booking.amount_paid_cents,booking.balance_due_cents) : 0;
+ const balanceDueCents = input.type === "payment_receipt" ? input.authoritativeBalanceDueCents == null ? authoritativeBookingBalance(booking.total_cents,booking.amount_paid_cents,booking.balance_due_cents) : Math.max(0,Math.round(Number(input.authoritativeBalanceDueCents)||0)) : 0;
  let reviewUrl: string | undefined;
  if (input.type === "review_request") {
   const { data: website } = await db.from("business_website_settings").select("google_review_url").eq("business_id", booking.business_id).maybeSingle();
@@ -87,7 +87,7 @@ export async function sendRentalLifecycleSms(input: { type: LifecycleType; booki
   const receiptUrl=input.type==="payment_receipt"&&appUrl&&booking.receipt_token?`${appUrl}/receipt/${encodeURIComponent(booking.receipt_token)}`:undefined;
   // A receipt is a current account summary, not merely the latest deposit or
   // balance transaction. The canonical booking totals stay correct on retries.
-  const receiptPayment = input.type === "payment_receipt" ? { amountCents: Number(booking.amount_paid_cents ?? 0), balanceDueCents, receiptUrl } : payment ? { amountCents: Number(payment.amount_cents), balanceDueCents, reviewUrl } : input.type === "review_request" ? { amountCents: 0, balanceDueCents: 0, reviewUrl } : undefined;
+  const receiptPayment = input.type === "payment_receipt" ? { amountCents: input.authoritativePaymentAmountCents == null ? Number(payment?.amount_cents ?? booking.amount_paid_cents ?? 0) : Math.max(0,Math.round(Number(input.authoritativePaymentAmountCents)||0)), balanceDueCents, receiptUrl } : payment ? { amountCents: Number(payment.amount_cents), balanceDueCents, reviewUrl } : input.type === "review_request" ? { amountCents: 0, balanceDueCents: 0, reviewUrl } : undefined;
   const body = rentalLifecycleSmsBody(input.type, business?.name ?? "Your rental business", rentalItemNames, rentalDate, receiptPayment,{outlets:booking.power_outlets_required,unconfigured:Boolean(booking.power_requirements_unconfigured),selection:booking.power_selection,generatorConfirmed:Boolean(booking.generator_coverage_confirmed)});
   const sent = await sendTenantTwilioMessage({ businessId: booking.business_id, to: customer.phone_normalized, body, sourceType: `rental_${input.type}`, sourceId: eventId });
   await db.from("job_communication_events").update({ status: "sent", provider_message_id: sent.sid, sent_at: new Date().toISOString(), error_message: null,processing_started_at:null }).eq("id", eventId);

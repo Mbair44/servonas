@@ -25,7 +25,7 @@ export async function fulfillCustomerBalanceCheckoutPayment(db:SupabaseClient,in
   if(booking.job_id){
    const [email,sms]=await Promise.allSettled([
     sendBookingPaymentReceiptEmail(booking.id,booking.job_id,{paymentReference:paymentIntentId}),
-    sendRentalLifecycleSms({bookingId:booking.id,jobId:booking.job_id,type:"payment_receipt",paymentReference:paymentIntentId}),
+    sendRentalLifecycleSms({bookingId:booking.id,jobId:booking.job_id,type:"payment_receipt",paymentReference:paymentIntentId,authoritativeBalanceDueCents:Number(result.balance_due_cents??0),authoritativePaymentAmountCents:Number(input.intent.amount_received)}),
    ]);
    if(email.status==="rejected"||sms.status==="rejected")console.error("Booking balance receipt notification failed",{bookingId:booking.id,paymentIntentId,emailError:email.status==="rejected"?String(email.reason):null,smsError:sms.status==="rejected"?String(sms.reason):null});
   }
