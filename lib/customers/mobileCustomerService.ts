@@ -1,5 +1,6 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {isPotentialCustomerDuplicate,isValidCrmEmail,isValidCrmPhone,customerWriteErrorMessage} from "@/lib/crmValidation";
+import {formatPhoneInput} from "@servonas/shared";
 
 type CustomerCreateInput={businessId:string;userId:string;firstName:string;lastName?:string;companyName?:string;email?:string;phone:string;confirmDuplicate?:boolean;fields?:Record<string,unknown>};
 
@@ -10,7 +11,7 @@ export async function searchCustomers(db:SupabaseClient,businessId:string,q:stri
 /** Matches the production customer schema, whose last_name is NOT NULL with an empty-string default. */
 export function customerInsertPayload(input:CustomerCreateInput){
  const email=(input.email??"").trim().toLowerCase();
- return {...input.fields,business_id:input.businessId,first_name:input.firstName.trim(),last_name:input.lastName?.trim()||"",company_name:input.companyName?.trim()||null,email:email||null,phone:input.phone.trim(),created_by:input.userId,updated_by:input.userId};
+ return {...input.fields,business_id:input.businessId,first_name:input.firstName.trim(),last_name:input.lastName?.trim()||"",company_name:input.companyName?.trim()||null,email:email||null,phone:formatPhoneInput(input.phone),created_by:input.userId,updated_by:input.userId};
 }
 
 export async function createCustomerRecord(db:SupabaseClient,input:CustomerCreateInput){

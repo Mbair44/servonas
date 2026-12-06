@@ -60,11 +60,9 @@ export async function previewMobileRentalAvailability(db:SupabaseClient,business
  if(!onSchedule)conflicts.push({code:"SCHEDULING_RESTRICTED",inventoryItemId:null,message:"Choose an event start time within the business’s available hours."});
  if((blackouts??[]).length)conflicts.push({code:"BLACKOUT",inventoryItemId:null,message:"The selected rental time is blocked."});
  const resourceIds=[...new Set(selected.flatMap(item=>item.required_inventory.map(requirement=>requirement.inventoryItemId)))];
- // The package allocator reserves the entire tenant-local rental day.
  const inventoryStart=packagePreview?zonedDateTimeToUtc(input.schedule.eventDate,"00:00",timezone):startsAt;
  const inventoryEnd=packagePreview?zonedDateTimeToUtc(input.schedule.pickupDate,"23:59",timezone):endsAt;
- const queryStart=new Date(inventoryStart.getTime()-buffer*60_000).toISOString();
- const queryEnd=new Date(inventoryEnd.getTime()+buffer*60_000).toISOString();
+ const queryStart=new Date(inventoryStart.getTime()-buffer*60_000).toISOString(),queryEnd=new Date(inventoryEnd.getTime()+buffer*60_000).toISOString();
  const [{data:resources,error:resourcesError},{data:reservations,error:reservationError},{data:holds,error:holdError},{data:blockedDates,error:blockedDatesError}]=await Promise.all([
   resourceIds.length?db.from("inventory_items").select("id,name,stock_quantity,active").eq("business_id",businessId).in("id",resourceIds):Promise.resolve({data:[],error:null}),
   resourceIds.length?db.from("booking_inventory_reservations").select("resource_inventory_item_id,quantity,rental_starts_at,rental_ends_at,bookings!inner(status)").eq("business_id",businessId).in("resource_inventory_item_id",resourceIds).in("bookings.status",activeStatuses).lt("rental_starts_at",queryEnd).gt("rental_ends_at",queryStart):Promise.resolve({data:[],error:null}),
@@ -77,7 +75,6 @@ export async function previewMobileRentalAvailability(db:SupabaseClient,business
  const overlapStart=packagePreview?new Date(queryStart):startsAt,overlapEnd=packagePreview?new Date(queryEnd):endsAt;
  const used=new Map<string,number>();for(const row of [...(reservations??[]),...(packagePreview?[]:holds??[])] as any[]){const start=new Date(row.rental_starts_at),end=new Date(row.rental_ends_at);if(start<overlapEnd&&end>overlapStart)used.set(row.resource_inventory_item_id,(used.get(row.resource_inventory_item_id)??0)+Number(row.quantity??0));}
  if(packagePreview){
-  // The canonical insertion guard treats a live amendment hold as exclusive.
   const heldResources=new Set((holds??[]).map(row=>row.resource_inventory_item_id));
   const required=new Map<string,number>();
   for(const item of selected)for(const resource of item.required_inventory)required.set(resource.inventoryItemId,(required.get(resource.inventoryItemId)??0)+item.quantity*resource.quantityRequired);
