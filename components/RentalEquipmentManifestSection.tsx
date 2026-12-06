@@ -17,9 +17,8 @@ function Checklist({ rows, phase, bookingId, action }: {
           const name = item.name ?? (item.catalogName ? `${item.catalogName} (current catalog name)` : "Historical equipment name unavailable");
           return (
             <li key={item.key}>
-              {loading && item.imageUrl && <img src={item.imageUrl} alt="" width={48} height={48} loading="lazy" />}
+              {item.imageUrl && <img src={item.imageUrl} alt="" width={48} height={48} loading="lazy" />}
               <strong>{name}: {item.quantity} required</strong>
-              <p><small>Equipment ID {item.identifier}</small></p>
               <p>
                 {progress
                   ? loading
