@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "ESLINT_USE_FLAT_CONFIG=false eslint .",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.ts",
+    "test": "tsx --test tests/*.test.ts",
     "mobile": "pnpm --filter @servonas/mobile start",
     "mobile:ios": "pnpm --filter @servonas/mobile ios",
     "mobile:typecheck": "pnpm --filter @servonas/mobile typecheck",
@@ -34,7 +34,9 @@
     "@types/react-dom": "^19.0.4",
     "eslint": "^9.22.0",
     "eslint-config-next": "^15.2.3",
-    "typescript": "^5.8.2"
+    "tsx": "4.19.3",
+    "typescript": "^5.8.2",
+    "tsx": "4.19.3"
   },
   "engines": {
     "node": "24.x"
