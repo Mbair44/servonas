@@ -23,7 +23,11 @@ test("navigation uses grouped labels without changing routes",()=>{
   ["Invoices","/app/acme/invoices"],
  ]);
  assert.deepEqual(workforce.children?.map(item=>[item.label,item.href]),[
-  ["Team","/app/acme/team"],["Field App","/tech"],
+  ["Team","/app/acme/team"],
+  ["Time Clock","/app/acme/time-clock"],
+  ["Timecards","/app/acme/timecards"],
+  ["Recruiting","/app/acme/recruiting"],
+  ["Field App","/tech"],
  ]);
  assert.deepEqual(marketing.children?.map(item=>[item.label,item.href]),[
   ["Funnel","/app/acme/marketing/funnel"],
