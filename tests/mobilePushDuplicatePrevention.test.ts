@@ -49,13 +49,26 @@ test("mocked Expo outcomes retry known failures but quarantine ambiguous deliver
 });
 
 test("worker retains tenant-scoped eligibility and multi-device intent fanout",async()=>{
- const [foundation,worker]=await Promise.all([readFile(new URL("../supabase/migrations/20261119000400_mobile_push_notification_foundation.sql",import.meta.url),"utf8"),readFile(new URL("../app/api/cron/mobile-inbound-push/route.ts",import.meta.url),"utf8")]);
+ const [foundation,worker,dispatcher]=await Promise.all([readFile(new URL("../supabase/migrations/20261119000400_mobile_push_notification_foundation.sql",import.meta.url),"utf8"),readFile(new URL("../app/api/cron/mobile-inbound-push/route.ts",import.meta.url),"utf8"),readFile(new URL("../lib/mobilePush/dispatcher.ts",import.meta.url),"utf8")]);
  assert.match(foundation,/where d\.business_id=p_business_id and d\.is_active/);
  assert.match(foundation,/join public\.employee_mobile_notification_preferences p on p\.business_id=e\.business_id/);
  assert.match(foundation,/on conflict\(business_id,message_id,device_registration_id\) do nothing/);
- assert.match(worker,/begin_inbound_message_push_submission/);
- assert.match(worker,/complete_inbound_message_push_submission/);
- assert.match(worker,/quarantine_expired_inbound_message_push_submissions/);
- assert.match(worker,/expo_push_token,installation_id,is_active/);
- assert.match(worker,/!device\.installation_id/);
+ assert.match(worker,/dispatchInboundMessagePushes/);
+ assert.match(dispatcher,/begin_inbound_message_push_submission/);
+ assert.match(dispatcher,/complete_inbound_message_push_submission/);
+ assert.match(dispatcher,/quarantine_expired_inbound_message_push_submissions/);
+ assert.match(dispatcher,/expo_push_token,installation_id,is_active/);
+ assert.match(dispatcher,/!device\.installation_id/);
+});
+
+test("the scheduled worker cannot be the prompt-delivery path",async()=>{
+ const vercel=await readFile(new URL("../vercel.json",import.meta.url),"utf8");
+ const foundation=await readFile(new URL("../supabase/migrations/20261119000400_mobile_push_notification_foundation.sql",import.meta.url),"utf8");
+ // This is an operational regression: a five-minute cron interval is the
+ // observed latency floor for inbound push delivery when the webhook only
+ // persists the durable outbox intent.
+ assert.match(vercel,/mobile-inbound-push/);
+ assert.match(vercel,/\*\/5 \* \* \* \*/);
+ assert.match(foundation,/created_at/);
+ assert.match(foundation,/delivered_at/);
 });

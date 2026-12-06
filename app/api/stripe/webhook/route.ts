@@ -1,3 +1,6 @@
+import type {MixedPaymentState} from "@/lib/mixedCheckoutPaymentRecovery";
+import {reconcileMixedStripeSession} from "@/lib/mixedCheckoutFinalization";
+import {deliverMixedCheckoutFulfillment} from "@/lib/mixedCheckoutFulfillment";
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import {ensureRentalBookingJob,RentalBookingJobPersistenceError} from "@/lib/rentalBookingJob";
@@ -10,7 +13,7 @@ import { stripeConnectState } from "@/lib/stripeConnect";
 import { sendInvoiceFinancialEmail } from "@/lib/communications/invoiceEmailService";
 import {recordBookingFunnelEvent} from "@/lib/bookingFunnel";
 import {createBusinessNotification} from "@/lib/businessNotifications";
-import {fulfillPaidRentalBooking} from "@/lib/rentalPaymentFulfillment";
+import {acceptedSetupDepositState,fulfillPaidRentalBooking} from "@/lib/rentalPaymentFulfillment";
 import {applyPaidBookingItemAmendment} from "@/lib/bookingManage/stagedAmendments";
 import {fulfillCustomerBalanceCheckoutPayment} from "@/lib/financial/customerBalancePaymentFulfillment";
 import {sendSmartUpsellBusinessNotification} from "@/lib/communications/smartUpsellEmailService";
@@ -289,12 +292,35 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid webhook signature." }, { status: 400 });
   }
 
+  if (event.type.startsWith("checkout.session.")) {
+    const incoming = event.data.object as Stripe.Checkout.Session;
+    const metadata = incoming.metadata;
+    if (metadata?.mixed_quote_fingerprint || metadata?.mixed_booking_id) {
+      try {
+        if (!event.account || !metadata.business_id || !metadata.mixed_booking_id) {
+          throw Error("Mixed checkout identity is incomplete.");
+        }
+        const {data, error} = await supabase.from("mixed_checkout_payment_state").select("*")
+          .eq("business_id", metadata.business_id).eq("booking_id", metadata.mixed_booking_id).single();
+        if (error || !data) throw Error("Mixed checkout could not be loaded.");
+        const outcome=await reconcileMixedStripeSession(supabase,stripe,data as MixedPaymentState,event.account,incoming.id);
+        if(outcome==="finalized")await deliverMixedCheckoutFulfillment(supabase,{
+          businessId:data.business_id,bookingId:data.booking_id,
+        }).catch(()=>console.error("Mixed checkout fulfillment needs retry",{bookingId:data.booking_id}));
+        return NextResponse.json({received:true});
+      } catch (error) {
+        console.error("Mixed checkout requires reconciliation", {eventId:event.id,error});
+        return NextResponse.json({error:"Mixed checkout requires reconciliation."}, {status:500});
+      }
+    }
+  }
+
   // Fee lifecycle is independent of booking fulfillment. It is driven only by a
   // verified Connect webhook and the actual application-fee object on the charge.
   if(["payment_intent.succeeded","payment_intent.payment_failed","payment_intent.canceled"].includes(event.type)){
     const intent=event.data.object as Stripe.PaymentIntent;
     const reservationId=intent.metadata?.servonas_fee_reservation_id,accountId=typeof event.account==="string"?event.account:null;
-    if(reservationId&&accountId){
+    if(reservationId&&accountId&&!intent.metadata?.mixed_booking_id){
       try{
         if(event.type==="payment_intent.succeeded"){
           const verified=await stripe.paymentIntents.retrieve(intent.id,{expand:["latest_charge.application_fee"]},{stripeAccount:accountId});
@@ -414,21 +440,38 @@ export async function POST(request: Request) {
         const intent=typeof session.payment_intent==="object"?session.payment_intent:null;
         const paymentMethod=intent&&typeof intent.payment_method==="object"?intent.payment_method as Stripe.PaymentMethod:null;
         const providerCustomerId=typeof session.customer==="string"?session.customer:session.customer?.id??null;
+        let preserveItemState=false;
         jobId=await fulfillPaidRentalBooking({
           confirmBooking:async()=>{
-            const confirmed=await supabase.from("bookings").update({
+            const {data:accepted,error:acceptedError}=await supabase.from("bookings")
+              .select("id,business_id,customer_id,job_id,tax_snapshot,status,total_cents,deposit_cents,discount_cents,amount_paid_cents,stripe_checkout_session_id")
+              .eq("id",bookingId).maybeSingle();
+            requireDatabaseSuccess(acceptedError,"verify_accepted_booking","bookings");
+            if(!accepted||(businessId&&accepted.business_id!==businessId))
+              throw new PaidRentalWebhookError("The paid booking tenant does not match Stripe metadata.","verify_booking_tenant","bookings",409,null);
+            const setupPayment=acceptedSetupDepositState(accepted,{
+              sessionId:session.id,totalCents:finalTotalCents,depositCents:amountPaidCents,discountCents,currency:session.currency,
+            });
+            if(setupPayment==="replay"){
+              preserveItemState=accepted.status!=="confirmed";
+              businessId=accepted.business_id;customerId=accepted.customer_id??null;jobId=accepted.job_id??null;
+              return;
+            }
+            const confirmation=supabase.from("bookings").update({
               status:"confirmed",stripe_checkout_session_id:session.id,stripe_payment_intent_id:paymentIntentId,
               deposit_cents:amountPaidCents,amount_paid_cents:amountPaidCents,discount_cents:discountCents,
               balance_due_cents:Math.max(0,finalTotalCents-amountPaidCents),discount_id:session.metadata?.discount_id||null,
               discount_code:session.metadata?.discount_code||null,discount_name:session.metadata?.discount_name||null,
               stripe_promotion_code_id:promotionCodeId,stripe_coupon_id:couponId,paid_at:new Date().toISOString(),
-            }).eq("id",bookingId).select("id,business_id,customer_id,job_id").maybeSingle();
+            }).eq("id",bookingId).eq("business_id",accepted.business_id);
+            if(setupPayment==="confirm")confirmation.eq("status","pending_payment");
+            const confirmed=await confirmation.select("id,business_id,customer_id,job_id").maybeSingle();
             requireDatabaseSuccess(confirmed.error,"confirm_paid_booking","bookings");
             if(!confirmed.data)throw new PaidRentalWebhookError("The paid booking record was not found.","confirm_paid_booking","bookings",404,null);
             if(businessId&&confirmed.data.business_id!==businessId)throw new PaidRentalWebhookError("The paid booking tenant does not match Stripe metadata.","verify_booking_tenant","bookings",409,null);
             businessId=confirmed.data.business_id??businessId;customerId=confirmed.data.customer_id??null;jobId=confirmed.data.job_id??null;
           },
-          confirmItems:async()=>{const result=await supabase.from("booking_items").update({status:"confirmed"}).eq("booking_id",bookingId);requireDatabaseSuccess(result.error,"confirm_booking_items","booking_items");},
+          confirmItems:async()=>{if(preserveItemState)return;const result=await supabase.from("booking_items").update({status:"confirmed"}).eq("booking_id",bookingId);requireDatabaseSuccess(result.error,"confirm_booking_items","booking_items");},
           ensureJob:async()=>ensureRentalBookingJob(supabase,bookingId),
           saveFinalPaymentAuthorization:async()=>{
             if(session.metadata?.final_payment_authorized!=="true")return;
@@ -483,6 +526,18 @@ export async function POST(request: Request) {
     const charge = event.data.object as Stripe.Charge;
     const paymentIntentId = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
     if (paymentIntentId) {
+      if(event.account){
+        const {data:mixedPayment,error:paymentError}=await supabase.from("payments").select("id,business_id,booking_id,idempotency_key")
+          .eq("provider","stripe").eq("provider_account_id",event.account).eq("provider_payment_intent_id",paymentIntentId).maybeSingle();
+        if(paymentError)return NextResponse.json({error:"Refund identity could not be verified."},{status:500});
+        if(mixedPayment?.idempotency_key?.startsWith("mixed-rental-checkout:")){
+          const recorded=await supabase.rpc("record_mixed_checkout_review",{
+            p_business:mixedPayment.business_id,p_booking:mixedPayment.booking_id,p_reason:"provider_refund_detected",
+          });
+          if(recorded.error)return NextResponse.json({error:"Mixed refund needs reconciliation."},{status:500});
+          return NextResponse.json({received:true});
+        }
+      }
       const fullyRefunded = charge.refunded;
       const update: Record<string, unknown> = {
         refunded_cents: charge.amount_refunded,

@@ -71,6 +71,10 @@ export async function mutatePackageStatus(slug:string,id:string,status:"draft"|"
  catch(error){return failure(error);}
 }
 
+export async function mutatePackageLifecycle(slug:string,id:string,operation:"restore"|"delete",revision?:string,requestId?:string):Promise<PackageMutationResult>{
+ try{const context=await adminContext(slug),db=getSupabaseAdmin();if(!db)throw Error("Package administration is unavailable.");const {data,error}=await db.rpc("mutate_rental_package_lifecycle",{p_business:context.business.id,p_actor:context.user.id,p_id:id,p_operation:operation,p_request:requestId??crypto.randomUUID(),p_revision:revision??null});if(error||!data){if(error?.code==="23514"||error?.code==="22023"||error?.code==="40001")return {ok:false,error:error.message};return {ok:false,error:"Package lifecycle change could not be saved. Retry."};}return {ok:true,bundleId:id,bundle:data,message:operation==="delete"?"Package deleted.":"Package restored as a draft."};}catch(error){return failure(error);}
+}
+
 export async function mutatePackagePresentation(slug:string,id:string,changes:{customerVisible?:boolean;checkoutUpsellEligible?:boolean;displayOrder?:number;imageUrl?:string|null},revision?:string,requestId?:string):Promise<PackageMutationResult>{
  try{
   const context=await adminContext(slug);

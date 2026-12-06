@@ -40,7 +40,17 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
    first=customer.first_name??"";last=customer.last_name??"";email=customer.email??"";phone=customer.phone??"";
   }
   const address=text(form,"address"),city=text(form,"city"),zip=text(form,"zip");
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(`${date}T12:00:00Z`))||new Date(`${date}T12:00:00Z`)<new Date(new Date().toDateString())||!first||!last||!phone||!address||!zip||!requestKey)throw new Error("Complete all required fields.");
+  const missing:string[]=[];
+  if(!date)missing.push("rental date");
+  if(!first)missing.push("first name");
+  if(!last)missing.push("last name");
+  if(!phone)missing.push("phone");
+  if(!address)missing.push("delivery address");
+  if(!zip)missing.push("ZIP code");
+  if(missing.length)throw new Error(`Complete the required fields: ${missing.join(", ")}.`);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(`${date}T12:00:00Z`)))throw new Error("Enter a valid rental date.");
+  if(new Date(`${date}T12:00:00Z`)<new Date(new Date().toDateString()))throw new Error("Choose today or a future rental date.");
+  if(!requestKey)throw new Error("This booking form expired. Refresh the page and try again.");
   if(!customerId&&email){
    const {data,error}=await db.from("customers").select("tax_exempt").eq("business_id",business.id).eq("is_deleted",false).ilike("email",email.replace(/[\\%_]/g,c=>"\\"+c)).maybeSingle();
    if(error)throw new Error("Customer tax status could not be verified.");

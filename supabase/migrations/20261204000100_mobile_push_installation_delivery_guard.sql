@@ -18,8 +18,8 @@ begin
  if not exists(select 1 from public.customer_messages m where m.business_id=p_business_id and m.id=p_message_id and m.direction='inbound') then
   raise exception 'Inbound message not found' using errcode='P0002';
  end if;
- insert into public.inbound_message_push_outbox(business_id,message_id,device_registration_id)
- select p_business_id,p_message_id,d.id
+ insert into public.inbound_message_push_outbox(business_id,message_id,device_registration_id,trace_id)
+ select p_business_id,p_message_id,d.id,md5(p_message_id::text)
  from public.mobile_device_registrations d
  join public.employees e on e.business_id=d.business_id and e.auth_user_id=d.user_id and e.is_active
  join public.employee_mobile_notification_preferences p on p.business_id=e.business_id and p.employee_id=e.id and p.receive_incoming_text_notifications
@@ -38,8 +38,8 @@ declare v_count integer;
 begin
  if p_limit<1 or p_limit>100 then raise exception 'Invalid reconciliation limit' using errcode='22023'; end if;
  with recent as (select m.business_id,m.id from public.customer_messages m where m.direction='inbound' and m.provider='twilio' and m.created_at>=now()-interval '10 minutes' order by m.created_at limit p_limit)
- insert into public.inbound_message_push_outbox(business_id,message_id,device_registration_id)
- select r.business_id,r.id,d.id from recent r
+ insert into public.inbound_message_push_outbox(business_id,message_id,device_registration_id,trace_id)
+ select r.business_id,r.id,d.id,md5(r.id::text) from recent r
  join public.mobile_device_registrations d on d.business_id=r.business_id and d.is_active and d.installation_id is not null
  join public.employees e on e.business_id=d.business_id and e.auth_user_id=d.user_id and e.is_active
  join public.employee_mobile_notification_preferences p on p.business_id=e.business_id and p.employee_id=e.id and p.receive_incoming_text_notifications

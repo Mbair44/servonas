@@ -11,7 +11,9 @@
     "mobile": "pnpm --filter @servonas/mobile start",
     "mobile:ios": "pnpm --filter @servonas/mobile ios",
     "mobile:typecheck": "pnpm --filter @servonas/mobile typecheck",
-    "test:booking-gate": "bash scripts/test-critical-booking-release-gate.sh"
+    "test:booking-gate": "bash scripts/test-critical-booking-release-gate.sh",
+    "vercel:preview": "node scripts/deploy-vercel.mjs",
+    "vercel:production": "node scripts/deploy-vercel.mjs --prod"
   },
   "dependencies": {
     "@stripe/react-stripe-js": "^6.10.0",

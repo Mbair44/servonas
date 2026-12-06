@@ -1,3 +1,4 @@
+import {assertLegacyBookingChange} from "@/lib/rentalBookingPresentation";
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -34,13 +35,15 @@ export async function POST(request: Request) {
 
     const { data: booking, error } = await supabase
       .from("bookings")
-      .select("id,status,deposit_cents,refunded_cents,stripe_payment_intent_id")
+      .select("id,business_id,status,deposit_cents,refunded_cents,stripe_payment_intent_id")
       .eq("id", body.bookingId)
       .single();
 
     if (error || !booking) {
       return NextResponse.json({ error: "Booking not found." }, { status: 404 });
     }
+    try{await assertLegacyBookingChange(supabase,booking.business_id,booking.id);}
+    catch{return NextResponse.json({error:"Use the mixed booking reconciliation page for this refund."},{status:409});}
     if (!booking.stripe_payment_intent_id) {
       return NextResponse.json({ error: "This booking does not have a Stripe payment to refund." }, { status: 400 });
     }

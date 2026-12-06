@@ -193,8 +193,32 @@ export const mobileClockOutResponseSchema = mobileSuccessEnvelopeSchema(mobileCl
 export const mobileStartBreakResponseSchema = mobileSuccessEnvelopeSchema(mobileStartBreakDataSchema);
 export const mobileEndBreakResponseSchema = mobileSuccessEnvelopeSchema(mobileEndBreakDataSchema);
 
+const equipmentProgressSchema = z.object({
+  quantity: z.number().int().nonnegative(),
+  damaged: z.number().int().nonnegative(),
+  notes: z.string().max(1000),
+}).strict();
+
+const rentalManifestSchema = z.discriminatedUnion("status", [
+  z.object({status: z.literal("unavailable")}).strict(),
+  z.object({
+    status: z.literal("ready"),
+    pickupAt: isoDateTimeSchema.nullable(),
+    rows: z.array(z.object({
+      key: z.string(), identifier: z.string(), name: z.string().nullable(), catalogName: z.string().nullable(), imageUrl: z.string().nullable(),
+      quantity: z.number().int().positive(), loading: equipmentProgressSchema.nullable(),
+      pickup: equipmentProgressSchema.nullable(),
+    }).strict()),
+    setup: z.object({
+      purchased: z.boolean(), name: z.string(), instructions: z.string().nullable(),
+      equipment: z.array(z.object({key: z.string(), name: z.string(), quantity: z.number().int().positive()}).strict()),
+    }).strict().nullable(),
+  }).strict(),
+]);
+
 export const jobDetailDataSchema = z.object({
   workspace: workspaceSchema,
+  rentalManifest: rentalManifestSchema.nullable().optional(),
   job: z.object({
     id: uuidSchema,
     businessId: uuidSchema,

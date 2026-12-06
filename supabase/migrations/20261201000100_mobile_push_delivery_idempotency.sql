@@ -9,6 +9,7 @@ create unique index if not exists mobile_device_registrations_installation_uniqu
 
 alter table public.inbound_message_push_outbox add column if not exists submission_started_at timestamptz;
 alter table public.inbound_message_push_outbox add column if not exists submission_token uuid;
+alter table public.inbound_message_push_outbox add column if not exists trace_id text;
 
 create or replace function public.register_mobile_device(p_business_id uuid,p_expo_push_token text,p_installation_id text default null)
 returns uuid language plpgsql security definer set search_path=public,pg_temp as $$
