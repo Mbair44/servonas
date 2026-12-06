@@ -24,14 +24,14 @@ test("preview uses tenant-authorized read-only reservations, buffered overlap, m
  assert.match(action,/previewMobileRentalAvailability\(db,business.id/);
  assert.match(readPath,/booking_amendments.expires_at/);
  assert.match(readPath,/blockedResources.has/);
- assert.match(readPath,/required.get\(resource.inventoryItemId\)/);
- assert.match(readPath,/start<overlapEnd&&end>overlapStart/);
+ assert.match(readPath,/availability=selected.map/);
+ assert.match(readPath,/start<endsAt&&end>startsAt/);
  assert.match(readPath,/eq\("business_id",businessId\)/);
  assert.doesNotMatch(readPath,/\.insert\(|\.update\(|\.delete\(/);
 });
 
 test("changing components or dates invalidates results without resetting the editor",()=>{
- assert.match(read("components/RentalPackageEditor.tsx"),/<RentalPackageAvailability key=\{JSON.stringify\(rows\)\}/);
+ assert.match(read("components/RentalPackageEditor.tsx"),/<RentalPackageAvailability key=\{JSON.stringify\(numericRows\)\} slug=\{slug\} rows=\{numericRows\}/);
  const preview=read("components/RentalPackageAvailability.tsx");
  assert.match(preview,/revision.current\+\+/);
  assert.match(preview,/request===revision.current/);

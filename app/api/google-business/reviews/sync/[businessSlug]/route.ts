@@ -1,6 +1,6 @@
 import {NextResponse} from "next/server";
 import {canManageBusiness} from "@/lib/access";
-import {GoogleReviewSyncConflictError,GoogleReviewSyncCooldownError,syncGoogleBusinessReviews} from "@/lib/googleBusinessProfile";
+import {GoogleReviewSyncConflictError,GoogleReviewSyncCooldownError,googleBusinessUserMessage,syncGoogleBusinessReviews} from "@/lib/googleBusinessProfile";
 import {requireWorkspace} from "@/lib/workspace";
 
 export async function POST(_:Request,{params}:{params:Promise<{businessSlug:string}>}){
@@ -11,6 +11,6 @@ export async function POST(_:Request,{params}:{params:Promise<{businessSlug:stri
  catch(error){
   if(error instanceof GoogleReviewSyncConflictError)return NextResponse.json({error:error.message},{status:409});
   if(error instanceof GoogleReviewSyncCooldownError)return NextResponse.json({error:error.message},{status:429});
-  return NextResponse.json({error:error instanceof Error?error.message:"Google review sync failed."},{status:502});
+  return NextResponse.json({error:googleBusinessUserMessage(error)},{status:502});
  }
 }

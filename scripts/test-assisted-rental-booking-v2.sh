@@ -231,6 +231,10 @@ if [[ "${TEST_RENTAL_RECOVERY:-}" == 1 ]]; then
    if [[ "${TEST_MIXED_SHARED_LISTINGS:-}" == 1 ]]; then
     sql -f supabase/migrations/20261203000300_mixed_shared_listing_allocation.sql
     source tests/fixtures/mixedSharedListings.sh
+    if [[ "${TEST_CHRISTMAS_EXTENSIONS:-}" == 1 ]]; then
+     sql -f supabase/migrations/20261204001000_christmas_rental_extensions.sql
+     sql -f tests/fixtures/christmasRentalExtensions.sql
+    fi
     if [[ "${TEST_MIXED_BOOKING_DOCUMENTS:-}" == 1 ]]; then
      source tests/fixtures/mixedBookingDocuments.sh
      if [[ "${TEST_MIXED_CHECKOUT_FINALIZATION:-}" == 1 ]]; then

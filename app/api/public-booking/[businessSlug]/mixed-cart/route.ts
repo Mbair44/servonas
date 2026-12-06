@@ -5,11 +5,9 @@ import {loadPublicRentalPackages,publicPackageSavings} from "@/lib/publicRentalP
 import {packagePreviewSchedule} from "@/lib/packageAvailability";
 import {previewMobileRentalAvailability} from "@/lib/mobileRentalPreview";
 import {mixedCartEquipment,mixedCartSubtotals,mixedResourceShortfalls,parseRentalSelections,type CartPreviewLine,type MixedRentalCartPreview} from "@/lib/mixedRentalCart";
-import {resolveRentalDatePrice,resolveRentalItemPrice} from "@/lib/rentalDatePricing";
+import {resolveRentalItemPrice} from "@/lib/rentalDatePricing";
 import {eligibleCustomerAddons} from "@/lib/customerAddonEligibility";
 import {validateRentalPromo} from "@/lib/discounts";
-import {qualifiesForChristmasRentalOffer,qualifiesForThanksgivingRentalOffer,thanksgivingOfferPricingRules,thanksgivingPricingDate,christmasPricingDate} from "@/lib/thanksgivingRentalOffer";
-import {applyRentalDatePrice} from "@/lib/rentalPricing";
 
 const send=(body:object,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"no-store"}});
 
@@ -36,31 +34,20 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   const packages=new Map((await loadPublicRentalPackages(db,businessId,packageIds)).map(pkg=>[pkg.card.id,pkg]));
   if(packages.size!==packageIds.length)return send({error:"A package in your cart is no longer available. Remove it to continue."},409);
   const equipment=mixedCartEquipment(selections,new Map([...packages].map(([id,pkg])=>[id,pkg.items])));
-  const preview=await previewMobileRentalAvailability(db,businessId,{items:equipment,schedule});
+  const preview=await previewMobileRentalAvailability(db,businessId,{items:equipment,schedule},true);
   const issues=[...new Set(preview.conflicts.map(conflict=>conflict.message))];
-  if(!preview.available&&issues.length===0)issues.push("Equipment availability could not be verified.");
+  issues.push(...mixedResourceShortfalls(preview.packageResources??[]));
+  if(!preview.packageResources?.length&&issues.length===0)issues.push("Equipment availability could not be verified.");
   const {eventDate:rentalDate,pickupDate:rentalEndDate}=schedule;
   const directIds=new Set(selections.filter(line=>line.kind==="rental").map(line=>line.id));
   const prices=new Map(await Promise.all(equipment.map(async ({inventoryItemId})=>{
-   // The normal date-price resolver validates each component's rental duration.
-   const normal=()=>resolveRentalItemPrice(db,{businessId,rentalItemId:inventoryItemId,rentalDate,rentalEndDate});
    const usedInPackage=[...packages.values()].some(pkg=>pkg.items.some(item=>item.inventoryItemId===inventoryItemId));
-   let holidayPrice:number|undefined,holidayName:string|undefined;
-   if(directIds.has(inventoryItemId)&&["thanksgiving","christmas"].includes(body.offer)){
-    const {data:item,error}=await db.from("inventory_items").select("name,category").eq("business_id",businessId).eq("id",inventoryItemId).eq("active",true).maybeSingle();
-    if(error)throw error;
-    const offer={offer:body.offer,businessId,rentalDate,rentalEndDate,item:item??{}};
-    const christmas=qualifiesForChristmasRentalOffer(offer);
-    if(item&&(christmas||qualifiesForThanksgivingRentalOffer(offer))){
-     const pricingRulesOverride={standardRentalHours:24,allowMultiDay:true,additionalDayPricingType:"percentage_discount" as const,additionalDayDiscountPercent:100,additionalDayFlatRateCents:null,maxRentalDays:null};
-     const price=await resolveRentalItemPrice(db,{businessId,rentalItemId:inventoryItemId,rentalDate,rentalEndDate,pricingRulesOverride});
-     const base=await resolveRentalDatePrice(db,{businessId,rentalItemId:inventoryItemId,rentalDate:christmas?christmasPricingDate():thanksgivingPricingDate(rentalDate),timeZone:"America/Phoenix"});
-     holidayPrice=applyRentalDatePrice(base,price.rentalDays,thanksgivingOfferPricingRules(price.rules)).totalUnitPriceCents+price.durationAdjustmentCents;
-     holidayName=item.name;
-    }
-   }
-   const price=holidayPrice===undefined||usedInPackage?await normal():null;
-   return [inventoryItemId,{name:String(price?.item.name??holidayName),individual:price?.finalRentalPriceCents??0,direct:holidayPrice??price!.finalRentalPriceCents}] as const;
+   const input={businessId,rentalItemId:inventoryItemId,rentalDate,rentalEndDate};
+   const price=await resolveRentalItemPrice(db,{...input,offer:directIds.has(inventoryItemId)?body.offer:undefined});
+   const individual=usedInPackage&&price.rentalDate!==rentalDate
+    ? (await resolveRentalItemPrice(db,input)).finalRentalPriceCents
+    : price.finalRentalPriceCents;
+   return [inventoryItemId,{name:String(price.item.name),individual,direct:price.finalRentalPriceCents}] as const;
   })));
   const addons=await eligibleCustomerAddons(db,{businessId,rentalItemIds:equipment.map(item=>item.inventoryItemId),date:rentalDate,startTime:schedule.eventStartTime,endTime:schedule.pickupTime});
   const lines:CartPreviewLine[]=[];
