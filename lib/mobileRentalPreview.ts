@@ -4,6 +4,7 @@ import { sharedInventoryCartConflict } from "./rentalSharedInventory.ts";
 import { quoteRental } from "./rentalQuote.ts";
 import { validateRentalPromo } from "./discounts.ts";
 import { quoteBusinessDeliveryReadOnly } from "./deliveryQuote.ts";
+import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRow} from "./rentalDeliveryRules";
 import { loadAutomaticTaxPreviewConfiguration } from "./automaticTaxPreview.ts";
 import { resolveGoogleAddress, verifyGooglePlace, type VerifiedGoogleAddress } from "./googleAddress.ts";
 import { resolveRentalItemPrice } from "./rentalDatePricing.ts";
@@ -105,21 +106,26 @@ async function verifiedDelivery(input:{placeId?:string;address?:{line1:string;ci
 export async function previewMobileRentalQuote(db:SupabaseClient,businessId:string,input:{items:Selection[];addons:Array<{addonId:string;quantity:number}>;schedule:Schedule;promoCode?:string;customerId?:string;customerEmail?:string;delivery?:{placeId?:string;address?:{line1:string;city:string;state:string;postalCode:string;country:string}};authorizedUnitPriceOverrides?:Array<{inventoryItemId:string;unitPriceCents:number}>},staffPricingOverrideAuthorized:boolean){
  const availability=await previewMobileRentalAvailability(db,businessId,input);if(!availability.available)throw new Error(availability.conflicts[0]?.message??"The requested rentals are unavailable.");
  const ids=[...new Set(input.items.map(item=>item.inventoryItemId))],addonIds=[...new Set(input.addons.map(addon=>addon.addonId))];
- const [{data:inventory,error:inventoryError},{data:addons,error:addonError},{data:settings,error:settingsError}]=await Promise.all([
-  db.from("inventory_items").select("id,name,daily_price_cents,stock_quantity,allow_quantity,active,is_taxable,tax_code,rental_inventory_categories(tax_code)").eq("business_id",businessId).in("id",ids),
+ const [{data:inventory,error:inventoryError},{data:addons,error:addonError},{data:settings,error:settingsError},{data:deliveryRule,error:deliveryRuleError}]=await Promise.all([
+  db.from("inventory_items").select("id,name,category,daily_price_cents,stock_quantity,allow_quantity,active,is_taxable,tax_code,rental_inventory_categories(tax_code)").eq("business_id",businessId).in("id",ids),
   addonIds.length?db.from("job_addon_catalog").select("id,name,default_unit_price_cents,is_taxable,is_active,customer_visible,visibility,inventory_item_id").eq("business_id",businessId).in("id",addonIds):Promise.resolve({data:[],error:null}),
   db.from("booking_settings").select("timezone,rental_deposit_percent").eq("business_id",businessId).maybeSingle(),
+  db.from("rental_delivery_rules").select("*").eq("business_id",businessId).eq("active",true).order("updated_at",{ascending:false}).limit(1).maybeSingle(),
  ]);if(inventoryError||addonError||settingsError)throw new Error("Rental quote is unavailable.");
+ if(deliveryRuleError&&deliveryRuleError.code!=="42P01")throw new Error("Rental delivery rules could not be verified.");
  const overrides=new Map((input.authorizedUnitPriceOverrides??[]).map(item=>[item.inventoryItemId,item.unitPriceCents]));if(overrides.size&&!staffPricingOverrideAuthorized)throw new Error("A staff pricing override is not authorized.");
  const verifiedAddress=input.delivery?await verifiedDelivery(input.delivery):null;
  const delivery=verifiedAddress?await quoteBusinessDeliveryReadOnly(db,businessId,verifiedAddress):null;if(delivery&&!delivery.eligible&&!delivery.requiresQuote)throw new Error("Delivery is outside the service area.");
  const deliveryFeeCents=delivery?.feeCents??0;
+ const deliveryRuleResult=evaluateRentalDeliveryRule(rentalDeliveryRuleFromRow(deliveryRule),{classification:classifyRentalDelivery((input.items??[]).map(item=>({kind:"rental",category:inventory?.find(row=>row.id===item.inventoryItemId)?.category,quantity:item.quantity}))),rentalSubtotalCents:input.items.reduce((sum,item)=>sum+(prices.get(item.inventoryItemId)??0)*item.quantity,0),pickup:false,zone:verifiedAddress?.city});
+ if(!deliveryRuleResult.eligible)throw new Error(deliveryRuleResult.message);
+ const resolvedDeliveryFeeCents=deliveryRuleResult.feeCents??deliveryFeeCents;
  const prices=new Map(await Promise.all(ids.map(async id=>{
   if(overrides.has(id))return [id,overrides.get(id)!] as const;
   const price=await resolveRentalItemPrice(db,{businessId,rentalItemId:id,rentalDate:input.schedule.eventDate,rentalEndDate:input.schedule.pickupDate});
   return [id,price.finalRentalPriceCents] as const;
  })));
- const promo=input.promoCode?await validateRentalPromo(db,{businessId,code:input.promoCode,items:input.items.map(item=>({id:item.inventoryItemId,quantity:item.quantity,unitPriceCents:prices.get(item.inventoryItemId)!})),customerId:input.customerId,email:input.customerEmail,deliveryFeeCents}):null;
+ const promo=input.promoCode?await validateRentalPromo(db,{businessId,code:input.promoCode,items:input.items.map(item=>({id:item.inventoryItemId,quantity:item.quantity,unitPriceCents:prices.get(item.inventoryItemId)!})),customerId:input.customerId,email:input.customerEmail,deliveryFeeCents:resolvedDeliveryFeeCents}):null;
  if(promo&&!promo.ok&&promo.reason!=="below_minimum")throw new Error(promo.error);
  const tax=await loadAutomaticTaxPreviewConfiguration(db as any,businessId,async()=>{
   if(!verifiedAddress)throw new Error("Verify the delivery address before calculating automatic tax.");
@@ -136,7 +142,7 @@ export async function previewMobileRentalQuote(db:SupabaseClient,businessId:stri
   addonLines:input.addons,
   validatedDiscount:promo?.ok?promo:null,
   discountEligibleItemIds:promo?.ok?promo.eligibleItemIds:undefined,
-  delivery:{feeCents:deliveryFeeCents,taxable:Boolean(delivery?.taxable)},
+  delivery:{feeCents:resolvedDeliveryFeeCents,taxable:Boolean(delivery?.taxable)},
   tax:tax.settings,
   depositPercent:Number(settings?.rental_deposit_percent??0),
   customerTaxExempt:customer?.data?.tax_exempt===true,
