@@ -23,7 +23,7 @@ test("a non-extendable catalog item cannot suppress valid Christmas prices",asyn
    return {dateAdjustedBasePriceCents:cents,totalUnitPriceCents:cents,finalRentalPriceCents:cents,rentalDays:4,christmasExtraDays:0};
   }},
  };
- const exports:{POST?:Function}={};
+ const exports:{POST?: (...args: any[]) => any}={};
  runInNewContext(route,{exports,require:(name:string)=>modules[name]});
  const response:Response=await exports.POST!(new Request("https://example.test",{method:"POST",body:JSON.stringify({
   offer:"christmas",rentalDate:"2026-12-23",rentalEndDate:"2026-12-26",itemIds:["white-castle","table","castle"],

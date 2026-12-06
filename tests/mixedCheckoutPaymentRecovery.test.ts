@@ -163,7 +163,7 @@ test("subsequent invoice balance checkout charges the persisted balance after se
   },
   "@/lib/pricing/platformFeeEngine":{preparePlatformFee:async()=>({applicationFeeCents:0})},
  };
- const exports:Record<string,Function>={};
+ const exports:Record<string, (...args: any[]) => any>={};
  runInNewContext(ts.transpileModule(readFileSync("app/api/invoice/[token]/checkout/route.ts","utf8"),{
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
  }).outputText,{exports,require:(id:string)=>io[id],URL,crypto,Headers,console});

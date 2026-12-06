@@ -34,7 +34,7 @@ test("contract rejects duplicate selections, tampered price or components, and i
 function handler({visible=true,available=10,businessId="tenant"}={}){
  const seen:{business?:string;items?:{inventoryItemId:string;quantity:number}[];dates?:string[];packageBusiness?:string}={};
  const code=ts.transpileModule(read("app/api/public-booking/[businessSlug]/mixed-cart/route.ts"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const exports:{POST?:Function}={};
+ const exports:{POST?: (...args: any[]) => any}={};
  const modules:Record<string,unknown>={
   "next/server":{NextResponse:{json:(data:object,options:{status:number})=>Response.json(data,options)}},
   "@/app/book/[businessSlug]/loadPublicBookingData":{loadPublicBookingSettings:async()=>({business_id:businessId})},
