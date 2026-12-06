@@ -18,24 +18,24 @@ test("notification preferences preserve defaults and employee tenant isolation",
 
 test("only the existing incoming-message event is dispatched",async()=>{
  const dispatcher=await read("lib/mobilePush/notificationPreferences.ts");
- const cron=await read("app/api/cron/mobile-inbound-push/route.ts");
+ const dispatcherWorker=await read("lib/mobilePush/dispatcher.ts");
  const twilio=await read("app/api/twilio/inbound/route.ts");
  assert.match(dispatcher,/MobileNotificationEvent="incoming_customer_message"/);
  assert.match(dispatcher,/return key\?preference\?\.\[key\]===true:false/);
- assert.match(cron,/shouldDispatchMobileNotification\("incoming_customer_message",pref\)/);
- assert.match(cron,/MOBILE_NOTIFICATION_PREFERENCES_ENABLED===\"true\"/);
- assert.match(cron,/notificationPreferencesEnabled&&employee/);
+ assert.match(dispatcherWorker,/shouldDispatchMobileNotification\("incoming_customer_message",pref\)/);
+ assert.match(dispatcherWorker,/MOBILE_NOTIFICATION_PREFERENCES_ENABLED===\"true\"/);
+ assert.match(dispatcherWorker,/notificationPreferencesEnabled&&employee/);
  assert.match(twilio,/enqueue_inbound_message_push_intents/);
  assert.doesNotMatch(dispatcher,/new_booking|successful_payment|missed_call|job_assignment|booking_change/);
 });
 
 test("existing push reliability and emergency controls remain intact",async()=>{
- const [cron,foundation,guard]=await Promise.all([
-  read("app/api/cron/mobile-inbound-push/route.ts"),
+ const [dispatcherWorker,foundation,guard]=await Promise.all([
+  read("lib/mobilePush/dispatcher.ts"),
   read("supabase/migrations/20261119000400_mobile_push_notification_foundation.sql"),
   read("supabase/migrations/20261204000100_mobile_push_installation_delivery_guard.sql"),
  ]);
- for(const token of ["claim_inbound_message_push_outbox","begin_inbound_message_push_submission","complete_inbound_message_push_submission","reconcile_recent_inbound_message_push_intents","maxRetries=5"]){assert.match(cron,new RegExp(token));}
+ for(const token of ["claim_inbound_message_push_outbox","begin_inbound_message_push_submission","complete_inbound_message_push_submission","reconcile_recent_inbound_message_push_intents","maxRetries=5"]){assert.match(dispatcherWorker,new RegExp(token));}
  assert.match(foundation,/unique\(business_id,message_id,device_registration_id\)/);
  assert.match(guard,/installation_id/);
 });
