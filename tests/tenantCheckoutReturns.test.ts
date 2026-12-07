@@ -34,3 +34,14 @@ test("custom-domain success verifies the booking tenant while preserving consent
  assert.match(conversion,/servonas:analytics-consent-updated/);
  assert.match(conversion,/payload\.confirmed===true/);
 });
+
+test("rental package checkout uses the verified tenant origin and booking fallback",async()=>{
+ const checkout=await read("app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts");
+ assert.match(checkout,/resolveTenantCheckoutReturnOrigin/);
+ assert.match(checkout,/candidateOrigin:request\.headers\.get\("origin"\)\?\?new URL\(request\.url\)\.origin/);
+ assert.match(checkout,/select\("custom_domain,domain_status,status"\)/);
+ assert.match(checkout,/successUrl=`\$\{checkoutReturnOrigin\.origin\}\/success\?session_id=\{CHECKOUT_SESSION_ID\}`/);
+ assert.match(checkout,/checkoutReturnOrigin\.usesTenantDomain/);
+ assert.match(checkout,/`\$\{platformOrigin\}\/book\/\$\{encodeURIComponent\(businessSlug\)\}\/booking`/);
+ assert.doesNotMatch(checkout,/\/book\/\$\{businessSlug\}\/success\?session_id/);
+});
