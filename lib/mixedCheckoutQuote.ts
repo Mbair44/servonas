@@ -59,7 +59,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const rentals=new Map(await Promise.all(ids.map(async id=>[id,await resolveRentalItemPrice(db,{businessId,rentalItemId:id,rentalDate:schedule.eventDate,rentalEndDate:schedule.pickupDate})] as const)));
  if([...rentals.values()].some(price=>price.item.operator_mode==="required"||(price.item.operator_mode==="optional"&&price.item.operator_default_selected===true)))
   throw Error("A rental requires an operator selection that is unsupported in mixed checkout.");
- const addons=selections.some(line=>line.kind==="addon")?await eligibleCustomerAddons(db,{businessId,rentalItemIds:ids,date:schedule.eventDate,startTime:schedule.eventStartTime,endTime:schedule.pickupTime}):[];
+ const addons=selections.some(line=>line.kind==="addon")?(await eligibleCustomerAddons(db,{businessId,rentalItemIds:ids,date:schedule.eventDate,startTime:schedule.eventStartTime,endTime:schedule.pickupTime})).filter((addon:any)=>addon.is_power_generator!==true):[];
  const lines=selections.map(selection=>{
   const pkg=selection.kind==="package"?packages.get(selection.id):undefined;
   const rental=selection.kind==="rental"?rentals.get(selection.id):undefined;

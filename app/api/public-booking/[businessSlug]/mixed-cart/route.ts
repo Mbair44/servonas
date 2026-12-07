@@ -82,7 +82,7 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
     else promoError=promo.error;
    }
   }
-  const eligibleAddons=addons.map((addon:any)=>({id:addon.id,name:addon.name,description:addon.description??null,imageUrl:addon.image_url??null,unitPriceCents:Number(addon.default_unit_price_cents),maxQuantity:Math.max(1,Number(addon.max_customer_quantity??1)),isPowerGenerator:addon.is_power_generator===true}));
+  const eligibleAddons=addons.filter((addon:any)=>addon.is_power_generator!==true).map((addon:any)=>({id:addon.id,name:addon.name,description:addon.description??null,imageUrl:addon.image_url??null,unitPriceCents:Number(addon.default_unit_price_cents),maxQuantity:Math.max(1,Number(addon.max_customer_quantity??1)),isPowerGenerator:addon.is_power_generator===true}));
   return send({lines,rentalSubtotalCents,addonSubtotalCents,discountCents,totalCents:rentalSubtotalCents+addonSubtotalCents-discountCents,available:issues.length===0,issues,promoError,eligibleAddons} satisfies MixedRentalCartPreview);
  }catch(error){
   if(error instanceof Error&&/^(Choose |The cart exceeds|This rental is limited)/.test(error.message))return send({error:error.message},400);

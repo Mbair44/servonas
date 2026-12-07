@@ -116,6 +116,7 @@ const selected=inventory.filter(item=>(quantities[item.id]??0)>0);
  const cartEnd=endDate&&endTime?`${endDate}T${endTime}`:"";
  const mixed=useMixedRentalCart({slug:businessSlug,start:cartStart,end:cartEnd,rentals:quantities,addons:customerAddonQuantities,promoCode:activePromoCode,offer:holidayOffer});
  const packageCartActive=mixed.hasPackages;
+ useEffect(()=>{if(!packageCartActive)return;setCustomerCatalogAddons([]);setThemedBanners([]);setThemedBannerSelections({});setCustomerAddonQuantities({});setCustomerAddonNotice("");},[packageCartActive]);
  const displayedPackages=packages.filter(pkg=>(category==="All rentals"||(pkg.category??"Rental packages")===category)&&
   [pkg.name,pkg.description,...pkg.components.map(item=>item.name)].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
  function updateCartAddon(id:string,quantity:number){
@@ -170,7 +171,7 @@ const selectedCount=selected.reduce((count,item)=>count+(quantities[item.id]??0)
  const optionAdjustment=(item:Item)=>(item.inventory_item_booking_options??[]).reduce((sum,option)=>sum+Number(option.inventory_item_booking_option_choices?.find(choice=>choice.id===optionSelections[option.id])?.price_adjustment_cents??0),0);
  const setupItems=JSON.stringify(selected.map(item=>({id:item.id,quantity:quantities[item.id]??0})));
  const activeSetupFee=setupSelected&&setupQuote.key===setupItems?setupFeeCents:0;
- const operatorTotal=selected.reduce((sum,item)=>sum+operatorPricing(item).chargeCents,0),subtotal=selected.reduce((sum,item)=>sum+(priced(item).totalUnitPriceCents+optionAdjustment(item))*(quantities[item.id]??0),0)+operatorTotal,deliveryFee=deliveryQuote?.feeCents??0,deliveryTax=deliveryQuote?.taxCents??0,total=confirmedTotal??updatedQuote?.totalCents??((appliedPromo?.totalCents??(subtotal+deliveryFee))+deliveryTax+activeSetupFee),deposit=updatedQuote?.depositCents??Math.round(total*safeDepositPercent/100),remainingBalance=Math.max(0,total-deposit),appliedPromoLabel=appliedPromo?[appliedPromo.automatic?appliedPromo.name:`${appliedPromo.name} (${appliedPromo.code})`,appliedPromo.snapshot?.tierLabel].filter(Boolean).join(" · "):"";
+ const operatorTotal=selected.reduce((sum,item)=>sum+operatorPricing(item).chargeCents,0),individualSubtotal=selected.reduce((sum,item)=>sum+(priced(item).totalUnitPriceCents+optionAdjustment(item))*(quantities[item.id]??0),0)+operatorTotal,packageSubtotal=mixed.quote?.rentalSubtotalCents??0,subtotal=packageCartActive?packageSubtotal:individualSubtotal,deliveryFee=deliveryQuote?.feeCents??0,deliveryTax=deliveryQuote?.taxCents??0,packagePreviewTotal=mixed.quote?.totalCents,calculatedTotal=packageCartActive?(packagePreviewTotal==null?NaN:packagePreviewTotal+deliveryFee+deliveryTax+activeSetupFee):(appliedPromo?.totalCents??(subtotal+deliveryFee))+deliveryTax+activeSetupFee,total=confirmedTotal??updatedQuote?.totalCents??calculatedTotal,deposit=updatedQuote?.depositCents??(Number.isSafeInteger(total)?Math.round(total*safeDepositPercent/100):NaN),remainingBalance=Number.isSafeInteger(total)&&Number.isSafeInteger(deposit)?Math.max(0,total-deposit):NaN,appliedPromoLabel=appliedPromo?[appliedPromo.automatic?appliedPromo.name:`${appliedPromo.name} (${appliedPromo.code})`,appliedPromo.snapshot?.tierLabel].filter(Boolean).join(" · "):"";
  useEffect(()=>{
    if(!setupService.enabled||packageCartActive||setupItems==="[]"){setSetupQuote({});return;}
    const controller=new AbortController();
@@ -378,7 +379,7 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
    {mixed.changeError&&<div className="booking-submit-error" role="alert">{mixed.changeError}</div>}
    {packageCartActive&&<section className="rental-booking-step rental-party-panel" aria-labelledby="mixed-cart-title">
     <h2 id="mixed-cart-title">Your booking</h2>
-    <p>Packages use the same rental checkout as individual rentals. Online package checkout is currently gated; your cart is preserved while this capability is enabled for the tenant.</p>
+    <p>Review your package, delivery details, and final price before secure payment.</p>
     {mixed.priceNotice&&<p role="status">{mixed.priceNotice}</p>}
     <MixedRentalCartSummary selections={cartSelections(quantities,mixed.packages,customerAddonQuantities)} packages={packages}
      quote={mixed.quote} error={mixed.error} loading={mixed.loading} changing={mixed.changing}
@@ -388,7 +389,6 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
       else if(line.kind==="addon")updateCartAddon(line.id,quantity);
       else setQuantities(current=>{const next={...current};delete next[line.id];return next;});
      }}/>
-    <CustomerCatalogAddonPicker addons={mixed.quote?.eligibleAddons??[]} quantities={customerAddonQuantities} loading={mixed.loading} notice="" onChange={updateCartAddon}/>
     <div className="promo-code-box"><label><span>Promo code</span><input value={promoCode} onChange={event=>setPromoCode(event.target.value)}/></label><button type="button" className="button secondary" disabled={!promoCode.trim()} onClick={()=>applyPromo()}>Apply</button>{activePromoCode&&<button type="button" className="text-button" onClick={()=>{setActivePromoCode("");setPromoCode("");}}>Remove promo</button>}</div>
     {setupService.mixedCheckoutEnabled||setupService.standalonePackageCheckoutEnabled
      ?<button type="button" className="button" disabled={mixed.loading||mixed.changing} onClick={()=>{setBookingError("");setShowCheckout(true);}}>Continue with package booking</button>
