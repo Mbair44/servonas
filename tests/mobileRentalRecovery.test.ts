@@ -36,7 +36,7 @@ test("V2 retries recover a committed booking after a job link failure", async ()
   "@/lib/access":{canManageCustomers:()=>true},
   "@/lib/pricing/manualBookings":{claimManualBookingAllowance:async()=>{claims++;return {allowed:true,usageId:"usage"};},finalizeManualBookingAllowance:async (_db:unknown, args:{bookingId:string})=>{assert.equal(args.bookingId,"booking");consumed++;}},
   "@/lib/rentalBookingJob":{ensureRentalBookingJob:async (_db:unknown,id:string)=>{jobs.add(id);if(++jobAttempts===1)throw new Error("job link failed");return "job";}},
-  "@/lib/mobileRentalPreview":{previewMobileRentalQuote:async()=>{assert.equal(++previews,1);return {quote};},mobileRentalQuoteFingerprint:()=>"quote"},
+  "@/lib/mobileRentalPreview":{previewMobileRentalQuote:async()=>{assert.equal(++previews,1);return {quote,timezone:"America/Phoenix",availability:{availability:true},delivery:null,taxDisplayMode:"exclusive"};},mobileRentalQuoteFingerprint:()=>"quote"},
  };
  const source = readFileSync(new URL("../app/api/v1/mobile/businesses/[businessId]/bookings/rental/route.ts",import.meta.url),"utf8");
  const exports: Record<string, any> = {};
