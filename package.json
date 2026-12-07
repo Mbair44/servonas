@@ -11,7 +11,8 @@
     "mobile": "pnpm --filter @servonas/mobile start",
     "mobile:ios": "pnpm --filter @servonas/mobile ios",
     "mobile:typecheck": "pnpm --filter @servonas/mobile typecheck",
-    "test:booking-gate": "bash scripts/test-critical-booking-release-gate.sh"
+    "test:booking-gate": "bash scripts/test-critical-booking-release-gate.sh",
+    "test:baseline-comparator": "tsx --test tests/compareTestBaseline.test.ts"
   },
   "dependencies": {
     "@stripe/react-stripe-js": "^6.10.0",

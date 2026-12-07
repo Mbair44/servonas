@@ -40,13 +40,34 @@ jobs:
       - name: Rental gallery regression suite
         run: pnpm dlx tsx@4.19.3 --test tests/rentalGalleryAdmin.test.ts tests/rentalGalleryRlsContract.test.ts tests/rentalImageStorageSafety.test.ts
 
-      - name: Full test suite
-        run: pnpm test
+      - name: Baseline comparator regression tests
+        run: pnpm run test:baseline-comparator
+
+      - name: Full test suite and baseline comparison
+        run: |
+          set +e
+          mkdir -p test-results
+          BASELINE_RESULTS_PATH=test-results/baseline-aware-results.json pnpm exec node scripts/run-baseline-aware-tests.mjs > test-results/full-test-output.log 2>&1
+          runner_status=$?
+          pnpm exec node scripts/compare-test-baseline.mjs ci/issue-101-baseline.json test-results/baseline-aware-results.json
+          comparator_status=$?
+          echo "runner_status=$runner_status comparator_status=$comparator_status"
+          # Assertion failures are evaluated by the comparator. Infrastructure
+          # failures remain blocking through the incomplete-results check.
+          if [ "$comparator_status" -ne 0 ]; then exit 1; fi
+      - name: Publish complete test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: issue-101-test-results
+          path: test-results/
 
       - name: Critical booking release gate
+        if: always()
         run: bash scripts/test-critical-booking-release-gate.sh
 
       - name: Build
+        if: always()
         run: pnpm build
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
