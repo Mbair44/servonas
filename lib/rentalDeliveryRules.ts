@@ -26,3 +26,9 @@ export function rentalDeliveryRuleFromRow(row: {
   pickupEnabled:row.pickup_enabled,pickupMinimumSubtotalCents:row.pickup_minimum_subtotal_cents,
  };
 }
+
+export function rentalDeliveryRuleFromRows(rows: Parameters<typeof rentalDeliveryRuleFromRow>[0][]): RentalDeliveryRule | undefined {
+ const active=rows.filter(row=>row?.active);
+ if(active.length>1)throw Error("Multiple active rental delivery rules are configured; pricing is unavailable until one rule is deactivated.");
+ return rentalDeliveryRuleFromRow(active[0]);
+}

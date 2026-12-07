@@ -29,7 +29,7 @@ import {rentalPowerRequirement} from "@/lib/rentalPower";
 import {rentalPublicPaymentPolicy} from "@/lib/rentalPaymentPolicy";
 import {persistPaymentAllocation,associatePaymentAllocationCheckout} from "@/lib/pricing/persistPaymentAllocation";
 import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
-import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRow} from "@/lib/rentalDeliveryRules";
+import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRows} from "@/lib/rentalDeliveryRules";
 import {calculateSetupServiceFee,groupSetupQuantities,readAcceptedRentalSetup,RENTAL_SETUP_SERVICE_ID,setupServiceSnapshot} from "@/lib/rentalSetupService";
 import {POST as mixedCheckoutPost} from "@/app/api/public-booking/[businessSlug]/mixed-cart/checkout/route";
 import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
@@ -348,8 +348,10 @@ export async function POST(request: Request) {
     const setupFee=calculateSetupServiceFee(setupRule,setupQuantities);
     if(setupSelected&&!setupFee.eligible)return NextResponse.json({error:"Setup and teardown is not available for the selected rentals."},{status:409});
     if(setupSelected&&setupFee.eligible)taxLines.push({id:RENTAL_SETUP_SERVICE_ID,amountCents:setupFee.feeCents,taxable:taxSettings.defaultInvoiceItemTaxable,taxCode:null,discountEligible:false});
-    const {data:deliveryRuleBeforeTax}=await supabase.from("rental_delivery_rules").select("*").eq("business_id",business.id).eq("active",true).order("updated_at",{ascending:false}).limit(1).maybeSingle();
-    const deliveryRule=rentalDeliveryRuleFromRow(deliveryRuleBeforeTax);
+    const {data:deliveryRuleRows,error:deliveryRuleError}=await supabase.from("rental_delivery_rules").select("*").eq("business_id",business.id).eq("active",true).order("updated_at",{ascending:false});
+    if(deliveryRuleError&&deliveryRuleError.code!=="42P01")return NextResponse.json({error:"Rental delivery rules could not be verified."},{status:503});
+    let deliveryRule;
+    try{deliveryRule=rentalDeliveryRuleFromRows((Array.isArray(deliveryRuleRows)?deliveryRuleRows:deliveryRuleRows?[deliveryRuleRows]:[]) as any[]);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Rental delivery rules are ambiguous."},{status:503});}
     const classification=classifyRentalDelivery(orderedItems.map(item=>({kind:"rental",category:item.category??(item.rental_inventory_categories as {name?:string}|null)?.name,quantity:item.quantity})));
     let deliveryFeeOverride:number|null=null;
     if(deliveryRule){
