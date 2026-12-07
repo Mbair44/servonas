@@ -5499,7 +5499,7 @@
   },
   {
     "file": "tests/platformAdminDashboard.test.ts",
-    "fullName": "legacy split admin pages redirect to the consolidated dashboard"
+    "fullName": "legacy split admin pages redirect to the consolidated dashboard while live tools stay protected"
   },
   {
     "file": "tests/platformEmailCampaigns.test.ts",

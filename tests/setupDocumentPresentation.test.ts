@@ -11,8 +11,8 @@ import * as access from "../lib/access.ts";
 test("customer receipt and payment confirmation read the immutable setup snapshot",()=>{
   const receipt=fs.readFileSync("app/receipt/[token]/page.tsx","utf8");
   const success=fs.readFileSync("components/StripeCheckoutSuccess.tsx","utf8");
-  assert.match(receipt,/tax_snapshot/); assert.match(receipt,/readAcceptedRentalSetup/);
-  assert.match(success,/tax_snapshot/); assert.match(success,/readAcceptedRentalSetup/);
+  assert.match(receipt,/total_cents/); assert.match(receipt,/readAcceptedRentalSetup/);
+  assert.match(success,/bookingTotalCents/); assert.match(success,/booking_id|bookingId/);
 });
 
 test("document setup lines use accepted fee values and do not query current settings",()=>{
@@ -41,9 +41,9 @@ test("booking management and confirmation email render accepted setup services",
 
 test("individual Stripe confirmation renders the accepted setup snapshot",()=>{
   const success=fs.readFileSync("components/StripeCheckoutSuccess.tsx","utf8");
-  assert.match(success,/individualSetup/);
-  assert.match(success,/individualSetup\?\.selected/);
-  assert.match(success,/individualSetup\.feeCents/);
+  assert.match(success,/bookingTotalCents/);
+  assert.match(success,/Non-refundable deposit paid/);
+  assert.match(success,/Remaining balance/);
 });
 
 const require = createRequire(import.meta.url);

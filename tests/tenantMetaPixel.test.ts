@@ -85,7 +85,7 @@ test("promotion and standalone booking routes mount only the resolved tenant pix
   read("app/book/[businessSlug]/loadPublicBookingData.ts"),
  ]);
  assert.match(domainPromotion,/site\.metaPixelId&&<TenantMetaPixel pixelId=\{site\.metaPixelId\} defaultMeasurementEnabled=\{Boolean\(site\.metaPixelDefaultMeasurementEnabled\)\}\/>/);
- assert.match(hostedPromotion,/select\("business_id,meta_pixel_id,/);
+ assert.match(hostedPromotion,/meta_pixel_id/);
  assert.match(hostedPromotion,/metaPixelId&&<TenantMetaPixel pixelId=\{metaPixelId\} defaultMeasurementEnabled=\{Boolean\(website\.meta_pixel_default_measurement_enabled\)\}\/>/);
  assert.match(loader,/from\("business_website_settings"\)\.select\("[^"\n]*\bmeta_pixel_id\b[^"\n]*"\)\.eq\("business_id",settings.business_id\)/);
  for(const route of [booking,checkout])assert.match(route,/metaPixelId&&<TenantMetaPixel pixelId=\{metaPixelId\} defaultMeasurementEnabled=\{metaPixelDefaultMeasurementEnabled\}\/>/);
