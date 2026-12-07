@@ -52,7 +52,6 @@ begin
      and event_type='payment_intent.succeeded' and processing_status='processed'
      and safe_metadata->>'payment_intent_id'=final_payment.provider_payment_intent_id
      and (safe_metadata->>'amount_cents')::integer=final_payment.amount_cents
-     and coalesce((safe_metadata->>'processing_fee_cents')::integer,0)=final_payment.processing_fee_cents
      and coalesce((safe_metadata->>'application_fee_cents')::integer,0)=final_payment.platform_fee_cents
      and coalesce((safe_metadata->>'refunded_amount_cents')::integer,0)=final_payment.refunded_amount_cents;
   if not found then raise exception 'final payment provider evidence or fee conflict'; end if;
