@@ -12,6 +12,7 @@ import {verifyGooglePlace} from "@/lib/googleAddress";
 import {readAcceptedRentalSetup} from "@/lib/rentalSetupService";
 import {randomUUID} from "node:crypto";
 import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
+import {isStandaloneFurnitureCategory} from "@/lib/standaloneFurnitureEligibility";
 
 /**
  * Browser entry point for the mixed checkout contract.  The release gate is
@@ -61,7 +62,7 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     if (standaloneAllowed) {
       const lines=Array.isArray(quote.lines)?quote.lines as Record<string,unknown>[]:[];
       const components=lines.flatMap(line=>Array.isArray(line.components)?line.components as Record<string,unknown>[]:[]);
-      const furnitureOnly=lines.length>0&&lines.every(line=>line.kind==="package"||(line.kind==="rental"&&String(line.category).toLowerCase()==="furniture"))&&components.every(line=>String(line.category).toLowerCase()==="furniture");
+      const furnitureOnly=lines.length>0&&lines.every(line=>line.kind==="package"||(line.kind==="rental"&&isStandaloneFurnitureCategory(line.category)))&&components.every(line=>isStandaloneFurnitureCategory(line.category));
       if(!furnitureOnly)throw Error("Standalone package checkout is limited to furniture-only carts.");
     }
     const window={selections,firstName:body.firstName,lastName:body.lastName,email,phone:body.phone,address:verified.streetAddress,city:verified.city,zipCode:verified.postalCode,rentalDate:String((quote.schedule as Record<string,unknown>)?.eventDate),rentalEndDate:String((quote.schedule as Record<string,unknown>)?.pickupDate),startTime:String((quote.schedule as Record<string,unknown>)?.eventStartTime),endTime:String((quote.schedule as Record<string,unknown>)?.pickupTime)};
