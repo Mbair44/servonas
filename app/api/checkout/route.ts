@@ -113,7 +113,7 @@ export async function POST(request: Request) {
       const mixedBody={...body,setupSelected:body.setupSelected===undefined?undefined:body.setupSelected===true||body.setupSelected==="true",start:`${body.rentalDate}T${body.startTime}`,end:`${body.rentalEndDate}T${body.endTime}`,action:"quote",destination};
       const cookie=request.headers.get("cookie")??"";
       const postMixed=(payload:Record<string,unknown>)=>mixedCheckoutPost(new Request(request.url,{
-        method:"POST",headers:{"content-type":"application/json",cookie},body:JSON.stringify(payload),
+        method:"POST",headers:{"content-type":"application/json",cookie,...(request.headers.get("origin")?{origin:request.headers.get("origin")!}: {})},body:JSON.stringify(payload),
       }),{params:Promise.resolve({businessSlug:body.businessSlug!})});
       if(!body.mixedAcceptance){
         const response=await postMixed(mixedBody);
@@ -501,7 +501,7 @@ export async function POST(request: Request) {
     const successUrl=`${checkoutReturnOrigin.origin}/success?session_id={CHECKOUT_SESSION_ID}`;
     const cancelUrl=checkoutReturnOrigin.usesTenantDomain
       ?`${checkoutReturnOrigin.origin}/cancel`
-      :business?`${siteUrl}/book/${encodeURIComponent(body.businessSlug!.trim())}`:`${siteUrl}/book?cart=${orderedItems.map((item) => `${item.id}:${item.quantity}`).join(",")}&cancelled=1`;
+      :business?`${siteUrl}/book/${encodeURIComponent(body.businessSlug!.trim())}/booking`:`${siteUrl}/book?cart=${orderedItems.map((item) => `${item.id}:${item.quantity}`).join(",")}&cancelled=1`;
     // The payment amount is the finalized deposit; tax is allocated only from
     // the finalized booking total and tax snapshot, never browser values.
     const checkoutPaymentKey=`public-rental-checkout:${booking.booking_id}`;

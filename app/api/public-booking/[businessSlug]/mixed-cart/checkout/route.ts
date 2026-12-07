@@ -13,6 +13,7 @@ import {readAcceptedRentalSetup} from "@/lib/rentalSetupService";
 import {randomUUID} from "node:crypto";
 import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
 import {isStandaloneFurnitureCategory} from "@/lib/standaloneFurnitureEligibility";
+import {resolveTenantCheckoutReturnOrigin} from "@/lib/tenantCheckoutOrigin";
 
 /**
  * Browser entry point for the mixed checkout contract.  The release gate is
@@ -84,8 +85,14 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
       const {data:booking}=await db.from("bookings").select("booking_number").eq("business_id",settings.business_id).eq("id",acceptedResult.bookingId).single();
       return NextResponse.json({status:acceptedResult.status,bookingId:acceptedResult.bookingId,bookingNumber:booking?.booking_number},{headers:{"Cache-Control":"no-store"}});
     }
-    const origin=new URL(request.url).origin;
-    const payment=await startOrRecoverMixedStripe(db,stripeClient(),{businessId:settings.business_id,bookingId:acceptedResult.bookingId,successUrl:`${origin}/book/${businessSlug}/success?session_id={CHECKOUT_SESSION_ID}`,cancelUrl:`${origin}/book/${businessSlug}/booking`});
+    const platformOrigin=process.env.NEXT_PUBLIC_SITE_URL||new URL(request.url).origin;
+    const {data:websiteSettings}=await db.from("business_website_settings").select("custom_domain,domain_status,status").eq("business_id",settings.business_id).maybeSingle();
+    const checkoutReturnOrigin=resolveTenantCheckoutReturnOrigin({candidateOrigin:request.headers.get("origin"),settings:websiteSettings,platformOrigin});
+    const successUrl=`${checkoutReturnOrigin.origin}/success?session_id={CHECKOUT_SESSION_ID}`;
+    const cancelUrl=checkoutReturnOrigin.usesTenantDomain
+      ?`${checkoutReturnOrigin.origin}/cancel`
+      :`${platformOrigin}/book/${encodeURIComponent(businessSlug)}/booking`;
+    const payment=await startOrRecoverMixedStripe(db,stripeClient(),{businessId:settings.business_id,bookingId:acceptedResult.bookingId,successUrl,cancelUrl});
     return NextResponse.json({status:payment.kind,...(payment.kind==="checkout"?{url:payment.url}:{}),bookingId:acceptedResult.bookingId},{headers:{"Cache-Control":"no-store"}});
   } catch(error) {
     const message=error instanceof Error?error.message:"Checkout could not be completed.";

@@ -14,7 +14,7 @@ test("rental Checkout returns only to a verified tenant origin and keeps hosted 
  assert.match(checkout,/successUrl=`\$\{checkoutReturnOrigin\.origin\}\/success\?session_id=\{CHECKOUT_SESSION_ID\}`/);
  assert.match(checkout,/checkoutReturnOrigin\.usesTenantDomain/);
  assert.match(checkout,/\$\{checkoutReturnOrigin\.origin\}\/cancel/);
- assert.match(checkout,/`\$\{siteUrl\}\/book\/\$\{encodeURIComponent\(body\.businessSlug!\.trim\(\)\)\}`/);
+ assert.match(checkout,/`\$\{siteUrl\}\/book\/\$\{encodeURIComponent\(body\.businessSlug!\.trim\(\)\)\}\/booking`/);
 });
 
 test("custom-domain success verifies the booking tenant while preserving consent-gated conversion delivery",async()=>{
@@ -33,4 +33,17 @@ test("custom-domain success verifies the booking tenant while preserving consent
  assert.match(googleAds,/transaction_id:input\.bookingId/); // stable client-side dedupe key
  assert.match(conversion,/servonas:analytics-consent-updated/);
  assert.match(conversion,/payload\.confirmed===true/);
+});
+
+test("package checkout uses tenant return routes and preserves hosted checkout state",async()=>{
+ const route=await read("app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts");
+ const checkout=await read("app/api/checkout/route.ts");
+ assert.match(route,/resolveTenantCheckoutReturnOrigin/);
+ assert.match(route,/candidateOrigin:request\.headers\.get\("origin"\)/);
+ assert.match(route,/successUrl=`\$\{checkoutReturnOrigin\.origin\}\/success\?session_id=\{CHECKOUT_SESSION_ID\}`/);
+ assert.match(route,/checkoutReturnOrigin\.usesTenantDomain/);
+ assert.match(route,/\$\{checkoutReturnOrigin\.origin\}\/cancel/);
+ assert.match(route,/\/book\/\$\{encodeURIComponent\(businessSlug\)\}\/booking/);
+ assert.match(checkout,/headers:\{\"content-type\":\"application\/json\",cookie,\.\.\./);
+ assert.match(checkout,/\/book\/\$\{encodeURIComponent\(body\.businessSlug!\.trim\(\)\)\}\/booking/);
 });
