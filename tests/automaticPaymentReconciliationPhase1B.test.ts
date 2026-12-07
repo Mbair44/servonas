@@ -28,3 +28,11 @@ test("historical ledger gaps block automatic collection and flag the booking",as
  assert.match(guard,/Historical payment aggregate exists without canonical ledger evidence/);
  assert.match(guard,/payment_reconciliation_status='reconciliation_required'/);
 });
+test("historical reconciliation has an explicit tenant-authorized resolution path",async()=>{
+ const sql=await read("supabase/migrations/20261206000400_historical_payment_reconciliation_resolution.sql");
+ assert.match(sql,/resolve_rental_payment_reconciliation/);
+ assert.match(sql,/has_business_role\(p_business_id,array\['owner','admin','manager'\]\)/);
+ assert.match(sql,/status='succeeded'/);
+ assert.match(sql,/historical_payment_reconciliation_resolved/);
+ assert.match(sql,/payment_reconciliation_status='clear'/);
+});
