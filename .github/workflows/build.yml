@@ -1,9 +1,11 @@
 name: Build Servonas
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
+      - codex/issue-101-comprehensive-ci
   pull_request:
     branches:
       - main
