@@ -67,8 +67,8 @@ jobs:
         if: always()
         run: |
           pnpm dlx supabase@latest db start
-          db_url="$(pnpm dlx supabase@latest status -o env | sed -n 's/^DB_URL=//p' | tr -d '\"')"
-          test -n "$db_url"
+          legacy_baseline="supabase/migrations/00000000000000_legacy_epic_4_5_baseline.sql"
+          : > "$legacy_baseline"
           for foundation in \
             supabase/servonas_multi_tenant_foundation.sql \
             supabase/epic_1_auth_foundation.sql \
@@ -78,7 +78,7 @@ jobs:
             supabase/epic_4_jobs.sql \
             supabase/epic_4_5_production_booking.sql \
             supabase/epic_4_5_public_booking.sql; do
-            psql "$db_url" -v ON_ERROR_STOP=1 -f "$foundation"
+            cat "$foundation" >> "$legacy_baseline"
           done
           pnpm dlx supabase@latest migration up --local
           pnpm dlx supabase@latest db lint
