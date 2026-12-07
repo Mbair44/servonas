@@ -200,6 +200,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
+          set -o pipefail
           psql --host=127.0.0.1 --port=5432 --username=postgres --dbname=postgres +            --set=ON_ERROR_STOP=1 --file=scripts/phase2a_fixture.sql
           psql --host=127.0.0.1 --port=5432 --username=postgres --dbname=postgres +            --set=ON_ERROR_STOP=1 --file=scripts/phase2a_reservation_117_audit.sql +            | tee phase2a-reservation-117-results.txt
           cp scripts/phase2a_reservation_117_audit.sql phase2a-reservation-117-audit.sql
