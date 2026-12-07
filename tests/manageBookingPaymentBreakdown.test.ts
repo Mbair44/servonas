@@ -6,10 +6,10 @@ const page=readFileSync(new URL("../app/manage-booking/[token]/page.tsx",import.
 const styles=readFileSync(new URL("../app/globals.css",import.meta.url),"utf8");
 
 test("manage booking shows the saved subtotal, discount, and total separately",()=>{
- assert.match(page,/<dt>Subtotal<\/dt><dd>\{money\(booking\.subtotal_cents\)\}<\/dd>/);
+ assert.match(page,/<dt>Subtotal<\/dt><dd>\{money\(booking\.subtotal_cents-\(setupPurchased\?setup\.feeCents:0\)\)\}<\/dd>/);
  assert.match(page,/<dt>Discount<\/dt><dd>−\{money\(booking\.discount_cents\)\}<\/dd>/);
  assert.match(page,/<dt>Total<\/dt><dd>\{money\(booking\.total_cents\)\}<\/dd>/);
- assert.match(page,/Remaining after deposit/);
+ assert.match(page,/Remaining balance/);
 });
 
 test("future-balance consent checkbox aligns with its agreement text",()=>{
