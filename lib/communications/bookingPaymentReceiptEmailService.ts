@@ -3,6 +3,7 @@ import {mixedBookingMayConfirm,resolveMixedBookingPresentation,rentalLineDescrip
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { rentalEmailDeliveryIsLive } from "@/lib/emailDeliveryMode";
 import { renderPaymentReceipt } from "./paymentReceipt";
+import {authoritativeBookingBalance} from "@/lib/financial/rentalCompletionBalance";
 
 const first = <T,>(value: T | T[] | null) => Array.isArray(value) ? value[0] ?? null : value;
 
@@ -11,13 +12,13 @@ export async function sendBookingPaymentReceiptEmail(bookingId: string, jobId: s
   const db = getSupabaseAdmin();
   if (!db) return { ok: false, error: "Supabase is unavailable." };
   const { data: booking, error } = await db.from("bookings")
-    .select("id,business_id,booking_number,status,tax_snapshot,booking_bundle_selections(rental_subtotal_cents,bundle_snapshot,selection_snapshot),amount_paid_cents,balance_due_cents,paid_at,businesses(name,email),customers(first_name,email)")
+    .select("id,business_id,booking_number,status,tax_snapshot,booking_bundle_selections(rental_subtotal_cents,bundle_snapshot,selection_snapshot),total_cents,amount_paid_cents,refunded_cents,balance_due_cents,paid_at,businesses(name,email),customers(first_name,email)")
     .eq("id", bookingId).maybeSingle();
   if (error || !booking) return { ok: false, error: "Booking details are unavailable." };
   const mixed=resolveMixedBookingPresentation(booking.booking_bundle_selections);
   if(mixed&&!await mixedBookingMayConfirm(db,booking.business_id,bookingId,booking.status))return {ok:true,skipped:true,reason:"booking_under_review"};
   const customer = first(booking.customers), business = first(booking.businesses);
-  const amountCents = Number(booking.amount_paid_cents ?? 0);
+  const amountCents = Math.max(0,Number(booking.amount_paid_cents ?? 0)-Math.min(Number(booking.refunded_cents ?? 0),Number(booking.amount_paid_cents ?? 0)));
   if (!customer?.email) return { ok: true, skipped: true, reason: "customer_email_missing" };
   if (amountCents <= 0) return { ok: true, skipped: true, reason: "no_payment_recorded" };
 
@@ -40,7 +41,7 @@ export async function sendBookingPaymentReceiptEmail(bookingId: string, jobId: s
     businessName: business?.name || "Your rental business", customerName: customer.first_name || "there",
     invoiceNumber: `#${booking.booking_number}`, referenceLabel: "Reservation", amountCents,
     rentalLines,
-    balanceCents: Number(booking.balance_due_cents ?? 0), currency: "USD", paidAt: booking.paid_at, method: "card",
+    balanceCents: authoritativeBookingBalance(booking.total_cents,booking.amount_paid_cents,booking.balance_due_cents,booking.refunded_cents), currency: "USD", paidAt: booking.paid_at, method: "card",
   });
   const live = rentalEmailDeliveryIsLive();
   const payload = { job_id: jobId, channel: "email", template_key: "payment_receipt", event_key: eventKey, recipient_email: customer.email, message_body: receipt.text, status: live ? "queued" : "stubbed" };

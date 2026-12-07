@@ -54,9 +54,10 @@ test("authoritative booking balance never exceeds either remaining total or stor
 });
 
 test("completion billing uses the post-discount total only once and surfaces failures",async()=>{
- const [billing,jobs,tech,checkout,webhook,migration,bookingClient]=await Promise.all([
+ const [billing,jobs,workflow,tech,checkout,webhook,migration,bookingClient]=await Promise.all([
   readFile(new URL("../lib/financial/recurringBilling.ts",import.meta.url),"utf8"),
   readFile(new URL("../app/app/[businessSlug]/jobs/actions.ts",import.meta.url),"utf8"),
+  readFile(new URL("../lib/jobs/changeJobStatus.ts",import.meta.url),"utf8"),
   readFile(new URL("../app/tech/actions.ts",import.meta.url),"utf8"),
   readFile(new URL("../app/api/checkout/route.ts",import.meta.url),"utf8"),
   readFile(new URL("../app/api/stripe/webhook/route.ts",import.meta.url),"utf8"),
@@ -65,9 +66,9 @@ test("completion billing uses the post-discount total only once and surfaces fai
  ]);
  assert.match(billing,/rentalCompletionBalance/);
  assert.doesNotMatch(billing,/total_cents\|\|0\)-discount/);
- assert.match(jobs,/remaining-balance invoice could not be finalized/);
- assert.match(jobs,/Job completed and the remaining balance was paid/);
- assert.match(jobs,/billing\.action==="payment_failed"/);
+ assert.match(workflow,/remaining-balance invoice could not be finalized/);
+ assert.match(workflow,/Job completed and the remaining balance was paid/);
+ assert.match(workflow,/billing\.action === "payment_failed"/);
  assert.match(jobs,/bookingBalanceForTotal/);
  assert.doesNotMatch(jobs,/total_amount:Number\(job\.total_amount\)/);
  assert.match(tech,/remaining-balance invoice needs office attention/);
