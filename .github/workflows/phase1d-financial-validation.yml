@@ -135,8 +135,6 @@ jobs:
             add column if not exists subtotal_cents integer,
             add column if not exists tax_cents integer not null default 0,
             add column if not exists discount_cents integer not null default 0,
-            add column if not exists discount_snapshot jsonb,
-            add column if not exists delivery_fee_cents integer not null default 0,
             add column if not exists amount_paid_cents integer not null default 0,
             add column if not exists balance_due_cents integer not null default 0,
             add column if not exists deposit_cents integer not null default 0,
