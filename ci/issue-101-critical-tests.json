@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "tests": [
+    {"file":"tests/bookingTax.test.ts","fullName":"production regression: automatic provider receives $135 rental and no taxable delivery"},
+    {"file":"tests/bookingTax.test.ts","fullName":"rental with no discount"},
+    {"file":"tests/bookingTax.test.ts","fullName":"taxable delivery is included once, after rental discount"},
+    {"file":"tests/bookingTax.test.ts","fullName":"order-wide discount is allocated across rental and delivery before tax"},
+    {"file":"tests/bookingTax.test.ts","fullName":"item-only discount leaves delivery outside the discount base"},
+    {"file":"tests/bookingTax.test.ts","fullName":"explicitly nontaxable rental is excluded"},
+    {"file":"tests/bookingTax.test.ts","fullName":"exempt customer bypasses provider even for taxable delivery"},
+    {"file":"tests/bookingTax.test.ts","fullName":"disabled tax bypasses provider"},
+    {"file":"tests/bookingTax.test.ts","fullName":"manual mode uses manual rate, never provider"},
+    {"file":"tests/bookingTax.test.ts","fullName":"automatic failure never substitutes 620 bps or zero tax"},
+    {"file":"tests/bookingTax.test.ts","fullName":"a verified zero automatic calculation retains its provider evidence"},
+    {"file":"tests/bookingTax.test.ts","fullName":"rejects extra results and duplicate tax references"},
+    {"file":"tests/bookingTax.test.ts","fullName":"manual inclusive tax is extracted, not charged twice"},
+    {"file":"tests/bookingTax.test.ts","fullName":"mixed eligibility discounts allocate all cents once"},
+    {"file":"tests/bookingTax.test.ts","fullName":"pay later has zero deposit and full final balance"},
+    {"file":"tests/bookingTax.test.ts","fullName":"changing settings for later quotes does not mutate saved snapshots"},
+    {"file":"tests/bookingTax.test.ts","fullName":"Stripe adapter sends discounted amounts, connected account, and reads all result pages"},
+    {"file":"tests/bookingTax.test.ts","fullName":"checkout persistence/payment wiring uses one final calculation before payment"},
+    {"file":"tests/bookingTax.test.ts","fullName":"migration is additive and prohibits replacing a saved tax snapshot"},
+    {"file":"tests/criticalBookingReleaseGate.test.ts","fullName":"critical booking release gate covers manual, public, and mobile paths"},
+    {"file":"tests/mobileRentalPreview.test.ts","fullName":"rental preview contracts strictly validate schedule, quantities, pricing response, and null delivery"},
+    {"file":"tests/mobileRentalPreview.test.ts","fullName":"preview orchestration reuses authoritative read-only availability, delivery, tax, and pricing services"},
+    {"file":"tests/mobileRentalPreview.test.ts","fullName":"mobile routes enforce office workspace authorization and validate contract responses"},
+    {"file":"tests/mobileRentalPreview.test.ts","fullName":"typed mobile clients use shared paths, request schemas, and response parsing"},
+    {"file":"tests/rentalPackageAvailability.test.ts","fullName":"component counts determine theoretical capacity and limiting equipment"},
+    {"file":"tests/rentalPackageAvailability.test.ts","fullName":"rental preview rejects invalid calendar dates and reversed or excessive windows"},
+    {"file":"tests/rentalPackageAvailability.test.ts","fullName":"preview uses tenant-authorized read-only reservations, buffered overlap, maintenance and expiring holds"},
+    {"file":"tests/rentalPackageAvailability.test.ts","fullName":"changing components or dates invalidates results without resetting the editor"}
+  ]
+}
