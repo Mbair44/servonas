@@ -8,7 +8,7 @@ root="$(mktemp -d "${TMPDIR:-/tmp}/servonas-rental-v2.XXXXXX")"
 data="$root/data"; socket="$root/socket"; backend=""; port=""
 cleanup(){ [[ "$backend" == native ]] && "$pgctl" -D "$data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$root"; }
 trap cleanup EXIT
-for prefix in "$(brew --prefix postgresql@16 2>/dev/null || true)" /opt/homebrew/opt/postgresql@16 /usr/local/opt/postgresql@16; do
+for prefix in "${PG_BIN_DIR:-}" "$(brew --prefix postgresql@16 2>/dev/null || true)" /opt/homebrew/opt/postgresql@16 /usr/local/opt/postgresql@16; do
   [[ -x "$prefix/bin/psql" && -x "$prefix/bin/initdb" && -x "$prefix/bin/pg_ctl" ]] && pg="$prefix/bin" && break || true
 done
 [[ "$mode" == native && -n "${pg:-}" ]] || { echo 'PostgreSQL 16 is required; set PATH=/opt/homebrew/opt/postgresql@16/bin:$PATH' >&2; exit 2; }

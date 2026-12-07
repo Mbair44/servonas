@@ -3,7 +3,7 @@ set -euo pipefail
 # This harness creates and destroys its own cluster; it never reads Supabase URLs.
 mode="${PRICING_DB_MODE:-auto}"; root="$(mktemp -d "${TMPDIR:-/tmp}/servonas-pricing.XXXXXX")"; data="$root/data"; socket="$root/socket"; backend=""; port=""
 cleanup(){ [[ "$backend" == native ]] && "$pgctl" -D "$data" -m immediate stop >/dev/null 2>&1 || true; [[ "$backend" == docker ]] && docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$root"; }; trap cleanup EXIT
-for prefix in "$(brew --prefix postgresql@16 2>/dev/null || true)" /opt/homebrew/opt/postgresql@16 /usr/local/opt/postgresql@16; do [[ -x "$prefix/bin/psql" && -x "$prefix/bin/initdb" && -x "$prefix/bin/pg_ctl" ]] && pg="$prefix/bin" && break || true; done
+for prefix in "${PG_BIN_DIR:-}" "$(brew --prefix postgresql@16 2>/dev/null || true)" /opt/homebrew/opt/postgresql@16 /usr/local/opt/postgresql@16; do [[ -x "$prefix/bin/psql" && -x "$prefix/bin/initdb" && -x "$prefix/bin/pg_ctl" ]] && pg="$prefix/bin" && break || true; done
 native(){
  [[ -n "${pg:-}" ]] || return 1; backend=native; pgctl="$pg/pg_ctl"; mkdir -p "$socket"; "$pg/initdb" -D "$data" --no-locale --encoding=UTF8 --auth=trust >/dev/null
  for n in $(seq 1 20); do port="$((20000+RANDOM%20000))"; "$pgctl" -D "$data" -o "-h 127.0.0.1 -k '$socket' -p $port" -w start >/dev/null 2>&1 && break; done

@@ -1,0 +1,46 @@
+name: Servonas #99 Phase 1D financial validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/issue-99-phase1-ledger-correction]
+
+jobs:
+  financial-validation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: TypeScript
+        run: pnpm exec tsc --noEmit
+      - name: Focused payment and Phase 1D tests
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/automaticPaymentReconciliationPhase1B.test.ts tests/completedJobPaymentOperation.test.ts tests/customerBalancePaymentFulfillment.test.ts tests/paymentSurfaceConsistency.test.ts
+      - name: PostgreSQL transaction harness and critical gate
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16
+        run: bash scripts/test-critical-booking-release-gate.sh
+      - name: Authorization harness
+        run: bash scripts/test-rental-setup-authorization.sh
+      - name: Migration rehearsal
+        run: |
+          pnpm dlx supabase@latest db start
+          pnpm dlx supabase@latest db reset --local
+          pnpm dlx supabase@latest db lint
+      - name: Full test suite
+        run: pnpm test
+      - name: Production build
+        run: pnpm build
