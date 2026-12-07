@@ -104,6 +104,6 @@ exception when unique_violation then
   return v_payment.id;
 end; $$;
 
-revoke all on function public.record_rental_stripe_payment(uuid,uuid,uuid,uuid,uuid,text,text,text,text,bigint,bigint,bigint,bigint,text,text,text,timestamptz,text,text) from public;
-grant execute on function public.record_rental_stripe_payment(uuid,uuid,uuid,uuid,uuid,text,text,text,text,bigint,bigint,bigint,bigint,text,text,text,timestamptz,text,text) to service_role;
+revoke all on function public.record_rental_stripe_payment(uuid,uuid,uuid,uuid,uuid,text,text,text,text,bigint,bigint,bigint,bigint,text,text,timestamptz,text,text) from public;
+grant execute on function public.record_rental_stripe_payment(uuid,uuid,uuid,uuid,uuid,text,text,text,text,bigint,bigint,bigint,bigint,text,text,timestamptz,text,text) to service_role;
 commit;
