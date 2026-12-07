@@ -76,8 +76,8 @@ jobs:
             supabase/epic_2_workspace_access_fix.sql \
             supabase/epic_3_core_platform.sql \
             supabase/epic_4_jobs.sql \
-            supabase/epic_4_5_production_booking.sql \
-            supabase/epic_4_5_public_booking.sql; do
+            supabase/epic_4_5_public_booking.sql \
+            supabase/epic_4_5_production_booking.sql; do
             cat "$foundation" >> "$legacy_baseline"
           done
           test -s "$legacy_baseline"
