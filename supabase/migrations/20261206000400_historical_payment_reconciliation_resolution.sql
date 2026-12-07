@@ -19,7 +19,11 @@ begin
   update public.bookings set payment_reconciliation_status='clear',payment_reconciliation_reason=null,updated_at=now()
     where id=b.id and business_id=p_business_id;
   insert into public.billing_audit_events(business_id,customer_id,job_id,payment_id,event_type,metadata)
-    values(p_business_id,b.customer_id,b.job_id,p.id,'historical_payment_reconciliation_resolved',jsonb_build_object('evidence',p_evidence,'booking_id',b.id));
+  select p_business_id,b.customer_id,b.job_id,p.id,'historical_payment_reconciliation_resolved',
+    jsonb_build_object('evidence',p_evidence,'booking_id',b.id)
+  where not exists (select 1 from public.billing_audit_events e
+    where e.business_id=p_business_id and e.payment_id=p.id
+      and e.event_type='historical_payment_reconciliation_resolved');
 end $$;
 revoke all on function public.resolve_rental_payment_reconciliation(uuid,uuid,uuid,jsonb) from public,anon;
 grant execute on function public.resolve_rental_payment_reconciliation(uuid,uuid,uuid,jsonb) to authenticated;
