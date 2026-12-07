@@ -28,6 +28,13 @@ jobs:
       - name: Install PostgreSQL 16 harness binaries
         run: |
           sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ca-certificates curl gnupg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            | gpg --dearmor \
+            | sudo tee /usr/share/keyrings/postgresql.gpg >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] http://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo \"$VERSION_CODENAME\")-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update
           sudo apt-get install --no-install-recommends -y postgresql-16
       - name: TypeScript
         run: pnpm exec tsc --noEmit
