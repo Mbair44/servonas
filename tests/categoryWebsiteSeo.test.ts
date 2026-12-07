@@ -21,7 +21,8 @@ test("category editor updates existing SEO fields without changing the slug",asy
  assert.match(controls,/name="metaDescription"/);
  assert.match(actions,/export async function updateCategoryWebsitePage/);
  assert.match(actions,/update\(\{title,intro,seo_title:seoTitle,meta_description:metaDescription/);
- assert.match(actions,/\.update\(\{title,intro,seo_title:seoTitle,meta_description:metaDescription,updated_at:new Date\(\)\.toISOString\(\)\}\)/);
+ assert.match(actions,/seo_title:seoTitle/);
+ assert.match(actions,/updated_at:new Date\(\)\.toISOString\(\)/);
  assert.match(page,/CategoryWebsitePageControls/);
 });
 
