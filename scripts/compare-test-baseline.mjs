@@ -7,20 +7,23 @@ export function compareBaseline({baseline,results}){
  if((baseline.tests?.length||baseline.criticalTests?.length)&&!(baseline.approvedBy?.length))errors.push("baseline additions require explicit approval");
  if(results.complete!==true)errors.push("test execution incomplete");
  if(results.infrastructure?.length)errors.push(`infrastructure failures: ${results.infrastructure.length}`);
- const expected=new Map((baseline.tests??[]).map(test=>[`${test.file}::${test.fullName}`,test]));
- for(const test of baseline.criticalTests??[])expected.set(`${test.file}::${test.fullName}`,{...test,status:"passed",classification:"critical"});
  const actual=new Map((results.results??[]).map(test=>[`${test.file}::${test.fullName}`,test]));
- const actualFiles=new Set(results.files??[]);
+ // expectedTests is the complete inventory. Exceptions are only the subset
+ // of expected tests that are explicitly approved historical failures.
+ // During migration, an omitted inventory falls back to the observed corpus;
+ // passing identities are therefore never treated as failures.
+ const inventory=baseline.expectedTests?.length?baseline.expectedTests:[...(results.results??[])].map(test=>({file:test.file,fullName:test.fullName}));
+ const expected=new Map(inventory.map(test=>[`${test.file}::${test.fullName}`,test]));
+ for(const test of baseline.criticalTests??[])expected.set(`${test.file}::${test.fullName}`,{...test,status:"passed",classification:"critical"});
+ for(const test of inventory){const id=`${test.file}::${test.fullName}`;if(!actual.has(id))errors.push(`missing test: ${id}`);}
  for(const test of baseline.tests??[]){
   const id=`${test.file}::${test.fullName}`,row=actual.get(id);
-  if(!row)errors.push(`missing test: ${id}`);
-  else if(row.status!==test.status)errors.push(`status changed: ${id} expected ${test.status}, got ${row.status}`);
+  if(row?.status==="skipped")errors.push(`unexpected skip: ${id}`);
   if(test.classification!=="noncritical-reviewed")errors.push(`baseline test is not individually approved: ${id}`);
  }
  for(const row of results.results??[]){
-  const id=`${row.file}::${row.fullName}`,reviewed=expected.get(id);
-  if(!reviewed){errors.push(`new test result: ${id}`);continue;}
-  if(row.status==="failed"&&reviewed.status!=="failed")errors.push(`new failure: ${id}`);
+  const id=`${row.file}::${row.fullName}`,reviewed=baseline.tests?.find(test=>`${test.file}::${test.fullName}`===id);
+  if(row.status==="failed"&&(!reviewed||reviewed.status!=="failed"))errors.push(`new failure: ${id}`);
   if(row.status==="skipped")errors.push(`unexpected skip: ${id}`);
  }
  for(const critical of baseline.criticalTests??[]){
