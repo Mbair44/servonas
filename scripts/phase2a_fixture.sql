@@ -51,6 +51,18 @@ create table billing_audit_events(
 create table payment_refunds(
   id uuid,business_id uuid,payment_id uuid,amount_cents integer,status text
 );
+alter table payments
+  add column idempotency_key text,
+  add column currency char(3) default 'USD',
+  add column processing_fee_cents bigint default 0,
+  add column platform_fee_cents bigint default 0,
+  add column net_amount_cents bigint default 0,
+  add column paid_at timestamptz;
+create unique index payments_fixture_idempotency_key
+  on payments(business_id,idempotency_key) where idempotency_key is not null;
+create unique index payments_fixture_provider_intent
+  on payments(provider,provider_account_id,provider_payment_intent_id)
+  where provider_payment_intent_id is not null;
 
 insert into businesses values
 ('cb25acc0-3623-4c06-9041-89a88f4ad6ed','Copper State Bounce');
