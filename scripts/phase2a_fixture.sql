@@ -38,12 +38,19 @@ create table payment_webhook_events(
   processing_status text,safe_metadata jsonb
 );
 create table platform_payment_allocations(
-  id uuid,business_id uuid,invoice_id uuid,
-  provider_payment_intent_id text,provider_charge_id text,amount_cents integer
+  id uuid,business_id uuid,reservation_id uuid,payment_key text,
+  charged_amount_cents integer,eligible_amount_cents integer,eligible_charge_cents integer,
+  eligible_tax_cents integer,tax_split_status text,tips_cents integer,
+  refundable_security_deposit_cents integer,overpayment_cents integer,currency char(3),
+  allocation_version integer,payment_flow text,allocation_reason text,
+  provider_checkout_session_id text,provider_payment_intent_id text,provider_charge_id text,created_at timestamptz,
+  unique(business_id,payment_key)
 );
 create table invoice_events(id uuid,invoice_id uuid);
 create table booking_change_audit(
-  id uuid,booking_id uuid,payment_reference text,new_values jsonb,old_values jsonb
+  id uuid,booking_id uuid,business_id uuid,change_source text,change_type text,
+  payment_reference text,new_values jsonb,old_values jsonb,
+  resulting_total_cents integer,resulting_balance_due_cents integer
 );
 create table billing_audit_events(
   id uuid,payment_id uuid,metadata jsonb
@@ -66,14 +73,22 @@ create unique index payments_fixture_provider_intent
 
 insert into businesses values
 ('cb25acc0-3623-4c06-9041-89a88f4ad6ed','Copper State Bounce');
+insert into businesses values
+('dd25acc0-3623-4c06-9041-89a88f4ad6ed','Other Tenant');
 insert into business_payment_accounts values
 ('cb25acc0-3623-4c06-9041-89a88f4ad6ed','stripe','acct_fixture_csb');
+insert into business_payment_accounts values
+('dd25acc0-3623-4c06-9041-89a88f4ad6ed','stripe','acct_fixture_other');
 
 insert into bookings values
 ('00000000-0000-0000-0000-000000000117',
  'cb25acc0-3623-4c06-9041-89a88f4ad6ed',117,null,
  '00000000-0000-0000-0000-000000000217','confirmed',
  18500,9250,9250,9250,0,'2026-12-08 12:00:00+00',null,null,null);
+insert into bookings values
+('00000000-0000-0000-0000-000000000999',
+ 'dd25acc0-3623-4c06-9041-89a88f4ad6ed',999,null,null,'confirmed',5000,0,5000,0,0,
+ '2026-12-09 12:00:00+00',null,null,null);
 insert into jobs values
 ('00000000-0000-0000-0000-000000000217',
  'cb25acc0-3623-4c06-9041-89a88f4ad6ed',
@@ -93,14 +108,14 @@ insert into payments values
 insert into platform_payment_allocations values
 ('00000000-0000-0000-0000-000000000517',
  'cb25acc0-3623-4c06-9041-89a88f4ad6ed',
- '00000000-0000-0000-0000-000000000317',
- 'pi_3UjjspF1apbWeAN213GiYCWG',
- 'ch_3UjjspF1apbWeAN213w8cNJx',9250);
+ '00000000-0000-0000-0000-000000000117','final-payment',9250,9250,9250,0,
+ 'not_applicable',0,0,0,'USD',1,'rental','fixture',null,
+ 'pi_3UjjspF1apbWeAN213GiYCWG','ch_3UjjspF1apbWeAN213w8cNJx',now());
 insert into payment_webhook_events values
 ('00000000-0000-0000-0000-000000000617','stripe','acct_fixture_csb',
  'payment_intent.succeeded','processed',
- '{"payment_intent_id":"pi_3UeiW9F1apbWeAN21Gh1tJBB","amount_cents":9250}');
+ '{"payment_intent_id":"pi_3UeiW9F1apbWeAN21Gh1tJBB","amount_cents":9250,"processing_fee_cents":298,"application_fee_cents":0,"refunded_amount_cents":0}');
 insert into payment_webhook_events values
 ('00000000-0000-0000-0000-000000000618','stripe','acct_fixture_csb',
  'payment_intent.succeeded','processed',
- '{"payment_intent_id":"pi_3UjjspF1apbWeAN213GiYCWG","amount_cents":9250}');
+ '{"payment_intent_id":"pi_3UjjspF1apbWeAN213GiYCWG","amount_cents":9250,"processing_fee_cents":298,"application_fee_cents":0,"refunded_amount_cents":0}');
