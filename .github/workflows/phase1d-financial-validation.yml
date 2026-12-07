@@ -196,3 +196,18 @@ jobs:
           pnpm dlx supabase@3.5.0 db start
           pnpm dlx supabase@3.5.0 db reset --local
           pnpm dlx supabase@3.5.0 db lint
+      - name: Phase 2A reservation 117 audit fixture
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql --host=127.0.0.1 --port=5432 --username=postgres --dbname=postgres +            --set=ON_ERROR_STOP=1 --file=scripts/phase2a_fixture.sql
+          psql --host=127.0.0.1 --port=5432 --username=postgres --dbname=postgres +            --set=ON_ERROR_STOP=1 --file=scripts/phase2a_reservation_117_audit.sql +            | tee phase2a-reservation-117-results.txt
+          cp scripts/phase2a_reservation_117_audit.sql phase2a-reservation-117-audit.sql
+      - name: Publish Phase 2A audit artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase2a-reservation-117-audit
+          path: |
+            phase2a-reservation-117-audit.sql
+            phase2a-reservation-117-results.txt
