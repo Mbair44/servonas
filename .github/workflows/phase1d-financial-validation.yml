@@ -180,6 +180,17 @@ jobs:
             on public.sms_messages(booking_id, created_at desc);
           alter table public.sms_templates enable row level security;
           alter table public.sms_messages enable row level security;
+          -- Disposable rehearsal fixture for the production tenant explicitly
+          -- referenced by historical seed migrations (no production write).
+          insert into public.businesses(id,name,slug,business_model,enabled_modules)
+          values(
+            'cb25acc0-3623-4c06-9041-89a88f4ad6ed',
+            'Copper State Bounce',
+            'copper-state-bounce',
+            'rentals',
+            '["booking","payments","customers"]'::jsonb
+          )
+          on conflict (id) do nothing;
           SQL
           test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -print | sort | head -1)" = "$legacy_baseline"
           pnpm dlx supabase@3.5.0 db start
