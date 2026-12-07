@@ -7,10 +7,11 @@ import {rentalBundleUsesWeekendPrice} from "@/lib/rentalBundleResolver";
 const money=(cents:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(cents/100);
 type Availability={available:number;timezone:string;priceCents:number};
 
-export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQuantityChange,cartPrice,cartSavings,changing,bookingHref}:{pkg:PublicRentalPackage;slug?:string|null;start:string;end:string;selectedQuantity?:number;onQuantityChange?:(quantity:number)=>void;cartPrice?:number;cartSavings?:number;changing?:boolean;bookingHref?:string|null}){
+export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQuantityChange,cartPrice,cartSavings,changing,bookingHref}:{pkg:PublicRentalPackage;slug?:string|null;start:string;end:string;selectedQuantity?:number;onQuantityChange?:(quantity:number)=>void|Promise<boolean>;cartPrice?:number;cartSavings?:number;changing?:boolean;bookingHref?:string|null}){
  const [result,setResult]=useState<Availability>();
  const [error,setError]=useState("");
  const [pending,setPending]=useState(false);
+ const [confirmation,setConfirmation]=useState("");
  const busy=useRef(false);
  const datesSelected=Boolean(start&&end);
  const fixedPrice=pkg.weekdayCents===pkg.weekendCents;
@@ -31,6 +32,14 @@ export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQ
   }catch(cause){setError(cause instanceof Error?cause.message:"Availability could not be checked.");}
   finally{busy.current=false;setPending(false);}
  }
+ async function changeQuantity(quantity:number){
+  if(!onQuantityChange||changing||pending)return;
+  if(!datesSelected&&quantity>(selectedQuantity??0)){setError("Choose an event date before adding this package.");return;}
+  setPending(true);setError("");setConfirmation("");
+  try{const confirmed=await onQuantityChange(quantity);if(confirmed!==false)setConfirmation(quantity>0?`${pkg.name} added to your booking.`:"Package removed from your booking.");}
+  catch(cause){setError(cause instanceof Error?cause.message:"That package could not be added. Please try again.");}
+  finally{setPending(false);}
+ }
  return <article id={onQuantityChange?`package-${pkg.id}`:undefined} className="business-site-rental-card">
   <div className="business-site-rental-media">{pkg.imageUrl?<img src={storageImageThumbUrl(pkg.imageUrl)??pkg.imageUrl} alt={pkg.name} loading="lazy"/>:<div className="business-site-rental-placeholder" aria-hidden="true">{pkg.name.slice(0,1)}</div>}</div>
   <div className="business-site-rental-content">
@@ -46,9 +55,13 @@ export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQ
    {slug&&datesSelected&&<button type="button" className="site-secondary-button" disabled={pending} onClick={()=>void check()}>{pending?"Checking…":"Check package availability"}</button>}
    {error&&<p role="alert">{error}</p>}
    {result&&<p role="status">{result.available>0?`${result.available} available at time of check`:"Unavailable for the selected period"} · {result.timezone}</p>}
-   {onQuantityChange?<div className="quantity-picker" aria-label={`Quantity for ${pkg.name}`}>
-    {!!selectedQuantity&&<><button type="button" aria-label={`Remove one ${pkg.name}`} onClick={()=>onQuantityChange(selectedQuantity-1)}>−</button><strong>{selectedQuantity}</strong></>}
-    <button type="button" disabled={!datesSelected||changing||(selectedQuantity??0)>=10000} onClick={()=>onQuantityChange((selectedQuantity??0)+1)}>{selectedQuantity?`Add one ${pkg.name}`:"Add package to cart"}</button>
+   {onQuantityChange?<div className="package-card-actions">
+    <div className={`package-quantity-picker${selectedQuantity?" has-selection":""}`} aria-label={`Quantity for ${pkg.name}`}>
+     {!!selectedQuantity&&<><button type="button" aria-label={`Remove one ${pkg.name}`} disabled={pending||changing} onClick={()=>void changeQuantity(selectedQuantity-1)}>−</button><strong aria-live="polite">{selectedQuantity}</strong></>}
+     <button type="button" className="package-add-button" disabled={!datesSelected||changing||pending||(selectedQuantity??0)>=10000} onClick={()=>void changeQuantity((selectedQuantity??0)+1)}>{pending?"Adding…":selectedQuantity?"Add one":"Add to cart"}</button>
+    </div>
+    {!datesSelected&&<small className="package-date-hint">Choose an event date to check availability.</small>}
+    {confirmation&&<p className="package-cart-confirmation" role="status" aria-live="polite">✓ {confirmation} <a href="#mixed-cart-title">View booking</a></p>}
    </div>:bookingHref&&<a className="site-secondary-button" href={bookingHref}>Select package</a>}
    {!onQuantityChange&&<a className="site-secondary-button" href="#contact">Ask about this package</a>}
   </div>
