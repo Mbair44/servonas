@@ -97,6 +97,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./bookingTaxProvider":{},"./mixedCheckoutFinance":finance,
   "./stripeTaxCodes":{resolveRentalStripeTaxCode:()=>({taxCode:null})},
   "./rentalSetupService":setupService,
+  "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>setupScenario},
   "./rentalDeliveryRules":deliveryRules,
   "./pricing/paymentAllocation":{combinedEligibleAllocation},
  };
