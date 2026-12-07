@@ -7,7 +7,7 @@ import ts from "typescript";
 test("V2 retries recover a committed booking after a job link failure", async () => {
  const input = {idempotencyKey:"request",reviewedQuoteFingerprint:"quote",schedule:{},verifiedDelivery:{},items:[],customer:{},delivery:{}};
  const business = {timezone:"America/Phoenix",industry_profile:"party_rental"};
- const quote = {lines:[],addons:[],totalCents:12345};
+ const quote = {lines:[],addons:[],totalCents:12345,taxSnapshot:{calculationId:"manual",settings:{calculationMethod:"manual"},lines:[{id:"delivery",taxable:false,taxCents:0,taxableBasisCents:0}]}};
  let booking: Record<string, any> | null = null;
  let reservations = 0, claims = 0, consumed = 0, previews = 0, jobAttempts = 0;
  const jobs = new Set<string>();
