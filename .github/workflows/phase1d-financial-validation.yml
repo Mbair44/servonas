@@ -155,6 +155,31 @@ jobs:
             add column if not exists review_sms_sent_at timestamptz;
           create unique index if not exists bookings_receipt_token_unique
             on public.bookings(receipt_token);
+          -- Legacy outbound SMS foundation from customer_sms_communications.sql.
+          -- Booking SMS history migrations extend this table; they do not create it.
+          create table if not exists public.sms_templates (
+            template_key text primary key check (template_key in ('confirmation','reminder','review')),
+            display_name text not null,
+            body text not null,
+            enabled boolean not null default true,
+            updated_at timestamptz not null default now()
+          );
+          create table if not exists public.sms_messages (
+            id uuid primary key default gen_random_uuid(),
+            booking_id uuid references public.bookings(id) on delete cascade,
+            template_key text,
+            to_phone text not null,
+            body text not null,
+            status text not null default 'queued' check (status in ('queued','sent','failed','skipped')),
+            twilio_message_sid text,
+            error_message text,
+            sent_at timestamptz,
+            created_at timestamptz not null default now()
+          );
+          create index if not exists sms_messages_booking_created_idx
+            on public.sms_messages(booking_id, created_at desc);
+          alter table public.sms_templates enable row level security;
+          alter table public.sms_messages enable row level security;
           SQL
           test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -print | sort | head -1)" = "$legacy_baseline"
           pnpm dlx supabase@3.5.0 db start
