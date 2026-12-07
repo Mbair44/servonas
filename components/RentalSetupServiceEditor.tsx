@@ -15,7 +15,7 @@ export function RentalSetupServiceEditor({disabled,action,settings,products,cate
  const prices=(settings?.prices_by_category??{}) as Record<string,number>;
  const overrides=(settings?.product_overrides??{}) as Record<string,number|null>;
  const visible=useMemo(()=>products.filter(product=>(category==="all"||product.category===category)&&product.name.toLowerCase().includes(query.toLowerCase())),[products,category,query]);
- return <form key={state.savedAt??"initial"} action={formAction} className="rental-setup-editor">
+ return <form action={formAction} className="rental-setup-editor">
   <header><div><h2>Optional setup and teardown</h2><p>Charge by physical unit for furniture while leaving inflatables included in their rental service.</p></div><label className="rental-setup-toggle"><input name="setupEnabled" type="checkbox" defaultChecked={Boolean(settings?.enabled)} disabled={disabled}/><span><strong>Service enabled</strong><small>Available only when its existing checkout release gate is enabled.</small></span></label></header>
   <section className="rental-setup-general" aria-label="General setup service settings">
    <label>Service name<input name="setupName" defaultValue={settings?.service_name??"Table & Chair Setup and Teardown"} disabled={disabled}/></label>
