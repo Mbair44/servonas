@@ -130,6 +130,13 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
   });
   return{ok:true,invoiceId,action:"paid"};
  }
+ if(rentalBooking){
+  const {data:collectionSafe,error:collectionSafetyError}=await db.rpc("guard_automatic_rental_collection",{p_business_id:invoice.business_id,p_booking_id:rentalBooking.id,p_invoice_id:invoiceId});
+  if(collectionSafetyError||collectionSafe===false){
+   console.error("Automatic rental collection blocked pending payment reconciliation",{jobId,invoiceId,bookingId:rentalBooking.id,code:collectionSafetyError?.code});
+   return{ok:true,invoiceId,action:"payment_failed",error:"payment_reconciliation_required"};
+  }
+ }
 
  // Re-read the booking immediately before any provider call. The booking is the
  // authoritative source of the amount that may be collected; invoice snapshots

@@ -14,7 +14,7 @@ create or replace function public.record_rental_stripe_payment(
   p_payment_purpose text, p_idempotency_key text
 ) returns uuid
 language plpgsql security definer set search_path=public as $$
-declare v_payment public.payments%rowtype; v_booking public.bookings%rowtype; v_created boolean:=false;
+declare v_payment public.payments%rowtype; v_booking public.bookings%rowtype;
 begin
   if p_business_id is null or p_booking_id is null or p_payment_intent_id is null or p_amount_cents <= 0 then
     raise exception 'Complete rental payment identity is required' using errcode='22023';
@@ -40,22 +40,16 @@ begin
       amount_cents,status,idempotency_key,payment_method_type,currency,net_amount_cents,
       paid_at,payment_purpose
     ) values (
-      p_business_id,coalesce(p_customer_id,v_booking.customer_id),p_booking_id,p_job_id,p_invoice_id,
+      p_business_id,coalesce(p_customer_id,v_booking.customer_id),p_booking_id,coalesce(p_job_id,v_booking.job_id),p_invoice_id,
       'stripe',p_connected_account_id,p_payment_intent_id,p_checkout_session_id,p_charge_id,
       p_amount_cents,'succeeded',coalesce(p_idempotency_key,'rental:'||p_connected_account_id||':'||p_payment_intent_id),
       coalesce(p_payment_method_type,'card'),upper(coalesce(p_currency,'USD')),p_amount_cents,p_occurred_at,p_payment_purpose
     ) returning * into v_payment;
-    v_created:=true;
   end if;
 
-  -- Never replace existing aggregates with an inferred historical value.  For a
-  -- current Stripe payment, advance only by the idempotent ledger row amount.
-  if v_created then
-    update public.bookings set
-      amount_paid_cents=coalesce(amount_paid_cents,0)+p_amount_cents,
-      balance_due_cents=greatest(0,total_cents-(coalesce(amount_paid_cents,0)+p_amount_cents))
-    where id=p_booking_id and business_id=p_business_id;
-  end if;
+  -- Booking aggregates are advanced by the existing succeeded-payment trigger
+  -- in the same database transaction. Do not also update them here: that would
+  -- double-count a newly inserted succeeded payment.
   return v_payment.id;
 exception when unique_violation then
   select id into v_payment from public.payments where business_id=p_business_id and provider='stripe' and provider_payment_intent_id=p_payment_intent_id;
