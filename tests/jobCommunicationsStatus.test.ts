@@ -8,7 +8,7 @@ test("job detail reads existing consent and tenant delivery records for its comm
  assert.match(page, /sms_consent,sms_consent_recorded_at,sms_consent_source/);
  assert.match(page, /customer_sms_consents/);
  assert.match(page, /twilio_message_usage/);
- assert.match(page, /source_type","booking_confirmation"/);
+ assert.match(page, /template_key.*booking_confirmation/);
  assert.match(page, /<h2>Communications<\/h2>/);
  assert.match(page, /Text updates/);
  assert.match(page, /Confirmation SMS/);

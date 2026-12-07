@@ -38,7 +38,7 @@ test("both ad providers write verified daily coverage only after their spend ups
 });
 test("the protected daily Meta sync keeps CAC coverage current without bypassing tenant connections",async()=>{
  const [cron,vercel]=await Promise.all([readFile(new URL("../app/api/cron/meta-ads-spend/route.ts",import.meta.url),"utf8"),readFile(new URL("../vercel.json",import.meta.url),"utf8")]);
- assert.match(cron,/CRON_SECRET/);assert.match(cron,/provider","meta/);assert.match(cron,/external_account_id/);assert.match(cron,/syncMetaAdsPerformance/);assert.match(vercel,/\/api\/cron\/meta-ads-spend/);
+ assert.match(cron,/isAuthorizedCronRequest/);assert.match(cron,/provider","meta/);assert.match(cron,/external_account_id/);assert.match(cron,/syncMetaAdsPerformance/);assert.match(vercel,/\/api\/cron\/meta-ads-spend/);
 });
 test("dashboard keeps CAC independent and uses a secondary axis",async()=>{
  const chart=await readFile(new URL("../components/SalesRevenueTrend.tsx",import.meta.url),"utf8"),dashboard=await readFile(new URL("../components/SalesPerformance.tsx",import.meta.url),"utf8");

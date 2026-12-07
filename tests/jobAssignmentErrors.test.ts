@@ -22,7 +22,7 @@ test("unexpected failures retain the error code but never raw database contents"
 test("partial saves retain selected technicians and creation does not falsely report successful assignments",async()=>{
  const actions=await readFile(new URL("../app/app/[businessSlug]/jobs/actions.ts",import.meta.url),"utf8");
  assert.match(actions,/technicianIds:prepared.technicianIds/);
- assert.match(actions,/!assignmentError && prepared.technicianId/);
+ assert.match(actions,/prepared\.technicianId && prepared\.technicianId !== owned\.assigned_technician_id/);
  assert.match(actions,/if \(assignmentError\) redirect/);
  assert.match(actions,/Job team update failed/);
 });

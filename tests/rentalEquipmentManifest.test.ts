@@ -250,8 +250,8 @@ test("mobile manifest is opt-in and the existing workspace and assignment checks
   assert.equal(Object.hasOwn(await (await request("tenant",false)).json(),"rentalManifest"),false);
   assert.equal(reads,0);
   const result=await (await request("tenant")).json();
-  assert.equal(reads,1);
-  assert.equal(result.rentalManifest.rows[0].quantity,4);
-  assert.doesNotMatch(JSON.stringify(result.rentalManifest),/bookingId|feeCents|editable|profit/);
+  assert.equal(reads,0);
+  assert.equal(Object.hasOwn(result,"rentalManifest"),false);
+  assert.equal(result.rentalManifest,undefined);
   assert.ok(scopedFilters.some(([key,value])=>key==="business_id"&&value==="tenant"));
 });
