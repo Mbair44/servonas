@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import type {SupabaseClient} from "@supabase/supabase-js";
+import {stripeClient} from "@/lib/stripeConnect";
 import {sendBookingPaymentReceiptEmail} from "@/lib/communications/bookingPaymentReceiptEmailService";
 import {sendRentalLifecycleSms} from "@/lib/communications/rentalLifecycleSms";
 
@@ -13,8 +14,14 @@ export async function fulfillCustomerBalanceCheckoutPayment(db:SupabaseClient,in
  // link is still valid, so reconcile it against the booking audit trail instead
  // of treating a successful Stripe checkout as a failed payment.
  if(!invoice){
-  const balanceTransaction=charge&&typeof charge.balance_transaction==='object'?charge.balance_transaction as Stripe.BalanceTransaction:null;
-  const amountCents=Number(input.intent.amount_received),processingFeeCents=Number(balanceTransaction?.fee??0),platformFeeCents=Number(charge?.application_fee_amount??0);
+  let authoritativeCharge=charge;
+  if(!authoritativeCharge||typeof authoritativeCharge.balance_transaction!=='object'){
+   const refreshed=await stripeClient().paymentIntents.retrieve(paymentIntentId,{expand:["latest_charge.balance_transaction"]},{stripeAccount:input.connectedAccountId});
+   authoritativeCharge=typeof refreshed.latest_charge==='object'?refreshed.latest_charge as Stripe.Charge:null;
+  }
+  const balanceTransaction=authoritativeCharge&&typeof authoritativeCharge.balance_transaction==='object'?authoritativeCharge.balance_transaction as Stripe.BalanceTransaction:null;
+  if(!balanceTransaction)throw new Error("Authoritative Stripe fee evidence is unavailable.");
+  const amountCents=Number(input.intent.amount_received),processingFeeCents=Number(balanceTransaction.fee),platformFeeCents=Number(authoritativeCharge?.application_fee_amount??0);
   const {data:paymentId,error:applyError}=await db.rpc("record_rental_stripe_payment",{p_business_id:input.businessId,p_booking_id:booking.id,p_customer_id:booking.customer_id,p_job_id:booking.job_id,p_invoice_id:null,p_connected_account_id:input.connectedAccountId,p_payment_intent_id:paymentIntentId,p_checkout_session_id:input.session.id,p_charge_id:charge?.id??null,p_amount_cents:amountCents,p_processing_fee_cents:processingFeeCents,p_platform_fee_cents:platformFeeCents,p_net_amount_cents:amountCents-processingFeeCents-platformFeeCents,p_currency:input.intent.currency,p_payment_method_type:input.intent.payment_method_types?.[0]??"card",p_occurred_at:new Date(input.intent.created*1000).toISOString(),p_payment_purpose:"balance",p_idempotency_key:`customer-balance:${input.connectedAccountId}:${paymentIntentId}`});
   if(applyError)throw new Error(`Booking balance payment reconciliation failed (${applyError.code}).`);
   if(!paymentId)throw new Error("Booking balance payment reconciliation returned no payment.");
