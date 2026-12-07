@@ -8,11 +8,11 @@ export function compareBaseline({baseline,results}){
  if(results.complete!==true)errors.push("test execution incomplete");
  if(results.infrastructure?.length)errors.push(`infrastructure failures: ${results.infrastructure.length}`);
  const actual=new Map((results.results??[]).map(test=>[`${test.file}::${test.fullName}`,test]));
- // expectedTests is the complete inventory. Exceptions are only the subset
- // of expected tests that are explicitly approved historical failures.
- // During migration, an omitted inventory falls back to the observed corpus;
- // passing identities are therefore never treated as failures.
- const inventory=baseline.expectedTests?.length?baseline.expectedTests:[...(results.results??[])].map(test=>({file:test.file,fullName:test.fullName}));
+ // expectedTests is the independently generated complete inventory. There is
+ // deliberately no observed-results fallback: otherwise a crashed or truncated
+ // run could redefine the expected corpus.
+ if(!Array.isArray(baseline.expectedTests)||baseline.expectedTests.length===0)errors.push("complete expected test inventory is required");
+ const inventory=Array.isArray(baseline.expectedTests)?baseline.expectedTests:[];
  const expected=new Map(inventory.map(test=>[`${test.file}::${test.fullName}`,test]));
  for(const test of baseline.criticalTests??[])expected.set(`${test.file}::${test.fullName}`,{...test,status:"passed",classification:"critical"});
  for(const test of inventory){const id=`${test.file}::${test.fullName}`;if(!actual.has(id))errors.push(`missing test: ${id}`);}
