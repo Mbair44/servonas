@@ -25,22 +25,41 @@ jobs:
           node-version: 24.22.3
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Install and verify PostgreSQL 16 harness binaries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y postgresql-16
+          test -x /usr/lib/postgresql/16/bin/initdb
+          test -x /usr/lib/postgresql/16/bin/pg_ctl
+          test -x /usr/lib/postgresql/16/bin/postgres
+          test -x /usr/lib/postgresql/16/bin/psql
+          /usr/lib/postgresql/16/bin/initdb --version
+          /usr/lib/postgresql/16/bin/pg_ctl --version
+          /usr/lib/postgresql/16/bin/postgres --version
+          /usr/lib/postgresql/16/bin/psql --version
       - name: TypeScript
+        if: always()
         run: pnpm exec tsc --noEmit
       - name: Focused payment and Phase 1D tests
+        if: always()
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/automaticPaymentReconciliationPhase1B.test.ts tests/completedJobPaymentOperation.test.ts tests/customerBalancePaymentFulfillment.test.ts tests/paymentSurfaceConsistency.test.ts
       - name: PostgreSQL transaction harness and critical gate
+        if: always()
         env:
           PG_BIN_DIR: /usr/lib/postgresql/16
         run: bash scripts/test-critical-booking-release-gate.sh
       - name: Authorization harness
+        if: always()
         run: bash scripts/test-rental-setup-authorization.sh
       - name: Migration rehearsal
+        if: always()
         run: |
           pnpm dlx supabase@latest db start
           pnpm dlx supabase@latest db reset --local
           pnpm dlx supabase@latest db lint
       - name: Full test suite
+        if: always()
         run: pnpm test
       - name: Production build
+        if: always()
         run: pnpm build
