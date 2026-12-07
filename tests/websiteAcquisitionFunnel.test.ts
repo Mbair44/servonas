@@ -27,7 +27,7 @@ test("acquisition sessions are scoped to each industry landing funnel",async()=>
  const [tracker,onboarding,auth]=await Promise.all([read("components/AcquisitionFunnelTracker.tsx"),read("components/WebsiteFirstOnboarding.tsx"),read("components/AuthForm.tsx")]);
  assert.match(tracker,/const\s+storageKey\s*=\s*\(industry:\s*string\)\s*=>\s*`servonas\.website-acquisition\.\$\{industry\}`/);
  assert.match(tracker,/const\s+state\s*=\s*\(industry:\s*string,\s*initialSessionId\?:\s*string\):\s*Stored/);
- assert.match(tracker,/state\(industry,initialSessionId\)/);
+ assert.match(tracker,/state\(industry,\s*initialSessionId\)/);
  assert.match(onboarding,/acquisitionSessionId\(source\)/);
  assert.match(auth,/acquisitionSessionId\(source\)/);
 });
