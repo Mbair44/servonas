@@ -1,7 +1,8 @@
 import {NextResponse} from "next/server";
 import {loadPublicBookingSettings} from "@/app/book/[businessSlug]/loadPublicBookingData";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
-import {mixedPackageCheckoutEnabled,mixedPackageCheckoutDisabledMessage} from "@/lib/mixedCheckoutGate";
+import {mixedPackageCheckoutEnabled,mixedPackageCheckoutDisabledMessage,standalonePackageCheckoutEnabled} from "@/lib/mixedCheckoutGate";
+import {parseRentalSelections} from "@/lib/mixedRentalCart";
 import {quoteMixedCheckout} from "@/lib/mixedCheckoutQuote";
 import {issueMixedCheckoutIdentity,acceptServerMixedCheckout} from "@/lib/mixedCheckoutIdentity";
 import {startOrRecoverMixedStripe} from "@/lib/mixedCheckoutStripe";
@@ -22,15 +23,21 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
   const {businessSlug}=await params;
   const settings=await loadPublicBookingSettings(businessSlug);
   if (!settings) return NextResponse.json({error:"Booking page not found."},{status:404});
-  if (!mixedPackageCheckoutEnabled(settings.business_id)) {
-    return NextResponse.json({error:mixedPackageCheckoutDisabledMessage,code:"MIXED_CHECKOUT_DISABLED"},{status:409,headers:{"Cache-Control":"no-store"}});
-  }
   const db=getSupabaseAdmin();
   if (!db) return NextResponse.json({error:"Checkout is temporarily unavailable."},{status:503});
   const secret=process.env.MIXED_CHECKOUT_IDENTITY_SECRET||process.env.CHECKOUT_IDENTITY_SECRET;
   if (!secret || secret.length<32) return NextResponse.json({error:"Checkout is temporarily unavailable."},{status:503});
   let body:Record<string,unknown>;
   try { body=await request.json(); } catch { return NextResponse.json({error:"Review your checkout details and try again."},{status:400}); }
+  let standaloneCandidate=false;
+  try {
+    const selections=parseRentalSelections(body.selections);
+    standaloneCandidate=selections.some(line=>line.kind==="package")&&selections.every(line=>line.kind!=="addon");
+  } catch { /* authoritative quote validation follows */ }
+  const standaloneAllowed=standaloneCandidate&&standalonePackageCheckoutEnabled(settings.business_id);
+  if (!standaloneAllowed&&!mixedPackageCheckoutEnabled(settings.business_id)) {
+    return NextResponse.json({error:mixedPackageCheckoutDisabledMessage,code:"MIXED_CHECKOUT_DISABLED"},{status:409,headers:{"Cache-Control":"no-store"}});
+  }
   const action=body.action==="quote"?"quote":body.action==="submit"?"submit":null;
   if (!action) return NextResponse.json({error:"A checkout action is required."},{status:400});
   const sessionCookie=request.headers.get("cookie")?.match(/(?:^|;\s*)servonas-mixed-checkout=([^;]+)/)?.[1];
@@ -51,6 +58,12 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     const accountId=rentalPublicPaymentPolicy({depositPercent:100,stripeSecretConfigured:Boolean(process.env.STRIPE_SECRET_KEY),paymentAccount:account}).onlinePaymentsReady?account?.provider_account_id??null:null;
     const quote=action==="quote"?await quoteMixedCheckout(db,{businessId:settings.business_id,destination:verified,onlinePaymentsReady:Boolean(accountId),connectedAccountId:accountId??undefined},quoteRequest as never):body.quote as Record<string,unknown>;
     if(!quote||typeof quote!=="object")throw Error("Review your checkout quote and try again.");
+    if (standaloneAllowed) {
+      const lines=Array.isArray(quote.lines)?quote.lines as Record<string,unknown>[]:[];
+      const components=lines.flatMap(line=>Array.isArray(line.components)?line.components as Record<string,unknown>[]:[]);
+      const furnitureOnly=lines.length>0&&lines.every(line=>line.kind==="package"||(line.kind==="rental"&&String(line.category).toLowerCase()==="furniture"))&&components.every(line=>String(line.category).toLowerCase()==="furniture");
+      if(!furnitureOnly)throw Error("Standalone package checkout is limited to furniture-only carts.");
+    }
     const window={selections,firstName:body.firstName,lastName:body.lastName,email,phone:body.phone,address:verified.streetAddress,city:verified.city,zipCode:verified.postalCode,rentalDate:String((quote.schedule as Record<string,unknown>)?.eventDate),rentalEndDate:String((quote.schedule as Record<string,unknown>)?.pickupDate),startTime:String((quote.schedule as Record<string,unknown>)?.eventStartTime),endTime:String((quote.schedule as Record<string,unknown>)?.pickupTime)};
     const context={businessId:settings.business_id,verifiedCheckoutSessionId:sessionId,expiresAt:action==="quote"?Date.now()+30*60_000:Number(body.expiresAt)};
     if(action==="quote"){

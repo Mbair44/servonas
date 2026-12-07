@@ -108,9 +108,6 @@ export async function POST(request: Request) {
       if (body.agreementAccepted !== true && body.agreementAccepted !== "true")
         return NextResponse.json({error:"Please accept the rental agreement and safety rules."},{status:400});
 
-      if (process.env.MIXED_PACKAGE_CHECKOUT_ENABLED !== "true") {
-        return NextResponse.json({error:"Package checkout is not enabled for this tenant."},{status:409});
-      }
       if (!hasText(body.businessSlug)) return NextResponse.json({error:"The booking page could not be identified."},{status:400});
       const destination={address:body.address,city:body.city,zipCode:body.zipCode,formattedAddress:body.address};
       const mixedBody={...body,setupSelected:body.setupSelected===undefined?undefined:body.setupSelected===true||body.setupSelected==="true",start:`${body.rentalDate}T${body.startTime}`,end:`${body.rentalEndDate}T${body.endTime}`,action:"quote",destination};

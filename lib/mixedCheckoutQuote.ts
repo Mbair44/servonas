@@ -67,7 +67,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   if(selection.kind==="addon"&&(!addon||selection.quantity>Number(addon.max_customer_quantity??1)))throw Error("A selected add-on is unavailable.");
   return {...selection,name:String(pkg?.card.name??rental?.item.name??addon?.name),category:pkg?undefined:rental?.item.category,
    unitPriceCents:Number(pkg?.priceForDate(schedule.eventDate)??rental?.finalRentalPriceCents??addon?.default_unit_price_cents),
-   ...(pkg?{revision:pkg.revision,components:pkg.items.map(item=>({...item,name:String(rentals.get(item.inventoryItemId)!.item.name),
+   ...(pkg?{revision:pkg.revision,components:pkg.items.map(item=>({...item,category:rentals.get(item.inventoryItemId)!.item.category,name:String(rentals.get(item.inventoryItemId)!.item.name),
     listUnitPriceCents:rentals.get(item.inventoryItemId)!.finalRentalPriceCents}))}:{})};
  });
  const deliveryFeeRule=await db.from("rental_delivery_rules").select("*").eq("business_id",businessId).eq("active",true).limit(1).maybeSingle();
