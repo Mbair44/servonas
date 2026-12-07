@@ -61,12 +61,26 @@ jobs:
         if: always()
         env:
           PG_BIN_DIR: /usr/lib/postgresql/16
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-rental-setup-authorization.sh
       - name: Migration rehearsal
         if: always()
         run: |
           pnpm dlx supabase@latest db start
-          pnpm dlx supabase@latest db reset --local
+          db_url="$(pnpm dlx supabase@latest status -o env | sed -n 's/^DB_URL=//p' | tr -d '\"')"
+          test -n "$db_url"
+          for foundation in \
+            supabase/servonas_multi_tenant_foundation.sql \
+            supabase/epic_1_auth_foundation.sql \
+            supabase/epic_2_business_onboarding.sql \
+            supabase/epic_2_workspace_access_fix.sql \
+            supabase/epic_3_core_platform.sql \
+            supabase/epic_4_jobs.sql \
+            supabase/epic_4_5_production_booking.sql \
+            supabase/epic_4_5_public_booking.sql; do
+            psql "$db_url" -v ON_ERROR_STOP=1 -f "$foundation"
+          done
+          pnpm dlx supabase@latest migration up --local
           pnpm dlx supabase@latest db lint
       - name: Full test suite
         if: always()
