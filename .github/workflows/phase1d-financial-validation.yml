@@ -125,6 +125,18 @@ jobs:
           );
           create unique index one_block_per_item_date
             on public.blocked_dates(inventory_item_id,blocked_date);
+          -- Original production booking aggregates consumed by the legacy
+          -- rental-to-job bridge. Tenant/job extensions remain historical
+          -- migrations below.
+          alter table public.bookings
+            add column if not exists customer_id uuid references public.customers(id) on delete set null,
+            add column if not exists total_cents integer not null default 0,
+            add column if not exists amount_paid_cents integer not null default 0,
+            add column if not exists balance_due_cents integer not null default 0,
+            add column if not exists delivery_address text,
+            add column if not exists delivery_city text,
+            add column if not exists delivery_state text,
+            add column if not exists delivery_zip text;
           SQL
           test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -print | sort | head -1)" = "$legacy_baseline"
           pnpm dlx supabase@3.5.0 db start
