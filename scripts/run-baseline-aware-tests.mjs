@@ -17,11 +17,14 @@ for(let offset=0;offset<files.length;offset+=8){
  const {file,output,status,error}=run;
  process.stdout.write(output);
  const names=[...output.matchAll(/^# Subtest: (.+)$/gm)].map(match=>match[1].trim());
- // Node's TAP reporter emits a top-level suite result as well as one
- // indented result per test. Stable identities must represent tests, not
- // suites, so consume the four-space test-level records only.
- const statuses=[...output.matchAll(/^    (ok|not ok) \d+ - (.+)$/gm)].map(match=>({status:match[1]==="ok"?"passed":"failed",name:match[2].trim()}));
  const summary=output.match(/^# tests (\d+)[\s\S]*?^# pass (\d+)[\s\S]*?^# fail (\d+)[\s\S]*?^# skipped (\d+)/m);
+ // Suite output has an additional unindented suite result; file-level output
+ // has only unindented test results. Select the set whose cardinality matches
+ // the authoritative TAP test count.
+ const allStatuses=[...output.matchAll(/^( *)(ok|not ok) \d+ - (.+)$/gm)];
+ const indented=allStatuses.filter(match=>match[1].length>0);
+ const selected=summary&&indented.length>=Number(summary[1])?indented:allStatuses;
+ const statuses=selected.map(match=>({status:match[2]==="ok"?"passed":"failed",name:match[3].trim()}));
  if(!summary||!statuses.length||Number(summary[1])!==statuses.length){infrastructure.push({file,reason:"incomplete-or-malformed-run",exitCode:status,output:output.slice(-4000)});exitCode=1;continue;}
  if(error){infrastructure.push({file,reason:"runner-error",error:String(error)});exitCode=1;continue;}
  if(status!==0&&Number(summary[3])===0){infrastructure.push({file,reason:"runner-crash",exitCode:status,output:output.slice(-4000)});exitCode=1;}
