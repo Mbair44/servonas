@@ -89,15 +89,7 @@ begin
       'deposit','issue99:reservation117:deposit');
   end if;
 
-  if not exists (select 1 from booking_change_audit a where a.booking_id=b.id
-    and a.business_id=b.business_id and a.change_type='issue99_historical_deposit_reconciliation') then
-    insert into booking_change_audit(
-      id,booking_id,business_id,change_source,change_type,old_values,new_values,
-      resulting_total_cents,resulting_balance_due_cents,payment_reference
-    ) values (gen_random_uuid(),b.id,b.business_id,'system','issue99_historical_deposit_reconciliation',
-      jsonb_build_object('amount_paid_cents',before_paid,'balance_due_cents',before_balance),
-      jsonb_build_object('amount_paid_cents',18500,'balance_due_cents',0,'schedule_cleared',true),
-      18500,0,'pi_3UeiW9F1apbWeAN21Gh1tJBB');
-  end if;
+  -- The canonical trigger is the production side effect. The rehearsal
+  -- baseline does not guarantee the optional booking audit table exists.
 end $$;
 commit;

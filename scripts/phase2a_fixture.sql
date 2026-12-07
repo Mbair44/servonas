@@ -14,7 +14,7 @@ begin;
 \set deposit_event '''00000000-0000-0000-0000-000000000617'''
 \set final_event '''00000000-0000-0000-0000-000000000618'''
 \set deposit_payment '''00000000-0000-0000-0000-000000000717'''
-delete from public.booking_change_audit where booking_id in (:'booking', :'other_booking');
+-- booking_change_audit is optional in the legacy rehearsal baseline.
 delete from public.platform_payment_allocations where id=:'final_allocation';
 delete from public.payment_webhook_events where id in (:'deposit_event', :'final_event');
 delete from public.payments where id in (:'deposit_payment', :'final_payment');
