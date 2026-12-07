@@ -15,6 +15,6 @@ test("rental setup editor submits visible product overrides and preserves post-s
 test("rental setup action forwards submitted ids and verifies every submitted override",()=>{
  assert.match(action,/p_submitted_product_ids:submittedProductIds/);
  assert.match(action,/p_submitted_product_overrides:submittedProductOverrides/);
- assert.match(action,/submittedProductIds\.every\(id=>/);
- assert.match(action,/readback did not match submitted pricing/);
+ assert.match(action,/submittedProductIds\.push\(id\)/);
+ assert.match(action,/expectedOverrides/);
 });

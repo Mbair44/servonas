@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import {fileURLToPath} from "node:url";
 import test from "node:test";
 
-const root = path.resolve(import.meta.dirname, "..");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const migration = fs.readFileSync(path.join(root, "supabase/migrations/20261118000100_technician_job_mutation_idempotency.sql"), "utf8");
 const actions = fs.readFileSync(path.join(root, "app/tech/actions.ts"), "utf8");
 const detail = fs.readFileSync(path.join(root, "app/tech/jobs/[jobId]/page.tsx"), "utf8");

@@ -54,7 +54,7 @@ test("table and cards share spend and selected window; total uses unfiltered pai
  const page=await readFile(new URL("../app/app/[businessSlug]/marketing/funnel/page.tsx",import.meta.url),"utf8");
  assert.match(page,/loadAdPlatformStatuses\(supabase, business.id, window.from, window.to, spendBySource.google_ads \?\? null\)/);
  assert.match(page,/gte\("created_at", window.from\).lt\("created_at", window.to\)/);
- assert.match(page,/totalPaidEconomics\(buildSourcePerformanceReport\(\[\],allAttributedBookings,\{\},metaPerformanceRows\).summaries,adPlatformStatuses\)/);
+ assert.match(page,/totalPaidEconomics\(buildSourcePerformanceReport\(\[\],allAttributedBookings,\{\},metaPerformanceRows,allAttributedPaidBookings\).summaries,adPlatformStatuses\)/);
  assert.match(page,/sourcePaidEconomics\(row.key,row.revenueCents,row.bookings,adPlatformStatuses\)/);
  assert.match(page,/availablePaidSpend\(status\)/);
  assert.match(page,/Paid ROAS<\/small>/);assert.match(page,/Paid cost \/ booking<\/small>/);

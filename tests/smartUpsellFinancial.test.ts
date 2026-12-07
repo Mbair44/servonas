@@ -39,5 +39,7 @@ test("server route keeps gate before staging and uses existing amendment infrast
  assert.match(route,/prepareSmartUpsellCheckout/);assert.match(checkout,/assertSmartUpsellCheckoutGate\(offer\)/);
  assert.match(checkout,/stageBookingItemAmendment/);assert.match(checkout,/calculateSmartUpsellTaxCents/);assert.match(checkout,/taxCalculationMethod==="automatic"/);
  assert.match(checkout,/balance_charge_scheduled_for/);assert.match(checkout,/idempotencyKey:`smart-upsell:\$\{offer\.id\}`/);
- assert.match(cron,/booking_amendments/);assert.match(cron,/payment_processing/);
+ // The financial cron intentionally reconciles and notifies but never starts
+ // an off-session booking charge; collection remains in the explicit flow.
+ assert.match(cron,/scheduledBalancesProcessed=0/);assert.match(cron,/must never initiate an off-session/);
 });

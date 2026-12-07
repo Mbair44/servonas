@@ -86,7 +86,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
    allowPromotions:true,priceForDate:()=>9000,
   }]:[]},
   "./mixedRentalCart":cart,"./packageAvailability":schedule,
-  "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({conflicts:[],packageResources:[{required:1,available:1}]})},
+  "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({available:true,conflicts:[],packageResources:[{required:1,available:1}]})},
   "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({
    item:{name:input.rentalItemId,category:input.rentalItemId===house?"Tables":"Chairs",is_taxable:input.rentalItemId===house},finalRentalPriceCents:setupScenario?0:input.rentalItemId===house?19500:2500,
   })},
@@ -97,6 +97,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./bookingTaxProvider":{},"./mixedCheckoutFinance":finance,
   "./stripeTaxCodes":{resolveRentalStripeTaxCode:()=>({taxCode:null})},
   "./rentalSetupService":setupService,
+  "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>env.SETUP_SERVICE_CHECKOUT_ENABLED==="true"},
   "./rentalDeliveryRules":deliveryRules,
   "./pricing/paymentAllocation":{combinedEligibleAllocation},
  };

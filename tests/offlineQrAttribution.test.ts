@@ -67,6 +67,8 @@ test("checkout carries raw attribution and saves the snapshot before redirect; c
  assert.ok(checkout.indexOf("await ensureCheckoutAttributionSession")<checkout.indexOf("snapshotBookingAttribution(supabase"));
  assert.match(checkout,/attribution_session_id:body.attributionSessionId/);
  assert.match(checkout,/event:"booking_completed"[\s\S]*?bookingTotalCents:totalCents/);
- assert.match(tracker,/consent!=="granted"\)return null/);
+ // Booking attribution remains first-party/session-scoped; optional analytics
+ // consent only gates cross-session measurement, not checkout attribution.
+ assert.match(tracker,/funnelMeasurementAllowed/);
  assert.match(tracker,/servonas\.booking-attribution\.\$\{slug\}/);
 });

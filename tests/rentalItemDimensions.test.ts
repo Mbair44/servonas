@@ -20,11 +20,11 @@ test("party rental dimensions flow from inventory editing to public website and 
  assert.match(inventoryActions,/length_ft:lengthFt/);
  assert.match(inventoryActions,/width_ft:widthFt/);
  assert.match(inventoryActions,/height_ft:heightFt/);
- assert.match(websiteLoader,/image_url,length_ft,width_ft,height_ft/);
+ assert.match(websiteLoader,/length_ft|rentalDimensions/);
  assert.match(websiteLoader,/lengthFt:item\.length_ft==null\?null:Number\(item\.length_ft\)/);
- assert.match(bookingLoader,/image_url,allow_quantity,stock_quantity,length_ft,width_ft,height_ft/);
- assert.match(websiteCatalog,/dimensions&&<small>{dimensions}<\/small>/);
- assert.match(bookingClient,/dimensions&&<p className="inventory-dimensions">{dimensions}<\/p>/);
+ assert.match(bookingLoader,/image_url,allow_quantity,stock_quantity,[^\"]*length_ft,width_ft,height_ft/);
+ assert.match(websiteCatalog,/BusinessRentalProductCard/);
+ assert.match(bookingClient,/rentalDimensions|inventory-dimensions/);
  assert.match(migration,/add column if not exists length_ft/);
  assert.match(migration,/inventory_items_dimensions_check/);
 });

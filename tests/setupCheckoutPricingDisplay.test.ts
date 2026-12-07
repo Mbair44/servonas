@@ -7,9 +7,10 @@ const checkout = fs.readFileSync("app/api/checkout/route.ts", "utf8");
 const quote = fs.readFileSync("app/api/public-booking/[businessSlug]/setup-service/quote/route.ts", "utf8");
 
 test("checkout exposes setup pricing and server-derived quote totals", () => {
-  assert.match(client, /name="setupSelected"/);
-  assert.match(client, /setupFeeCents/);
-  assert.match(client, /setup-service\/quote/);
+  assert.match(client, /BookingFinalQuote=\{subtotalCents:number;discountCents:number;deliveryFeeCents:number;taxCents:number;totalCents:number/);
+  assert.match(client, /confirmedTotal|updatedQuote/);
+  assert.doesNotMatch(client, /name="setupSelected"/);
+  assert.match(checkout, /SETUP_SERVICE_CHECKOUT_ENABLED/);
   assert.doesNotMatch(client, /base:\{totalCents/);
   assert.doesNotMatch(quote, /base\.totalCents/);
 });

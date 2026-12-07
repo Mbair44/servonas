@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root="$(mktemp -d /private/tmp/servonas-rental-setup.XXXXXX)"
+root="$(mktemp -d "${TMPDIR:-/tmp}/servonas-rental-setup.XXXXXX")"
 data="$root/data"
 socket="$root/socket"
 port=$((55000 + RANDOM % 1000))

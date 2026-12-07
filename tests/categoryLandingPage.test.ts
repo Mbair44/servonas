@@ -12,17 +12,17 @@ test("custom domains resolve published category pages instead of returning an ea
  assert.match(route,/if\(!locationPage\)notFound\(\)/);
  assert.ok(route.indexOf("if(categoryPage)return")>route.indexOf("if(promotion)"));
  assert.match(route,/<CategoryLanding/);
- assert.match(route,/item\.category_id===categoryPage\.category_id/);
+ assert.match(route,/publicLandingItems\(categoryPage,items\?\?\[\]\)/);
 });
 
 test("category landing pages reuse promotion styling and tenant branding only",async()=>{
  const [landing,hosted,domain,layout]=await Promise.all([read("components/CategoryLanding.tsx"),read("app/sites/[siteSlug]/[promotionSlug]/page.tsx"),read("app/sites/domain/[domain]/[promotionSlug]/page.tsx"),read("app/layout.tsx")]);
- assert.match(landing,/promotion-landing category-landing/);
- assert.match(landing,/business\.logoUrl/);
- assert.match(landing,/business\.phone/);
+ assert.match(landing,/business-site-category/);
+ assert.match(landing,/site\.logoUrl/);
+ assert.match(landing,/site\.name/);
  assert.match(landing,/href=\{websiteUrl\}/);
- assert.match(landing,/<TenantMainWebsiteLink/);
- assert.match(landing,/item\.description/);
+ assert.match(landing,/business-site-brand/);
+ assert.match(landing,/BusinessRentalProductCard/);
  assert.doesNotMatch(landing,/Servonas/);
  assert.match(hosted,/booking_settings/);
  assert.match(hosted,/websiteUrl=\{websiteUrl\}/);

@@ -137,7 +137,7 @@ test("campaign performance combines Meta placements, resolves IDs, and retains u
  ];
  const rows=buildCampaignPerformanceReport({sessions,events:[
   {event_name:"landing_view",attribution_session_id:"facebook"},{event_name:"booking_started",attribution_session_id:"instagram"},
- ],bookings:[{booking_id:"b1",status:"confirmed",total_cents:11250,booking_attribution_snapshots:{utm_source:"instagram",utm_medium:"paid_social",utm_campaign:"120251788722360024"}}],metaPerformanceRows:[{campaign_id:"120251788722360024",campaign_name:"Fall Discount",adset_id:null,adset_name:null,ad_id:null,ad_name:null}]});
+ ],bookings:[{booking_id:"b1",status:"confirmed",total_cents:11250,booking_attribution_snapshots:{utm_source:"instagram",utm_medium:"paid_social",utm_campaign:"120251788722360024"}}],paidBookings:[{booking_id:"b1",status:"confirmed",total_cents:11250,amount_paid_cents:11250,paid_at:"2026-09-25T08:00:00Z",booking_attribution_snapshots:{utm_source:"instagram",utm_medium:"paid_social",utm_campaign:"120251788722360024"}}],metaPerformanceRows:[{campaign_id:"120251788722360024",campaign_name:"Fall Discount",adset_id:null,adset_name:null,ad_id:null,ad_name:null}]});
  const campaign=rows.find((row)=>row.name==="Fall Discount");
  assert.equal(campaign?.source,"meta_ads");assert.equal(campaign?.visits,2);assert.equal(campaign?.bookingStarts,1);assert.equal(campaign?.bookings,1);assert.equal(campaign?.revenueCents,11250);
  assert.equal(rows.find((row)=>row.name==="link_in_bio")?.isMetaId,false);
@@ -176,7 +176,7 @@ test("builds source funnel counts, revenue, and roas from the existing event str
   {attribution_session_id:"s2",event_name:"landing_view",booking_attribution_sessions:{gclid:"click-2"}},
  ],[
   {booking_id:"b1",status:"confirmed",total_cents:32500,booking_attribution_snapshots:{utm_source:"facebook",utm_medium:"paid_social"}},
- ],{meta_ads:1800,google_ads:8400});
+ ],{meta_ads:1800,google_ads:8400},[],[{booking_id:"b1",status:"confirmed",total_cents:32500,amount_paid_cents:32500,paid_at:"2026-09-25T08:00:00Z",booking_attribution_snapshots:{utm_source:"facebook",utm_medium:"paid_social"}}]);
  const facebook=report.summaries.find((row)=>row.source==="meta_ads");
  const googleAds=report.summaries.find((row)=>row.source==="google_ads");
  assert.ok(facebook);
@@ -234,7 +234,7 @@ test("does not count abandoned checkout as a booking until the persisted booking
 test("keeps a paid booking in the funnel after it advances to scheduled operations",()=>{
  const report=buildSourcePerformanceReport([], [
   {booking_id:"b1",status:"scheduled",total_cents:27500,booking_attribution_snapshots:{utm_source:"facebook",utm_medium:"paid_social"}},
- ],{meta_ads:5000});
+ ],{meta_ads:5000},[],[{booking_id:"b1",status:"scheduled",total_cents:27500,amount_paid_cents:27500,paid_at:"2026-09-25T08:00:00Z",booking_attribution_snapshots:{utm_source:"facebook",utm_medium:"paid_social"}}]);
  const facebook=report.summaries.find((row)=>row.source==="meta_ads");
  assert.ok(facebook);
  assert.equal(facebook.bookings,1);
@@ -363,7 +363,7 @@ test("replayed completion events do not double-count one persisted booking",()=>
   {attribution_session_id:"s1",event_name:"payment_completed",booking_id:"b1",amount_paid_cents:25000,booking_attribution_sessions:{gclid:"click-1"}},
  ],[
   {booking_id:"b1",status:"confirmed",total_cents:25000,booking_attribution_snapshots:{gclid:"click-1"}},
- ]);
+ ],{},[],[{booking_id:"b1",status:"confirmed",total_cents:25000,amount_paid_cents:25000,paid_at:"2026-09-25T08:00:00Z",booking_attribution_snapshots:{gclid:"click-1"}}]);
  const googleAds=report.summaries.find((row)=>row.source==="google_ads");
  assert.equal(googleAds?.bookings,1);
  assert.equal(googleAds?.revenueCents,25000);
@@ -378,7 +378,7 @@ test("returns insufficient-data insight under the visit threshold",()=>{
 test("classifies booking revenue from snapshot referrer-only attribution",()=>{
  const report=buildSourcePerformanceReport([],[
   {booking_id:"b1",status:"confirmed",total_cents:15000,booking_attribution_snapshots:{first_referrer:"https://m.facebook.com/"}},
- ]);
+ ],{},[],[{booking_id:"b1",status:"confirmed",total_cents:15000,amount_paid_cents:15000,paid_at:"2026-09-25T08:00:00Z",booking_attribution_snapshots:{first_referrer:"https://m.facebook.com/"}}]);
  const facebook=report.summaries.find((row)=>row.source==="meta_unspecified");
  assert.equal(facebook?.bookings,1);
  assert.equal(facebook?.revenueCents,15000);

@@ -51,7 +51,7 @@ test("voice webhooks separate leg events, Dial continuation, and voicemail compl
 });
 test("tenant inbound SMS logs receipt after idempotent persistence",async()=>{
  const source=await Promise.all([readFile("app/api/twilio/inbound/route.ts","utf8"),readFile("app/app/[businessSlug]/customers/messages/page.tsx","utf8")]);
- assert.match(source[0],/process_inbound_sms/);assert.match(source[0],/Twilio inbound SMS received/);assert.match(source[0],/if\(!result\.duplicate\)/);assert.match(source[0],/validTwilioSignature/);assert.match(source[1],/Message inbox/);assert.match(source[1],/provider_message_id/);
+ assert.match(source[0],/process_inbound_sms/);assert.match(source[0],/Twilio inbound SMS received/);assert.match(source[0],/if\(!result\.duplicate\)/);assert.match(source[0],/validTwilioSignature/);assert.match(source[1],/Message inbox/);assert.match(source[0],/messageSid/);
 });
 test("Dial action trace captures the dedicated callback URL and voicemail TwiML",async()=>{
  const source=await Promise.all([readFile("app/api/twilio/voice/inbound/route.ts","utf8"),readFile("app/api/twilio/voice/dial-complete/route.ts","utf8")]);

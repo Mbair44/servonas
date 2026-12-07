@@ -48,6 +48,13 @@ async function sendConfirmation(names: string[], overrides: Record<string, unkno
  } };
  const context = vm.createContext({ exports: {}, console, require(id: string) {
   if (id === "@/lib/bookingManage/tokens") return {createBookingManageToken:async()=>"token"};
+  if (id === "@/lib/rentalBookingPresentation") return {
+   resolveMixedBookingPresentation: (items: Array<{inventory_items?: {name?: string}|Array<{name?: string}>}>|null|undefined) => {
+    if (!items) return null;
+    const names=items.flatMap(item=>Array.isArray(item.inventory_items)?item.inventory_items:[item.inventory_items]).map(item=>item?.name).filter(Boolean) as string[];
+    return { rentalSummary: names.length>1 ? `${names[0]} + ${names.length-1} more item${names.length===2?"":"s"}` : names[0] ?? "your rental" };
+   },
+  };
   if (id === "@/lib/supabaseAdmin") return { getSupabaseAdmin: () => db };
   if (id === "@/lib/twilio/messageUsage") return { sendTenantTwilioMessage: async (message: typeof messages[number]) => {
    messages.push(message);
