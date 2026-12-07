@@ -17,7 +17,10 @@ for(let offset=0;offset<files.length;offset+=8){
  const {file,output,status,error}=run;
  process.stdout.write(output);
  const names=[...output.matchAll(/^# Subtest: (.+)$/gm)].map(match=>match[1].trim());
- const statuses=[...output.matchAll(/^(ok|not ok) \d+ - (.+)$/gm)].map(match=>({status:match[1]==="ok"?"passed":"failed",name:match[2].trim()}));
+ // Node's TAP reporter emits a top-level suite result as well as one
+ // indented result per test. Stable identities must represent tests, not
+ // suites, so consume the four-space test-level records only.
+ const statuses=[...output.matchAll(/^    (ok|not ok) \d+ - (.+)$/gm)].map(match=>({status:match[1]==="ok"?"passed":"failed",name:match[2].trim()}));
  const summary=output.match(/^# tests (\d+)[\s\S]*?^# pass (\d+)[\s\S]*?^# fail (\d+)[\s\S]*?^# skipped (\d+)/m);
  if(!summary||!statuses.length||Number(summary[1])!==statuses.length){infrastructure.push({file,reason:"incomplete-or-malformed-run",exitCode:status,output:output.slice(-4000)});exitCode=1;continue;}
  if(error){infrastructure.push({file,reason:"runner-error",error:String(error)});exitCode=1;continue;}
