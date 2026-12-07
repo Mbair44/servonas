@@ -12,13 +12,13 @@ export function compareBaseline({baseline,results}){
  // deliberately no observed-results fallback: otherwise a crashed or truncated
  // run could redefine the expected corpus.
  let inventory=baseline.expectedTests;
- if(!Array.isArray(inventory)&&baseline.expectedInventoryPath){
+ if((!Array.isArray(inventory)||inventory.length===0)&&baseline.expectedInventoryPath){
   try{const manifest=JSON.parse(readFileSync(baseline.expectedInventoryPath,"utf8"));inventory=manifest.tests;}catch{inventory=null;}
  }
  if(!Array.isArray(inventory)||inventory.length===0)errors.push("complete expected test inventory is required");
  inventory=Array.isArray(inventory)?inventory:[];
  let exceptions=baseline.tests;
- if(!Array.isArray(exceptions)&&baseline.approvedExceptionsPath){
+ if((!Array.isArray(exceptions)||exceptions.length===0)&&baseline.approvedExceptionsPath){
   try{exceptions=JSON.parse(readFileSync(baseline.approvedExceptionsPath,"utf8")).tests;}catch{exceptions=null;}
  }
  exceptions=Array.isArray(exceptions)?exceptions:[];
@@ -26,7 +26,12 @@ export function compareBaseline({baseline,results}){
   try{const approval=JSON.parse(readFileSync(baseline.approvedExceptionsPath,"utf8")).approvedBy;if(!Array.isArray(approval)||!approval.length)errors.push("baseline additions require explicit approval");}catch{errors.push("approved exception manifest is invalid");}
  }
  const expected=new Map(inventory.map(test=>[`${test.file}::${test.fullName}`,test]));
- for(const test of baseline.criticalTests??[])expected.set(`${test.file}::${test.fullName}`,{...test,status:"passed",classification:"critical"});
+ let criticalTests=baseline.criticalTests;
+ if((!Array.isArray(criticalTests)||criticalTests.length===0)&&baseline.criticalInventoryPath){
+  try{criticalTests=JSON.parse(readFileSync(baseline.criticalInventoryPath,"utf8")).tests;}catch{criticalTests=null;}
+ }
+ criticalTests=Array.isArray(criticalTests)?criticalTests:[];
+ for(const test of criticalTests)expected.set(`${test.file}::${test.fullName}`,{...test,status:"passed",classification:"critical"});
  for(const test of inventory){const id=`${test.file}::${test.fullName}`;if(!actual.has(id))errors.push(`missing test: ${id}`);}
  for(const test of exceptions){
   const id=`${test.file}::${test.fullName}`,row=actual.get(id);
@@ -38,7 +43,7 @@ export function compareBaseline({baseline,results}){
   if(row.status==="failed"&&(!reviewed||reviewed.status!=="failed"))errors.push(`new failure: ${id}`);
   if(row.status==="skipped")errors.push(`unexpected skip: ${id}`);
  }
- for(const critical of baseline.criticalTests??[]){
+ for(const critical of criticalTests){
   const row=actual.get(`${critical.file}::${critical.fullName}`);
   if(!row||row.status!=="passed")errors.push(`critical test not passing: ${critical.file}::${critical.fullName}`);
  }

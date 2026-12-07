@@ -5,6 +5,7 @@
   "approvedBy": [],
   "expectedInventoryPath": "ci/issue-101-expected-tests.json",
   "approvedExceptionsPath": "ci/issue-101-proposed-baseline.json",
+  "criticalInventoryPath": "ci/issue-101-critical-tests.json",
   "tests": [],
   "criticalTests": [],
   "deferredNoncriticalFailures": {
