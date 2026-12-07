@@ -7627,7 +7627,7 @@
   },
   {
     "file": "tests/technicianJobMutationContract.test.ts",
-    "fullName": "tests/technicianJobMutationContract.test.ts"
+    "fullName": "technician lifecycle mutation contract is primary-only and assignment-scoped"
   },
   {
     "file": "tests/tenantBillingDelivery.test.ts",
@@ -8011,7 +8011,7 @@
   },
   {
     "file": "tests/twilioPhase3.test.ts",
-    "fullName": "tenant sender is available but existing campaign delivery remains on legacy routing"
+    "fullName": "tenant sender is available and campaign delivery uses tenant-scoped routing"
   },
   {
     "file": "tests/twilioPhase3.test.ts",
@@ -8123,7 +8123,7 @@
   },
   {
     "file": "tests/twilioUsageBilling.test.ts",
-    "fullName": "inbound and outbound tenant attribution is captured without rewiring legacy senders"
+    "fullName": "inbound and outbound tenant attribution is captured with tenant-scoped campaign sending"
   },
   {
     "file": "tests/twilioUsageBilling.test.ts",
