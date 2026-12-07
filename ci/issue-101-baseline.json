@@ -3,6 +3,8 @@
   "baseSha": "52f02d23d27a49eb529a84bfeb62dbd2fbb2363b",
   "approvalRequired": true,
   "approvedBy": [],
+  "expectedInventoryPath": "ci/issue-101-expected-tests.json",
+  "approvedExceptionsPath": "ci/issue-101-proposed-baseline.json",
   "tests": [],
   "criticalTests": [],
   "deferredNoncriticalFailures": {

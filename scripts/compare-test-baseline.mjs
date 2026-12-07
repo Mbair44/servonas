@@ -11,18 +11,30 @@ export function compareBaseline({baseline,results}){
  // expectedTests is the independently generated complete inventory. There is
  // deliberately no observed-results fallback: otherwise a crashed or truncated
  // run could redefine the expected corpus.
- if(!Array.isArray(baseline.expectedTests)||baseline.expectedTests.length===0)errors.push("complete expected test inventory is required");
- const inventory=Array.isArray(baseline.expectedTests)?baseline.expectedTests:[];
+ let inventory=baseline.expectedTests;
+ if(!Array.isArray(inventory)&&baseline.expectedInventoryPath){
+  try{const manifest=JSON.parse(readFileSync(baseline.expectedInventoryPath,"utf8"));inventory=manifest.tests;}catch{inventory=null;}
+ }
+ if(!Array.isArray(inventory)||inventory.length===0)errors.push("complete expected test inventory is required");
+ inventory=Array.isArray(inventory)?inventory:[];
+ let exceptions=baseline.tests;
+ if(!Array.isArray(exceptions)&&baseline.approvedExceptionsPath){
+  try{exceptions=JSON.parse(readFileSync(baseline.approvedExceptionsPath,"utf8")).tests;}catch{exceptions=null;}
+ }
+ exceptions=Array.isArray(exceptions)?exceptions:[];
+ if(exceptions.length&&!baseline.tests?.length&&baseline.approvedExceptionsPath){
+  try{const approval=JSON.parse(readFileSync(baseline.approvedExceptionsPath,"utf8")).approvedBy;if(!Array.isArray(approval)||!approval.length)errors.push("baseline additions require explicit approval");}catch{errors.push("approved exception manifest is invalid");}
+ }
  const expected=new Map(inventory.map(test=>[`${test.file}::${test.fullName}`,test]));
  for(const test of baseline.criticalTests??[])expected.set(`${test.file}::${test.fullName}`,{...test,status:"passed",classification:"critical"});
  for(const test of inventory){const id=`${test.file}::${test.fullName}`;if(!actual.has(id))errors.push(`missing test: ${id}`);}
- for(const test of baseline.tests??[]){
+ for(const test of exceptions){
   const id=`${test.file}::${test.fullName}`,row=actual.get(id);
   if(row?.status==="skipped")errors.push(`unexpected skip: ${id}`);
   if(test.classification!=="noncritical-reviewed")errors.push(`baseline test is not individually approved: ${id}`);
  }
  for(const row of results.results??[]){
-  const id=`${row.file}::${row.fullName}`,reviewed=baseline.tests?.find(test=>`${test.file}::${test.fullName}`===id);
+  const id=`${row.file}::${row.fullName}`,reviewed=exceptions.find(test=>`${test.file}::${test.fullName}`===id);
   if(row.status==="failed"&&(!reviewed||reviewed.status!=="failed"))errors.push(`new failure: ${id}`);
   if(row.status==="skipped")errors.push(`unexpected skip: ${id}`);
  }
