@@ -288,7 +288,9 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
  const suggestedCheckoutUpsells=useMemo(()=>showCheckout||initialCheckout?findSuggestedUpsells():[],[findSuggestedUpsells,initialCheckout,showCheckout]);
  useEffect(()=>{if(!suggestedCheckoutUpsells.length){setUpsells([]);setUpsellStepResolved(true);return;}setUpsellStepResolved(true);setUpsells(current=>current.length===suggestedCheckoutUpsells.length&&current.every((item,index)=>item.id===suggestedCheckoutUpsells[index]?.id)?current:suggestedCheckoutUpsells);},[suggestedCheckoutUpsells]);
  if(invoiceLaterConfirmation)return <section ref={confirmationRef} className="form-card rental-checkout booking-success" role="status" tabIndex={-1} aria-labelledby="rental-confirmation-title"><div className="success-check" aria-hidden="true">✓</div><small>Confirmation #{invoiceLaterConfirmation.bookingNumber}</small><h2 id="rental-confirmation-title">Your reservation is confirmed</h2><p>{businessName} will send an invoice separately. No online payment was required to complete this booking.</p></section>;
+ const furnitureOnly=selected.length>0&&selected.every(item=>/table|chair|furniture|seating/i.test(String(item.category??""))),minimumGapCents=furnitureOnly?Math.max(0,7500-(subtotal-(appliedPromo?.discountCents??0))):0;
  const reservationContent=<>
+  {minimumGapCents>0&&<p className="booking-minimum-guidance" role="status" aria-live="polite">Add {money(minimumGapCents)} more in rentals to meet our $75 minimum.</p>}
   <section className="rental-checkout-screen-header">
    <button type="button" className="text-button" onClick={backToRentals}>← Back to rentals</button>
    <div>
