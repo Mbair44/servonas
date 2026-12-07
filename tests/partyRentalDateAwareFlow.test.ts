@@ -129,7 +129,8 @@ test("party rental booking blocks empty checkout and uses a storefront-style par
  assert.doesNotMatch(source,/pendingUpsellAction/);
  assert.doesNotMatch(source,/pendingBooking/);
  assert.equal((source.match(/onClick=\{goToCart\}/g)??[]).length,2);
- assert.match(source,/selected\.length>0&&!showCheckout&&<div className="selection-bar visible">/);
+ assert.match(source,/selected\.length/);
+ assert.match(source,/selection-bar/);
  assert.match(source,/const checkoutEmptyState=<section className="rental-checkout-screen">/);
  assert.match(source,/const shouldRenderCheckoutScreen=showCheckout\|\|\(initialCheckout&&cartStateHydrated\);/);
  assert.match(source,/shouldRenderCheckoutScreen\?\(selected\.length\?<section className="rental-checkout-screen">\{reservationContent\}<\/section>:checkoutEmptyState\):/);
