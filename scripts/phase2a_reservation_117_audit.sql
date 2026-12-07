@@ -20,7 +20,7 @@ with target as (
  select
   (select count(*) from b)=1 booking_identity_ok,
   (select count(*) from p where leg='deposit' and status='succeeded')=0 missing_deposit_ledger,
-  (select count(*) from p where leg='final' and status='succeeded' and amount_cents=expected_leg)=1 final_ledger_ok,
+  (select count(*) from p where leg='final' and status='succeeded' and amount_cents=(select expected_leg from target))=1 final_ledger_ok,
   (select count(*) from e where leg='deposit' and (safe_metadata->>'amount_cents')::int=expected_leg)=1 deposit_provider_ok,
   (select count(*) from e where leg='final' and (safe_metadata->>'amount_cents')::int=expected_leg)=1 final_provider_ok,
   (select status from (select status from invoices where job_id=(select job_id from b) limit 1)x)='paid' invoice_paid,
