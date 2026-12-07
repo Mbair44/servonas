@@ -80,33 +80,24 @@ begin
       raise exception 'existing deposit payment identity or financial conflict';
     end if;
   else
-    insert into payments(
-      id,business_id,booking_id,invoice_id,job_id,provider,provider_account_id,
-      provider_payment_intent_id,provider_charge_id,status,amount_cents,
-      refunded_amount_cents,idempotency_key,currency,processing_fee_cents,
-      platform_fee_cents,net_amount_cents,paid_at,created_at
-    )
-    select '00000000-0000-0000-0000-000000000717',b.business_id,b.id,inv.id,b.job_id,
-      'stripe','acct_fixture_csb','pi_3UeiW9F1apbWeAN21Gh1tJBB','ch_3UeiW9F1apbWeAN21XhqWuJi',
-      'succeeded',9250,0,'issue99:reservation117:deposit','USD',298,0,8952,
-      '2026-11-22 21:41:51+00',now()
-    where not exists (select 1 from payments p where p.business_id=b.business_id
-      and p.idempotency_key='issue99:reservation117:deposit');
+    -- Exercise the canonical production RPC. Its succeeded-payment trigger
+    -- owns booking aggregate reconciliation and the payment idempotency key.
+    perform public.record_rental_stripe_payment(
+      b.business_id,b.id,b.customer_id,b.job_id,inv.id,'acct_fixture_csb',
+      'pi_3UeiW9F1apbWeAN21Gh1tJBB',null,'ch_3UeiW9F1apbWeAN21XhqWuJi',
+      9250,298,0,8952,'USD','card','2035-11-22 21:41:51+00',
+      'deposit','issue99:reservation117:deposit');
   end if;
 
-  update bookings set amount_paid_cents=18500,balance_due_cents=0,
-    balance_charge_scheduled_for=null
-   where id=b.id and business_id=b.business_id and status=b.status
-     and total_cents=b.total_cents and refunded_cents=b.refunded_cents;
-  if not found then raise exception 'booking changed during reconciliation'; end if;
-  insert into booking_change_audit(
-    id,booking_id,business_id,change_source,change_type,old_values,new_values,
-    resulting_total_cents,resulting_balance_due_cents,payment_reference
-  ) select gen_random_uuid(),b.id,b.business_id,'system','issue99_historical_deposit_reconciliation',
-    jsonb_build_object('amount_paid_cents',before_paid,'balance_due_cents',before_balance),
-    jsonb_build_object('amount_paid_cents',18500,'balance_due_cents',0,'schedule_cleared',true),
-    18500,0,'pi_3UeiW9F1apbWeAN21Gh1tJBB'
-  where not exists (select 1 from booking_change_audit a where a.booking_id=b.id
-    and a.business_id=b.business_id and a.change_type='issue99_historical_deposit_reconciliation');
+  if not exists (select 1 from booking_change_audit a where a.booking_id=b.id
+    and a.business_id=b.business_id and a.change_type='issue99_historical_deposit_reconciliation') then
+    insert into booking_change_audit(
+      id,booking_id,business_id,change_source,change_type,old_values,new_values,
+      resulting_total_cents,resulting_balance_due_cents,payment_reference
+    ) values (gen_random_uuid(),b.id,b.business_id,'system','issue99_historical_deposit_reconciliation',
+      jsonb_build_object('amount_paid_cents',before_paid,'balance_due_cents',before_balance),
+      jsonb_build_object('amount_paid_cents',18500,'balance_due_cents',0,'schedule_cleared',true),
+      18500,0,'pi_3UeiW9F1apbWeAN21Gh1tJBB');
+  end if;
 end $$;
 commit;
