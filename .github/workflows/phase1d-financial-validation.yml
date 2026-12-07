@@ -66,7 +66,7 @@ jobs:
       - name: Migration rehearsal
         if: always()
         run: |
-          pnpm dlx supabase@latest db start
+          supabase_cli='supabase@3.5.0'
           legacy_baseline="supabase/migrations/20260722000000_legacy_epic_4_5_baseline.sql"
           : > "$legacy_baseline"
           for foundation in \
@@ -82,12 +82,13 @@ jobs:
           done
           test -s "$legacy_baseline"
           test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -print | sort | head -1)" = "$legacy_baseline"
-          pnpm dlx supabase@latest migration list --local
-          pnpm dlx supabase@latest db reset --local
-          db_url="$(pnpm dlx supabase@latest status -o env | sed -n 's/^DB_URL=//p' | tr -d '\"')"
+          pnpm dlx "$supabase_cli" db start
+          pnpm dlx "$supabase_cli" migration list --local
+          pnpm dlx "$supabase_cli" db reset --local
+          db_url="$(pnpm dlx "$supabase_cli" status -o env | sed -n 's/^DB_URL=//p' | tr -d '\"')"
           test -n "$db_url"
           psql "$db_url" -v ON_ERROR_STOP=1 -Atqc "select case when to_regclass('public.businesses') is not null and to_regclass('public.business_members') is not null and to_regclass('public.customers') is not null and to_regclass('public.services') is not null and to_regclass('public.jobs') is not null and to_regclass('public.job_status_history') is not null and to_regprocedure('public.is_business_member(uuid)') is not null and to_regprocedure('public.has_business_role(uuid,text[])') is not null then 'legacy-foundation-present-before-epic5' else 'legacy-foundation-missing' end" | grep -qx legacy-foundation-present-before-epic5
-          pnpm dlx supabase@latest db lint
+          pnpm dlx "$supabase_cli" db lint
       - name: Full test suite
         if: always()
         run: pnpm test
