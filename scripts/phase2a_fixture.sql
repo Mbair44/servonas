@@ -52,12 +52,12 @@ create table payment_refunds(
   id uuid,business_id uuid,payment_id uuid,amount_cents integer,status text
 );
 alter table payments
-  add column idempotency_key text,
-  add column currency char(3) default 'USD',
-  add column processing_fee_cents bigint default 0,
-  add column platform_fee_cents bigint default 0,
-  add column net_amount_cents bigint default 0,
-  add column paid_at timestamptz;
+  add column if not exists idempotency_key text,
+  add column if not exists currency char(3) default 'USD',
+  add column if not exists processing_fee_cents bigint default 0,
+  add column if not exists platform_fee_cents bigint default 0,
+  add column if not exists net_amount_cents bigint default 0,
+  add column if not exists paid_at timestamptz;
 create unique index payments_fixture_idempotency_key
   on payments(business_id,idempotency_key) where idempotency_key is not null;
 create unique index payments_fixture_provider_intent
