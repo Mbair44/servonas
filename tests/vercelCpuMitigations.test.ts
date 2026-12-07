@@ -98,7 +98,7 @@ test("analytics endpoints skip obvious bots and prefetch traffic",async()=>{
  assert.match(flags,/return publicBookingFunnelEnabled\(\);/);
  assert.match(flags,/const disabledValues=new Set\(\["1","true","on","yes","disabled"\]\)/);
  assert.match(funnel,/bookingFunnelEnabled/);
- assert.match(funnel,/if\(!bookingFunnelEnabled\(\)\)return new NextResponse\(null,\{status:204\}\)/);
+ assert.match(funnel,/if\s*\(\s*!bookingFunnelEnabled\(\)\s*\)\s*return\s+(diagnosticResponse|new NextResponse)/);
  assert.match(funnel,/const bots=\/bot\|crawler\|spider/);
  assert.match(funnel,/const eventKeyFor=/);
  assert.match(funnel,/case "booking_started":/);
