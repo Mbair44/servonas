@@ -402,7 +402,7 @@ export async function POST(request: Request) {
         ledgerId=ledger.id;
         if(ledger.duplicate)return NextResponse.json({received:true,duplicate:true});
         const session=await stripe.checkout.sessions.retrieve(eventSession.id,{
-          expand:["discounts.promotion_code","discounts.coupon","payment_intent.payment_method"],
+          expand:["discounts.promotion_code","discounts.coupon","payment_intent.payment_method","payment_intent.latest_charge.balance_transaction"],
         },typeof event.account==="string"?{stripeAccount:event.account}:undefined);
         paymentIntentId=typeof session.payment_intent==="string"?session.payment_intent:session.payment_intent?.id??null;
         const finalTotalCents=Number(session.metadata?.total_cents||0),amountPaidCents=Number(session.amount_total||0),discountCents=Number(session.metadata?.discount_cents||0);
@@ -416,10 +416,13 @@ export async function POST(request: Request) {
         const providerCustomerId=typeof session.customer==="string"?session.customer:session.customer?.id??null;
         if(!intent?.id||!businessId)throw new PaidRentalWebhookError("Stripe payment identity is incomplete.","persist_payment_ledger","payments",422,null);
         const charge=typeof intent.latest_charge==="object"?intent.latest_charge as Stripe.Charge:null;
+        const balanceTransaction=charge&&typeof charge.balance_transaction==='object'?charge.balance_transaction as Stripe.BalanceTransaction:null;
+        const processingFeeCents=Number(balanceTransaction?.fee??0),platformFeeCents=Number(charge?.application_fee_amount??0),netAmountCents=amountPaidCents-processingFeeCents-platformFeeCents;
         const ledgerPayment=await supabase.rpc("record_rental_stripe_payment",{
           p_business_id:businessId,p_booking_id:bookingId,p_customer_id:customerId,p_job_id:jobId,p_invoice_id:null,
           p_connected_account_id:typeof event.account==="string"?event.account:null,p_payment_intent_id:intent.id,
           p_checkout_session_id:session.id,p_charge_id:charge?.id??null,p_amount_cents:amountPaidCents,
+          p_processing_fee_cents:processingFeeCents,p_platform_fee_cents:platformFeeCents,p_net_amount_cents:netAmountCents,
           p_currency:session.currency,p_payment_method_type:paymentMethod?.type??"card",p_occurred_at:new Date(event.created*1000).toISOString(),
           p_payment_purpose:"deposit",p_idempotency_key:`rental:${typeof event.account==="string"?event.account:"unknown"}:${intent.id}`,
         });
