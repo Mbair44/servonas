@@ -59,6 +59,8 @@ jobs:
         run: bash scripts/test-critical-booking-release-gate.sh
       - name: Authorization harness
         if: always()
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16
         run: bash scripts/test-rental-setup-authorization.sh
       - name: Migration rehearsal
         if: always()
