@@ -1,19 +1,19 @@
 -- Disposable issue #99 fixture for the fully migrated production schema.
 -- Only fixture-owned rows are removed/recreated; migrated tables are untouched.
 begin;
-\set tenant '''cb25acc0-3623-4c06-9041-89a88f4ad6ed'''
-\set other_tenant '''dd25acc0-3623-4c06-9041-89a88f4ad6ed'''
-\set booking '''00000000-0000-0000-0000-000000000117'''
-\set other_booking '''00000000-0000-0000-0000-000000000999'''
-\set customer '''00000000-0000-0000-0000-000000000017'''
-\set other_customer '''00000000-0000-0000-0000-000000000019'''
-\set job '''00000000-0000-0000-0000-000000000217'''
-\set invoice '''00000000-0000-0000-0000-000000000317'''
-\set final_payment '''00000000-0000-0000-0000-000000000417'''
-\set final_allocation '''00000000-0000-0000-0000-000000000517'''
-\set deposit_event '''00000000-0000-0000-0000-000000000617'''
-\set final_event '''00000000-0000-0000-0000-000000000618'''
-\set deposit_payment '''00000000-0000-0000-0000-000000000717'''
+\set tenant 'cb25acc0-3623-4c06-9041-89a88f4ad6ed'
+\set other_tenant 'dd25acc0-3623-4c06-9041-89a88f4ad6ed'
+\set booking '00000000-0000-0000-0000-000000000117'
+\set other_booking '00000000-0000-0000-0000-000000000999'
+\set customer '00000000-0000-0000-0000-000000000017'
+\set other_customer '00000000-0000-0000-0000-000000000019'
+\set job '00000000-0000-0000-0000-000000000217'
+\set invoice '00000000-0000-0000-0000-000000000317'
+\set final_payment '00000000-0000-0000-0000-000000000417'
+\set final_allocation '00000000-0000-0000-0000-000000000517'
+\set deposit_event '00000000-0000-0000-0000-000000000617'
+\set final_event '00000000-0000-0000-0000-000000000618'
+\set deposit_payment '00000000-0000-0000-0000-000000000717'
 -- booking_change_audit is optional in the legacy rehearsal baseline.
 delete from public.platform_payment_allocations where id=:'final_allocation';
 delete from public.payment_webhook_events where id in (:'deposit_event', :'final_event');
