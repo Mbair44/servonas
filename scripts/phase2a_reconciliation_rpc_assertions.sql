@@ -74,4 +74,5 @@ begin
   end if;
   raise notice 'Phase 2A live reconciliation RPC assertions: PASS';
 end $$;
+select 'PASS' as live_rpc_assertions;
 rollback;
