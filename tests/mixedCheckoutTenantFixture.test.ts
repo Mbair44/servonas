@@ -16,12 +16,12 @@ const packageId="00000000-0000-4000-8000-000000000002";
 const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 
-export function tenantFixture(options:{discount?:boolean;discountCents?:number;taxLines?:Record<string,number>;depositPercent?:number}={}){
+export function tenantFixture(options:{discount?:boolean;discountCents?:number;taxLines?:Record<string,number>;depositPercent?:number;setupPricesByCategory?:Record<string,number>;setupMinimum?:number}={}){
  const data:Record<string,unknown>={
   business_billing_settings:{tax_enabled:Boolean(options.taxLines),tax_calculation_method:"automatic",default_tax_rate_basis_points:0,default_invoice_item_taxable:true},
   booking_settings:{rental_deposit_percent:options.depositPercent??50},customers:null,
   delivery_fee_settings:{delivery_taxable:false},rental_delivery_rules:null,
-  rental_setup_service_settings:{enabled:true,service_name:"Setup and teardown",minimum_charge_cents:1500,prices_by_category:{Tables:300,Chairs:50},product_overrides:{}},
+  rental_setup_service_settings:{enabled:true,service_name:"Setup and teardown",minimum_charge_cents:options.setupMinimum??1500,prices_by_category:options.setupPricesByCategory??{Tables:300,Chairs:50},product_overrides:{}},
   inventory_item_booking_options:[],
  };
  const db={from(tableName:string){

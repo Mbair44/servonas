@@ -12,11 +12,11 @@ const packageId="00000000-0000-4000-8000-000000000002";
 const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 
-async function executeStandaloneHttpAcceptance(options:{discount?:boolean;selectedSetupProductIds?:string[];taxLines?:Record<string,number>;depositPercent?:number;selections?:any[];expected?:{total:number;deposit:number;balance:number}}={}){
+async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discountCents?:number;selectedSetupProductIds?:string[];taxLines?:Record<string,number>;depositPercent?:number;selections?:any[];expected?:{total:number;deposit:number;balance:number};setupPricesByCategory?:Record<string,number>;setupMinimum?:number;expectedTax?:{lines:any[];subtotal:number;total:number}}={}){
  const previousGate=process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED,previousIds=process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS,previousCheckout=process.env.SETUP_SERVICE_CHECKOUT_ENABLED;
  process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED="true";process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=tenant;process.env.SETUP_SERVICE_CHECKOUT_ENABLED="true";
  const isMixed=Boolean(options.selections&&options.selections.length>1);
- const fixture=tenantFixture({discount:options.discount,discountCents:isMixed?2520:options.selectedSetupProductIds?.length===1?1050:undefined,taxLines:options.taxLines,depositPercent:options.depositPercent});
+ const fixture=tenantFixture({discount:options.discount,discountCents:options.discountCents??(isMixed?2520:options.selectedSetupProductIds?.length===1?1050:undefined),taxLines:options.taxLines,depositPercent:options.depositPercent,setupPricesByCategory:options.setupPricesByCategory,setupMinimum:options.setupMinimum});
  const bookingRpcPayloads:any[]=[];const paymentRequests:any[]=[];
  const baseDb:any=fixture.db;
  const db={
@@ -38,8 +38,8 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;select
  assert.equal(quote.totalCents,expected.total);assert.equal(quote.depositCents,expected.deposit);assert.equal(quote.remainingBalanceCents,expected.balance);
  if(selections.length===3){
   assert.deepEqual(quote.equipment,[{inventoryItemId:table,quantity:10},{inventoryItemId:chair,quantity:60}]);
-  assert.deepEqual(quote.setupService.selectedProducts.map((row:any)=>[row.inventoryItemId,row.quantity,row.unitRateCents]),[[table,10,300],[chair,60,50]]);
-  assert.equal(quote.setupService.rawServiceSubtotalCents,6000);assert.equal(quote.setupService.minimumChargeAdjustmentCents,0);
+  assert.deepEqual(quote.setupService.selectedProducts.map((row:any)=>[row.inventoryItemId,row.quantity,row.unitRateCents]),selectedSetupProductIds.length===1?[[table,10,120]]:[[table,10,300],[chair,60,50]]);
+  assert.equal(quote.setupService.rawServiceSubtotalCents,selectedSetupProductIds.length===1?1200:6000);assert.equal(quote.setupService.minimumChargeAdjustmentCents,selectedSetupProductIds.length===1?300:0);
  }
  const secret="fixture-secret-at-least-thirty-two-bytes";
  const sessionId="00000000-0000-4000-8000-000000000099";
@@ -79,11 +79,11 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;select
  const setupLines=acceptedQuote.snapshot.lines.filter((line:any)=>line.id.startsWith("rental_setup_service:"));
  assert.equal(setupLines.filter((line:any)=>line.id==="rental_setup_service:minimum").length,selectedSetupProductIds.length===1?1:0);
  assert.deepEqual(setupLines.map((line:any)=>[line.id,line.discountCents]),selectedSetupProductIds.length===1?[["rental_setup_service:minimum",30],[`rental_setup_service:product:${table}`,120]]:[[`rental_setup_service:product:${table}`,isMixed&&options.discount?300:options.discount?120:0],[`rental_setup_service:product:${chair}`,isMixed&&options.discount?300:options.discount?120:0]]);
- if(options.taxLines)assert.deepEqual(acceptedQuote.snapshot.lines.filter((line:any)=>options.taxLines?.[line.id]!==undefined).map((line:any)=>[line.id,line.taxCents]),[[`package:${packageId}:${table}`,648],["rental_setup_service:minimum",22],[`rental_setup_service:product:${table}`,86]]);
+ if(options.taxLines)assert.deepEqual(acceptedQuote.snapshot.lines.filter((line:any)=>options.taxLines?.[line.id]!==undefined).map((line:any)=>[line.id,line.taxCents]),options.expectedTax?.lines??[[`package:${packageId}:${table}`,648],["rental_setup_service:minimum",22],[`rental_setup_service:product:${table}`,86]]);
  if(options.taxLines){
-  const projected=rentalSetupInvoiceLines([{id:"visit",name_snapshot:"Rental",description_snapshot:null,quantity:1,unit_type_snapshot:"visit",unit_price_cents:9450,line_total_cents:10206}],{grand_total_cents:10206,subtotal_cents:9450,tax_total_cents:756},{total_cents:10206,tax_snapshot:acceptedQuote.snapshot});
-  assert.deepEqual(projected.filter((line:any)=>line.tax_provider_metadata?.serviceId==="rental_setup_service").map((line:any)=>[line.id,line.line_total_cents]),[[`rental_setup:${table}:0`,1166],["rental_setup:minimum",292]]);
-  assert.equal(projected.reduce((sum,line)=>sum+line.line_total_cents,0),10206);
+  const invoiceSubtotal=options.expectedTax?.subtotal??9450,invoiceTotal=options.expectedTax?.total??10206;
+  const projected=rentalSetupInvoiceLines([{id:"visit",name_snapshot:"Rental",description_snapshot:null,quantity:1,unit_type_snapshot:"visit",unit_price_cents:invoiceSubtotal,line_total_cents:invoiceTotal}],{grand_total_cents:invoiceTotal,subtotal_cents:invoiceSubtotal,tax_total_cents:invoiceTotal-invoiceSubtotal},{total_cents:invoiceTotal,tax_snapshot:acceptedQuote.snapshot});
+  if(options.expectedTax)assert.equal(projected.reduce((sum,line)=>sum+line.line_total_cents,0),invoiceTotal);else{assert.deepEqual(projected.filter((line:any)=>line.tax_provider_metadata?.serviceId==="rental_setup_service").map((line:any)=>[line.id,line.line_total_cents]),[[`rental_setup:${table}:0`,1166],["rental_setup:minimum",292]]);assert.equal(projected.reduce((sum,line)=>sum+line.line_total_cents,0),10206);}
  }
  if(previousGate===undefined)delete process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED;else process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED=previousGate;
  if(previousIds===undefined)delete process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS;else process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=previousIds;
@@ -127,4 +127,9 @@ test("discounted mixed-cart HTTP route preserves product allocations",async()=>{
   selections:[{kind:"package",id:packageId,quantity:2},{kind:"rental",id:table,quantity:2},{kind:"rental",id:chair,quantity:12}],
   expected:{total:22680,deposit:8640,balance:14040},
  });
+});
+
+test("mixed-cart HTTP route preserves minimum adjustment and attributable tax",async()=>{
+ const mixed=[{kind:"package",id:packageId,quantity:2},{kind:"rental",id:table,quantity:2},{kind:"rental",id:chair,quantity:12}];
+ await executeStandaloneHttpAcceptance({discount:true,discountCents:2070,selectedSetupProductIds:[table],selections:mixed,setupPricesByCategory:{Tables:120,Chairs:50},setupMinimum:1500,expected:{total:20120,deposit:9331,balance:10789},taxLines:{[`package:${packageId}:${table}`]:1000,[`package:${packageId}:${chair}`]:200,[table]:82,[chair]:100,[`rental_setup_service:product:${table}`]:86,"rental_setup_service:minimum":22},expectedTax:{lines:[[table,82],[chair,100],[`package:${packageId}:${table}`,1000],[`package:${packageId}:${chair}`,200],["rental_setup_service:minimum",22],[`rental_setup_service:product:${table}`,86]],subtotal:18630,total:20120}});
 });
