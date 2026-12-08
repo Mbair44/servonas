@@ -55,11 +55,11 @@ const rentalDimensions=(item:Item)=>{const parts=[finiteNumber(item.length_ft)!>
 
 export default function PartyRentalBookingClient({fullDayRentalMessage,cancellationPolicy,businessSlug,businessName,inventory,packages=[],capacityByItem,blockedDates=[],relatedItems={},schedule,timezone="America/Phoenix",standardRentalHours=24,allowMultiDay=false,additionalDayPricingType="full_price",additionalDayDiscountPercent=0,additionalDayFlatRateCents=null,maxRentalDays=null,depositPercent=25,onlinePaymentsReady:stripeReady=false,googleMapsApiKey,initialItemId,attributionSessionId,initialPromotionCode,initialCheckout=false,checkoutUrl,catalogUrl,policyBasePath,initialCartState,initialDateState,thanksgivingOffer=false,holidayOffer=thanksgivingOffer?"thanksgiving":undefined}:{fullDayRentalMessage?:string|null;cancellationPolicy?:(import("@/lib/cancellationPolicy").CancellationPolicy&{weather_policy_text?:string;rental_waiver_policy_text?:string})|null;businessSlug:string;businessName:string;inventory:Item[];packages?:PublicRentalPackage[];capacityByItem:Capacity;blockedDates?:string[];relatedItems?:Record<string,string[]>;schedule:Schedule;timezone?:string;standardDurationMinutes?:number;standardRentalHours?:number;allowMultiDay?:boolean;additionalDayPricingType?:AdditionalDayPricingType;additionalDayDiscountPercent?:number;additionalDayFlatRateCents?:number|null;maxRentalDays?:number|null;depositPercent?:number;onlinePaymentsReady?:boolean;googleMapsApiKey?:string;initialItemId?:string;attributionSessionId?:string;initialPromotionCode?:string;initialCheckout?:boolean;checkoutUrl?:string;catalogUrl?:string;policyBasePath?:string;initialCartState?:Record<string,number>;initialDateState?:{date?:string;endDate?:string;startTime?:string;endTime?:string};thanksgivingOffer?:boolean;holidayOffer?:"thanksgiving"|"christmas"}){
  const [updatedQuote,setUpdatedQuote]=useState<BookingFinalQuote|null>(null);
- const [setupService,setSetupService]=useState<{enabled:boolean;name:string;description:string|null;mixedCheckoutEnabled?:boolean}>({enabled:false,name:"Setup and teardown",description:null});
+ const [setupService,setSetupService]=useState<{enabled:boolean;name:string;description:string|null;mixedCheckoutEnabled?:boolean;standalonePackageCheckoutEnabled?:boolean}>({enabled:false,name:"Setup and teardown",description:null});
  const [setupSelected,setSetupSelected]=useState(false);
  const [setupFeeCents,setSetupFeeCents]=useState(0);
  const [setupQuote,setSetupQuote]=useState<{key?:string;eligible?:boolean}>({});
- useEffect(()=>{fetch(`/api/public-booking/${encodeURIComponent(businessSlug)}/setup-service`,{cache:"no-store"}).then(r=>r.json()).then(v=>setSetupService(v)).catch(()=>setSetupService({enabled:false,name:"Setup and teardown",description:null}));},[businessSlug]);
+ useEffect(()=>{fetch(`/api/public-booking/${encodeURIComponent(businessSlug)}/setup-service`,{cache:"no-store"}).then(r=>r.json()).then(v=>setSetupService({...v,mixedCheckoutEnabled:Boolean(v.mixedCheckoutEnabled||v.standalonePackageCheckoutEnabled)})).catch(()=>setSetupService({enabled:false,name:"Setup and teardown",description:null}));},[businessSlug]);
 
  const checkoutInFlight=useRef(false);
  const customerAddonCheckoutRequestKey=useRef<string|null>(null);
@@ -379,7 +379,7 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
    {mixed.changeError&&<div className="booking-submit-error" role="alert">{mixed.changeError}</div>}
    {packageCartActive&&<section className="rental-booking-step rental-party-panel" aria-labelledby="mixed-cart-title">
     <h2 id="mixed-cart-title">Your booking</h2>
-    <p>Packages use the same rental checkout as individual rentals. Online package checkout is currently gated; your cart is preserved while this capability is enabled for the tenant.</p>
+    <p>Review your package, delivery details, and final price before secure payment.</p>
     {mixed.priceNotice&&<p role="status">{mixed.priceNotice}</p>}
     <MixedRentalCartSummary selections={cartSelections(quantities,mixed.packages,customerAddonQuantities)} packages={packages}
      quote={mixed.quote} error={mixed.error} loading={mixed.loading} changing={mixed.changing}
@@ -391,7 +391,7 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
      }}/>
     <CustomerCatalogAddonPicker addons={mixed.quote?.eligibleAddons??[]} quantities={customerAddonQuantities} loading={mixed.loading} notice="" onChange={updateCartAddon}/>
     <div className="promo-code-box"><label><span>Promo code</span><input value={promoCode} onChange={event=>setPromoCode(event.target.value)}/></label><button type="button" className="button secondary" disabled={!promoCode.trim()} onClick={()=>applyPromo()}>Apply</button>{activePromoCode&&<button type="button" className="text-button" onClick={()=>{setActivePromoCode("");setPromoCode("");}}>Remove promo</button>}</div>
-    {setupService.mixedCheckoutEnabled
+    {setupService.mixedCheckoutEnabled||setupService.standalonePackageCheckoutEnabled
      ?<button type="button" className="button" disabled={mixed.loading||mixed.changing} onClick={()=>{setBookingError("");setShowCheckout(true);}}>Continue with package booking</button>
      :<p className="rental-package-checkout-note" role="status">Online package checkout is unavailable. Your cart is preserved. Contact the rental business to book these items.</p>}
    </section>}

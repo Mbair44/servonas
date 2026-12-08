@@ -34,3 +34,10 @@ test("standalone gate accepts JSON-array and quoted production allow-list values
   if(oldEnabled===undefined)delete process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED;else process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED=oldEnabled;
   if(oldIds===undefined)delete process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS;else process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS=oldIds;
 });
+
+test("package storefront uses standalone eligibility when mixed checkout is disabled",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const client=await readFile(new URL("../components/PartyRentalBookingClient.tsx",import.meta.url),"utf8");
+  assert.match(client,/mixedCheckoutEnabled\|\|setupService\.standalonePackageCheckoutEnabled/);
+  assert.match(client,/Boolean\(v\.mixedCheckoutEnabled\|\|v\.standalonePackageCheckoutEnabled\)/);
+});
