@@ -8,8 +8,8 @@
 .business-site-rental-grid>.business-site-rental-card:has(.package-card-actions) .business-site-package-price{display:grid;gap:4px;margin-top:auto;padding-top:14px;border-top:1px solid #edf0f4}
 .business-site-package-price strong{color:var(--site-secondary);font-size:1.22rem;line-height:1.25}
 .business-site-package-price small{color:#667085;font-size:.76rem;line-height:1.45}
-.package-card-actions{display:grid;gap:8px;margin-top:2px}
-.package-quantity-picker{display:grid;grid-template-columns:42px minmax(0,1fr);gap:8px;align-items:stretch}
+.package-card-actions{display:grid;width:100%;gap:8px;margin-top:2px}
+.package-quantity-picker{display:grid;width:100%;grid-template-columns:42px minmax(0,1fr);gap:8px;align-items:stretch}
 .package-quantity-picker.has-selection{grid-template-columns:42px 42px minmax(0,1fr)}
 .package-quantity-picker button,.package-quantity-picker strong{min-height:44px;border-radius:10px}
 .package-quantity-picker button{border:1px solid color-mix(in srgb,var(--booking-brand,var(--site-primary,#4f46e5)) 25%,#d7dfeb);background:#fff;color:var(--booking-brand,var(--site-secondary,#0b1733));font:inherit;font-weight:900;cursor:pointer}
