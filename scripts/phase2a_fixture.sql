@@ -14,6 +14,8 @@ begin;
 \set deposit_event '00000000-0000-0000-0000-000000000617'
 \set final_event '00000000-0000-0000-0000-000000000618'
 \set deposit_payment '00000000-0000-0000-0000-000000000717'
+\set fee_cycle '00000000-0000-0000-0000-000000000817'
+\set fee_reservation '00000000-0000-0000-0000-000000000917'
 -- Migration rehearsal starts from a fresh disposable database. Do not delete
 -- fixture rows: production audit history is immutable and protected cascades
 -- must remain active.
@@ -37,8 +39,12 @@ values (:'final_payment',:'tenant',:'customer',:'booking',:'invoice',:'job','str
 -- The production trigger observes the historical final payment; restore the
 -- pre-repair aggregate so the canonical deposit RPC is the only recovery step.
 update public.bookings set amount_paid_cents=9250,balance_due_cents=9250,status='confirmed',balance_charge_scheduled_for='2035-11-20 12:00:00+00' where id=:'booking';
+insert into public.platform_fee_cycles(id,business_id,cycle_starts_at,cycle_ends_at)
+values (:'fee_cycle',:'tenant','2035-11-01 00:00:00+00','2035-12-01 00:00:00+00');
+insert into public.platform_fee_reservations(id,business_id,cycle_id,idempotency_key,eligible_amount_cents,reserved_fee_cents,state,expires_at)
+values (:'fee_reservation',:'tenant',:'fee_cycle','issue99:reservation117:platform-fee',9250,0,'captured','2035-12-01 00:00:00+00');
 insert into public.platform_payment_allocations(id,business_id,reservation_id,payment_key,charged_amount_cents,eligible_amount_cents,eligible_charge_cents,eligible_tax_cents,tax_split_status,tips_cents,refundable_security_deposit_cents,overpayment_cents,currency,allocation_version,payment_flow,allocation_reason,provider_payment_intent_id,provider_charge_id)
-values (:'final_allocation',:'tenant',:'booking','final-payment',9250,9250,null,null,'unavailable',0,0,0,'USD',1,'rental','fixture','pi_3UjjspF1apbWeAN213GiYCWG','ch_3UjjspF1apbWeAN213w8cNJx');
+values (:'final_allocation',:'tenant',:'fee_reservation','final-payment',9250,9250,null,null,'unavailable',0,0,0,'USD',1,'rental','fixture','pi_3UjjspF1apbWeAN213GiYCWG','ch_3UjjspF1apbWeAN213w8cNJx');
 insert into public.payment_webhook_events(id,provider,provider_event_id,provider_account_id,event_type,processing_status,payload_hash,safe_metadata,processed_at)
 values (:'deposit_event','stripe','evt_issue99_deposit','acct_fixture_csb','payment_intent.succeeded','processed','issue99-deposit-hash','{"payment_intent_id":"pi_3UeiW9F1apbWeAN21Gh1tJBB","amount_cents":9250,"processing_fee_cents":298,"application_fee_cents":0,"refunded_amount_cents":0}'::jsonb,now()),
        (:'final_event','stripe','evt_issue99_final','acct_fixture_csb','payment_intent.succeeded','processed','issue99-final-hash','{"payment_intent_id":"pi_3UjjspF1apbWeAN213GiYCWG","amount_cents":9250,"processing_fee_cents":298,"application_fee_cents":0,"refunded_amount_cents":0}'::jsonb,now());
