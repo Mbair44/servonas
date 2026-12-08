@@ -4,7 +4,7 @@ import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {mixedPackageCheckoutEnabled,mixedPackageCheckoutDisabledMessage,standalonePackageCheckoutEnabled} from "@/lib/mixedCheckoutGate";
 import {parseRentalSelections} from "@/lib/mixedRentalCart";
 import {quoteMixedCheckout} from "@/lib/mixedCheckoutQuote";
-import {issueMixedCheckoutIdentity,acceptServerMixedCheckout,verifyMixedCheckoutIdentity} from "@/lib/mixedCheckoutIdentity";
+import {issueMixedCheckoutIdentity,acceptServerMixedCheckout,verifyMixedCheckoutIdentity,identityFieldFingerprints,identityFieldMismatches} from "@/lib/mixedCheckoutIdentity";
 import {startOrRecoverMixedStripe} from "@/lib/mixedCheckoutStripe";
 import {stripeClient} from "@/lib/stripeConnect";
 import {rentalPublicPaymentPolicy} from "@/lib/rentalPaymentPolicy";
@@ -78,7 +78,7 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     const context={businessId:settings.business_id,verifiedCheckoutSessionId:sessionId,expiresAt:action==="quote"?Date.now()+30*60_000:Number(body.expiresAt)};
     if(action==="quote"){
       const token=issueMixedCheckoutIdentity(secret,context,{window,quote,account:accountId});
-      const response=NextResponse.json({quote,identity:token,expiresAt:context.expiresAt,checkoutSessionId:sessionId},{headers:{"Cache-Control":"no-store"}});
+      const response=NextResponse.json({quote,identity:token,expiresAt:context.expiresAt,checkoutSessionId:sessionId,identityDiagnostics:identityFieldFingerprints(secret,context,{window,quote,account:accountId})},{headers:{"Cache-Control":"no-store"}});
       response.cookies.set("servonas-mixed-checkout",sessionId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",maxAge:1800,path:"/"});
       return response;
     }
@@ -86,6 +86,9 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
       throw Error("Please accept the rental agreement and safety rules.");
     const token=String(body.identity??"");
     const accepted={window,quote,account:accountId};
+    const diagnosticMismatches=body.identityDiagnostics&&typeof body.identityDiagnostics==="object"
+      ?identityFieldMismatches(body.identityDiagnostics as Record<string,string>,identityFieldFingerprints(secret,context,accepted)) : [];
+    if(diagnosticMismatches.length)logCheckoutStage("failed",{attemptId,outcome:"rejected",errorCode:`identity_fields:${diagnosticMismatches.join(",")}`});
     verifyMixedCheckoutIdentity(secret,context,accepted,token);
     logCheckoutStage("identity_verified",{attemptId,businessId:settings.business_id});
     if(!setupServiceCheckoutEnabledForBusiness(settings.business_id)&&readAcceptedRentalSetup((quote as Record<string,unknown>).snapshot)?.selected)
