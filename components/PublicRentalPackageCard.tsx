@@ -49,7 +49,7 @@ export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQ
     <ul aria-label="Included equipment">{pkg.components.map((component,index)=><li key={index}>{component.quantity} × {component.name}</li>)}</ul>
    </div>
    <div className="business-site-package-price">
-    <strong>{price===null?`${money(pkg.weekdayCents)} Mon–Thu · ${money(pkg.weekendCents)} Fri–Sun`:money(price)} per package</strong>
+    <strong>{price===null?`${money(pkg.weekdayCents)} Mon–Thu · ${money(pkg.weekendCents)} Fri–Sun`:money(price)} <span>per package</span></strong>
     <small>{cartPrice!==undefined?(savings>0?`Save ${money(savings)} per package for these dates`:""):`${money(pkg.individualValueCents)} at standard individual rental rates${savings>0?` · Save ${money(savings)}`:""}`}</small>
    </div>
    {slug&&datesSelected&&<button type="button" className="site-secondary-button" disabled={pending} onClick={()=>void check()}>{pending?"Checking…":"Check package availability"}</button>}
