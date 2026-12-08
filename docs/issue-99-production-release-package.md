@@ -1,10 +1,10 @@
 # Issue #99 production release and reservation #117 reconciliation package
 
-Status: **hold for owner approval and one additional integration gate**.
+Status: **validated; hold only for owner approval before production operations**.
 
-Matching application/database commit: `b4828d58476bfe87973ad648e1c74f9006d325fc`.
+Matching application/database commit: `ca490b9e90b8acb8281f879a1889ae15995f1dc1`.
 
-Verified CI evidence: GitHub Actions run `47953874684` passed the migrated-database Phase 2A fixture, reservation #117 audit, rollback rehearsal, concurrent reconciliation, and reconciliation assertions.
+Verified CI evidence: GitHub Actions run `47959449510` passed the full financial-validation workflow, including the migrated-database Phase 2A fixture, reservation #117 audit, rollback rehearsal, concurrent reconciliation, reconciliation assertions, and the live guard/resolution RPC assertions.
 
 ## Coverage actually exercised by run 47953874684
 
@@ -20,7 +20,7 @@ The migrated disposable database exercised:
 8. Tenant isolation for the second tenant.
 9. The production `payments` trigger from `20261206000200_permanent_rental_payment_ledger.sql`, its booking aggregate/schedule side effects, immutable audit-history handling, and audit assertions.
 
-Important limitation: the live Phase 2A path did **not** invoke `repair_booking_from_paid_invoice_ledger(...)`, `resolve_reconciliation_booking_cancellation(...)`, or `document_reconciliation_exception(...)`. Source-level tests exist, but are not live migrated-database integration coverage. This remains a release blocker for claiming all nine RPC requirements were exercised.
+The live Phase 2A path now invokes all three previously missing RPCs. It verifies incomplete guard rejection, fully validated guard recovery, unauthorized and cross-tenant rejection, cancellation and exception audit side effects, and replay idempotency without duplicate financial or audit records.
 
 ## Exact migration installation sequence
 
@@ -49,7 +49,7 @@ The runner applies every tracked `supabase/migrations/*.sql` file in filename (t
 20261206000400_historical_payment_reconciliation_resolution.sql
 ```
 
-Application release must use commit `b4828d58476bfe87973ad648e1c74f9006d325fc`.
+Application release must use validated commit `ca490b9e90b8acb8281f879a1889ae15995f1dc1`.
 
 ## Production preflight (read-only)
 
@@ -83,4 +83,4 @@ Attach evidence for exactly one succeeded deposit intent; matching fees/net; boo
 ## Outstanding release blockers
 
 1. Owner approval is required before any production migration push, reconciliation write, charge/refund, notification, or deployment.
-2. Add and pass a live migrated-database test invoking the guard RPC and both resolution RPCs, including authorization, immutable financial-history behavior, resolution-audit rows, and booking-change-audit side effects. Until then, the nine-requirement integration gate is not complete.
+2. None for the code or integration gate. Production execution remains gated solely by separate owner approval.
