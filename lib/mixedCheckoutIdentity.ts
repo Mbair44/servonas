@@ -19,6 +19,21 @@ function ordered(value:unknown,key:string){
  return [...value].sort((left,right)=>String(record(left)[key]).localeCompare(String(record(right)[key]),"en-US"));
 }
 
+function normalizeIdentityWindow(window:Record<string,unknown>){
+ const normalized={...window};
+ // Google may return a postal code with or without the optional ZIP+4 suffix
+ // for the same Place ID. Bind the canonical five-digit postal code while
+ // retaining the full authoritative destination for delivery and tax.
+ for(const key of ["zipCode","postalCode"]){
+  if(typeof normalized[key]==="string"){
+   const value=normalized[key].trim();
+   const match=value.match(/^(\d{5})(?:-\d{4})?$/);
+   if(match)normalized[key]=match[1];
+  }
+ }
+ return normalized;
+}
+
 function normalizedAcceptance(accepted:Acceptance){
  const snapshot=record(accepted.quote.snapshot);
  const lines=Array.isArray(accepted.quote.lines)?accepted.quote.lines.map(line=>{
@@ -31,14 +46,15 @@ function normalizedAcceptance(accepted:Acceptance){
 }
 
 function identityDigest(secret:string,context:CheckoutContext,accepted:Acceptance){
- const {snapshot,...quote}=normalizedAcceptance(accepted).quote;
+ const normalized=normalizedAcceptance(accepted);
+ const {snapshot,...quote}=normalized.quote;
  const {settings,customerExempt,lines,setupService}=record(snapshot);
  const financialLines=Array.isArray(lines)?lines.map(line=>Object.fromEntries(
   Object.entries(record(line)).filter(([key])=>key!=="providerDetails"),
  )):lines;
  return createHmac("sha256",secret).update(JSON.stringify(canonical({
   scope:"mixed-checkout-v1",tenant:context.businessId,session:context.verifiedCheckoutSessionId,
-  window:accepted.window,quote,account:accepted.account,tax:{settings,customerExempt,lines:financialLines,setupService},
+  window:normalizeIdentityWindow(accepted.window),quote,account:accepted.account,tax:{settings,customerExempt,lines:financialLines,setupService},
  })));
 }
 
