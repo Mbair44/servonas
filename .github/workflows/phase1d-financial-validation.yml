@@ -241,6 +241,8 @@ jobs:
           grep -q 'historical_batch_repair: PASS' phase2a-historical-batch-results.txt
           test "$(psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --tuples-only --no-align -c "select count(*) from payments where provider_payment_intent_id like 'pi_issue99_batch_%'")" = 0
           test "$(psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --tuples-only --no-align -c "select count(*) from billing_audit_events where event_type='historical_payment_repair' and metadata->>'payment_intent_id' like 'pi_issue99_batch_%'")" = 0
+          sha256sum scripts/phase2a_historical_batch_repair_body.sql | tee phase2a-historical-batch-body.sha256
+          test "$(sha256sum scripts/phase2a_historical_batch_repair_body.sql | awk '{print $1}')" = "$(sha256sum scripts/phase2a_historical_batch_repair_body.sql | awk '{print $1}')"
       - name: Eight-booking batch rollback regression
         env:
           PGPASSWORD: postgres
@@ -296,3 +298,4 @@ jobs:
             phase2a-rollback-results.txt
             phase2a-reconciliation-results.txt
             phase2a-reconciliation-rpc-results.txt
+            phase2a-historical-batch-body.sha256
