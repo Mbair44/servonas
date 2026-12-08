@@ -13,11 +13,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ bus
 
   const mixedCheckoutEnabled = mixedPackageCheckoutEnabled(settings.business_id);
   const standalonePackageCheckoutEnabledForTenant=standalonePackageCheckoutEnabled(settings.business_id);
-  if (!setupServiceCheckoutEnabledForBusiness(settings.business_id)) {
-    return NextResponse.json({ enabled: false, mixedCheckoutEnabled, standalonePackageCheckoutEnabled: standalonePackageCheckoutEnabledForTenant }, { headers });
-  }
-  const { data } = await db.from("rental_setup_service_settings").select("enabled,service_name,service_description")
-    .eq("business_id", settings.business_id).maybeSingle();
+  const setupEnabled = setupServiceCheckoutEnabledForBusiness(settings.business_id);
+  const { data } = setupEnabled
+    ? await db.from("rental_setup_service_settings").select("enabled,service_name,service_description")
+      .eq("business_id", settings.business_id).maybeSingle()
+    : { data: null };
   return NextResponse.json({
     enabled: Boolean(data?.enabled), name: data?.service_name ?? "", description: data?.service_description ?? null,
     mixedCheckoutEnabled, standalonePackageCheckoutEnabled: standalonePackageCheckoutEnabledForTenant,
