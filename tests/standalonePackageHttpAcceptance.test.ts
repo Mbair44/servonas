@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import ts from "typescript";
 import {tenantFixture} from "./mixedCheckoutTenantFixture.test.ts";
-import {issueMixedCheckoutIdentity} from "../lib/mixedCheckoutIdentity.ts";
+import {issueMixedCheckoutIdentity,acceptServerMixedCheckout,verifyMixedCheckoutIdentity} from "../lib/mixedCheckoutIdentity.ts";
 
 const tenant="00000000-0000-4000-8000-000000000001";
 const packageId="00000000-0000-4000-8000-000000000002";
@@ -42,7 +42,7 @@ test("standalone package HTTP route accepts the signed quote and initializes pay
   "@/lib/mixedCheckoutGate":{mixedPackageCheckoutEnabled:()=>false,standalonePackageCheckoutEnabled:()=>true,mixedPackageCheckoutDisabledMessage:"disabled"},
   "@/lib/mixedRentalCart":(await import("../lib/mixedRentalCart.ts")),
   "@/lib/mixedCheckoutQuote":{quoteMixedCheckout:async()=>quote},
-  "@/lib/mixedCheckoutIdentity":{issueMixedCheckoutIdentity:(await import("../lib/mixedCheckoutIdentity.ts")).issueMixedCheckoutIdentity,verifyMixedCheckoutIdentity:(await import("../lib/mixedCheckoutIdentity.ts")).verifyMixedCheckoutIdentity,acceptServerMixedCheckout:async(_db:any,_secret:string,_context:any,accepted:any,_token:string)=>{bookingRpcPayloads.push({name:"accept_mixed_checkout_quote",params:{p_quote:accepted.quote}});return {bookingId:"booking-http-fixture",status:"pending_payment"};}},
+  "@/lib/mixedCheckoutIdentity":{issueMixedCheckoutIdentity,verifyMixedCheckoutIdentity,acceptServerMixedCheckout},
   "@/lib/mixedCheckoutStripe":{startOrRecoverMixedStripe:async(_db:any,_stripe:any,input:any)=>{paymentRequests.push(input);return {kind:"checkout",url:"https://stripe.test/session"};}},
   "@/lib/stripeConnect":{stripeClient:()=>({})},
   "@/lib/rentalPaymentPolicy":{rentalPublicPaymentPolicy:()=>({onlinePaymentsReady:true})},
@@ -54,7 +54,11 @@ test("standalone package HTTP route accepts the signed quote and initializes pay
  };
  const exports:any={};const source=readFileSync(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");
  runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,{exports,require:(name:string)=>name==="node:crypto"?require("node:crypto"):(name in modules?modules[name]:(()=>{throw Error(`Unexpected route dependency: ${name}`)})()),process:{env:{MIXED_CHECKOUT_IDENTITY_SECRET:secret,STRIPE_SECRET_KEY:"test",NEXT_PUBLIC_SITE_URL:"https://fixture.test"}},URL,Request,Response,console});
- const request=new Request("https://fixture.test/api/public-booking/fixture/mixed-cart/checkout",{method:"POST",headers:{"content-type":"application/json",cookie:`servonas-mixed-checkout=${sessionId}`},body:JSON.stringify({action:"submit",selections:window.selections,start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:window.email,firstName:window.firstName,lastName:window.lastName,phone:window.phone,destination,setupSelected:true,setupProductIds:[table,chair],identity,expiresAt,agreementAccepted:true})});
+ const payload={action:"submit",selections:window.selections,start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:window.email,firstName:window.firstName,lastName:window.lastName,phone:window.phone,destination,setupSelected:true,setupProductIds:[table,chair],identity,expiresAt,agreementAccepted:true};
+ const staleRequest=new Request("https://fixture.test/api/public-booking/fixture/mixed-cart/checkout",{method:"POST",headers:{"content-type":"application/json",cookie:`servonas-mixed-checkout=${sessionId}`},body:JSON.stringify({...payload,identity:`${identity.slice(0,-1)}x`})});
+ const staleResponse=await exports.POST(staleRequest,{params:Promise.resolve({businessSlug:"fixture"})});
+ assert.equal(staleResponse.status,409);assert.equal(bookingRpcPayloads.length,0);assert.equal(paymentRequests.length,0);
+ const request=new Request("https://fixture.test/api/public-booking/fixture/mixed-cart/checkout",{method:"POST",headers:{"content-type":"application/json",cookie:`servonas-mixed-checkout=${sessionId}`},body:JSON.stringify(payload)});
  const response=await exports.POST(request,{params:Promise.resolve({businessSlug:"fixture"})});
  const body=await response.json();assert.equal(response.status,200,JSON.stringify(body));assert.equal(body.url,"https://stripe.test/session");
  assert.equal(paymentRequests[0].bookingId,"booking-http-fixture");assert.equal(paymentRequests.length,1);assert.equal(bookingRpcPayloads.length,1);
