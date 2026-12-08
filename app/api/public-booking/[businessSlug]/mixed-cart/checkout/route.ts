@@ -1,7 +1,8 @@
 import {NextResponse} from "next/server";
 import {loadPublicBookingSettings} from "@/app/book/[businessSlug]/loadPublicBookingData";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
-import {mixedPackageCheckoutEnabled,mixedPackageCheckoutDisabledMessage} from "@/lib/mixedCheckoutGate";
+import {mixedPackageCheckoutEnabled,mixedPackageCheckoutDisabledMessage,standalonePackageCheckoutEnabled} from "@/lib/mixedCheckoutGate";
+import {parseRentalSelections} from "@/lib/mixedRentalCart";
 import {quoteMixedCheckout} from "@/lib/mixedCheckoutQuote";
 import {issueMixedCheckoutIdentity,acceptServerMixedCheckout} from "@/lib/mixedCheckoutIdentity";
 import {startOrRecoverMixedStripe} from "@/lib/mixedCheckoutStripe";
@@ -23,8 +24,15 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
   const {businessSlug}=await params;
   const settings=await loadPublicBookingSettings(businessSlug);
   if (!settings) return NextResponse.json({error:"Booking page not found."},{status:404});
-  if (!mixedPackageCheckoutEnabled(settings.business_id)) {
+  let standaloneCandidate=false;
+  try {
+    const selections=parseRentalSelections((await request.clone().json()).selections);
+    standaloneCandidate=selections.length>0&&selections.every(line=>line.kind==="package");
+  } catch { /* authoritative quote validation follows */ }
+  if (!standaloneCandidate || !standalonePackageCheckoutEnabled(settings.business_id)) {
+   if (!mixedPackageCheckoutEnabled(settings.business_id)) {
     return NextResponse.json({error:mixedPackageCheckoutDisabledMessage,code:"MIXED_CHECKOUT_DISABLED"},{status:409,headers:{"Cache-Control":"no-store"}});
+   }
   }
   const db=getSupabaseAdmin();
   if (!db) return NextResponse.json({error:"Checkout is temporarily unavailable."},{status:503});
