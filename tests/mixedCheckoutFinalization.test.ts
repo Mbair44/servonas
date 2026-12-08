@@ -106,6 +106,18 @@ test("server-issued identity survives line reordering and provider metadata refr
  assert.throws(()=>verifyMixedCheckoutIdentity(secret,context,accepted,token,10000),/no longer available/);
 });
 
+test("a reduced browser submit payload cannot reuse a quote identity after server repricing",()=>{
+ const secret="fixture-key-at-least-thirty-two-bytes",context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999};
+ const accepted={window:{rentalDate:"2033-08-09",email:"fixture@example.test"},account:"acct_fixture",quote:{
+  totalCents:9000,lines:[{kind:"package",id:"seating-24",quantity:1,components:[{inventoryItemId:"chair",category:"Tables & Chairs"}]}],
+  snapshot:{calculationId:"authoritative",lines:[{id:"seating-24",taxCents:0}]},
+ }};
+ const token=issueMixedCheckoutIdentity(secret,context,accepted,1000);
+ const reduced={...accepted,quote:{totalCents:9000,lines:accepted.quote.lines.map(({id,quantity})=>({kind:"package",id,quantity})),snapshot:{}}};
+ assert.throws(()=>verifyMixedCheckoutIdentity(secret,context,reduced,token,1000),/does not match/);
+ assert.throws(()=>verifyMixedCheckoutIdentity(secret,context,{...accepted,quote:{...accepted.quote,totalCents:9100}},token,1000),/does not match/);
+});
+
 test("fulfillment retries a failed email and skips completed work on repeated delivery",async()=>{
  const {readFileSync}=await import("node:fs");
  const {runInNewContext}=await import("node:vm");
