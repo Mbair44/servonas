@@ -11,10 +11,10 @@ const packageId="00000000-0000-4000-8000-000000000002";
 const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 
-async function executeStandaloneHttpAcceptance(){
+async function executeStandaloneHttpAcceptance(options:{discount?:boolean}={}){
  const previousGate=process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED,previousIds=process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS,previousCheckout=process.env.SETUP_SERVICE_CHECKOUT_ENABLED;
  process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED="true";process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=tenant;process.env.SETUP_SERVICE_CHECKOUT_ENABLED="true";
- const fixture=tenantFixture();
+ const fixture=tenantFixture({discount:options.discount});
  const bookingRpcPayloads:any[]=[];const paymentRequests:any[]=[];
  const baseDb:any=fixture.db;
  const db={
@@ -28,8 +28,9 @@ async function executeStandaloneHttpAcceptance(){
  };
  function chain(data:unknown){const q:any={};for(const method of ["select","eq","ilike","in","limit","order","maybeSingle","single"])q[method]=()=>q;q.then=(resolve:(value:unknown)=>unknown)=>Promise.resolve(resolve({data,error:null}));return q;}
  const destination={streetAddress:"123 Main",city:"Mesa",state:"AZ",postalCode:"85201",country:"US",formattedAddress:"123 Main, Mesa, AZ 85201"};
- const quote=await fixture.quote(db as any,{businessId:tenant,destination,onlinePaymentsReady:true,connectedAccountId:"acct_fixture"},{start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",setupSelected:true,setupProductIds:[table,chair],selections:[{kind:"package",id:packageId,quantity:1}]});
- assert.equal(quote.totalCents,11400);assert.equal(quote.depositCents,4500);assert.equal(quote.remainingBalanceCents,6900);
+ const quote=await fixture.quote(db as any,{businessId:tenant,destination,onlinePaymentsReady:true,connectedAccountId:"acct_fixture"},{start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",promoCode:options.discount?"SAVE10":undefined,setupSelected:true,setupProductIds:[table,chair],selections:[{kind:"package",id:packageId,quantity:1}]});
+ const expected=options.discount?{total:10260,deposit:4050,balance:6210}:{total:11400,deposit:4500,balance:6900};
+ assert.equal(quote.totalCents,expected.total);assert.equal(quote.depositCents,expected.deposit);assert.equal(quote.remainingBalanceCents,expected.balance);
  const secret="fixture-secret-at-least-thirty-two-bytes";
  const sessionId="00000000-0000-4000-8000-000000000099";
  const window={selections:[{kind:"package",id:packageId,quantity:1}],firstName:"Fixture",lastName:"Customer",email:"fixture@example.test",phone:"555",address:"123 Main",city:"Mesa",zipCode:"85201",rentalDate:"2031-07-11",rentalEndDate:"2031-07-11",startTime:"09:00",endTime:"17:00"};
@@ -54,7 +55,7 @@ async function executeStandaloneHttpAcceptance(){
  };
  const exports:any={};const source=readFileSync(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");
  runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,{exports,require:(name:string)=>name==="node:crypto"?require("node:crypto"):(name in modules?modules[name]:(()=>{throw Error(`Unexpected route dependency: ${name}`)})()),process:{env:{MIXED_CHECKOUT_IDENTITY_SECRET:secret,STRIPE_SECRET_KEY:"test",NEXT_PUBLIC_SITE_URL:"https://fixture.test"}},URL,Request,Response,console});
- const payload={action:"submit",selections:window.selections,start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:window.email,firstName:window.firstName,lastName:window.lastName,phone:window.phone,destination,setupSelected:true,setupProductIds:[table,chair],identity,expiresAt,agreementAccepted:true};
+ const payload={action:"submit",selections:window.selections,start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:window.email,firstName:window.firstName,lastName:window.lastName,phone:window.phone,destination,promoCode:options.discount?"SAVE10":undefined,setupSelected:true,setupProductIds:[table,chair],identity,expiresAt,agreementAccepted:true};
  const staleRequest=new Request("https://fixture.test/api/public-booking/fixture/mixed-cart/checkout",{method:"POST",headers:{"content-type":"application/json",cookie:`servonas-mixed-checkout=${sessionId}`},body:JSON.stringify({...payload,identity:`${identity.slice(0,-1)}x`})});
  const staleResponse=await exports.POST(staleRequest,{params:Promise.resolve({businessSlug:"fixture"})});
  assert.equal(staleResponse.status,409);assert.equal(bookingRpcPayloads.length,0);assert.equal(paymentRequests.length,0);
@@ -62,6 +63,9 @@ async function executeStandaloneHttpAcceptance(){
  const response=await exports.POST(request,{params:Promise.resolve({businessSlug:"fixture"})});
  const body=await response.json();assert.equal(response.status,200,JSON.stringify(body));assert.equal(body.url,"https://stripe.test/session");
  assert.equal(paymentRequests[0].bookingId,"booking-http-fixture");assert.equal(paymentRequests.length,1);assert.equal(bookingRpcPayloads.length,1);
+ const acceptedQuote=bookingRpcPayloads[0].params.p_quote as any;
+ assert.equal(acceptedQuote.totalCents,expected.total);assert.equal(acceptedQuote.depositCents,expected.deposit);assert.equal(acceptedQuote.remainingBalanceCents,expected.balance);
+ assert.deepEqual(acceptedQuote.snapshot.lines.filter((line:any)=>line.id.startsWith("rental_setup_service:product:")).map((line:any)=>[line.id,line.discountCents]),[[`rental_setup_service:product:${table}`,options.discount?120:0],[`rental_setup_service:product:${chair}`,options.discount?120:0]]);
  if(previousGate===undefined)delete process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED;else process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED=previousGate;
  if(previousIds===undefined)delete process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS;else process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=previousIds;
  if(previousCheckout===undefined)delete process.env.SETUP_SERVICE_CHECKOUT_ENABLED;else process.env.SETUP_SERVICE_CHECKOUT_ENABLED=previousCheckout;
@@ -69,4 +73,8 @@ async function executeStandaloneHttpAcceptance(){
 
 test("standalone package HTTP route accepts the signed quote and initializes payment",async()=>{
  await executeStandaloneHttpAcceptance();
+});
+
+test("discounted standalone package HTTP route preserves setup allocations",async()=>{
+ await executeStandaloneHttpAcceptance({discount:true});
 });
