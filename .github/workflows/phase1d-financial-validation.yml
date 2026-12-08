@@ -212,6 +212,10 @@ jobs:
             --set=ON_ERROR_STOP=1 --file=scripts/phase2a_reservation_117_audit.sql \
             | tee phase2a-reservation-117-results.txt
           cp scripts/phase2a_reservation_117_audit.sql phase2a-reservation-117-audit.sql
+          psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres \
+            --set=ON_ERROR_STOP=1 --file=scripts/phase2a_reconciliation_rpc_assertions.sql \
+            | tee phase2a-reconciliation-rpc-results.txt
+          grep -q 'PASS' phase2a-reconciliation-rpc-results.txt
       - name: Publish Phase 2A audit artifacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -245,6 +249,8 @@ jobs:
           path: |
             scripts/phase2a_reconciliation_transaction.sql
             scripts/phase2a_reconciliation_assertions.sql
+            scripts/phase2a_reconciliation_rpc_assertions.sql
             scripts/phase2a_reconciliation_rollback.sql
             phase2a-rollback-results.txt
             phase2a-reconciliation-results.txt
+            phase2a-reconciliation-rpc-results.txt
