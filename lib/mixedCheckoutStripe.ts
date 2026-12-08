@@ -10,13 +10,13 @@ import {logCheckoutStage} from "./checkoutObservability";
 /** Internal adapter. Public checkout remains gated. Origins must come from
  * the existing server-verified checkout return-origin resolver. */
 export async function startOrRecoverMixedStripe(db:SupabaseClient,stripe:Stripe,input:{
- businessId:string;bookingId:string;successUrl:string;cancelUrl:string;
+ businessId:string;bookingId:string;successUrl:string;cancelUrl:string;attemptId?:string;
 }){
  const {data,error}=await db.from("mixed_checkout_payment_state").select("*")
   .eq("business_id",input.businessId).eq("booking_id",input.bookingId).single();
  if(error||!data)throw Error("Accepted mixed checkout could not be loaded.");
  const state=data as MixedPaymentState;
- const attemptId=state.checkout_attempt_id??null;
+ const attemptId=input.attemptId;
  const paymentKey=state.stripe_key;
  async function assertConnectedAccount(){
   const {data:account,error}=await db.from("business_payment_accounts")

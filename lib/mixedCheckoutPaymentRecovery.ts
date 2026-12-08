@@ -2,7 +2,7 @@ import type Stripe from "stripe";
 import type {EligiblePaymentAllocation} from "./pricing/paymentAllocation";
 
 export type MixedPaymentState={
- booking_id:string;business_id:string;request_id?:string;checkout_attempt_id?:string|null;quote_fingerprint:string;account_id:string|null;stripe_key:string;
+ booking_id:string;business_id:string;request_id:string;quote_fingerprint:string;account_id:string|null;stripe_key:string;
  status:string;created_at:string;submitted_at:string|null;session_id:string|null;
  session_parameters:Stripe.Checkout.SessionCreateParams|null;
  accepted_quote:{depositCents:number;totalCents:number;taxCents:number;currency:"USD";paymentAllocation:EligiblePaymentAllocation|null};

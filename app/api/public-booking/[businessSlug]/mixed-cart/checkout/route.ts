@@ -15,7 +15,6 @@ import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
 import {isStandaloneFurnitureQuote} from "@/lib/standaloneFurnitureEligibility";
 import {resolveTenantCheckoutReturnOrigin} from "@/lib/tenantCheckoutOrigin";
 import {checkoutAttemptId,logCheckoutStage} from "@/lib/checkoutObservability";
-import {createHash} from "node:crypto";
 
 /**
  * Browser entry point for the mixed checkout contract.  The release gate is
@@ -92,16 +91,6 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     if(!setupServiceCheckoutEnabledForBusiness(settings.business_id)&&readAcceptedRentalSetup((quote as Record<string,unknown>).snapshot)?.selected)
       throw Error("Setup service checkout is not enabled.");
     const acceptedResult=await acceptServerMixedCheckout(db,secret,context,accepted,token);
-    const identityTokenHash=createHash("sha256").update(token).digest("hex");
-    const {data:existingAttempt,error:existingAttemptError}=await db.from("mixed_checkout_payment_state")
-      .select("checkout_attempt_id").eq("business_id",settings.business_id).eq("booking_id",acceptedResult.bookingId).single();
-    if(existingAttemptError)throw Error("Checkout attempt could not be loaded safely.");
-    if(existingAttempt.checkout_attempt_id&&existingAttempt.checkout_attempt_id!==attemptId)
-      throw Error("This checkout is already being reconciled.");
-    const persistedAttempt=await db.from("mixed_checkout_payment_state").update({
-      checkout_attempt_id:attemptId,verified_checkout_session_id:sessionId,identity_token_hash:identityTokenHash,
-    }).eq("business_id",settings.business_id).eq("booking_id",acceptedResult.bookingId).is("checkout_attempt_id",null);
-    if(persistedAttempt.error)throw Error("Checkout attempt could not be recorded safely.");
     logCheckoutStage("reservation_completed",{attemptId,businessId:settings.business_id,bookingId:acceptedResult.bookingId,outcome:acceptedResult.status});
     if(acceptedResult.status==="invoice_later"||acceptedResult.status==="finalized"){
       const {data:booking}=await db.from("bookings").select("booking_number").eq("business_id",settings.business_id).eq("id",acceptedResult.bookingId).single();
@@ -122,7 +111,7 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     const cancelUrl=checkoutReturnOrigin.usesTenantDomain
       ?`${checkoutReturnOrigin.origin}/cancel`
       :`${platformOrigin}/book/${encodeURIComponent(businessSlug)}/booking`;
-    const payment=await startOrRecoverMixedStripe(db,stripeClient(),{businessId:settings.business_id,bookingId:acceptedResult.bookingId,successUrl,cancelUrl});
+    const payment=await startOrRecoverMixedStripe(db,stripeClient(),{businessId:settings.business_id,bookingId:acceptedResult.bookingId,successUrl,cancelUrl,attemptId});
     logCheckoutStage("stripe_session_completed",{attemptId,businessId:settings.business_id,bookingId:acceptedResult.bookingId,outcome:payment.kind,durationMs:Date.now()-startedAt});
     logCheckoutStage("response_sent",{attemptId,businessId:settings.business_id,bookingId:acceptedResult.bookingId,outcome:payment.kind});
     return NextResponse.json({status:payment.kind,...(payment.kind==="checkout"?{url:payment.url}:{}),bookingId:acceptedResult.bookingId},{headers:{"Cache-Control":"no-store"}});
