@@ -13,7 +13,7 @@ import {bookingTaxProvider} from "./bookingTaxProvider";
 import type {BookingTaxProvider,BookingTaxLine} from "./bookingTax";
 import {calculateMixedCheckoutFinance,mixedCheckoutPaymentAllocation,mixedPackageTaxLines} from "./mixedCheckoutFinance";
 import {resolveRentalStripeTaxCode} from "./stripeTaxCodes";
-import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRows} from "./rentalDeliveryRules";
+import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRow} from "./rentalDeliveryRules";
 import {setupServiceCheckoutEnabledForBusiness} from "./setupCheckoutGate";
 
 type QuoteRequest={
@@ -43,7 +43,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const equipment=mixedCartEquipment(selections,new Map([...packages].map(([id,pkg])=>[id,pkg.items])));
  const ids=equipment.map(item=>item.inventoryItemId);
  const [availability,billing,customer,deliverySettings,bookingSettings,options,delivery]=await Promise.all([
-  previewMobileRentalAvailability(db,businessId,{items:equipment,schedule}),
+  previewMobileRentalAvailability(db,businessId,{items:equipment,schedule},true),
   db.from("business_billing_settings").select("tax_enabled,tax_calculation_method,tax_display_mode,default_tax_rate_basis_points,default_invoice_item_taxable,default_stripe_tax_code").eq("business_id",businessId).maybeSingle(),
   db.from("customers").select("id,tax_exempt").eq("business_id",businessId).eq("is_deleted",false).ilike("email",request.email.trim().replace(/[\\%_]/g,value=>"\\"+value)).maybeSingle(),
   db.from("delivery_fee_settings").select("delivery_taxable").eq("business_id",businessId).maybeSingle(),
@@ -54,8 +54,8 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  if(billing.error||customer.error||deliverySettings.error||bookingSettings.error||options.error)throw Error("Checkout settings could not be verified.");
  if(options.data?.length)throw Error("A rental requires a booking option that is unsupported in mixed checkout.");
  if(delivery&&!delivery.eligible)throw Error("This address requires a delivery quote or is outside the service area.");
- const issue=availability.conflicts[0]?.message;
- if(issue||!availability.available)throw Error(issue??"Equipment availability could not be verified.");
+ const issue=availability.conflicts[0]?.message??mixedResourceShortfalls(availability.packageResources??[])[0];
+ if(issue||!availability.packageResources?.length)throw Error(issue??"Equipment availability could not be verified.");
  const rentals=new Map(await Promise.all(ids.map(async id=>[id,await resolveRentalItemPrice(db,{businessId,rentalItemId:id,rentalDate:schedule.eventDate,rentalEndDate:schedule.pickupDate})] as const)));
  if([...rentals.values()].some(price=>price.item.operator_mode==="required"||(price.item.operator_mode==="optional"&&price.item.operator_default_selected===true)))
   throw Error("A rental requires an operator selection that is unsupported in mixed checkout.");
@@ -70,15 +70,13 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
    ...(pkg?{revision:pkg.revision,components:pkg.items.map(item=>({...item,name:String(rentals.get(item.inventoryItemId)!.item.name),
     listUnitPriceCents:rentals.get(item.inventoryItemId)!.finalRentalPriceCents}))}:{})};
  });
- const deliveryFeeRule=await db.from("rental_delivery_rules").select("*").eq("business_id",businessId).eq("active",true);
+ const deliveryFeeRule=await db.from("rental_delivery_rules").select("*").eq("business_id",businessId).eq("active",true).limit(1).maybeSingle();
  if(deliveryFeeRule.error&&deliveryFeeRule.error.code!=="42P01")throw Error("Rental delivery rules could not be verified.");
- const deliveryRule=rentalDeliveryRuleFromRows((Array.isArray(deliveryFeeRule.data)?deliveryFeeRule.data:deliveryFeeRule.data?[deliveryFeeRule.data]:[]) as any[]);
  const classification=classifyRentalDelivery(equipment.map(item=>({
   kind:"rental",category:rentals.get(item.inventoryItemId)?.item.category,quantity:item.quantity,
  })));
- const rawRentalSubtotal=lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0);
- const ruleResult=evaluateRentalDeliveryRule(deliveryRule,{
-  classification,rentalSubtotalCents:rawRentalSubtotal,pickup:false,zone:destination.city,
+ const ruleResult=evaluateRentalDeliveryRule(rentalDeliveryRuleFromRow(deliveryFeeRule.data),{
+  classification,rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),pickup:false,zone:destination.city,
  });
  if(!ruleResult.eligible)throw Error(ruleResult.message);
  const deliveryFee=ruleResult.feeCents??delivery?.feeCents??0,code=request.promoCode?.trim();
@@ -123,14 +121,8 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   discountIncludesDelivery:Boolean(orderPromo),delivery:{id:"delivery",amountCents:deliveryFee,taxable:deliverySettings.data?.delivery_taxable??false},
   settings,exempt:Boolean(customer.data?.tax_exempt),depositPercent
  },context.taxProvider??bookingTaxProvider(context.connectedAccountId,{line1:destination.streetAddress,city:destination.city,state:destination.state,postal_code:destination.postalCode,country:destination.country},settings.displayMode));
- if(deliveryRule){
-  const rentalLineIds=new Set(taxLines.filter(line=>line.id!=="delivery"&&!line.id.startsWith("addon:")).map(line=>line.id));
-  const discountedRentalSubtotal=tax.snapshot.lines.reduce((sum,line)=>sum+(rentalLineIds.has(line.id)?line.amountCents:0),0);
-  const minimumResult=evaluateRentalDeliveryRule(deliveryRule,{classification,rentalSubtotalCents:discountedRentalSubtotal,pickup:false,zone:destination.city});
-  if(!minimumResult.eligible)throw Error(minimumResult.message);
- }
  const setupSnapshot=setupRule&&setupFee.eligible&&typeof request.setupSelected==="boolean"?setupModule.setupServiceSnapshot(setupRule,setupQuantities,setupFee.feeCents,request.setupSelected):null;if(setupSnapshot)Object.assign(tax.snapshot,{setupService:setupSnapshot});
- return {businessId,currency:"USD" as const,schedule,lines,equipment,classification,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...tax,
+ return {businessId,currency:"USD" as const,schedule,lines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...tax,
   rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
   paymentAllocation:mixedCheckoutPaymentAllocation(tax)};
 }

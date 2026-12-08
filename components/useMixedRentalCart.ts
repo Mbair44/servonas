@@ -72,15 +72,13 @@ export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offe
    if(latest.current===current)setChangeError(error instanceof Error?error.message:"That quantity could not be checked.");
   }finally{lock.current=false;setChanging(false);}
  }
- async function setPackageQuantity(id:string,quantity:number):Promise<boolean>{
-  if(!Number.isInteger(quantity)||quantity<0||quantity>10000)return false;
+ function setPackageQuantity(id:string,quantity:number){
+  if(!Number.isInteger(quantity)||quantity<0||quantity>10000)return;
   const next={...packages};
   if(quantity)next[id]=quantity;
   else delete next[id];
-  if(quantity<=(packages[id]??0)){setPackages(next);return true;}
-  let confirmed=false;
-  await checkIncrease({packages:next},()=>{setPackages(next);confirmed=true;});
-  return confirmed;
+  if(quantity<=(packages[id]??0))setPackages(next);
+  else void checkIncrease({packages:next},()=>setPackages(next));
  }
  const error=failure?.key===key?failure.message:"";
  const currentQuote=hasPackages&&start&&end&&!error&&quote?.key===key?quote.value:undefined;
