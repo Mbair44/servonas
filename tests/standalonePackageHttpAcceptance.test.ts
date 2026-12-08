@@ -15,7 +15,8 @@ const chair="00000000-0000-4000-8000-000000000004";
 async function executeStandaloneHttpAcceptance(options:{discount?:boolean;selectedSetupProductIds?:string[];taxLines?:Record<string,number>;depositPercent?:number;selections?:any[];expected?:{total:number;deposit:number;balance:number}}={}){
  const previousGate=process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED,previousIds=process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS,previousCheckout=process.env.SETUP_SERVICE_CHECKOUT_ENABLED;
  process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED="true";process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=tenant;process.env.SETUP_SERVICE_CHECKOUT_ENABLED="true";
- const fixture=tenantFixture({discount:options.discount,discountCents:options.selectedSetupProductIds?.length===1?1050:undefined,taxLines:options.taxLines,depositPercent:options.depositPercent});
+ const isMixed=Boolean(options.selections&&options.selections.length>1);
+ const fixture=tenantFixture({discount:options.discount,discountCents:isMixed?2520:options.selectedSetupProductIds?.length===1?1050:undefined,taxLines:options.taxLines,depositPercent:options.depositPercent});
  const bookingRpcPayloads:any[]=[];const paymentRequests:any[]=[];
  const baseDb:any=fixture.db;
  const db={
@@ -77,7 +78,7 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;select
  assert.equal(acceptedQuote.totalCents,expected.total);assert.equal(acceptedQuote.depositCents,expected.deposit);assert.equal(acceptedQuote.remainingBalanceCents,expected.balance);
  const setupLines=acceptedQuote.snapshot.lines.filter((line:any)=>line.id.startsWith("rental_setup_service:"));
  assert.equal(setupLines.filter((line:any)=>line.id==="rental_setup_service:minimum").length,selectedSetupProductIds.length===1?1:0);
- assert.deepEqual(setupLines.map((line:any)=>[line.id,line.discountCents]),selectedSetupProductIds.length===1?[["rental_setup_service:minimum",30],[`rental_setup_service:product:${table}`,120]]:[[`rental_setup_service:product:${table}`,options.discount?120:0],[`rental_setup_service:product:${chair}`,options.discount?120:0]]);
+ assert.deepEqual(setupLines.map((line:any)=>[line.id,line.discountCents]),selectedSetupProductIds.length===1?[["rental_setup_service:minimum",30],[`rental_setup_service:product:${table}`,120]]:[[`rental_setup_service:product:${table}`,isMixed&&options.discount?300:options.discount?120:0],[`rental_setup_service:product:${chair}`,isMixed&&options.discount?300:options.discount?120:0]]);
  if(options.taxLines)assert.deepEqual(acceptedQuote.snapshot.lines.filter((line:any)=>options.taxLines?.[line.id]!==undefined).map((line:any)=>[line.id,line.taxCents]),[[`package:${packageId}:${table}`,648],["rental_setup_service:minimum",22],[`rental_setup_service:product:${table}`,86]]);
  if(options.taxLines){
   const projected=rentalSetupInvoiceLines([{id:"visit",name_snapshot:"Rental",description_snapshot:null,quantity:1,unit_type_snapshot:"visit",unit_price_cents:9450,line_total_cents:10206}],{grand_total_cents:10206,subtotal_cents:9450,tax_total_cents:756},{total_cents:10206,tax_snapshot:acceptedQuote.snapshot});
@@ -117,5 +118,13 @@ test("mixed-cart HTTP route aggregates package and direct equipment once",async(
  await executeStandaloneHttpAcceptance({
   selections:[{kind:"package",id:packageId,quantity:2},{kind:"rental",id:table,quantity:2},{kind:"rental",id:chair,quantity:12}],
   expected:{total:25200,deposit:9600,balance:15600},
+ });
+});
+
+test("discounted mixed-cart HTTP route preserves product allocations",async()=>{
+ await executeStandaloneHttpAcceptance({
+  discount:true,
+  selections:[{kind:"package",id:packageId,quantity:2},{kind:"rental",id:table,quantity:2},{kind:"rental",id:chair,quantity:12}],
+  expected:{total:22680,deposit:8640,balance:14040},
  });
 });
