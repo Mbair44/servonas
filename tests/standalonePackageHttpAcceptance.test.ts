@@ -11,7 +11,7 @@ const packageId="00000000-0000-4000-8000-000000000002";
 const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 
-test("standalone package HTTP route accepts the signed quote and initializes payment",async()=>{
+async function executeStandaloneHttpAcceptance(){
  const previousGate=process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED,previousIds=process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS,previousCheckout=process.env.SETUP_SERVICE_CHECKOUT_ENABLED;
  process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED="true";process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=tenant;process.env.SETUP_SERVICE_CHECKOUT_ENABLED="true";
  const fixture=tenantFixture();
@@ -65,4 +65,8 @@ test("standalone package HTTP route accepts the signed quote and initializes pay
  if(previousGate===undefined)delete process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED;else process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED=previousGate;
  if(previousIds===undefined)delete process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS;else process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=previousIds;
  if(previousCheckout===undefined)delete process.env.SETUP_SERVICE_CHECKOUT_ENABLED;else process.env.SETUP_SERVICE_CHECKOUT_ENABLED=previousCheckout;
+}
+
+test("standalone package HTTP route accepts the signed quote and initializes payment",async()=>{
+ await executeStandaloneHttpAcceptance();
 });
