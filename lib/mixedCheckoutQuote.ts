@@ -78,7 +78,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  })));
  const rawRentalSubtotal=lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0);
  const ruleResult=evaluateRentalDeliveryRule(deliveryRule,{
-  classification,rentalSubtotalCents:Math.max(rawRentalSubtotal,deliveryRule?.minimumRentalSubtotalCents??0),pickup:false,zone:destination.city,
+  classification,rentalSubtotalCents:rawRentalSubtotal,pickup:false,zone:destination.city,
  });
  if(!ruleResult.eligible)throw Error(ruleResult.message);
  const deliveryFee=ruleResult.feeCents??delivery?.feeCents??0,code=request.promoCode?.trim();
