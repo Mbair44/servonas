@@ -133,3 +133,13 @@ test("mixed-cart HTTP route preserves minimum adjustment and attributable tax",a
  const mixed=[{kind:"package",id:packageId,quantity:2},{kind:"rental",id:table,quantity:2},{kind:"rental",id:chair,quantity:12}];
  await executeStandaloneHttpAcceptance({discount:true,discountCents:2070,selectedSetupProductIds:[table],selections:mixed,setupPricesByCategory:{Tables:120,Chairs:50},setupMinimum:1500,expected:{total:20120,deposit:9331,balance:10789},taxLines:{[`package:${packageId}:${table}`]:1000,[`package:${packageId}:${chair}`]:200,[table]:82,[chair]:100,[`rental_setup_service:product:${table}`]:86,"rental_setup_service:minimum":22},expectedTax:{lines:[[table,82],[chair,100],[`package:${packageId}:${table}`,1000],[`package:${packageId}:${chair}`,200],["rental_setup_service:minimum",22],[`rental_setup_service:product:${table}`,86]],subtotal:18630,total:20120}});
 });
+
+test("mixed-cart HTTP route accepts required full payment",async()=>{
+ const mixed=[{kind:"package",id:packageId,quantity:2},{kind:"rental",id:table,quantity:2},{kind:"rental",id:chair,quantity:12}];
+ await executeStandaloneHttpAcceptance({discount:true,discountCents:2070,depositPercent:100,selectedSetupProductIds:[table],selections:mixed,setupPricesByCategory:{Tables:120,Chairs:50},setupMinimum:1500,expected:{total:20120,deposit:20120,balance:0},taxLines:{[`package:${packageId}:${table}`]:1000,[`package:${packageId}:${chair}`]:200,[table]:82,[chair]:100,[`rental_setup_service:product:${table}`]:86,"rental_setup_service:minimum":22},expectedTax:{lines:[[table,82],[chair,100],[`package:${packageId}:${table}`,1000],[`package:${packageId}:${chair}`,200],["rental_setup_service:minimum",22],[`rental_setup_service:product:${table}`,86]],subtotal:18630,total:20120}});
+});
+
+test("mixed-cart HTTP route preserves invoice-later obligations",async()=>{
+ const mixed=[{kind:"package",id:packageId,quantity:2},{kind:"rental",id:table,quantity:2},{kind:"rental",id:chair,quantity:12}];
+ await executeStandaloneHttpAcceptance({discount:true,discountCents:2070,depositPercent:0,selectedSetupProductIds:[table],selections:mixed,setupPricesByCategory:{Tables:120,Chairs:50},setupMinimum:1500,expected:{total:20120,deposit:0,balance:20120},taxLines:{[`package:${packageId}:${table}`]:1000,[`package:${packageId}:${chair}`]:200,[table]:82,[chair]:100,[`rental_setup_service:product:${table}`]:86,"rental_setup_service:minimum":22},expectedTax:{lines:[[table,82],[chair,100],[`package:${packageId}:${table}`,1000],[`package:${packageId}:${chair}`,200],["rental_setup_service:minimum",22],[`rental_setup_service:product:${table}`,86]],subtotal:18630,total:20120}});
+});
