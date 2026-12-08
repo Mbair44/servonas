@@ -43,6 +43,7 @@ jobs:
       - name: PostgreSQL transaction harness and critical gate
         env:
           PG_BIN_DIR: /usr/lib/postgresql/16
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-critical-booking-release-gate.sh
       - name: Authorization harness
         env:
