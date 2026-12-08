@@ -119,7 +119,8 @@ test("location page build logs optional lookup failures without retrying or abor
 
 test("local SEO renders from persisted review data instead of calling Google on page load",async()=>{
  const page=await read("app/app/[businessSlug]/marketing/seo/page.tsx");
- assert.match(page,/website\?\.google_reviews/);
+ assert.match(page,/from\("google_reviews"\)/);
+ assert.match(page,/from\("business_google_locations"\)/);
  assert.doesNotMatch(page,/getGoogleBusinessProfileReviews/);
 });
 

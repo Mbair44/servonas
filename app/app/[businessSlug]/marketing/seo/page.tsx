@@ -9,6 +9,7 @@ import {addLocalSeoLocation,buildLocationPage,saveLocalSeoDraft,selectSearchCons
 import {ensureSearchConsoleProperties,normalizeSearchConsoleUrl,propertyMatchesDomain,syncSearchConsole} from "@/lib/googleSearchConsole";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {LocationPageSubmit} from "@/components/LocationPageSubmit";
+import {buildLocalSeoReviewSnapshot} from "@/lib/localSeoReviews";
 
 function baseUrl(publicSlug: string | null, customDomain: string | null) {
   if (customDomain) return `https://${customDomain.replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
@@ -77,6 +78,12 @@ export default async function LocalSeoPage({
   ]);
   // OAuth credentials are deliberately RLS-private; expose only safe status and aggregates through this authorized server page.
   const searchConsoleDb=getSupabaseAdmin();
+  const {data:canonicalLocation}=googleConnection?.google_location_id
+    ? await supabase.from("business_google_locations").select("id").eq("business_id",business.id).eq("google_location_id",googleConnection.google_location_id).eq("is_active",true).maybeSingle()
+    : {data:null};
+  const {data:normalizedReviews}=canonicalLocation?.id
+    ? await supabase.from("google_reviews").select("id,google_review_id,reviewer_display_name,star_rating,review_text,review_created_at,reply_text,is_available").eq("business_id",business.id).eq("google_location_id",canonicalLocation.id).order("review_created_at",{ascending:false})
+    : {data:[]};
   const searchConsoleResult=searchConsoleDb?await searchConsoleDb.from("business_google_search_console_connections").select("status,property_url,available_properties,last_synced_at,last_error_message").eq("business_id",business.id).maybeSingle():{data:null,error:{message:"Search Console storage is unavailable."}};
   let searchConsoleState=searchConsoleResult.data??searchConsoleConnection;
   if(searchConsoleState?.status==="property_selection_required"&&!Array.isArray(searchConsoleState.available_properties)){
@@ -89,7 +96,7 @@ export default async function LocalSeoPage({
   if(searchConsoleState?.status==="connected"&&searchConsoleState.property_url)await syncSearchConsole({businessId:business.id});
   const {data:searchConsoleRows}=searchConsoleDb&&searchConsoleState?.property_url?await searchConsoleDb.from("business_google_search_console_rows").select("report_date,page_url,query,clicks,impressions,ctr,position,synced_at").eq("business_id",business.id).eq("property_url",searchConsoleState.property_url):{data:[]};
 
-  const profileReviews={reviews:(Array.isArray(website?.google_reviews)?website.google_reviews:[]).filter((review:any)=>review&&typeof review.text==="string").map((review:any,index:number)=>({reviewId:String(review.reviewId??`saved-review-${index}`),author:String(review.author??"Google user"),rating:Number(review.rating??0),text:String(review.text),publishedAt:typeof review.publishedAt==="string"?review.publishedAt:null,reply:typeof review.reply==="string"?review.reply:null})),reviewCount:Array.isArray(website?.google_reviews)?website.google_reviews.length:0};
+  const profileReviews=buildLocalSeoReviewSnapshot({connection:googleConnection,reviews:(normalizedReviews??[]) as any});
   const websiteBase = baseUrl(website?.public_slug ?? business.slug, website?.domain_status === "connected" ? website?.custom_domain ?? null : null);
   const reportDates=[...new Set((searchConsoleRows??[]).map((row:any)=>String(row.report_date)).filter(Boolean))].sort().reverse();
   const currentSearchRows=(searchConsoleRows??[]).filter((row:any)=>String(row.report_date)===reportDates[0]);
@@ -137,7 +144,7 @@ export default async function LocalSeoPage({
   })).sort((left, right) => right.jobCount90d - left.jobCount90d || right.customerCount - left.customerCount || left.name.localeCompare(right.name));
 
   const serviceAreas = (territories ?? []).map((row) => row.name).filter(Boolean);
-  const unansweredReviews = (profileReviews?.reviews ?? []).filter((review) => !review.reply);
+  const unansweredReviews = (profileReviews?.reviews ?? []).filter((review) => !review.reply && review.text.trim().length > 0);
   const allServices = [
     ...(services ?? []).map((service) => ({ id: service.id, name: service.name, description: service.description, price_amount: service.price_amount, price_label: service.price_label, bookingCount90d: bookingCountsByService.get(service.id) ?? 0, active: service.active })),
     ...(inventory ?? []).map((item) => ({ id: item.id, name: item.name, description: item.description, price_amount: item.daily_price_cents != null ? Number(item.daily_price_cents) / 100 : null, price_label: item.daily_price_cents != null ? `$${(Number(item.daily_price_cents) / 100).toFixed(0)} / day` : null, bookingCount90d: 0, imageUrl: item.image_url, active: item.active })),
