@@ -14,6 +14,7 @@ import {randomUUID} from "node:crypto";
 import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
 import {isStandaloneFurnitureQuote} from "@/lib/standaloneFurnitureEligibility";
 import {resolveTenantCheckoutReturnOrigin} from "@/lib/tenantCheckoutOrigin";
+import {checkoutAttemptId,logCheckoutStage} from "@/lib/checkoutObservability";
 
 /**
  * Browser entry point for the mixed checkout contract.  The release gate is
@@ -23,6 +24,9 @@ import {resolveTenantCheckoutReturnOrigin} from "@/lib/tenantCheckoutOrigin";
  */
 export async function POST(request: Request, {params}:{params:Promise<{businessSlug:string}>}) {
   const {businessSlug}=await params;
+  const attemptId=checkoutAttemptId(request.headers.get("x-checkout-attempt-id"));
+  const startedAt=Date.now();
+  logCheckoutStage("route_entered",{attemptId,outcome:"received"});
   const settings=await loadPublicBookingSettings(businessSlug);
   if (!settings) return NextResponse.json({error:"Booking page not found."},{status:404});
   const db=getSupabaseAdmin();
@@ -63,7 +67,9 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     // Always regenerate the quote on the server. Submit must not authorize or
     // price from a reduced/stale browser copy of the quote; the signed token
     // below is checked against this same authoritative result.
+    logCheckoutStage("quote_started",{attemptId,businessId:settings.business_id});
     const quote=await quoteMixedCheckout(db,{businessId:settings.business_id,destination:verified,onlinePaymentsReady:Boolean(accountId),connectedAccountId:accountId??undefined},quoteRequest as never) as Record<string,unknown>;
+    logCheckoutStage("quote_completed",{attemptId,businessId:settings.business_id,durationMs:Date.now()-startedAt});
     if(!quote||typeof quote!=="object")throw Error("Review your checkout quote and try again.");
     if (standaloneAllowed) {
       if(!isStandaloneFurnitureQuote(quote.lines))throw Error("Standalone package checkout is limited to furniture-only carts.");
@@ -81,9 +87,11 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     const token=String(body.identity??"");
     const accepted={window,quote,account:accountId};
     verifyMixedCheckoutIdentity(secret,context,accepted,token);
+    logCheckoutStage("identity_verified",{attemptId,businessId:settings.business_id});
     if(!setupServiceCheckoutEnabledForBusiness(settings.business_id)&&readAcceptedRentalSetup((quote as Record<string,unknown>).snapshot)?.selected)
       throw Error("Setup service checkout is not enabled.");
     const acceptedResult=await acceptServerMixedCheckout(db,secret,context,accepted,token);
+    logCheckoutStage("reservation_completed",{attemptId,businessId:settings.business_id,bookingId:acceptedResult.bookingId,outcome:acceptedResult.status});
     if(acceptedResult.status==="invoice_later"||acceptedResult.status==="finalized"){
       const {data:booking}=await db.from("bookings").select("booking_number").eq("business_id",settings.business_id).eq("id",acceptedResult.bookingId).single();
       return NextResponse.json({status:acceptedResult.status,bookingId:acceptedResult.bookingId,bookingNumber:booking?.booking_number},{headers:{"Cache-Control":"no-store"}});
@@ -104,9 +112,12 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
       ?`${checkoutReturnOrigin.origin}/cancel`
       :`${platformOrigin}/book/${encodeURIComponent(businessSlug)}/booking`;
     const payment=await startOrRecoverMixedStripe(db,stripeClient(),{businessId:settings.business_id,bookingId:acceptedResult.bookingId,successUrl,cancelUrl});
+    logCheckoutStage("stripe_session_completed",{attemptId,businessId:settings.business_id,bookingId:acceptedResult.bookingId,outcome:payment.kind,durationMs:Date.now()-startedAt});
+    logCheckoutStage("response_sent",{attemptId,businessId:settings.business_id,bookingId:acceptedResult.bookingId,outcome:payment.kind});
     return NextResponse.json({status:payment.kind,...(payment.kind==="checkout"?{url:payment.url}:{}),bookingId:acceptedResult.bookingId},{headers:{"Cache-Control":"no-store"}});
   } catch(error) {
     const message=error instanceof Error?error.message:"Checkout could not be completed.";
+    logCheckoutStage("failed",{attemptId,outcome:"rejected",durationMs:Date.now()-startedAt,errorCode:error instanceof Error?error.name:"unknown"});
     return NextResponse.json({error:message,code:"MIXED_CHECKOUT_REJECTED"},{status:409,headers:{"Cache-Control":"no-store"}});
   }
 }
