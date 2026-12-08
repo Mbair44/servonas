@@ -43,6 +43,7 @@ type RequestedThemedBanner = { bannerId?: string; inventoryItemId?: string };
 type CopperStatePowerNeed = "electricity" | "generator_request" | "unsure";
 type BundleSelections = { groupItems?: Record<string,string[]>; addonItems?: string[] };
 type CheckoutBody = {
+  checkoutAttemptId?: string;
   setupSelected?: boolean|string;
   cancellationPolicyAccepted?:boolean|string;
   cancellationPolicyText?:string;
@@ -95,10 +96,11 @@ function hasText(value: unknown): value is string {
 function quantityExceeds(quantity:number,maximum:number){return !Number.isSafeInteger(quantity)||quantity<1||quantity>maximum;}
 
 export async function POST(request: Request) {
-  const attemptId=checkoutAttemptId(request.headers.get("x-checkout-attempt-id"));
+  let attemptId=checkoutAttemptId(request.headers.get("x-checkout-attempt-id"));
   logCheckoutStage("request_started",{attemptId});
   try {
     const body = (await request.json()) as CheckoutBody;
+    attemptId=checkoutAttemptId(request.headers.get("x-checkout-attempt-id")??body.checkoutAttemptId);
     if (body.setupSelected !== undefined && ![true,false,"true","false"].includes(body.setupSelected)) {
       return NextResponse.json({ error: "Invalid setup selection." }, { status: 400 });
     }

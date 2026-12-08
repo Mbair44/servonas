@@ -80,6 +80,9 @@ export default function PartyRentalBookingClient({fullDayRentalMessage,cancellat
  const [optionSelections,setOptionSelections]=useState<Record<string,string>>({});
  const [expandedDescriptions,setExpandedDescriptions]=useState<Record<string,boolean>>({});
  const [requiredFieldsComplete,setRequiredFieldsComplete]=useState(false);
+ const [checkoutAttemptId]=useState(()=>typeof crypto!=="undefined"&&crypto.randomUUID?crypto.randomUUID():String(Date.now())+"-"+Math.random());
+ useEffect(()=>{if(!submitting)return;const timeout=setTimeout(()=>{checkoutInFlight.current=false;setSubmitting(false);setBookingError("Checkout is still being verified. Do not submit again until you check the checkout status.");},45_000);return()=>clearTimeout(timeout);},[submitting]);
+ useEffect(()=>{const form=checkoutRef.current;if(!form)return;let input=form.elements.namedItem("checkoutAttemptId") as HTMLInputElement|null;if(!input){input=document.createElement("input");input.type="hidden";input.name="checkoutAttemptId";form.appendChild(input);}input.value=checkoutAttemptId;},[checkoutAttemptId]);
  const customerInfoTracked=useRef(false);
  const [checkoutAgreementAccepted,setCheckoutAgreementAccepted]=useState(false);
  const [policyDialog,setPolicyDialog]=useState<{title:string;text:string}|null>(null);

@@ -6,6 +6,7 @@ on:
     paths:
       - "app/api/checkout/**"
       - "app/api/public-booking/**/mixed-cart/**"
+      - "supabase/migrations/**checkout_attempt*"
       - "lib/mixedCheckout*"
       - "lib/checkoutObservability.ts"
       - "components/PartyRentalBookingClient.tsx"
@@ -37,8 +38,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Require owner-provided Stripe test configuration
         env:
-          STRIPE_TEST_SECRET_KEY: \${{ secrets.STRIPE_TEST_SECRET_KEY }}
-          STRIPE_TEST_CONNECTED_ACCOUNT_ID: \${{ secrets.STRIPE_TEST_CONNECTED_ACCOUNT_ID }}
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+          STRIPE_TEST_CONNECTED_ACCOUNT_ID: ${{ secrets.STRIPE_TEST_CONNECTED_ACCOUNT_ID }}
         run: node scripts/stripe-checkout-test-mode-preflight.mjs
       - name: Run PostgreSQL checkout reservation and payment-state integration
         env:
@@ -49,4 +50,4 @@ jobs:
           TEST_MIXED_CHECKOUT_FINALIZATION: "1"
         run: bash scripts/test-assisted-rental-booking-v2.sh
       - name: Run checkout recovery and browser contract tests
-        run: pnpm dlx tsx@4.19.3 --test tests/mixedCheckoutPaymentRecovery.test.ts tests/mixedCheckoutFinance.test.ts tests/directRentalCheckout.test.ts tests/mixedPackageReservationContract.test.ts
+        run: pnpm dlx tsx@4.19.3 --test tests/mixedCheckoutPaymentRecovery.test.ts tests/mixedCheckoutFinance.test.ts tests/directRentalCheckout.test.ts tests/mixedPackageReservationContract.test.ts tests/checkoutObservability.test.ts
