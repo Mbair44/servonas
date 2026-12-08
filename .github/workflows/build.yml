@@ -83,6 +83,12 @@ jobs:
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-critical-booking-release-gate.sh
 
+      - name: Booking amendment lifecycle PostgreSQL foundation gate
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-booking-amendment-lifecycle-foundation.sh
+
       - name: Build
         if: always()
         run: pnpm build
