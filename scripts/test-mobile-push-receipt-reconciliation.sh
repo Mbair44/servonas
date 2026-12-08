@@ -4,7 +4,12 @@ root="$(mktemp -d)"; trap 'rm -rf "$root"' EXIT
 pg_bin="${PG_BIN_DIR:-}"
 if [[ -z "$pg_bin" ]]; then for prefix in "$(brew --prefix postgresql@16 2>/dev/null || true)" /opt/homebrew/opt/postgresql@16 /usr/local/opt/postgresql@16; do [[ -x "$prefix/bin/psql" && -x "$prefix/bin/initdb" && -x "$prefix/bin/pg_ctl" ]] && pg_bin="$prefix/bin" && break; done; fi
 [[ -n "$pg_bin" && -x "$pg_bin/psql" ]] || { echo "PostgreSQL 16 tools required" >&2; exit 2; }
-socket="$root/socket"; mkdir "$socket"; port=$((54330 + RANDOM % 200)); "$pg_bin/initdb" -D "$root/data" -A trust --no-locale -U postgres >/dev/null; "$pg_bin/pg_ctl" -D "$root/data" -o "-k $socket -p $port -c shared_memory_type=mmap -c dynamic_shared_memory_type=none" -w start >/dev/null; trap '"$pg_bin/pg_ctl" -D "$root/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$root"' EXIT
+socket="$root/socket"; mkdir "$socket"; port=$((54330 + RANDOM % 200)); "$pg_bin/initdb" -D "$root/data" -A trust --no-locale -U postgres >/dev/null
+if ! "$pg_bin/pg_ctl" -D "$root/data" -l "$root/postgres.log" -o "-c listen_addresses='' -k '$socket' -p $port" -w start >/dev/null; then
+ cat "$root/postgres.log" >&2
+ exit 1
+fi
+trap '"$pg_bin/pg_ctl" -D "$root/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$root"' EXIT
 psql=("$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres)
 "${psql[@]}" <<'SQL'
 create extension pgcrypto;
