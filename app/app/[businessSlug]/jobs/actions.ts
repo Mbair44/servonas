@@ -217,6 +217,11 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
     return{error:"The job was saved, but its booking balance could not be verified.",values};
   }
   if(booking){
+    if(payload.starts_at !== owned.starts_at || payload.ends_at !== owned.ends_at){
+      const timeParts=(value:string|null)=>value?new Intl.DateTimeFormat("en-GB",{timeZone:business.timezone??"America/Phoenix",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(value)):null;
+      const {error:bookingScheduleError}=await supabase.from("bookings").update({event_start_time:timeParts(payload.starts_at),event_end_time:timeParts(payload.ends_at)}).eq("id",booking.id).eq("business_id",business.id);
+      if(bookingScheduleError)return{error:"The job was saved, but its booking schedule could not be updated.",values};
+    }
     const balance=bookingBalanceForTotal(updatedTotalCents,booking.amount_paid_cents),discountCents=Math.round(Number(payload.discount_amount)*100),financialTotalChanged=previousTotalCents!==updatedTotalCents,bookingBalanceIsStale=Number(booking.total_cents)!==balance.totalCents||Number(booking.balance_due_cents)!==balance.balanceDueCents||Number(booking.discount_cents)!==discountCents;
     if(financialTotalChanged||bookingBalanceIsStale){
       const {error:bookingUpdateError}=await supabase.from("bookings").update({total_cents:balance.totalCents,discount_cents:discountCents,balance_due_cents:balance.balanceDueCents,balance_charge_scheduled_for:balance.balanceDueCents>0?booking.balance_charge_scheduled_for:null}).eq("id",booking.id).eq("business_id",business.id);
