@@ -6,6 +6,7 @@ on:
     branches:
       - codex/issue-99-phase1-ledger-correction
       - codex/issue-99-payment-replay-correction-v2
+      - codex/issue99-historical-batch-reconciliation
 
 jobs:
   financial-validation:
@@ -230,6 +231,33 @@ jobs:
           wait $p2
           test "$(psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --tuples-only --no-align -c "select count(*) from payments where business_id='cb25acc0-3623-4c06-9041-89a88f4ad6ed' and provider_payment_intent_id='pi_3UeiW9F1apbWeAN21Gh1tJBB'")" = 1
           test "$(psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --tuples-only --no-align -c "select amount_paid_cents||':'||balance_due_cents from bookings where id='00000000-0000-0000-0000-000000000117'")" = 18500:0
+      - name: Eight-booking historical batch repair regression
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/phase2a_historical_batch_fixture.sql
+          psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/phase2a_historical_batch_repair.sql | tee phase2a-historical-batch-results.txt
+          grep -q 'historical_batch_repair: PASS' phase2a-historical-batch-results.txt
+          test "$(psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --tuples-only --no-align -c "select count(*) from payments where provider_payment_intent_id like 'pi_issue99_batch_%'")" = 0
+          test "$(psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --tuples-only --no-align -c "select count(*) from billing_audit_events where event_type='historical_payment_repair' and metadata->>'payment_intent_id' like 'pi_issue99_batch_%'")" = 0
+      - name: Eight-booking batch rollback regression
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 <<'SQL'
+          update public.bookings
+             set total_cents=9999
+           where id='30000000-0000-0000-0000-000000000108';
+          SQL
+          set +e
+          psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/phase2a_historical_batch_repair.sql
+          status=$?
+          set -e
+          test "$status" -ne 0
+          test "$(psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --tuples-only --no-align -c "select count(*) from payments where provider_payment_intent_id like 'pi_issue99_batch_%'")" = 0
+          test "$(psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --tuples-only --no-align -c "select total_cents from bookings where id='30000000-0000-0000-0000-000000000108'")" = 9999
       - name: Publish Phase 2A audit artifacts
         if: always()
         uses: actions/upload-artifact@v4
