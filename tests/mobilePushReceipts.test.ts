@@ -7,6 +7,7 @@ test("receipt outcomes distinguish confirmation, permanent failure, credentials,
  assert.deepEqual(classifyExpoReceipt(ticket,{data:{[ticket]:{status:"ok"}}}),{kind:"confirmed"});
  assert.deepEqual(classifyExpoReceipt(ticket,{data:{[ticket]:{status:"error",details:{error:"DeviceNotRegistered"}}}}),{kind:"permanent_failure",reason:"invalid_device"});
  assert.deepEqual(classifyExpoReceipt(ticket,{data:{[ticket]:{status:"error",details:{error:"InvalidCredentials"}}}}),{kind:"permanent_failure",reason:"provider_credentials_invalid"});
+ assert.deepEqual(classifyExpoReceipt(ticket,{data:{[ticket]:{details:{error:"DeviceNotRegistered"}}}}),{kind:"uncertain",reason:"malformed_receipt_response"});
  assert.deepEqual(classifyExpoReceipt(ticket,{data:{}}),{kind:"uncertain",reason:"missing_receipt"});
  assert.deepEqual(classifyExpoReceipt(ticket,{data:{[ticket]:null}}),{kind:"uncertain",reason:"missing_receipt"});
  assert.deepEqual(classifyExpoReceipt(ticket,{data:{[ticket]:"bad"}}),{kind:"uncertain",reason:"missing_receipt"});

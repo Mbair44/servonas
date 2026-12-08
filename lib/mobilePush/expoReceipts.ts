@@ -10,9 +10,9 @@ export function classifyExpoReceipt(ticketId:string,body:unknown):ExpoReceiptRes
  if(!receipt||typeof receipt!=="object"||Array.isArray(receipt))return {kind:"uncertain",reason:"missing_receipt"};
  const result=receipt as Receipt,providerError=typeof result.details?.error==="string"?result.details.error:null;
  if(result.status==="ok")return {kind:"confirmed"};
- if(providerError==="DeviceNotRegistered")return {kind:"permanent_failure",reason:"invalid_device"};
- if(providerError==="InvalidCredentials")return {kind:"permanent_failure",reason:"provider_credentials_invalid"};
- if(providerError&&retryableErrors.has(providerError))return {kind:"temporary",reason:providerError};
+ if(result.status==="error"&&providerError==="DeviceNotRegistered")return {kind:"permanent_failure",reason:"invalid_device"};
+ if(result.status==="error"&&providerError==="InvalidCredentials")return {kind:"permanent_failure",reason:"provider_credentials_invalid"};
+ if(result.status==="error"&&providerError&&retryableErrors.has(providerError))return {kind:"temporary",reason:providerError};
  if(result.status==="error")return {kind:"permanent_failure",reason:providerError??"expo_receipt_error"};
  return {kind:"uncertain",reason:"malformed_receipt_response"};
 }

@@ -23,7 +23,7 @@ begin
 end;$$;
 revoke all on function public.claim_inbound_message_push_receipts(integer,text) from public;
 grant execute on function public.claim_inbound_message_push_receipts(integer,text) to service_role;
-create or replace function public.complete_inbound_message_push_receipt(p_id uuid,p_lease_owner text,p_receipt_status text,p_provider_outcome jsonb,p_next_attempt_at timestamptz default null,p_deactivate_invalid_device boolean default false)
+create or replace function public.complete_inbound_message_push_receipt(p_id uuid,p_lease_owner text,p_receipt_status text,p_provider_outcome jsonb,p_next_attempt_at timestamptz default null,p_deactivate_invalid_device boolean default false,p_expected_registration_updated_at timestamptz default null)
 returns boolean language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_business_id uuid; v_device_registration_id uuid;
 begin
@@ -34,9 +34,9 @@ begin
  if not found then return false; end if;
  if p_deactivate_invalid_device then
   update public.mobile_device_registrations set is_active=false,deactivated_at=now(),updated_at=now()
-  where id=v_device_registration_id and business_id=v_business_id and is_active;
+  where id=v_device_registration_id and business_id=v_business_id and is_active and p_expected_registration_updated_at is not null and updated_at=p_expected_registration_updated_at;
  end if;
  return true;
 end;$$;
-revoke all on function public.complete_inbound_message_push_receipt(uuid,text,text,jsonb,timestamptz,boolean) from public,anon,authenticated;
-grant execute on function public.complete_inbound_message_push_receipt(uuid,text,text,jsonb,timestamptz,boolean) to service_role;
+revoke all on function public.complete_inbound_message_push_receipt(uuid,text,text,jsonb,timestamptz,boolean,timestamptz) from public,anon,authenticated;
+grant execute on function public.complete_inbound_message_push_receipt(uuid,text,text,jsonb,timestamptz,boolean,timestamptz) to service_role;
