@@ -14,11 +14,12 @@ import type {BookingTaxProvider,BookingTaxLine} from "./bookingTax";
 import {calculateMixedCheckoutFinance,mixedCheckoutPaymentAllocation,mixedPackageTaxLines} from "./mixedCheckoutFinance";
 import {resolveRentalStripeTaxCode} from "./stripeTaxCodes";
 import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRow} from "./rentalDeliveryRules";
-import {setupServiceCheckoutEnabledForBusiness} from "./setupCheckoutGate";
+import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "./setupCheckoutGate";
 
 type QuoteRequest={
  selections:unknown;start:string;end:string;promoCode?:string;email:string;
  setupSelected?:boolean;
+ setupProductIds?:string[];
  options?:unknown[];operators?:unknown[];themedBanners?:unknown[];themedBannerSelections?:unknown;additionalHours?:number;overnight?:boolean;offer?:string;
 };
 
@@ -27,12 +28,13 @@ type QuoteRequest={
 export async function quoteMixedCheckout(db:SupabaseClient,context:{
  businessId:string;destination:VerifiedGoogleAddress;onlinePaymentsReady:boolean;connectedAccountId?:string;taxProvider?:BookingTaxProvider;
 },request:QuoteRequest){
- if(Object.keys(request).some(key=>!["selections","start","end","promoCode","email","setupSelected","options","operators","themedBanners","themedBannerSelections","additionalHours","overnight","offer"].includes(key)))
+ if(Object.keys(request).some(key=>!["selections","start","end","promoCode","email","setupSelected","setupProductIds","options","operators","themedBanners","themedBannerSelections","additionalHours","overnight","offer"].includes(key)))
   throw Error("The mixed checkout request contains unsupported fields.");
  if([request.options,request.operators,request.themedBanners].some(value=>value!==undefined&&(!Array.isArray(value)||value.length>0))||request.themedBannerSelections||
   request.additionalHours||request.overnight||request.offer)
   throw Error("Product options, operators, themed banners, extended-hours selections and special event offers are unavailable in mixed checkout.");
  if(request.setupSelected!==undefined&&typeof request.setupSelected!=="boolean")throw Error("Invalid setup selection.");
+ if(request.setupProductIds!==undefined&&(!setupServicePerProductSelectionEnabledForBusiness(context.businessId)||!Array.isArray(request.setupProductIds)||request.setupProductIds.some(id=>typeof id!=="string")))throw Error("Per-product setup selection is unavailable.");
  if(request.setupSelected&&!setupServiceCheckoutEnabledForBusiness(context.businessId))throw Error("Setup service checkout is not enabled.");
  const selections=parseRentalSelections(request.selections),schedule=packagePreviewSchedule(request.start,request.end);
  const {businessId,destination}=context;
@@ -108,7 +110,8 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   :{data:null,error:null};
  if(setupError)throw Error("Setup pricing could not be verified.");
  const setupRule=setupSettings?{enabled:Boolean(setupSettings.enabled),name:String(setupSettings.service_name),description:setupSettings.service_description??null,minimumChargeCents:Number(setupSettings.minimum_charge_cents??0),pricesByCategory:setupSettings.prices_by_category??{},productOverrides:setupSettings.product_overrides??{}}:undefined;
- const setupQuantities=setupModule.groupSetupQuantities(equipment.map(item=>({
+ const setupEquipment=request.setupProductIds===undefined?equipment:equipment.filter(item=>request.setupProductIds!.includes(item.inventoryItemId));
+ const setupQuantities=setupModule.groupSetupQuantities(setupEquipment.map(item=>({
   id:item.inventoryItemId,category:String(rentals.get(item.inventoryItemId)?.item.category??""),quantity:item.quantity,
  })),setupRule?.productOverrides);
  const setupFee=setupModule.calculateSetupServiceFee(setupRule,setupQuantities);
