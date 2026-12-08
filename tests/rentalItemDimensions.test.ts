@@ -12,7 +12,7 @@ test("party rental dimensions flow from inventory editing to public website and 
   read("app/book/[businessSlug]/loadPublicBookingData.ts"),
   read("components/BusinessRentalCatalog.tsx"),
   read("components/PartyRentalBookingClient.tsx"),
-  read("supabase/migrations/20260825000100_rental_item_dimensions.sql"),
+  read("supabase/migrations/20260825000150_rental_item_dimensions.sql"),
  ]);
  assert.match(inventoryPage,/name="lengthFt"/);
  assert.match(inventoryPage,/name="widthFt"/);
