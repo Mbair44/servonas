@@ -30,8 +30,12 @@ select
  ('20000000-0000-0000-0000-'||lpad((100+i)::text,12,'0'))::uuid,
  ('2035-12-'||lpad((10+i)::text,2,'0'))::date, 'Batch', 'Customer '||i,
  'issue99-batch-'||i||'@example.test', '+14805550'||lpad(i::text,4,'0'),
- 'Batch Address','Mesa','85201','09:00','17:00','confirmed',10000,
- 10000,0,0,5000,5000,5000,0,
+ 'Batch Address','Mesa','85201','09:00','17:00','confirmed',
+ (case i when 1 then 3000 when 2 then 24500 when 3 then 18500 when 4 then 45000 when 5 then 37500 when 6 then 18500 when 7 then 9250 else 22500 end),
+ (case i when 1 then 3000 when 2 then 24500 when 3 then 18500 when 4 then 45000 when 5 then 37500 when 6 then 18500 when 7 then 9250 else 22500 end),0,0,
+ (case i when 1 then 1500 when 2 then 12250 when 3 then 9250 when 4 then 22500 when 5 then 18750 when 6 then 9250 when 7 then 4625 else 11250 end),
+ (case i when 1 then 1500 when 2 then 12250 when 3 then 9250 when 4 then 22500 when 5 then 18750 when 6 then 9250 when 7 then 4625 else 11250 end),
+ (case i when 1 then 1500 when 2 then 12250 when 3 then 9250 when 4 then 22500 when 5 then 18750 when 6 then 9250 when 7 then 4625 else 11250 end),0,
  '2035-12-01 12:00:00+00'::timestamptz,'online',
  'cus_issue99_batch_'||i,'pm_issue99_batch_'||i,
  '2035-11-30 12:00:00+00'::timestamptz,'2035-11-30 12:00:01+00'::timestamptz
@@ -52,7 +56,9 @@ select
    'job_id',('20000000-0000-0000-0000-'||lpad((100+i)::text,12,'0')),
    'payment_intent_id','pi_issue99_batch_'||i,
    'checkout_session_id','cs_issue99_batch_'||i,
-   'payment_status','succeeded'
+   'provider_account_id','acct_fixture_csb',
+   'payment_status','succeeded',
+   'event_type','checkout.session.completed'
  ), now()
 from generate_series(1,8) i
 on conflict (id) do nothing;

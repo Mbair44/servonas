@@ -17,8 +17,10 @@ select b.id booking_id,b.business_id,b.customer_id,b.job_id,10000::bigint total_
        ('cs_issue99_batch_'||row_number() over(order by b.id)) checkout_session_id,
        ('ch_issue99_batch_'||row_number() over(order by b.id)) charge_id,
        ('40000000-0000-0000-0000-'||lpad((100+row_number() over(order by b.id))::text,12,'0'))::uuid webhook_id,
-       5000::bigint gross_cents,100::bigint processing_fee_cents,
-       0::bigint platform_fee_cents,4900::bigint net_cents,
+       (case row_number() over(order by b.id) when 1 then 1500 when 2 then 12250 when 3 then 9250 when 4 then 22500 when 5 then 18750 when 6 then 9250 when 7 then 4625 else 11250 end)::bigint gross_cents,
+       (case row_number() over(order by b.id) when 1 then 74 when 2 then 385 when 3 then 298 when 4 then 683 when 5 then 574 when 6 then 298 when 7 then 164 else 356 end)::bigint processing_fee_cents,
+       0::bigint platform_fee_cents,
+       (case row_number() over(order by b.id) when 1 then 1426 when 2 then 11865 when 3 then 8952 when 4 then 21817 when 5 then 18176 when 6 then 8952 when 7 then 4461 else 10894 end)::bigint net_cents,
        ('2035-11-30 12:00:01+00'::timestamptz) provider_paid_at
 from public.bookings b
 where b.business_id='cb25acc0-3623-4c06-9041-89a88f4ad6ed'
@@ -61,7 +63,7 @@ begin
   select count(*),sum(amount_cents),sum(processing_fee_cents),sum(platform_fee_cents),sum(net_amount_cents) into rows,gross,fees,platform,net from public.payments p where p.business_id='cb25acc0-3623-4c06-9041-89a88f4ad6ed' and p.provider_payment_intent_id like 'pi_issue99_batch_%';
   select sum(amount_paid_cents),sum(balance_due_cents) into paid,due from public.bookings where business_id='cb25acc0-3623-4c06-9041-89a88f4ad6ed' and id::text like '30000000-0000-0000-0000-%';
   select count(*) into audits from public.billing_audit_events where event_type='historical_payment_repair' and metadata->>'payment_intent_id' like 'pi_issue99_batch_%';
-  if rows<>8 or gross<>40000 or fees<>800 or platform<>0 or net<>39200 or paid<>40000 or due<>40000 or audits<>8 then raise exception 'batch totals failed'; end if;
+  if rows<>8 or gross<>89375 or fees<>2832 or platform<>0 or net<>86543 or paid<>89375 or due<>89375 or audits<>8 then raise exception 'batch totals failed'; end if;
 end $$;
 
 select 'historical_batch_repair: PASS' as result;
