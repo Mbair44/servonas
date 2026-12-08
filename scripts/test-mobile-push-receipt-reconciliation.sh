@@ -29,9 +29,11 @@ insert into mobile_device_registrations values('20000000-0000-0000-0000-00000000
 insert into inbound_message_push_outbox(id,business_id,message_id,device_registration_id,status,provider_outcome,delivered_at) values
  ('30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','delivered','{"ticket_id":"ticket-a","device_registration_updated_at":"2026-12-08T00:00:00+00:00"}',now()),
  ('30000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000002','delivered','{"ticket_id":"ticket-b","device_registration_updated_at":"2026-12-08T00:00:00+00:00"}',now());
+SQL
 "${psql[@]}" -At -c "select id from claim_inbound_message_push_receipts(1,'concurrent-alpha');" >"$root/claim-a" & p1=$!
 "${psql[@]}" -At -c "select id from claim_inbound_message_push_receipts(1,'concurrent-bravo');" >"$root/claim-b" & p2=$!
 wait "$p1" "$p2"; test "$(sort -u "$root/claim-a" "$root/claim-b" | sed '/^$/d' | wc -l | tr -d ' ')" = 2
+"${psql[@]}" <<'SQL'
 update inbound_message_push_outbox set receipt_lease_owner=null,receipt_lease_expires_at=null where receipt_status='pending';
 do $$ declare n int; begin select count(*) into n from claim_inbound_message_push_receipts(100,'owner-alpha'); if n<>2 then raise exception 'initial claim expected two rows, got %',n; end if; end $$;
 -- A completed row is idempotent and is never claimable again.
