@@ -16,7 +16,7 @@ export async function startOrRecoverMixedStripe(db:SupabaseClient,stripe:Stripe,
   .eq("business_id",input.businessId).eq("booking_id",input.bookingId).single();
  if(error||!data)throw Error("Accepted mixed checkout could not be loaded.");
  const state=data as MixedPaymentState;
- const attemptId=state.request_id;
+ const attemptId=state.checkout_attempt_id??null;
  const paymentKey=state.stripe_key;
  async function assertConnectedAccount(){
   const {data:account,error}=await db.from("business_payment_accounts")
@@ -63,14 +63,14 @@ export async function startOrRecoverMixedStripe(db:SupabaseClient,stripe:Stripe,
     }
     throw Error("Stripe session parameters could not be recorded.");
    }
-   logCheckoutStage("payment_state_persisted",{attemptId,businessId:current.business_id,bookingId:current.booking_id,outcome:"submitted"});
+   if(attemptId)logCheckoutStage("payment_state_persisted",{attemptId,businessId:current.business_id,bookingId:current.booking_id,outcome:"submitted"});
    return frozen.data as MixedPaymentState;
   },
   create:async (params,account,key)=>{
    const {data:booking,error}=await db.from("bookings").select("status").eq("business_id",state.business_id).eq("id",state.booking_id).single();
    if(error||booking?.status!=="pending_payment")throw Error("Reservation needs reconciliation before payment.");
    await assertConnectedAccount();
-   logCheckoutStage("stripe_session_started",{attemptId,businessId:state.business_id,bookingId:state.booking_id});
+   if(attemptId)logCheckoutStage("stripe_session_started",{attemptId,businessId:state.business_id,bookingId:state.booking_id});
    return stripe.checkout.sessions.create(params,{stripeAccount:account,idempotencyKey:key});
   },
   retrieve:(id,account)=>stripe.checkout.sessions.retrieve(id,{}, {stripeAccount:account}),
