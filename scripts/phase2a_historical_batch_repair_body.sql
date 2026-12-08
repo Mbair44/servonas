@@ -85,8 +85,8 @@ begin
     if not exists(select 1 from public.jobs j where j.business_id=t.business_id and j.id=t.job_id and j.status=t.job_status) then raise exception 'booking % post-repair lifecycle changed',t.booking_number; end if;
   end loop;
 
-  select count(*),coalesce(sum(p.amount_cents),0),coalesce(sum(p.processing_fee_cents),0),coalesce(sum(p.platform_fee_cents),0),coalesce(sum(p.net_amount_cents),0) into v_count,batch_gross,batch_processing_fee,batch_platform_fee,batch_net from public.payments p join repair_targets t on t.business_id=p.business_id and t.payment_intent_id=p.provider_payment_intent_id;
-  select coalesce(sum(b.amount_paid_cents),0),coalesce(sum(b.balance_due_cents),0) into batch_paid,batch_due from public.bookings b join repair_targets t on t.business_id=b.business_id and t.booking_id=b.id;
-  select count(*) into v_audit_count from public.billing_audit_events a join repair_targets t on t.business_id=a.business_id and t.job_id=a.job_id where a.event_type='historical_payment_repair' and a.metadata->>'payment_intent_id'=t.payment_intent_id;
+  select count(*),coalesce(sum(p.amount_cents),0),coalesce(sum(p.processing_fee_cents),0),coalesce(sum(p.platform_fee_cents),0),coalesce(sum(p.net_amount_cents),0) into v_count,batch_gross,batch_processing_fee,batch_platform_fee,batch_net from public.payments p join repair_targets rt on rt.business_id=p.business_id and rt.payment_intent_id=p.provider_payment_intent_id;
+  select coalesce(sum(b.amount_paid_cents),0),coalesce(sum(b.balance_due_cents),0) into batch_paid,batch_due from public.bookings b join repair_targets rt on rt.business_id=b.business_id and rt.booking_id=b.id;
+  select count(*) into v_audit_count from public.billing_audit_events a join repair_targets rt on rt.business_id=a.business_id and rt.job_id=a.job_id where a.event_type='historical_payment_repair' and a.metadata->>'payment_intent_id'=rt.payment_intent_id;
   if v_count<>8 or batch_gross<>89375 or batch_processing_fee<>2832 or batch_platform_fee<>0 or batch_net<>86543 or batch_paid<>89375 or batch_due<>89375 or v_audit_count<>8 then raise exception 'batch totals or audit count failed'; end if;
 end $$;
