@@ -57,6 +57,12 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const issue=availability.conflicts[0]?.message??mixedResourceShortfalls(availability.packageResources??[])[0];
  if(issue||!availability.packageResources?.length)throw Error(issue??"Equipment availability could not be verified.");
  const rentals=new Map(await Promise.all(ids.map(async id=>[id,await resolveRentalItemPrice(db,{businessId,rentalItemId:id,rentalDate:schedule.eventDate,rentalEndDate:schedule.pickupDate})] as const)));
+ const categoryIds=[...new Set([...rentals.values()].map(price=>price.item.category_id).filter((id):id is string=>typeof id==="string"&&id.length>0))];
+ const categoryRows=categoryIds.length
+  ?await db.from("rental_inventory_categories").select("id,name").eq("business_id",businessId).in("id",categoryIds)
+  :{data:[],error:null};
+ if(categoryRows.error)throw Error("Rental categories could not be verified.");
+ const authoritativeCategories=new Map((categoryRows.data??[]).map(row=>[row.id,String(row.name??"").trim()]));
  if([...rentals.values()].some(price=>price.item.operator_mode==="required"||(price.item.operator_mode==="optional"&&price.item.operator_default_selected===true)))
   throw Error("A rental requires an operator selection that is unsupported in mixed checkout.");
  const addons=selections.some(line=>line.kind==="addon")?await eligibleCustomerAddons(db,{businessId,rentalItemIds:ids,date:schedule.eventDate,startTime:schedule.eventStartTime,endTime:schedule.pickupTime}):[];
@@ -65,9 +71,10 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   const rental=selection.kind==="rental"?rentals.get(selection.id):undefined;
   const addon=selection.kind==="addon"?addons.find((row:{id:string})=>row.id===selection.id):undefined;
   if(selection.kind==="addon"&&(!addon||selection.quantity>Number(addon.max_customer_quantity??1)))throw Error("A selected add-on is unavailable.");
-  return {...selection,name:String(pkg?.card.name??rental?.item.name??addon?.name),category:pkg?undefined:rental?.item.category,
+  const categoryForItem=(item:Record<string,unknown>)=>{const categoryId=typeof item.category_id==="string"?item.category_id:"";return categoryId?authoritativeCategories.get(categoryId)??null:null;};
+  return {...selection,name:String(pkg?.card.name??rental?.item.name??addon?.name),category:pkg?undefined:(rental?categoryForItem(rental.item as Record<string,unknown>):null),
    unitPriceCents:Number(pkg?.priceForDate(schedule.eventDate)??rental?.finalRentalPriceCents??addon?.default_unit_price_cents),
-   ...(pkg?{revision:pkg.revision,components:pkg.items.map(item=>({...item,name:String(rentals.get(item.inventoryItemId)!.item.name),
+   ...(pkg?{revision:pkg.revision,components:pkg.items.map(item=>({...item,category:categoryForItem(rentals.get(item.inventoryItemId)!.item as Record<string,unknown>),name:String(rentals.get(item.inventoryItemId)!.item.name),
     listUnitPriceCents:rentals.get(item.inventoryItemId)!.finalRentalPriceCents}))}:{})};
  });
  const deliveryFeeRule=await db.from("rental_delivery_rules").select("*").eq("business_id",businessId).eq("active",true).limit(1).maybeSingle();
@@ -86,8 +93,8 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const orderPromo=promo?.ok&&promo.snapshot.appliesTo==="order";
  const eligible=promo?.ok&&!orderPromo?(await loadPromotionEligibility(db,businessId,promo.discountId)).eligibleIds:null;
  const taxableDefault=billing.data?.default_invoice_item_taxable??true;
- const categoryIds=[...new Set([...rentals.values()].map(price=>price.item.category_id).filter(Boolean))];
- const categories=categoryIds.length?await db.from("rental_inventory_categories").select("id,tax_code").eq("business_id",businessId).in("id",categoryIds):{data:[],error:null};
+ const taxCategoryIds=[...new Set([...rentals.values()].map(price=>price.item.category_id).filter(Boolean))];
+ const categories=taxCategoryIds.length?await db.from("rental_inventory_categories").select("id,tax_code").eq("business_id",businessId).in("id",taxCategoryIds):{data:[],error:null};
  if(categories.error)throw Error("Checkout tax settings could not be verified.");
  const categoryTaxCodes=new Map(categories.data?.map(row=>[row.id,row.tax_code]));
  const taxPart=(id:string)=>{
