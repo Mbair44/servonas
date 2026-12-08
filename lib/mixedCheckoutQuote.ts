@@ -16,6 +16,7 @@ import {resolveRentalStripeTaxCode} from "./stripeTaxCodes";
 import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRow} from "./rentalDeliveryRules";
 import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "./setupCheckoutGate";
 import {attachSetupFinancialSnapshot} from "./financial/setupCheckoutAdapter";
+import {rentalPaymentModeFromDepositPercent} from "./rentalPaymentPolicy";
 
 type QuoteRequest={
  selections:unknown;start:string;end:string;promoCode?:string;email:string;
@@ -149,8 +150,9 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   const setupLines=tax.snapshot.lines.filter(line=>line.id.startsWith("rental_setup_service:product:")||line.id==="rental_setup_service:minimum");
   const setupPrincipalCents=setupLines.reduce((sum,line)=>sum+line.amountCents,0);
   const setupTaxCents=setupLines.reduce((sum,line)=>sum+line.taxCents,0);
+  const paymentMode=rentalPaymentModeFromDepositPercent(depositPercent);
   const eligibleDepositBasis=Math.max(0,tax.totalCents-setupPrincipalCents-setupTaxCents);
-  const correctedDepositCents=Math.min(tax.totalCents,Math.round(eligibleDepositBasis*depositPercent/100));
+  const correctedDepositCents=paymentMode.kind==="full_payment"?tax.totalCents:paymentMode.kind==="invoice_later"?0:Math.min(tax.totalCents,Math.round(eligibleDepositBasis*paymentMode.percent/100));
   paymentQuote={...tax,depositCents:correctedDepositCents,remainingBalanceCents:tax.totalCents-correctedDepositCents};
  }
  let setupSnapshot=perProductSetup?setupModule.setupServiceSelectionSnapshot(setupRule!,perProductSetup):setupRule&&setupFee.eligible&&typeof request.setupSelected==="boolean"?setupModule.setupServiceSnapshot(setupRule,setupQuantities,setupFee.feeCents,request.setupSelected):null;

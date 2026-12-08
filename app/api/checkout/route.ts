@@ -26,7 +26,7 @@ import {allocateBundleRevenue,resolveRentalBundle} from "@/lib/rentalBundleResol
 import {eligibleCustomerAddons} from "@/lib/customerAddonEligibility";
 import {rentalOfferPricingContext,applyRentalOfferPrice} from "@/lib/thanksgivingRentalOffer";
 import {rentalPowerRequirement} from "@/lib/rentalPower";
-import {rentalPublicPaymentPolicy} from "@/lib/rentalPaymentPolicy";
+import {rentalPublicPaymentPolicy,rentalPaymentModeFromDepositPercent} from "@/lib/rentalPaymentPolicy";
 import {persistPaymentAllocation,associatePaymentAllocationCheckout} from "@/lib/pricing/persistPaymentAllocation";
 import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
 import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRows} from "@/lib/rentalDeliveryRules";
@@ -424,7 +424,8 @@ export async function POST(request: Request) {
         const setupPrincipalCents=setupFee.feeCents;
         const eligibleDepositBasis=Math.max(0,totalCents-setupPrincipalCents-setupTaxCents);
         const configuredPercent=Math.max(0,Math.min(100,Number(publicBooking?.rental_deposit_percent??0)));
-        depositCents=Math.min(totalCents,Math.round(eligibleDepositBasis*configuredPercent/100));
+        const paymentMode=rentalPaymentModeFromDepositPercent(configuredPercent);
+        depositCents=paymentMode.kind==="full_payment"?totalCents:paymentMode.kind==="invoice_later"?0:Math.min(totalCents,Math.round(eligibleDepositBasis*paymentMode.percent/100));
         remainingBalanceCents=totalCents-depositCents;
       }
     }
