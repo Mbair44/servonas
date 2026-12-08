@@ -5,6 +5,7 @@ import {finalizeMixedInvoiceLater} from "./mixedCheckoutFinalization";
 type CheckoutContext={businessId:string;verifiedCheckoutSessionId:string;expiresAt:number};
 type Acceptance={window:Record<string,unknown>;quote:Record<string,unknown>;account:string|null};
 type RecordValue=Record<string,unknown>;
+export type MixedCheckoutIdentityDiagnostics=Record<string,string>;
 const record=(value:unknown)=>value&&typeof value==="object"&&!Array.isArray(value)?value as RecordValue:{};
 
 function canonical(value:unknown):unknown {
@@ -56,6 +57,29 @@ function identityDigest(secret:string,context:CheckoutContext,accepted:Acceptanc
   scope:"mixed-checkout-v1",tenant:context.businessId,session:context.verifiedCheckoutSessionId,
   window:normalizeIdentityWindow(accepted.window),quote,account:accepted.account,tax:{settings,customerExempt,lines:financialLines,setupService},
  })));
+}
+
+const identityFields=(context:CheckoutContext,accepted:Acceptance):Record<string,unknown>=>{
+ const normalized=normalizedAcceptance(accepted);
+ return {tenant:context.businessId,session:context.verifiedCheckoutSessionId,account:normalized.account,
+  ...Object.fromEntries(Object.entries(normalized.window).map(([key,value])=>[`window.${key}`,value])),quote:normalized.quote};
+};
+const identityDiagnosticFields=(context:CheckoutContext,accepted:Acceptance)=>({
+ ...identityFields(context,accepted),
+ tax:(()=>{const snapshot=record(normalizedAcceptance(accepted).quote.snapshot);return {settings:snapshot.settings,customerExempt:snapshot.customerExempt,
+  lines:Array.isArray(snapshot.lines)?snapshot.lines.map(line=>Object.fromEntries(Object.entries(record(line)).filter(([key])=>key!=="providerDetails"))):snapshot.lines,
+  setupService:snapshot.setupService};})(),
+});
+const identityDiagnosticFieldNames=["tenant","session","account","quote","tax","window.selections","window.firstName","window.lastName","window.email","window.phone","window.address","window.city","window.zipCode","window.rentalDate","window.rentalEndDate","window.startTime","window.endTime"];
+
+export function identityFieldFingerprints(secret:string,context:CheckoutContext,accepted:Acceptance):MixedCheckoutIdentityDiagnostics{
+ return Object.fromEntries(Object.entries(identityDiagnosticFields(context,accepted)).map(([field,value])=>[
+  field,createHmac("sha256",secret).update(JSON.stringify(canonical(value))).digest("hex").slice(0,16),
+ ]));
+}
+
+export function identityFieldMismatches(expected:MixedCheckoutIdentityDiagnostics,current:MixedCheckoutIdentityDiagnostics){
+ return identityDiagnosticFieldNames.filter(field=>expected[field]!==current[field]).sort();
 }
 
 function checkContext(secret:string,context:CheckoutContext,now:number){

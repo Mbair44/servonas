@@ -13,6 +13,17 @@ export type StructuredGoogleAddress = {
   country: string;
 };
 
+export type GooglePlaceSelection = StructuredGoogleAddress & {
+  placeId: string;
+};
+
+export function applyGooglePlaceSelection(
+  placeId: string,
+  address: StructuredGoogleAddress,
+): GooglePlaceSelection {
+  return { ...address, placeId };
+}
+
 export function parseGoogleAddressComponents(
   components: GoogleAddressComponent[] = [],
   formattedAddress = "",
