@@ -30,6 +30,13 @@ declare
 begin
   select count(*) into v_count from repair_targets;
   if v_count <> 8 then raise exception 'expected exactly eight repair targets, found %',v_count; end if;
+  if (select count(distinct booking_id) from repair_targets) <> 8
+     or (select count(distinct job_id) from repair_targets) <> 8
+     or (select count(distinct payment_intent_id) from repair_targets) <> 8
+     or (select count(distinct checkout_session_id) from repair_targets) <> 8
+     or (select count(distinct charge_id) from repair_targets) <> 8
+     or (select count(distinct webhook_id) from repair_targets) <> 8
+  then raise exception 'repair targets must contain eight distinct booking, job, payment and webhook identities'; end if;
 
   for t in select * from repair_targets order by booking_number loop
     select b.customer_id,b.stripe_customer_id,b.stripe_payment_method_id
