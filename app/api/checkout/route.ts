@@ -33,6 +33,7 @@ import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFrom
 import {calculateSetupServiceFee,groupSetupQuantities,readAcceptedRentalSetup,RENTAL_SETUP_SERVICE_ID,setupServiceSnapshot} from "@/lib/rentalSetupService";
 import {POST as mixedCheckoutPost} from "@/app/api/public-booking/[businessSlug]/mixed-cart/checkout/route";
 import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "@/lib/setupCheckoutGate";
+import {attachSetupFinancialSnapshot} from "@/lib/financial/setupCheckoutAdapter";
 
 type RequestedItem = { inventoryItemId?: string; quantity?: number };
 type RequestedOperator = { inventoryItemId?: string; selected?: boolean };
@@ -407,7 +408,12 @@ export async function POST(request: Request) {
     if(onlinePaymentsReady&&depositCents>0&&depositCents<totalCents&&body.finalPaymentAccepted!=="true"&&body.finalPaymentAccepted!==true)return NextResponse.json({error:"Please authorize the remaining balance to be charged after the job is completed."},{status:400});
     const deliveryTaxLine=taxCalculation.snapshot.lines.find(line=>line.id==="delivery")!;
     const deliveryRuleSnapshot=deliveryQuote?{...deliveryQuote.snapshot.rule,taxable:deliveryTaxLine.taxable,taxCents:deliveryTaxLine.taxCents,taxRateBasisPoints:taxSettings.calculationMethod==="manual"?(taxSettings.taxEnabled&&!taxCustomer?.tax_exempt&&deliveryTaxLine.taxable?taxSettings.manualTaxRateBasisPoints:0):null,taxCalculationId:taxCalculation.snapshot.calculationId}:null;
-    if(setupResponded&&setupRule&&setupFee.eligible)Object.assign(taxCalculation.snapshot,{setupService:setupServiceSnapshot(setupRule,setupQuantities,setupFee.feeCents,setupSelected)});
+    if(setupResponded&&setupRule&&setupFee.eligible){
+      const selectedSetupProducts=setupItems.map(item=>{const override=setupRule.productOverrides?.[item.id];const category=String(item.category??(item.rental_inventory_categories as {name?:string}|null)?.name??"");const rate=Object.hasOwn(setupRule.productOverrides??{},item.id)?override:(setupRule.pricesByCategory as Record<string,number>)[category];return {inventoryItemId:item.id,category,quantity:item.quantity,unitRateCents:Number(rate??0),pricingSource:Object.hasOwn(setupRule.productOverrides??{},item.id)?"product_override" as const:"category" as const,overrideMode:override===0?"complimentary" as const:Object.hasOwn(setupRule.productOverrides??{},item.id)?"custom" as const:"inherited" as const};}).filter(item=>item.unitRateCents>=0);
+      const setupQuote={contractVersion:2 as const,serviceId:"rental_setup_service" as const,selected:setupSelected,eligible:true,selectedProducts:selectedSetupProducts,eligibleEquipmentQuantities:Object.fromEntries(selectedSetupProducts.map(item=>[item.inventoryItemId,item.quantity])),rawServiceSubtotalCents:selectedSetupProducts.reduce((sum,item)=>sum+item.quantity*item.unitRateCents,0),minimumChargeAdjustmentCents:Math.max(0,setupFee.feeCents-selectedSetupProducts.reduce((sum,item)=>sum+item.quantity*item.unitRateCents,0)),feeCents:setupSelected?setupFee.feeCents:0,selectionFingerprint:"checkout-accepted"};
+      const snapshot=attachSetupFinancialSnapshot({checkout:{totalCents:totalCents,depositCents,remainingBalanceCents:taxCalculation.remainingBalanceCents,snapshot:taxCalculation.snapshot},setupRule,setupQuote});
+      Object.assign(taxCalculation.snapshot,snapshot);
+    }
     // Never create a reservation or payment until the customer has reviewed the authoritative amount.
     if(body.acceptedTotalCents!==totalCents||body.acceptedDepositCents!==depositCents)return NextResponse.json({requiresPriceReview:true,customerAddonQuote:selectedCatalogAddons.length>0||selectedThemedBanners.length>0,subtotalCents,discountCents,deliveryFeeCents,taxCents,totalCents,depositCents,remainingBalanceCents:taxCalculation.remainingBalanceCents,setupFeeCents:setupSelected?setupFee.feeCents:0,displayMode:taxSettings.displayMode});
     const powerRequirement=rentalPowerRequirement(orderedItems,requestedItems);
