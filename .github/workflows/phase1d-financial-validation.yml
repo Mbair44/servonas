@@ -3,7 +3,9 @@ name: Servonas #99 Phase 1D financial validation
 on:
   workflow_dispatch:
   push:
-    branches: [codex/issue-99-phase1-ledger-correction]
+    branches:
+      - codex/issue-99-phase1-ledger-correction
+      - codex/issue-99-payment-replay-correction-v2
 
 jobs:
   financial-validation:
@@ -217,6 +219,10 @@ jobs:
             --set=ON_ERROR_STOP=1 --file=scripts/phase2a_reconciliation_rpc_assertions.sql \
             | tee phase2a-reconciliation-rpc-results.txt
           grep -q 'PASS' phase2a-reconciliation-rpc-results.txt
+      - name: Payment replay correction regression
+        env:
+          PGPASSWORD: postgres
+        run: psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/phase2a_payment_replay_regression.sql
       - name: Publish Phase 2A audit artifacts
         if: always()
         uses: actions/upload-artifact@v4
