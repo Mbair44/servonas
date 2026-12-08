@@ -43,7 +43,7 @@ export function attachSetupFinancialSnapshot(input: {
     remainingSetupObligationCents: Math.max(0, input.setupFinancial.setup.netCents + input.setupFinancial.setup.taxCents - input.setupFinancial.payment.initialPaymentAllocation.setupCents - input.setupFinancial.payment.initialPaymentAllocation.setupTaxCents),
   } : selected;
   const invoiceLineAllocations = input.setupQuote.selectedProducts.map((line, index) => {
-    const accepted = input.acceptedLines?.find(candidate => candidate.id === `${line.inventoryItemId === line.inventoryItemId ? "rental_setup_service:product:" : ""}${line.inventoryItemId}`);
+    const accepted = input.acceptedLines?.find(candidate => candidate.id === `rental_setup_service:product:${line.inventoryItemId}`);
     const grossCents = line.quantity * line.unitRateCents;
     const discountCents = accepted?.discountCents ?? 0;
     return {
