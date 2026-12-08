@@ -5,6 +5,7 @@ import {runInNewContext} from "node:vm";
 import ts from "typescript";
 import {tenantFixture} from "./mixedCheckoutTenantFixture.test.ts";
 import {issueMixedCheckoutIdentity,acceptServerMixedCheckout,verifyMixedCheckoutIdentity} from "../lib/mixedCheckoutIdentity.ts";
+import {rentalSetupInvoiceLines} from "../lib/rentalSetupService.ts";
 
 const tenant="00000000-0000-4000-8000-000000000001";
 const packageId="00000000-0000-4000-8000-000000000002";
@@ -70,6 +71,11 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;select
  assert.equal(setupLines.filter((line:any)=>line.id==="rental_setup_service:minimum").length,selectedSetupProductIds.length===1?1:0);
  assert.deepEqual(setupLines.map((line:any)=>[line.id,line.discountCents]),selectedSetupProductIds.length===1?[["rental_setup_service:minimum",30],[`rental_setup_service:product:${table}`,120]]:[[`rental_setup_service:product:${table}`,options.discount?120:0],[`rental_setup_service:product:${chair}`,options.discount?120:0]]);
  if(options.taxLines)assert.deepEqual(acceptedQuote.snapshot.lines.filter((line:any)=>options.taxLines?.[line.id]!==undefined).map((line:any)=>[line.id,line.taxCents]),[[`package:${packageId}:${table}`,648],["rental_setup_service:minimum",22],[`rental_setup_service:product:${table}`,86]]);
+ if(options.taxLines){
+  const projected=rentalSetupInvoiceLines([{id:"visit",name_snapshot:"Rental",description_snapshot:null,quantity:1,unit_type_snapshot:"visit",unit_price_cents:9450,line_total_cents:10206}],{grand_total_cents:10206,subtotal_cents:9450,tax_total_cents:756},{total_cents:10206,tax_snapshot:acceptedQuote.snapshot});
+  assert.deepEqual(projected.filter((line:any)=>line.tax_provider_metadata?.serviceId==="rental_setup_service").map((line:any)=>[line.id,line.line_total_cents]),[[`rental_setup:${table}:0`,1166],["rental_setup:minimum",292]]);
+  assert.equal(projected.reduce((sum,line)=>sum+line.line_total_cents,0),10206);
+ }
  if(previousGate===undefined)delete process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED;else process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED=previousGate;
  if(previousIds===undefined)delete process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS;else process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=previousIds;
  if(previousCheckout===undefined)delete process.env.SETUP_SERVICE_CHECKOUT_ENABLED;else process.env.SETUP_SERVICE_CHECKOUT_ENABLED=previousCheckout;

@@ -248,8 +248,9 @@ export function rentalSetupInvoiceLines(
       typeof line.description === "string" && Number.isSafeInteger(line.quantity) && Number(line.quantity) > 0 &&
       cents(line.unitRateCents) && cents(line.grossCents) && cents(line.discountCents) && cents(line.netCents) && cents(line.taxCents));
     const minimum = rawSetup?.minimumAdjustmentCents;
-    const gross = allocations.reduce((sum, line) => sum + Number(line.grossCents), 0) + (cents(minimum) ? minimum : 0);
-    const net = allocations.reduce((sum, line) => sum + Number(line.netCents), 0) + (cents(minimum) ? minimum : 0);
+    const hasMinimumAllocation = allocations.some(line => line.id === `${RENTAL_SETUP_SERVICE_ID}:minimum` || line.id === "rental_setup:minimum");
+    const gross = allocations.reduce((sum, line) => sum + Number(line.grossCents), 0) + (hasMinimumAllocation ? 0 : cents(minimum) ? minimum : 0);
+    const net = allocations.reduce((sum, line) => sum + Number(line.netCents), 0) + (hasMinimumAllocation ? 0 : cents(minimum) ? minimum : 0);
     const tax = allocations.reduce((sum, line) => sum + Number(line.taxCents), 0);
     if (!valid || gross !== setup.feeCents || net + tax > visit.line_total_cents) return lines;
     const projected = allocations.map(line => ({
@@ -258,7 +259,7 @@ export function rentalSetupInvoiceLines(
       line_total_cents: Number(line.netCents) + Number(line.taxCents),
       tax_provider_metadata: { serviceId: RENTAL_SETUP_SERVICE_ID, productId: String(line.productId) },
     }));
-    if (cents(minimum) && minimum > 0) projected.push({ id: `${RENTAL_SETUP_SERVICE_ID}:minimum`, name_snapshot: "Setup minimum adjustment", description_snapshot: null, quantity: 1, unit_type_snapshot: "service", unit_price_cents: minimum, line_total_cents: minimum, tax_provider_metadata: { serviceId: RENTAL_SETUP_SERVICE_ID, productId: "" } });
+    if (!hasMinimumAllocation && cents(minimum) && minimum > 0) projected.push({ id: `${RENTAL_SETUP_SERVICE_ID}:minimum`, name_snapshot: "Setup minimum adjustment", description_snapshot: null, quantity: 1, unit_type_snapshot: "service", unit_price_cents: minimum, line_total_cents: minimum, tax_provider_metadata: { serviceId: RENTAL_SETUP_SERVICE_ID, productId: "" } });
     const total = projected.reduce((sum, line) => sum + line.line_total_cents, 0);
     if (total > visit.line_total_cents) return lines;
     return [{ ...visit, unit_price_cents: visit.unit_price_cents - total, line_total_cents: visit.line_total_cents - total }, ...projected];
