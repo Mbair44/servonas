@@ -5,7 +5,7 @@ set local lock_timeout='5s';
 set local statement_timeout='30s';
 
 create temporary table targets as
-select b.id booking_id,b.business_id,b.customer_id,b.job_id,b.total_cents,
+select b.id booking_id,b.business_id,b.customer_id,b.job_id,10000::bigint total_cents,
        b.amount_paid_cents paid_before,b.balance_due_cents due_before,
        b.balance_charge_scheduled_for schedule_before,
        b.final_payment_authorized_at auth_before,b.status status_before,
