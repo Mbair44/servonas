@@ -16,9 +16,9 @@ const packageId="00000000-0000-4000-8000-000000000002";
 const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 
-export function tenantFixture(options:{discount?:boolean;discountCents?:number}={}){
+export function tenantFixture(options:{discount?:boolean;discountCents?:number;taxLines?:Record<string,number>}={}){
  const data:Record<string,unknown>={
-  business_billing_settings:{tax_enabled:false,default_tax_rate_basis_points:0,default_invoice_item_taxable:false},
+  business_billing_settings:{tax_enabled:Boolean(options.taxLines),tax_calculation_method:"automatic",default_tax_rate_basis_points:0,default_invoice_item_taxable:true},
   booking_settings:{rental_deposit_percent:50},customers:null,
   delivery_fee_settings:{delivery_taxable:false},rental_delivery_rules:null,
   rental_setup_service_settings:{enabled:true,service_name:"Setup and teardown",minimum_charge_cents:1500,prices_by_category:{Tables:300,Chairs:50},product_overrides:{}},
@@ -37,12 +37,12 @@ export function tenantFixture(options:{discount?:boolean;discountCents?:number}=
   "./mixedRentalCart":cart,
   "./packageAvailability":schedule,
   "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({available:true,conflicts:[],packageResources:[{required:1,available:1}]})},
-  "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({item:{name:input.rentalItemId===table?"Tables":"Chairs",category:input.rentalItemId===table?"Tables":"Chairs",is_taxable:false,category_id:null},finalRentalPriceCents:input.rentalItemId===table?300:50})},
+  "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({item:{name:input.rentalItemId===table?"Tables":"Chairs",category:input.rentalItemId===table?"Tables":"Chairs",is_taxable:Boolean(options.taxLines),category_id:null},finalRentalPriceCents:input.rentalItemId===table?300:50})},
   "./customerAddonEligibility":{eligibleCustomerAddons:async()=>[]},
   "./discounts":{validateRentalPromo:async()=>options.discount?{ok:true,discountCents:options.discountCents??1140,discountId:"fixture-coupon",snapshot:{appliesTo:"order"}}:null},
   "./promotionEligibility":{loadPromotionEligibility:async()=>({eligibleIds:new Set<string>()})},
   "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>({eligible:true,feeCents:0})},
-  "./bookingTaxProvider":{bookingTaxProvider:()=>async(lines:any[])=>({calculationId:"fixture-tax",lines:lines.map(line=>({id:line.id,taxCents:0}))})},"./mixedCheckoutFinance":finance,
+  "./bookingTaxProvider":{bookingTaxProvider:()=>async(lines:any[])=>({calculationId:"fixture-tax",lines:lines.map(line=>({id:line.id,taxCents:options.taxLines?.[line.id]??0}))})},"./mixedCheckoutFinance":finance,
   "./stripeTaxCodes":{resolveRentalStripeTaxCode:()=>({taxCode:null})},
   "./rentalSetupService":setup,
   "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>true,setupServicePerProductSelectionEnabledForBusiness:()=>true},

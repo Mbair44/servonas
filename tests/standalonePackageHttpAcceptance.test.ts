@@ -11,10 +11,10 @@ const packageId="00000000-0000-4000-8000-000000000002";
 const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 
-async function executeStandaloneHttpAcceptance(options:{discount?:boolean;selectedSetupProductIds?:string[]}={}){
+async function executeStandaloneHttpAcceptance(options:{discount?:boolean;selectedSetupProductIds?:string[];taxLines?:Record<string,number>}={}){
  const previousGate=process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED,previousIds=process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS,previousCheckout=process.env.SETUP_SERVICE_CHECKOUT_ENABLED;
  process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED="true";process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=tenant;process.env.SETUP_SERVICE_CHECKOUT_ENABLED="true";
- const fixture=tenantFixture({discount:options.discount,discountCents:options.selectedSetupProductIds?.length===1?1050:undefined});
+ const fixture=tenantFixture({discount:options.discount,discountCents:options.selectedSetupProductIds?.length===1?1050:undefined,taxLines:options.taxLines});
  const bookingRpcPayloads:any[]=[];const paymentRequests:any[]=[];
  const baseDb:any=fixture.db;
  const db={
@@ -30,7 +30,7 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;select
  const destination={streetAddress:"123 Main",city:"Mesa",state:"AZ",postalCode:"85201",country:"US",formattedAddress:"123 Main, Mesa, AZ 85201"};
  const selectedSetupProductIds=options.selectedSetupProductIds??[table,chair];
  const quote=await fixture.quote(db as any,{businessId:tenant,destination,onlinePaymentsReady:true,connectedAccountId:"acct_fixture"},{start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",promoCode:options.discount?"SAVE10":undefined,setupSelected:true,setupProductIds:selectedSetupProductIds,selections:[{kind:"package",id:packageId,quantity:1}]});
- const expected=selectedSetupProductIds.length===1?{total:9450,deposit:4050,balance:5400}:{...(options.discount?{total:10260,deposit:4050,balance:6210}:{total:11400,deposit:4500,balance:6900})};
+ const expected=options.taxLines?{total:10206,deposit:4374,balance:5832}:selectedSetupProductIds.length===1?{total:9450,deposit:4050,balance:5400}:{...(options.discount?{total:10260,deposit:4050,balance:6210}:{total:11400,deposit:4500,balance:6900})};
  assert.equal(quote.totalCents,expected.total);assert.equal(quote.depositCents,expected.deposit);assert.equal(quote.remainingBalanceCents,expected.balance);
  const secret="fixture-secret-at-least-thirty-two-bytes";
  const sessionId="00000000-0000-4000-8000-000000000099";
@@ -69,6 +69,7 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;select
  const setupLines=acceptedQuote.snapshot.lines.filter((line:any)=>line.id.startsWith("rental_setup_service:"));
  assert.equal(setupLines.filter((line:any)=>line.id==="rental_setup_service:minimum").length,selectedSetupProductIds.length===1?1:0);
  assert.deepEqual(setupLines.map((line:any)=>[line.id,line.discountCents]),selectedSetupProductIds.length===1?[["rental_setup_service:minimum",30],[`rental_setup_service:product:${table}`,120]]:[[`rental_setup_service:product:${table}`,options.discount?120:0],[`rental_setup_service:product:${chair}`,options.discount?120:0]]);
+ if(options.taxLines)assert.deepEqual(acceptedQuote.snapshot.lines.filter((line:any)=>options.taxLines?.[line.id]!==undefined).map((line:any)=>[line.id,line.taxCents]),[[`package:${packageId}:${table}`,648],["rental_setup_service:minimum",22],[`rental_setup_service:product:${table}`,86]]);
  if(previousGate===undefined)delete process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED;else process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED=previousGate;
  if(previousIds===undefined)delete process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS;else process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=previousIds;
  if(previousCheckout===undefined)delete process.env.SETUP_SERVICE_CHECKOUT_ENABLED;else process.env.SETUP_SERVICE_CHECKOUT_ENABLED=previousCheckout;
@@ -84,4 +85,8 @@ test("discounted standalone package HTTP route preserves setup allocations",asyn
 
 test("discounted table-only standalone HTTP route preserves minimum allocation",async()=>{
  await executeStandaloneHttpAcceptance({discount:true,selectedSetupProductIds:[table]});
+});
+
+test("discounted table-only standalone HTTP route preserves attributable tax",async()=>{
+ await executeStandaloneHttpAcceptance({discount:true,selectedSetupProductIds:[table],taxLines:{[`package:${packageId}:${table}`]:648,[`rental_setup_service:product:${table}`]:86,"rental_setup_service:minimum":22}});
 });
