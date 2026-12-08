@@ -41,13 +41,13 @@ begin
   end if;
 
   -- Unauthorized and cross-tenant resolution requests are rejected.
-  select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000009918',true);
+  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000009918',true);
   failed:=false;
   begin
     perform resolve_reconciliation_booking_cancellation('cb25acc0-3623-4c06-9041-89a88f4ad6ed','00000000-0000-0000-0000-000000001217','test_booking','unauthorized');
   exception when others then failed:=sqlerrm='not_authorized'; end;
   if not failed then raise exception 'unauthorized resolution was accepted'; end if;
-  select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000009917',true);
+  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000009917',true);
   failed:=false;
   begin
     perform resolve_reconciliation_booking_cancellation('dd25acc0-3623-4c06-9041-89a88f4ad6ed','00000000-0000-0000-0000-000000000999','test_booking','cross tenant');
