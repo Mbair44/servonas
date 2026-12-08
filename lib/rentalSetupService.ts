@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 export const RENTAL_SETUP_SERVICE_ID = "rental_setup_service";
 
 export type SetupServiceRule = {
@@ -9,6 +11,36 @@ export type SetupServiceRule = {
   productOverrides?: Record<string, number | null>;
 };
 
+export type SetupServiceEquipment = {
+  inventoryItemId: string;
+  category: string;
+  quantity: number;
+};
+
+export type SetupServiceSelection = {
+  inventoryItemId: string;
+  category: string;
+  quantity: number;
+  unitRateCents: number;
+  pricingSource: "category" | "product_override";
+  overrideMode: "inherited" | "custom" | "complimentary";
+};
+
+export type SetupServiceSelectionQuote = {
+  contractVersion: 2;
+  serviceId: typeof RENTAL_SETUP_SERVICE_ID;
+  selected: boolean;
+  eligible: boolean;
+  selectedProducts: SetupServiceSelection[];
+  eligibleEquipmentQuantities: Record<string, number>;
+  rawServiceSubtotalCents: number;
+  minimumChargeAdjustmentCents: number;
+  feeCents: number;
+  selectionFingerprint: string;
+  packageRevision?: string | null;
+  packageComposition?: unknown;
+};
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -17,6 +49,105 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 function cents(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function validQuantity(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export function setupServiceSelectionFingerprint(input: {
+  selectedProductIds: readonly string[];
+  equipment: readonly SetupServiceEquipment[];
+  packageRevision?: string | null;
+  packageComposition?: unknown;
+}): string {
+  const canonical = stableJson({
+    selectedProductIds: [...input.selectedProductIds].sort(),
+    equipment: [...input.equipment].sort((a, b) => a.inventoryItemId.localeCompare(b.inventoryItemId)),
+    packageRevision: input.packageRevision ?? null,
+    packageComposition: input.packageComposition ?? null,
+  });
+  return createHash("sha256").update(canonical).digest("hex");
+}
+
+export function quoteSetupServiceSelection(
+  rule: SetupServiceRule | undefined,
+  input: {
+    selectedProductIds: readonly string[];
+    equipment: readonly SetupServiceEquipment[];
+    packageRevision?: string | null;
+    packageComposition?: unknown;
+    expectedSelectionFingerprint?: string;
+  },
+): SetupServiceSelectionQuote {
+  if (!rule?.enabled) return {
+    contractVersion: 2, serviceId: RENTAL_SETUP_SERVICE_ID, selected: false, eligible: false,
+    selectedProducts: [], eligibleEquipmentQuantities: {}, rawServiceSubtotalCents: 0,
+    minimumChargeAdjustmentCents: 0, feeCents: 0, selectionFingerprint: setupServiceSelectionFingerprint(input),
+    packageRevision: input.packageRevision ?? null, packageComposition: input.packageComposition,
+  };
+  const fingerprint = setupServiceSelectionFingerprint(input);
+  if (input.expectedSelectionFingerprint !== undefined && input.expectedSelectionFingerprint !== fingerprint) {
+    throw Error("Setup service selection is stale. Refresh the rental quote.");
+  }
+  const rows = new Map<string, SetupServiceEquipment>();
+  for (const row of input.equipment) {
+    if (!row.inventoryItemId.trim() || typeof row.category !== "string" || !validQuantity(row.quantity)) {
+      throw Error("Setup service equipment quantities could not be verified.");
+    }
+    const prior = rows.get(row.inventoryItemId);
+    const quantity = (prior?.quantity ?? 0) + row.quantity;
+    if (!Number.isSafeInteger(quantity)) throw Error("Setup service equipment quantities could not be verified.");
+    rows.set(row.inventoryItemId, { ...row, quantity });
+  }
+  const selectedIds = new Set(input.selectedProductIds);
+  if ([...selectedIds].some(id => !rows.has(id))) throw Error("Setup service selection contains an unavailable product.");
+  const selectedProducts: SetupServiceSelection[] = [];
+  for (const id of selectedIds) {
+    const row = rows.get(id)!;
+    const hasOverride = Object.hasOwn(rule.productOverrides ?? {}, id);
+    const override = hasOverride ? rule.productOverrides![id] : undefined;
+    const inherited = !hasOverride && Object.hasOwn(rule.pricesByCategory, row.category);
+    const rate = hasOverride ? override : inherited ? rule.pricesByCategory[row.category] : undefined;
+    if (rate === null || rate === undefined || !cents(rate)) throw Error(`Setup service is unavailable for ${id}.`);
+    selectedProducts.push({
+      inventoryItemId: id, category: row.category, quantity: row.quantity, unitRateCents: rate,
+      pricingSource: hasOverride ? "product_override" : "category",
+      overrideMode: hasOverride ? rate === 0 ? "complimentary" : "custom" : "inherited",
+    });
+  }
+  const raw = selectedProducts.reduce((sum, row) => sum + row.quantity * row.unitRateCents, 0);
+  if (!Number.isSafeInteger(raw)) throw Error("Setup service pricing could not be verified.");
+  const adjustment = raw > 0 ? Math.max(0, rule.minimumChargeCents - raw) : 0;
+  return {
+    contractVersion: 2, serviceId: RENTAL_SETUP_SERVICE_ID, selected: selectedProducts.length > 0,
+    eligible: selectedProducts.length > 0, selectedProducts,
+    eligibleEquipmentQuantities: Object.fromEntries(selectedProducts.map(row => [row.inventoryItemId, row.quantity])),
+    rawServiceSubtotalCents: raw, minimumChargeAdjustmentCents: adjustment, feeCents: raw + adjustment,
+    selectionFingerprint: fingerprint, packageRevision: input.packageRevision ?? null, packageComposition: input.packageComposition,
+  };
+}
+
+export function setupServiceSelectionSnapshot(rule: SetupServiceRule, quote: SetupServiceSelectionQuote) {
+  return {
+    version: 2, serviceId: RENTAL_SETUP_SERVICE_ID, offered: true, eligible: quote.eligible, selected: quote.selected,
+    name: rule.name, description: rule.description, quantities: { ...quote.eligibleEquipmentQuantities },
+    pricesByCategory: { ...rule.pricesByCategory }, productOverrides: { ...rule.productOverrides },
+    minimumChargeCents: rule.minimumChargeCents, feeCents: quote.feeCents,
+    selectedProducts: quote.selectedProducts.map(row => ({ ...row })),
+    rawServiceSubtotalCents: quote.rawServiceSubtotalCents,
+    minimumChargeAdjustmentCents: quote.minimumChargeAdjustmentCents,
+    selectionFingerprint: quote.selectionFingerprint, packageRevision: quote.packageRevision,
+    packageComposition: quote.packageComposition,
+  };
 }
 
 export function groupSetupQuantities(
@@ -57,11 +188,18 @@ export function setupServiceSnapshot(rule: SetupServiceRule, quantities: Record<
 export function readAcceptedRentalSetup(taxSnapshot: unknown) {
   const setup = record(record(taxSnapshot)?.setupService);
   if (!setup || setup.eligible === false || setup.offered === false) return null;
-  if (setup.version !== undefined && (setup.version !== 1 ||
+  if (setup.version !== undefined && (setup.version !== 1 && setup.version !== 2 ||
       setup.serviceId !== RENTAL_SETUP_SERVICE_ID || setup.eligible !== true || setup.offered !== true)) return null;
   const prices = record(setup.pricesByCategory);
   const overrides = record(setup.productOverrides) ?? {};
-  const equipment = eligibleEquipment(setup.quantities, prices ?? {}, overrides);
+  const versionedProducts = setup.version === 2 && Array.isArray(setup.selectedProducts)
+    ? setup.selectedProducts.map(record).filter((row): row is Record<string, unknown> => Boolean(row))
+    : [];
+  const equipment = versionedProducts.length
+    ? versionedProducts.flatMap(row => typeof row.inventoryItemId === "string" && typeof row.quantity === "number" &&
+      Number.isSafeInteger(row.quantity) && row.quantity > 0 && cents(row.unitRateCents)
+      ? [{ key: row.inventoryItemId, quantity: row.quantity, rate: row.unitRateCents }] : [])
+    : eligibleEquipment(setup.quantities, prices ?? {}, overrides);
   const name = typeof setup.name === "string" ? setup.name : "";
   const description = typeof setup.description === "string" ? setup.description : null;
 
