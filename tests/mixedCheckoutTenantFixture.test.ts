@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+import ts from "typescript";
+import * as cart from "../lib/mixedRentalCart.ts";
+import * as schedule from "../lib/packageAvailability.ts";
+import * as finance from "../lib/mixedCheckoutFinance.ts";
+import * as setup from "../lib/rentalSetupService.ts";
+import * as deliveryRules from "../lib/rentalDeliveryRules.ts";
+import {combinedEligibleAllocation} from "../lib/pricing/paymentAllocation.ts";
+
+const tenant="00000000-0000-4000-8000-000000000001";
+const packageId="00000000-0000-4000-8000-000000000002";
+const table="00000000-0000-4000-8000-000000000003";
+const chair="00000000-0000-4000-8000-000000000004";
+
+function tenantFixture(){
+ const data:Record<string,unknown>={
+  business_billing_settings:{tax_enabled:false,default_tax_rate_basis_points:0,default_invoice_item_taxable:false},
+  booking_settings:{rental_deposit_percent:50},customers:null,
+  delivery_fee_settings:{delivery_taxable:false},rental_delivery_rules:null,
+  rental_setup_service_settings:{enabled:true,service_name:"Setup and teardown",minimum_charge_cents:1500,prices_by_category:{Tables:300,Chairs:50},product_overrides:{}},
+  inventory_item_booking_options:[],
+ };
+ const db={from(tableName:string){
+  if(!(tableName in data))throw Error(`Unexpected Supabase table: ${tableName}`);
+  let result:unknown={data:data[tableName],error:null};
+  const query:any={};
+  for(const method of ["select","eq","ilike","in","limit","order","maybeSingle","single"])query[method]=()=>query;
+  query.then=(resolve:(value:unknown)=>unknown)=>Promise.resolve(resolve(result));
+  return query;
+ }} as any;
+ const modules:Record<string,unknown>={
+  "./publicRentalPackages":{loadPublicRentalPackages:async(_db:unknown,business:string)=>business===tenant?[{card:{id:packageId,name:"Seating for 24"},items:[{inventoryItemId:table,quantity:4},{inventoryItemId:chair,quantity:24}],revision:"rev-seating-24",allowPromotions:true,priceForDate:()=>9000}]:[]},
+  "./mixedRentalCart":cart,
+  "./packageAvailability":schedule,
+  "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({available:true,conflicts:[],packageResources:[{required:1,available:1}]})},
+  "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({item:{name:input.rentalItemId===table?"Tables":"Chairs",category:input.rentalItemId===table?"Tables":"Chairs",is_taxable:false,category_id:null},finalRentalPriceCents:input.rentalItemId===table?300:50})},
+  "./customerAddonEligibility":{eligibleCustomerAddons:async()=>[]},
+  "./discounts":{validateRentalPromo:async()=>null},
+  "./promotionEligibility":{loadPromotionEligibility:async()=>({eligibleIds:new Set<string>()})},
+  "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>({eligible:true,feeCents:0})},
+  "./bookingTaxProvider":{bookingTaxProvider:()=>async(lines:any[])=>({calculationId:"fixture-tax",lines:lines.map(line=>({id:line.id,taxCents:0}))})},"./mixedCheckoutFinance":finance,
+  "./stripeTaxCodes":{resolveRentalStripeTaxCode:()=>({taxCode:null})},
+  "./rentalSetupService":setup,
+  "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>true,setupServicePerProductSelectionEnabledForBusiness:()=>true},
+  "./rentalDeliveryRules":deliveryRules,
+  "./pricing/paymentAllocation":{combinedEligibleAllocation},
+ };
+ const exports:{quoteMixedCheckout?:Function}={};
+ const source=readFileSync(new URL("../lib/mixedCheckoutQuote.ts",import.meta.url),"utf8");
+ runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,process:{env:{}},require:(name:string)=>{if(!(name in modules))throw Error(`Unexpected quote dependency: ${name}`);return modules[name];}});
+ return {db,quote:exports.quoteMixedCheckout!};
+}
+
+test("authoritative standalone package quote expands tenant package equipment once",async()=>{
+ const fixture=tenantFixture();
+ const quote=await fixture.quote(fixture.db,{businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true},
+  {start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",setupSelected:true,setupProductIds:[table,chair],selections:[{kind:"package",id:packageId,quantity:1}]});
+ assert.deepEqual(quote.equipment,[{inventoryItemId:table,quantity:4},{inventoryItemId:chair,quantity:24}]);
+ assert.equal(quote.rentalSubtotalCents,9000);
+ assert.equal(quote.setupService.rawServiceSubtotalCents,2400);
+ assert.equal(quote.setupService.feeCents,2400);
+ assert.deepEqual(quote.setupService.selectedProducts.map((row:any)=>[row.inventoryItemId,row.quantity,row.unitRateCents]),[[table,4,300],[chair,24,50]]);
+ assert.equal(quote.totalCents,11400);
+ assert.equal(quote.depositCents,5700);
+ assert.equal(quote.remainingBalanceCents,5700);
+ assert.equal(quote.lines[0].revision,"rev-seating-24");
+});
