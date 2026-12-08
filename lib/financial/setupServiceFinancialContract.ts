@@ -19,6 +19,14 @@ export type SetupServicePaymentMode =
   | { kind: "zero_deposit" }
   | { kind: "installments"; existingNonSetupInstallmentsCents: number[] };
 
+export type SetupServiceInstallment = {
+  id: string;
+  dueAt: string;
+  amountCents: number;
+};
+
+export type SetupServiceAdjustmentKind = "setup_addition" | "setup_removal" | "setup_change" | "general_refund";
+
 type MoneyLine = { id: string; amountCents: number };
 
 export type SetupServiceFinancialContractInput = {
@@ -196,4 +204,60 @@ export function allocateSetupRefund(refundCents: number, accepted: SetupServiceF
   const bases = [accepted.nonSetup.totalCents, accepted.setup.netCents, accepted.setup.taxCents];
   const [nonSetupCents, setupCents, setupTaxCents] = splitProportionally(refundCents, bases);
   return { nonSetupCents, setupCents, setupTaxCents, totalCents: refundCents };
+}
+
+/**
+ * Allocates a setup-only adjustment against an accepted snapshot.  The caller
+ * supplies collected amounts from the immutable payment ledger; current setup
+ * settings are deliberately not consulted.
+ */
+export function allocateSetupAdjustment(input: {
+  kind: Exclude<SetupServiceAdjustmentKind, "general_refund">;
+  requestedSetupCents: number;
+  requestedSetupTaxCents: number;
+  collectedSetupCents: number;
+  collectedSetupTaxCents: number;
+  previouslyRefundedSetupCents?: number;
+  previouslyRefundedSetupTaxCents?: number;
+  idempotencyKey: string;
+}) {
+  int("requested setup adjustment", input.requestedSetupCents);
+  int("requested setup tax adjustment", input.requestedSetupTaxCents);
+  int("collected setup", input.collectedSetupCents);
+  int("collected setup tax", input.collectedSetupTaxCents);
+  int("previously refunded setup", input.previouslyRefundedSetupCents ?? 0);
+  int("previously refunded setup tax", input.previouslyRefundedSetupTaxCents ?? 0);
+  if (!input.idempotencyKey.trim()) throw new Error("An adjustment idempotency key is required.");
+  const refundableSetup = Math.max(0, input.collectedSetupCents - (input.previouslyRefundedSetupCents ?? 0));
+  const refundableTax = Math.max(0, input.collectedSetupTaxCents - (input.previouslyRefundedSetupTaxCents ?? 0));
+  const setupRefundCents = Math.min(input.requestedSetupCents, refundableSetup);
+  const setupTaxRefundCents = Math.min(input.requestedSetupTaxCents, refundableTax);
+  return {
+    kind: input.kind,
+    idempotencyKey: input.idempotencyKey,
+    refundCents: setupRefundCents + setupTaxRefundCents,
+    setupRefundCents,
+    setupTaxRefundCents,
+    unpaidSetupReductionCents: input.requestedSetupCents - setupRefundCents,
+    unpaidSetupTaxReductionCents: input.requestedSetupTaxCents - setupTaxRefundCents,
+  };
+}
+
+/** Adds setup principal and tax to the final existing installment only. */
+export function allocateSetupToExistingInstallments(input: {
+  installments: readonly SetupServiceInstallment[];
+  setupCents: number;
+  setupTaxCents: number;
+}) {
+  int("setup installment amount", input.setupCents);
+  int("setup installment tax", input.setupTaxCents);
+  if (!input.installments.length) throw new Error("At least one existing installment is required.");
+  const installments = input.installments.map((installment) => ({
+    ...installment,
+    amountCents: int("installment amount", installment.amountCents),
+  }));
+  const last = installments.length - 1;
+  return installments.map((installment, index) => index === last
+    ? { ...installment, amountCents: installment.amountCents + input.setupCents + input.setupTaxCents }
+    : installment);
 }
