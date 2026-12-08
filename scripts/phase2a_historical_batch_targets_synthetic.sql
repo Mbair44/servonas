@@ -24,5 +24,5 @@ cross join lateral (values
   case row_number() over(order by b.id) when 1 then 74 when 2 then 385 when 3 then 298 when 4 then 683 when 5 then 574 when 6 then 298 when 7 then 164 else 356 end::bigint,
   case row_number() over(order by b.id) when 1 then 1426 when 2 then 11865 when 3 then 8952 when 4 then 21817 when 5 then 18176 when 6 then 8952 when 7 then 4461 else 10894 end::bigint,
   'pi_issue99_batch_'||row_number() over(order by b.id),'cs_issue99_batch_'||row_number() over(order by b.id),'ch_issue99_batch_'||row_number() over(order by b.id))
- v(total_cents,gross_cents,processing_fee_cents,net_cents,payment_intent_id,checkout_session_id,charge_id)
+ ) as v(total_cents,gross_cents,processing_fee_cents,net_cents,payment_intent_id,checkout_session_id,charge_id)
 where b.business_id='cb25acc0-3623-4c06-9041-89a88f4ad6ed' and b.id::text like '30000000-0000-0000-0000-%';
