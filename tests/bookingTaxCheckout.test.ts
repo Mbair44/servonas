@@ -32,7 +32,7 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
   '@/lib/setupCheckoutGate':{setupServiceCheckoutEnabledForBusiness:()=>setup,setupServicePerProductSelectionEnabledForBusiness:()=>setup},
   '@/app/api/public-booking/[businessSlug]/mixed-cart/checkout/route':{},
   '@/lib/rentalPower':{rentalPowerRequirement:()=>({hasUnconfiguredItems:false,totalOutlets:0,instructions:[]})},
-  '@/lib/rentalPaymentPolicy':{rentalPublicPaymentPolicy:()=>({depositPercent:payLater?0:50,requiresOnlineDeposit:!payLater,onlinePaymentsReady:!payLater})},
+  '@/lib/rentalPaymentPolicy':{rentalPublicPaymentPolicy:()=>({depositPercent:payLater?0:50,requiresOnlineDeposit:!payLater,onlinePaymentsReady:!payLater}),rentalPaymentModeFromDepositPercent:(percent:number)=>percent===0?{kind:'invoice_later'}:percent===100?{kind:'full_payment'}:{kind:'percentage_deposit',percent}},
   '@/lib/pricing/persistPaymentAllocation':{persistPaymentAllocation:async()=>null,associatePaymentAllocationCheckout:noop},
   '@/lib/pricing/platformFeeEngine':{preparePlatformFee:async()=>null},
   '@/lib/bookingTax':{calculateBookingTax},
