@@ -15,6 +15,7 @@ import {calculateMixedCheckoutFinance,mixedCheckoutPaymentAllocation,mixedPackag
 import {resolveRentalStripeTaxCode} from "./stripeTaxCodes";
 import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRow} from "./rentalDeliveryRules";
 import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "./setupCheckoutGate";
+import {attachSetupFinancialSnapshot} from "./financial/setupCheckoutAdapter";
 
 type QuoteRequest={
  selections:unknown;start:string;end:string;promoCode?:string;email:string;
@@ -152,7 +153,12 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   const correctedDepositCents=Math.min(tax.totalCents,Math.round(eligibleDepositBasis*depositPercent/100));
   paymentQuote={...tax,depositCents:correctedDepositCents,remainingBalanceCents:tax.totalCents-correctedDepositCents};
  }
- const setupSnapshot=perProductSetup?setupModule.setupServiceSelectionSnapshot(setupRule!,perProductSetup):setupRule&&setupFee.eligible&&typeof request.setupSelected==="boolean"?setupModule.setupServiceSnapshot(setupRule,setupQuantities,setupFee.feeCents,request.setupSelected):null;if(setupSnapshot)Object.assign(tax.snapshot,{setupService:setupSnapshot});
+ let setupSnapshot=perProductSetup?setupModule.setupServiceSelectionSnapshot(setupRule!,perProductSetup):setupRule&&setupFee.eligible&&typeof request.setupSelected==="boolean"?setupModule.setupServiceSnapshot(setupRule,setupQuantities,setupFee.feeCents,request.setupSelected):null;
+ if(perProductSetup&&setupRule) {
+  const enriched=attachSetupFinancialSnapshot({checkout:{totalCents:paymentQuote.totalCents,depositCents:paymentQuote.depositCents,remainingBalanceCents:paymentQuote.remainingBalanceCents,snapshot:{}},setupRule,setupQuote:perProductSetup,acceptedLines:tax.snapshot.lines});
+  setupSnapshot=(enriched as {setupService?:typeof setupSnapshot}).setupService??setupSnapshot;
+ }
+ if(setupSnapshot)Object.assign(tax.snapshot,{setupService:setupSnapshot});
  return {businessId,currency:"USD" as const,schedule,lines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...paymentQuote,
   rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
   paymentAllocation:mixedCheckoutPaymentAllocation(paymentQuote)};

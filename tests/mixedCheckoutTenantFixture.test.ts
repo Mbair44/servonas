@@ -9,13 +9,14 @@ import * as finance from "../lib/mixedCheckoutFinance.ts";
 import * as setup from "../lib/rentalSetupService.ts";
 import * as deliveryRules from "../lib/rentalDeliveryRules.ts";
 import {combinedEligibleAllocation} from "../lib/pricing/paymentAllocation.ts";
+import * as setupAdapter from "../lib/financial/setupCheckoutAdapter.ts";
 
 const tenant="00000000-0000-4000-8000-000000000001";
 const packageId="00000000-0000-4000-8000-000000000002";
 const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 
-function tenantFixture(options:{discount?:boolean}={}){
+export function tenantFixture(options:{discount?:boolean}={}){
  const data:Record<string,unknown>={
   business_billing_settings:{tax_enabled:false,default_tax_rate_basis_points:0,default_invoice_item_taxable:false},
   booking_settings:{rental_deposit_percent:50},customers:null,
@@ -46,6 +47,7 @@ function tenantFixture(options:{discount?:boolean}={}){
   "./rentalSetupService":setup,
   "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>true,setupServicePerProductSelectionEnabledForBusiness:()=>true},
   "./rentalDeliveryRules":deliveryRules,
+  "./financial/setupCheckoutAdapter":setupAdapter,
   "./pricing/paymentAllocation":{combinedEligibleAllocation},
  };
  const exports:{quoteMixedCheckout?:Function}={};
