@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
+import ts from "typescript";
+import {tenantFixture} from "./mixedCheckoutTenantFixture.test.ts";
+import {issueMixedCheckoutIdentity} from "../lib/mixedCheckoutIdentity.ts";
+
+const tenant="00000000-0000-4000-8000-000000000001";
+const packageId="00000000-0000-4000-8000-000000000002";
+const table="00000000-0000-4000-8000-000000000003";
+const chair="00000000-0000-4000-8000-000000000004";
+
+test("standalone package HTTP route accepts the signed quote and initializes payment",async()=>{
+ const previousGate=process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED,previousIds=process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS,previousCheckout=process.env.SETUP_SERVICE_CHECKOUT_ENABLED;
+ process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED="true";process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=tenant;process.env.SETUP_SERVICE_CHECKOUT_ENABLED="true";
+ const fixture=tenantFixture();
+ const bookingRpcPayloads:any[]=[];const paymentRequests:any[]=[];
+ const baseDb:any=fixture.db;
+ const db={
+  from(name:string){
+   if(name==="business_payment_accounts")return chain({provider_account_id:"acct_fixture",charges_enabled:true,payouts_enabled:true,onboarding_status:"complete"});
+   if(name==="business_website_settings")return chain({custom_domain:null,domain_status:null,status:"active"});
+   if(name==="bookings")return chain({booking_number:4242});
+   return baseDb.from(name);
+  },
+  rpc:async(name:string,params:any)=>{bookingRpcPayloads.push({name,params});return {data:{status:"pending_payment",booking_id:"booking-http-fixture"},error:null};}
+ };
+ function chain(data:unknown){const q:any={};for(const method of ["select","eq","ilike","in","limit","order","maybeSingle","single"])q[method]=()=>q;q.then=(resolve:(value:unknown)=>unknown)=>Promise.resolve(resolve({data,error:null}));return q;}
+ const destination={streetAddress:"123 Main",city:"Mesa",state:"AZ",postalCode:"85201",country:"US",formattedAddress:"123 Main, Mesa, AZ 85201"};
+ const quote=await fixture.quote(db as any,{businessId:tenant,destination,onlinePaymentsReady:true,connectedAccountId:"acct_fixture"},{start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",setupSelected:true,setupProductIds:[table,chair],selections:[{kind:"package",id:packageId,quantity:1}]});
+ assert.equal(quote.totalCents,11400);assert.equal(quote.depositCents,4500);assert.equal(quote.remainingBalanceCents,6900);
+ const secret="fixture-secret-at-least-thirty-two-bytes";
+ const sessionId="00000000-0000-4000-8000-000000000099";
+ const window={selections:[{kind:"package",id:packageId,quantity:1}],firstName:"Fixture",lastName:"Customer",email:"fixture@example.test",phone:"555",address:"123 Main",city:"Mesa",zipCode:"85201",rentalDate:"2031-07-11",rentalEndDate:"2031-07-11",startTime:"09:00",endTime:"17:00"};
+ const expiresAt=Date.now()+60000;
+ const identity=issueMixedCheckoutIdentity(secret,{businessId:tenant,verifiedCheckoutSessionId:sessionId,expiresAt},{window,quote,account:"acct_fixture"});
+ const modules:Record<string,unknown>={
+  "next/server":{NextResponse:{json:(value:unknown,init?:ResponseInit)=>Response.json(value,init)}},
+  "@/app/book/[businessSlug]/loadPublicBookingData":{loadPublicBookingSettings:async()=>({business_id:tenant})},
+  "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>db},
+  "@/lib/mixedCheckoutGate":{mixedPackageCheckoutEnabled:()=>false,standalonePackageCheckoutEnabled:()=>true,mixedPackageCheckoutDisabledMessage:"disabled"},
+  "@/lib/mixedRentalCart":(await import("../lib/mixedRentalCart.ts")),
+  "@/lib/mixedCheckoutQuote":{quoteMixedCheckout:async()=>quote},
+  "@/lib/mixedCheckoutIdentity":{issueMixedCheckoutIdentity:(await import("../lib/mixedCheckoutIdentity.ts")).issueMixedCheckoutIdentity,verifyMixedCheckoutIdentity:(await import("../lib/mixedCheckoutIdentity.ts")).verifyMixedCheckoutIdentity,acceptServerMixedCheckout:async(_db:any,_secret:string,_context:any,accepted:any,_token:string)=>{bookingRpcPayloads.push({name:"accept_mixed_checkout_quote",params:{p_quote:accepted.quote}});return {bookingId:"booking-http-fixture",status:"pending_payment"};}},
+  "@/lib/mixedCheckoutStripe":{startOrRecoverMixedStripe:async(_db:any,_stripe:any,input:any)=>{paymentRequests.push(input);return {kind:"checkout",url:"https://stripe.test/session"};}},
+  "@/lib/stripeConnect":{stripeClient:()=>({})},
+  "@/lib/rentalPaymentPolicy":{rentalPublicPaymentPolicy:()=>({onlinePaymentsReady:true})},
+  "@/lib/googleAddress":{verifyGooglePlace:async()=>destination},
+  "@/lib/rentalSetupService":{readAcceptedRentalSetup:()=>quote.setupService},
+  "@/lib/setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>true},
+  "@/lib/standaloneFurnitureEligibility":{isStandaloneFurnitureQuote:()=>true},
+  "@/lib/tenantCheckoutOrigin":{resolveTenantCheckoutReturnOrigin:()=>({origin:"https://fixture.test",usesTenantDomain:false})},
+ };
+ const exports:any={};const source=readFileSync(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");
+ runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,{exports,require:(name:string)=>name==="node:crypto"?require("node:crypto"):(name in modules?modules[name]:(()=>{throw Error(`Unexpected route dependency: ${name}`)})()),process:{env:{MIXED_CHECKOUT_IDENTITY_SECRET:secret,STRIPE_SECRET_KEY:"test",NEXT_PUBLIC_SITE_URL:"https://fixture.test"}},URL,Request,Response,console});
+ const request=new Request("https://fixture.test/api/public-booking/fixture/mixed-cart/checkout",{method:"POST",headers:{"content-type":"application/json",cookie:`servonas-mixed-checkout=${sessionId}`},body:JSON.stringify({action:"submit",selections:window.selections,start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:window.email,firstName:window.firstName,lastName:window.lastName,phone:window.phone,destination,setupSelected:true,setupProductIds:[table,chair],identity,expiresAt,agreementAccepted:true})});
+ const response=await exports.POST(request,{params:Promise.resolve({businessSlug:"fixture"})});
+ const body=await response.json();assert.equal(response.status,200,JSON.stringify(body));assert.equal(body.url,"https://stripe.test/session");
+ assert.equal(paymentRequests[0].bookingId,"booking-http-fixture");assert.equal(paymentRequests.length,1);assert.equal(bookingRpcPayloads.length,1);
+ if(previousGate===undefined)delete process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED;else process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED=previousGate;
+ if(previousIds===undefined)delete process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS;else process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=previousIds;
+ if(previousCheckout===undefined)delete process.env.SETUP_SERVICE_CHECKOUT_ENABLED;else process.env.SETUP_SERVICE_CHECKOUT_ENABLED=previousCheckout;
+});
