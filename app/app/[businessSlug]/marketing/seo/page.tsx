@@ -78,12 +78,13 @@ export default async function LocalSeoPage({
   ]);
   // OAuth credentials are deliberately RLS-private; expose only safe status and aggregates through this authorized server page.
   const searchConsoleDb=getSupabaseAdmin();
-  const {data:canonicalLocation}=googleConnection?.google_location_id
+  const canonicalLocationResult=googleConnection?.google_location_id
     ? await supabase.from("business_google_locations").select("id").eq("business_id",business.id).eq("google_location_id",googleConnection.google_location_id).eq("is_active",true).maybeSingle()
-    : {data:null};
-  const {data:normalizedReviews}=canonicalLocation?.id
-    ? await supabase.from("google_reviews").select("id,google_review_id,reviewer_display_name,star_rating,review_text,review_created_at,reply_text,is_available").eq("business_id",business.id).eq("google_location_id",canonicalLocation.id).order("review_created_at",{ascending:false})
-    : {data:[]};
+    : {data:null,error:null};
+  const normalizedReviewsResult=canonicalLocationResult.data?.id
+    ? await supabase.from("google_reviews").select("id,google_review_id,reviewer_display_name,star_rating,review_text,review_created_at,reply_text,is_available").eq("business_id",business.id).eq("google_location_id",canonicalLocationResult.data.id).order("review_created_at",{ascending:false})
+    : {data:[],error:null};
+  const reviewDataUnavailable=Boolean(canonicalLocationResult.error||normalizedReviewsResult.error);
   const searchConsoleResult=searchConsoleDb?await searchConsoleDb.from("business_google_search_console_connections").select("status,property_url,available_properties,last_synced_at,last_error_message").eq("business_id",business.id).maybeSingle():{data:null,error:{message:"Search Console storage is unavailable."}};
   let searchConsoleState=searchConsoleResult.data??searchConsoleConnection;
   if(searchConsoleState?.status==="property_selection_required"&&!Array.isArray(searchConsoleState.available_properties)){
@@ -96,7 +97,7 @@ export default async function LocalSeoPage({
   if(searchConsoleState?.status==="connected"&&searchConsoleState.property_url)await syncSearchConsole({businessId:business.id});
   const {data:searchConsoleRows}=searchConsoleDb&&searchConsoleState?.property_url?await searchConsoleDb.from("business_google_search_console_rows").select("report_date,page_url,query,clicks,impressions,ctr,position,synced_at").eq("business_id",business.id).eq("property_url",searchConsoleState.property_url):{data:[]};
 
-  const profileReviews=buildLocalSeoReviewSnapshot({connection:googleConnection,reviews:(normalizedReviews??[]) as any});
+  const profileReviews=buildLocalSeoReviewSnapshot({connection:googleConnection,reviews:(normalizedReviewsResult.data??[]) as any});
   const websiteBase = baseUrl(website?.public_slug ?? business.slug, website?.domain_status === "connected" ? website?.custom_domain ?? null : null);
   const reportDates=[...new Set((searchConsoleRows??[]).map((row:any)=>String(row.report_date)).filter(Boolean))].sort().reverse();
   const currentSearchRows=(searchConsoleRows??[]).filter((row:any)=>String(row.report_date)===reportDates[0]);
@@ -266,7 +267,7 @@ export default async function LocalSeoPage({
         <header><div><h2>Google Business Profile</h2><p>Use connected Google data where Servonas has it, and keep capability limits explicit.</p></div></header>
         <div className="local-seo-health-list">
           <article><strong>Status</strong><span>{googleConnection?.status === "connected" ? `Connected${googleConnection.location_title ? ` · ${googleConnection.location_title}` : ""}` : "Not connected"}</span></article>
-          <article><strong>Reviews</strong><span>{profileReviews?.reviewCount ?? 0} total · {unansweredReviews.length} awaiting reply</span></article>
+              <article><strong>Reviews</strong><span>{reviewDataUnavailable?"Review data temporarily unavailable":`${profileReviews?.reviewCount ?? 0} total · ${unansweredReviews.length} awaiting reply`}</span></article>
           <article><strong>Services audit</strong><span>{googleConnection?.status === "connected" ? "Servonas can prepare service suggestions and saved mappings." : "Connect Google Business Profile to audit services."}</span></article>
           <article><strong>Products support</strong><span>Capability-based. Servonas should not assume every profile supports products.</span></article>
         </div>
