@@ -12,10 +12,11 @@
 .package-quantity-picker{display:grid;grid-template-columns:42px minmax(0,1fr);gap:8px;align-items:stretch}
 .package-quantity-picker.has-selection{grid-template-columns:42px 42px minmax(0,1fr)}
 .package-quantity-picker button,.package-quantity-picker strong{min-height:44px;border-radius:10px}
-.package-quantity-picker button{border:1px solid color-mix(in srgb,var(--site-primary) 25%,#d7dfeb);background:#fff;color:var(--site-secondary);font:inherit;font-weight:900;cursor:pointer}
+.package-quantity-picker button{border:1px solid color-mix(in srgb,var(--booking-brand,var(--site-primary,#4f46e5)) 25%,#d7dfeb);background:#fff;color:var(--booking-brand,var(--site-secondary,#0b1733));font:inherit;font-weight:900;cursor:pointer}
 .package-quantity-picker button:disabled{cursor:not-allowed;opacity:.6}
-.package-quantity-picker strong{display:grid;place-items:center;background:#f5f8fc;color:var(--site-secondary);font-size:1rem}
-.package-quantity-picker .package-add-button{display:flex;width:100%;min-width:0;min-height:44px;align-items:center;justify-content:center;background:var(--site-primary);border-color:var(--site-primary);color:#fff;white-space:normal;overflow-wrap:anywhere}
+.package-quantity-picker strong{display:grid;place-items:center;background:#f5f8fc;color:var(--booking-brand,var(--site-secondary,#0b1733));font-size:1rem}
+.package-quantity-picker .package-add-button{display:flex;width:100%;min-width:0;min-height:44px;align-items:center;justify-content:center;background:var(--booking-brand,var(--site-primary,#4f46e5));border-color:var(--booking-brand,var(--site-primary,#4f46e5));color:#fff;white-space:normal;overflow-wrap:anywhere}
+.package-quantity-picker .package-add-button:disabled{border-color:#d7dfeb;background:#f4f4f6;color:#777}
 .package-date-hint{color:#667085;font-size:.75rem;line-height:1.4}
 .package-cart-confirmation{margin:0;color:#167447!important;font-size:.77rem!important;line-height:1.4}
 .package-cart-confirmation a{color:var(--site-primary);font-weight:850;text-decoration:underline}

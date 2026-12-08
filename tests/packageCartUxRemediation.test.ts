@@ -22,3 +22,9 @@ test("package add action remains rendered and usable at narrow widths",()=>{
  assert.match(website,/\.package-quantity-picker \.package-add-button\{display:flex;width:100%;min-width:0;min-height:44px/);
  assert.match(website,/white-space:normal;overflow-wrap:anywhere/);
 });
+
+test("package controls use booking theme fallbacks outside business-site pages",()=>{
+ assert.match(website,/var\(--booking-brand,var\(--site-primary,#4f46e5\)\)/);
+ assert.match(website,/var\(--booking-brand,var\(--site-secondary,#0b1733\)\)/);
+ assert.match(website,/\.package-quantity-picker \.package-add-button:disabled\{border-color:#d7dfeb;background:#f4f4f6;color:#777\}/);
+});
