@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(mktemp -d)"; trap 'rm -rf "$root"' EXIT
+pg_bin="${PG_BIN_DIR:-}"
+if [[ -z "$pg_bin" ]]; then for prefix in "$(brew --prefix postgresql@16 2>/dev/null || true)" /opt/homebrew/opt/postgresql@16 /usr/local/opt/postgresql@16; do [[ -x "$prefix/bin/psql" && -x "$prefix/bin/initdb" && -x "$prefix/bin/pg_ctl" ]] && pg_bin="$prefix/bin" && break; done; fi
+[[ -n "$pg_bin" && -x "$pg_bin/psql" ]] || { echo "PostgreSQL 16 tools required" >&2; exit 2; }
+socket="$root/socket"; mkdir "$socket"; port=$((54330 + RANDOM % 200)); "$pg_bin/initdb" -D "$root/data" -A trust --no-locale -U postgres >/dev/null; "$pg_bin/pg_ctl" -D "$root/data" -o "-k $socket -p $port -c shared_memory_type=mmap -c dynamic_shared_memory_type=none" -w start >/dev/null; trap '"$pg_bin/pg_ctl" -D "$root/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$root"' EXIT
+psql=("$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres)
+"${psql[@]}" <<'SQL'
+create extension pgcrypto;
+create role service_role nologin;
+create role anon nologin;
+create role authenticated nologin;
+create table public.businesses(id uuid primary key);
+create table public.customer_messages(business_id uuid not null,id uuid not null,direction text not null,primary key(business_id,id));
+create table public.mobile_device_registrations(id uuid primary key,business_id uuid not null,is_active boolean not null default true,deactivated_at timestamptz,updated_at timestamptz not null default now());
+create table public.inbound_message_push_outbox(id uuid primary key,business_id uuid not null,message_id uuid not null,device_registration_id uuid not null,status text not null,provider_outcome jsonb not null default '{}'::jsonb,created_at timestamptz not null default now(),updated_at timestamptz not null default now(),delivered_at timestamptz);
+SQL
+"${psql[@]}" -f supabase/migrations/20261208000300_mobile_push_receipt_reconciliation.sql >/dev/null
+"${psql[@]}" <<'SQL'
+insert into businesses values('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002');
+insert into customer_messages values('00000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','inbound'),('00000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','inbound');
+insert into mobile_device_registrations values('20000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001',true,null,now()),('20000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000002',true,null,now());
+insert into inbound_message_push_outbox(id,business_id,message_id,device_registration_id,status,provider_outcome,delivered_at) values
+ ('30000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','delivered','{"ticket_id":"ticket-a"}',now()),
+ ('30000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000002','delivered','{"ticket_id":"ticket-b"}',now());
+"${psql[@]}" -At -c "select id from claim_inbound_message_push_receipts(1,'concurrent-a');" >"$root/claim-a" & p1=$!
+"${psql[@]}" -At -c "select id from claim_inbound_message_push_receipts(1,'concurrent-b');" >"$root/claim-b" & p2=$!
+wait "$p1" "$p2"; test "$(sort -u "$root/claim-a" "$root/claim-b" | sed '/^$/d' | wc -l | tr -d ' ')" = 2
+update inbound_message_push_outbox set receipt_lease_owner=null,receipt_lease_expires_at=null where receipt_status='pending';
+do $$ declare n int; begin select count(*) into n from claim_inbound_message_push_receipts(100,'owner-a'); if n<>2 then raise exception 'initial claim expected two rows, got %',n; end if; end $$;
+-- A completed row is idempotent and is never claimable again.
+select public.complete_inbound_message_push_receipt('30000000-0000-0000-0000-000000000001','owner-a','confirmed','{"receipt_status":"confirmed"}');
+do $$ declare n int; begin select count(*) into n from claim_inbound_message_push_receipts(100,'owner-again'); if n<>1 then raise exception 'completed row was reclaimable'; end if; end $$;
+-- Lease ownership and expiry are enforced: stale owner cannot complete after replacement claim.
+update inbound_message_push_outbox set receipt_status='uncertain',receipt_next_attempt_at=now(),receipt_lease_owner=null,receipt_lease_expires_at=null where id='30000000-0000-0000-0000-000000000002';
+select public.claim_inbound_message_push_receipts(1,'owner-b');
+update inbound_message_push_outbox set receipt_lease_expires_at=now()-interval '1 second' where id='30000000-0000-0000-0000-000000000002';
+select public.claim_inbound_message_push_receipts(1,'owner-c');
+do $$ begin if public.complete_inbound_message_push_receipt('30000000-0000-0000-0000-000000000002','owner-b','confirmed','{}') then raise exception 'stale owner completed receipt'; end if; if not public.complete_inbound_message_push_receipt('30000000-0000-0000-0000-000000000002','owner-c','permanent_failure','{"receipt_reason":"invalid_device"}',null,true) then raise exception 'current owner failed completion'; end if; end $$;
+do $$ begin if (select is_active from mobile_device_registrations where id='20000000-0000-0000-0000-000000000002') then raise exception 'invalid device was not atomically deactivated'; end if; end $$;
+-- Exhausted uncertain rows with NULL next-attempt are terminal for polling.
+insert into inbound_message_push_outbox(id,business_id,message_id,device_registration_id,status,provider_outcome,delivered_at,receipt_status,receipt_attempt_count,receipt_next_attempt_at) values('30000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','delivered','{"ticket_id":"ticket-exhausted"}',now(),'uncertain',6,null);
+do $$ begin if exists(select 1 from claim_inbound_message_push_receipts(100,'owner-exhausted')) then raise exception 'exhausted receipt was claimable'; end if; end $$;
+-- Credential failures never deactivate a registration.
+insert into inbound_message_push_outbox(id,business_id,message_id,device_registration_id,status,provider_outcome,delivered_at) values('30000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','delivered','{"ticket_id":"ticket-credentials"}',now());
+select public.claim_inbound_message_push_receipts(1,'owner-credentials');
+select public.complete_inbound_message_push_receipt('30000000-0000-0000-0000-000000000004','owner-credentials','permanent_failure','{"receipt_reason":"provider_credentials_invalid"}',null,false);
+do $$ begin if not (select is_active from mobile_device_registrations where id='20000000-0000-0000-0000-000000000001') then raise exception 'credential failure deactivated device'; end if; end $$;
+-- SECURITY DEFINER entry points are service-role-only.
+do $$ begin if has_function_privilege('anon','public.claim_inbound_message_push_receipts(integer,text)','execute') or has_function_privilege('authenticated','public.claim_inbound_message_push_receipts(integer,text)','execute') or has_function_privilege('anon','public.complete_inbound_message_push_receipt(uuid,text,text,jsonb,timestamp with time zone,boolean)','execute') or has_function_privilege('authenticated','public.complete_inbound_message_push_receipt(uuid,text,text,jsonb,timestamp with time zone,boolean)','execute') or not has_function_privilege('service_role','public.complete_inbound_message_push_receipt(uuid,text,text,jsonb,timestamp with time zone,boolean)','execute') then raise exception 'receipt RPC grants are not service-role-only'; end if; end $$;
+select 'mobile push receipt reconciliation PostgreSQL integration passed' as result;
+SQL
