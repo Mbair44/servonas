@@ -37,7 +37,7 @@ begin
      (select amount_paid_cents from bookings where id='00000000-0000-0000-0000-000000001117')<>5000 or
      (select balance_due_cents from bookings where id='00000000-0000-0000-0000-000000001117')<>0 or
      (select balance_charge_scheduled_for from bookings where id='00000000-0000-0000-0000-000000001117') is not null then
-    raise exception 'guard RPC validation/idempotency failed';
+    raise exception 'guard RPC validation/idempotency failed: a=% b=% audit_before=% audit_after=% booking=%/% schedule=%',guard_a,guard_b,audit_before,audit_after,(select amount_paid_cents from bookings where id='00000000-0000-0000-0000-000000001117'),(select balance_due_cents from bookings where id='00000000-0000-0000-0000-000000001117'),(select balance_charge_scheduled_for from bookings where id='00000000-0000-0000-0000-000000001117');
   end if;
 
   -- Unauthorized and cross-tenant resolution requests are rejected.
