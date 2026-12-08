@@ -427,7 +427,6 @@ export async function POST(request: Request) {
           p_payment_purpose:"deposit",p_idempotency_key:`rental:${typeof event.account==="string"?event.account:"unknown"}:${intent.id}`,
         });
         requireDatabaseSuccess(ledgerPayment.error,"persist_payment_ledger","payments");
-        let preserveItemState=false;
         jobId=await fulfillPaidRentalBooking({
           confirmBooking:async()=>{
             const confirmed=await supabase.from("bookings").update({
@@ -466,7 +465,7 @@ export async function POST(request: Request) {
         try{
           if(paymentIntentId){const paymentIntent=await stripe.paymentIntents.retrieve(paymentIntentId,{expand:["latest_charge"]},typeof event.account==="string"?{stripeAccount:event.account}:undefined);const charge=typeof paymentIntent.latest_charge==="object"?paymentIntent.latest_charge as Stripe.Charge:null;if(charge?.receipt_url)await supabase.from("bookings").update({stripe_receipt_url:charge.receipt_url}).eq("id",bookingId);}
           const smsResult=await sendRentalBookingConfirmationSms(bookingId,jobId);if(!smsResult.ok)console.error("Paid rental confirmation SMS was not delivered",{bookingId,businessId});
-        }catch(smsError){console.error("Paid rental confirmation SMS failed",{bookingId,businessId});}
+        }catch{console.error("Paid rental confirmation SMS failed",{bookingId,businessId});}
       }catch(error){
         await recordPaidRentalFailure({supabase,ledgerId,event,bookingId,businessId,businessSlug,checkoutSessionId:eventSession.id,paymentIntentId,customerId,jobId,error});
         return NextResponse.json({error:"Stripe confirmed payment, but Servonas could not finish the booking job. The event is safe to retry.",code:"paid_booking_fulfillment_failed"},{status:500});
