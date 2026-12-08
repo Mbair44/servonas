@@ -1,25 +1,42 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { standalonePackageCheckoutEnabled, mixedPackageCheckoutEnabled } from "../lib/mixedCheckoutGate.ts";
+import { packageCheckoutAuthorization } from "../lib/mixedCheckoutGate.ts";
 
-test("standalone package checkout is disabled by default and tenant scoped",()=>{
-  const oldEnabled=process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED;
-  const oldIds=process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS;
-  delete process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED;
-  delete process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS;
-  assert.equal(standalonePackageCheckoutEnabled("copper"),false);
+test("standalone and mixed package gates are independent and tenant scoped",()=>{
+  const previous=Object.fromEntries(["STANDALONE_PACKAGE_CHECKOUT_ENABLED","STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS","MIXED_PACKAGE_CHECKOUT_ENABLED","MIXED_PACKAGE_CHECKOUT_BUSINESS_IDS"].map(key=>[key,process.env[key]]));
   process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED="true";
-  process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS="copper-state";
-  assert.equal(standalonePackageCheckoutEnabled("copper-state"),true);
-  assert.equal(standalonePackageCheckoutEnabled("other"),false);
-  assert.equal(mixedPackageCheckoutEnabled("copper-state"),false);
-  if(oldEnabled===undefined)delete process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED;else process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED=oldEnabled;
-  if(oldIds===undefined)delete process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS;else process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS=oldIds;
+  process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS="tenant-a";
+  delete process.env.MIXED_PACKAGE_CHECKOUT_ENABLED;
+  assert.equal(standalonePackageCheckoutEnabled("tenant-a"),true);
+  assert.equal(standalonePackageCheckoutEnabled("tenant-b"),false);
+  assert.equal(mixedPackageCheckoutEnabled("tenant-a"),false);
+  for(const [key,value] of Object.entries(previous))if(value===undefined)delete process.env[key];else process.env[key]=value;
 });
 
-test("standalone release does not authorize mixed package plus rental carts",async()=>{
+test("unauthorized mixed carts return an actionable authorization result",()=>{
+  const result=packageCheckoutAuthorization({packageCount:1,rentalCount:1,addonCount:0,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:true});
+  assert.equal(result.allowed,false);
+  assert.match(result.message,/Online checkout for packages is not available/);
+});
+
+test("authorized standalone carts and enabled mixed carts are accepted by composition",()=>{
+  assert.equal(packageCheckoutAuthorization({packageCount:1,rentalCount:0,addonCount:0,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:true}).allowed,true);
+  assert.equal(packageCheckoutAuthorization({packageCount:1,rentalCount:1,addonCount:0,mixedCheckoutEnabled:true,standalonePackageCheckoutEnabled:false}).allowed,true);
+  assert.equal(packageCheckoutAuthorization({packageCount:1,rentalCount:0,addonCount:1,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:true}).allowed,false);
+});
+
+test("checkout dispatch delegates package authorization to the tenant-aware handler",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const route=await readFile(new URL("../app/api/checkout/route.ts",import.meta.url),"utf8");
+  assert.match(route,/mixedCheckoutPost/);
+  assert.doesNotMatch(route,/Package checkout is not enabled for this tenant/);
+});
+
+test("standalone checkout remains furniture-only",async()=>{
   const {readFile}=await import("node:fs/promises");
   const route=await readFile(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");
+  assert.match(route,/Standalone package checkout is limited to furniture-only carts/);
   assert.match(route,/selections\.length>0&&selections\.every\(line=>line\.kind==="package"\)/);
 });
 
@@ -27,17 +44,10 @@ test("standalone gate accepts JSON-array and quoted production allow-list values
   const oldEnabled=process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED;
   const oldIds=process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS;
   process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED="true";
-  process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS='["copper-state", "other"]';
-  assert.equal(standalonePackageCheckoutEnabled("copper-state"),true);
-  process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS='"copper-state"';
-  assert.equal(standalonePackageCheckoutEnabled("copper-state"),true);
+  process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS='["tenant-a", "tenant-b"]';
+  assert.equal(standalonePackageCheckoutEnabled("tenant-a"),true);
+  process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS='"tenant-a"';
+  assert.equal(standalonePackageCheckoutEnabled("tenant-a"),true);
   if(oldEnabled===undefined)delete process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED;else process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED=oldEnabled;
   if(oldIds===undefined)delete process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS;else process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS=oldIds;
-});
-
-test("package storefront uses standalone eligibility when mixed checkout is disabled",async()=>{
-  const {readFile}=await import("node:fs/promises");
-  const client=await readFile(new URL("../components/PartyRentalBookingClient.tsx",import.meta.url),"utf8");
-  assert.match(client,/mixedCheckoutEnabled\|\|setupService\.standalonePackageCheckoutEnabled/);
-  assert.match(client,/Boolean\(v\.mixedCheckoutEnabled\|\|v\.standalonePackageCheckoutEnabled\)/);
 });

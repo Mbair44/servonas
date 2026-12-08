@@ -29,3 +29,11 @@ export function standalonePackageCheckoutEnabled(businessId?: string): boolean {
 
 export const mixedPackageCheckoutDisabledMessage =
   "Online checkout for packages is not available yet. Contact the rental business to complete this booking.";
+
+export function packageCheckoutAuthorization(input:{packageCount:number;rentalCount:number;addonCount:number;mixedCheckoutEnabled:boolean;standalonePackageCheckoutEnabled:boolean}){
+  const standalone=input.packageCount>0&&input.rentalCount===0&&input.addonCount===0&&input.standalonePackageCheckoutEnabled;
+  const mixed=input.packageCount>0&&input.mixedCheckoutEnabled;
+  return standalone||mixed
+    ? {allowed:true as const,message:""}
+    : {allowed:false as const,message:mixedPackageCheckoutDisabledMessage};
+}

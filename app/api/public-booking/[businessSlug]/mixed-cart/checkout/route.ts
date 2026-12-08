@@ -12,6 +12,7 @@ import {verifyGooglePlace} from "@/lib/googleAddress";
 import {readAcceptedRentalSetup} from "@/lib/rentalSetupService";
 import {randomUUID} from "node:crypto";
 import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
+import {isStandaloneFurnitureCategory} from "@/lib/standaloneFurnitureEligibility";
 import {resolveTenantCheckoutReturnOrigin} from "@/lib/tenantCheckoutOrigin";
 
 /**
@@ -29,7 +30,8 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     const selections=parseRentalSelections((await request.clone().json()).selections);
     standaloneCandidate=selections.length>0&&selections.every(line=>line.kind==="package");
   } catch { /* authoritative quote validation follows */ }
-  if (!standaloneCandidate || !standalonePackageCheckoutEnabled(settings.business_id)) {
+  const standaloneAllowed=standaloneCandidate&&standalonePackageCheckoutEnabled(settings.business_id);
+  if (!standaloneAllowed) {
    if (!mixedPackageCheckoutEnabled(settings.business_id)) {
     return NextResponse.json({error:mixedPackageCheckoutDisabledMessage,code:"MIXED_CHECKOUT_DISABLED"},{status:409,headers:{"Cache-Control":"no-store"}});
    }
@@ -60,6 +62,12 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     const accountId=rentalPublicPaymentPolicy({depositPercent:100,stripeSecretConfigured:Boolean(process.env.STRIPE_SECRET_KEY),paymentAccount:account}).onlinePaymentsReady?account?.provider_account_id??null:null;
     const quote=action==="quote"?await quoteMixedCheckout(db,{businessId:settings.business_id,destination:verified,onlinePaymentsReady:Boolean(accountId),connectedAccountId:accountId??undefined},quoteRequest as never):body.quote as Record<string,unknown>;
     if(!quote||typeof quote!=="object")throw Error("Review your checkout quote and try again.");
+    if (standaloneAllowed) {
+      const lines=Array.isArray(quote.lines)?quote.lines as Record<string,unknown>[]:[];
+      const components=lines.flatMap(line=>Array.isArray(line.components)?line.components as Record<string,unknown>[]:[]);
+      const furnitureOnly=lines.length>0&&lines.every(line=>line.kind==="package"||(line.kind==="rental"&&isStandaloneFurnitureCategory(line.category)))&&components.every(line=>isStandaloneFurnitureCategory(line.category));
+      if(!furnitureOnly)throw Error("Standalone package checkout is limited to furniture-only carts.");
+    }
     const window={selections,firstName:body.firstName,lastName:body.lastName,email,phone:body.phone,address:verified.streetAddress,city:verified.city,zipCode:verified.postalCode,rentalDate:String((quote.schedule as Record<string,unknown>)?.eventDate),rentalEndDate:String((quote.schedule as Record<string,unknown>)?.pickupDate),startTime:String((quote.schedule as Record<string,unknown>)?.eventStartTime),endTime:String((quote.schedule as Record<string,unknown>)?.pickupTime)};
     const context={businessId:settings.business_id,verifiedCheckoutSessionId:sessionId,expiresAt:action==="quote"?Date.now()+30*60_000:Number(body.expiresAt)};
     if(action==="quote"){
