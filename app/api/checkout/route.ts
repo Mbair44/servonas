@@ -32,7 +32,7 @@ import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
 import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRows} from "@/lib/rentalDeliveryRules";
 import {calculateSetupServiceFee,groupSetupQuantities,readAcceptedRentalSetup,RENTAL_SETUP_SERVICE_ID,setupServiceSnapshot} from "@/lib/rentalSetupService";
 import {POST as mixedCheckoutPost} from "@/app/api/public-booking/[businessSlug]/mixed-cart/checkout/route";
-import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
+import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "@/lib/setupCheckoutGate";
 
 type RequestedItem = { inventoryItemId?: string; quantity?: number };
 type RequestedOperator = { inventoryItemId?: string; selected?: boolean };
@@ -43,6 +43,7 @@ type CopperStatePowerNeed = "electricity" | "generator_request" | "unsure";
 type BundleSelections = { groupItems?: Record<string,string[]>; addonItems?: string[] };
 type CheckoutBody = {
   setupSelected?: boolean|string;
+  setupProductIds?: string[]|string;
   cancellationPolicyAccepted?:boolean|string;
   cancellationPolicyText?:string;
   weatherPolicyText?:string;
@@ -335,13 +336,17 @@ export async function POST(request: Request) {
     const customerAddonTaxLines=selectedCatalogAddons.map(selection=>({id:`customer_addon:${selection.catalogId}`,amountCents:selection.quantity*Number(selection.addon!.default_unit_price_cents),taxable:Boolean(selection.addon!.is_taxable),taxCode:null,discountEligible:false}));
     const themedBannerTaxLines=selectedThemedBanners.map(selection=>({id:`themed_banner:${selection.bannerId}:${selection.inventoryItemId}`,amountCents:Number(selection.banner!.default_unit_price_cents),taxable:Boolean(selection.banner!.is_taxable),taxCode:null,discountEligible:false}));
     const taxLines=[...rentalTaxLines,...customerAddonTaxLines,...themedBannerTaxLines];
-    const setupSelected=body.setupSelected===true||body.setupSelected==="true";
+    const setupSelected=body.setupSelected===true||body.setupSelected==="true"||(typeof body.setupProductIds==="string"&&body.setupProductIds!=="[]")||(Array.isArray(body.setupProductIds)&&body.setupProductIds.length>0);
     const setupResponded=setupSelected||body.setupSelected===false||body.setupSelected==="false";
     const {data:setupSettings,error:setupError}=setupResponded&&process.env.SETUP_SERVICE_CHECKOUT_ENABLED==="true"
       ?await supabase.from("rental_setup_service_settings").select("*").eq("business_id",business.id).maybeSingle()
       :{data:null,error:null};
     if(setupError)return NextResponse.json({error:"Setup pricing could not be verified."},{status:503});
-    const setupQuantities=groupSetupQuantities(orderedItems.map(item=>({
+    const perProductSetup=setupServicePerProductSelectionEnabledForBusiness(business.id);
+    const setupProductIds=typeof body.setupProductIds==="string"?JSON.parse(body.setupProductIds):body.setupProductIds;
+    if(setupProductIds!==undefined&&(!perProductSetup||!Array.isArray(setupProductIds)||setupProductIds.some(id=>typeof id!=="string")))return NextResponse.json({error:"Per-product setup selection is unavailable."},{status:403});
+    const setupItems=setupProductIds===undefined?orderedItems:orderedItems.filter(item=>setupProductIds.includes(item.id));
+    const setupQuantities=groupSetupQuantities(setupItems.map(item=>({
       id:item.id,category:String(item.category??(item.rental_inventory_categories as {name?:string}|null)?.name??""),quantity:item.quantity,
     })),setupSettings?.product_overrides);
     const setupRule=setupSettings?{enabled:Boolean(setupSettings.enabled),name:String(setupSettings.service_name),description:setupSettings.service_description??null,minimumChargeCents:Number(setupSettings.minimum_charge_cents??0),pricesByCategory:(setupSettings.prices_by_category??{}) as Record<string,number>,productOverrides:(setupSettings.product_overrides??{}) as Record<string,number|null>}:undefined;

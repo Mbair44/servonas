@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { loadPublicBookingSettings } from "@/app/book/[businessSlug]/loadPublicBookingData";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { calculateSetupServiceFee, groupSetupQuantities } from "@/lib/rentalSetupService";
-import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
+import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "@/lib/setupCheckoutGate";
 
 export async function POST(request: Request, { params }: { params: Promise<{ businessSlug: string }> }) {
   const { businessSlug } = await params;
@@ -14,7 +14,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ bus
   }
 
   try {
-    const { items } = await request.json() as { items?: { id: string; quantity: number }[] };
+    const { items, selectedProductIds } = await request.json() as { items?: { id: string; quantity: number }[]; selectedProductIds?: string[] };
     if (!Array.isArray(items) || !items.length || items.length > 100 ||
         items.some(item => !item || typeof item.id !== "string" || !/^[0-9a-f-]{36}$/i.test(item.id) ||
           !Number.isSafeInteger(item.quantity) || item.quantity < 1) ||
@@ -42,7 +42,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ bus
       minimumChargeCents: Number(data.minimum_charge_cents ?? 0),
       pricesByCategory: data.prices_by_category ?? {}, productOverrides: data.product_overrides ?? {},
     } : undefined;
-    const quantities = groupSetupQuantities(equipment, rule?.productOverrides);
+    const perProduct = setupServicePerProductSelectionEnabledForBusiness(settings.business_id);
+    if (selectedProductIds !== undefined && (!perProduct || !Array.isArray(selectedProductIds) || selectedProductIds.some(id => typeof id !== "string"))) {
+      return NextResponse.json({ error: "Per-product setup selection is unavailable." }, { status: 403, headers });
+    }
+    const selected = selectedProductIds === undefined ? equipment : equipment.filter(item => selectedProductIds.includes(item.id));
+    const quantities = groupSetupQuantities(selected, rule?.productOverrides);
     return NextResponse.json({ enabled: Boolean(rule?.enabled), ...calculateSetupServiceFee(rule, quantities) }, { headers });
   } catch {
     return NextResponse.json({ error: "Setup pricing could not be verified." }, { status: 503, headers });
