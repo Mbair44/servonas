@@ -122,6 +122,8 @@ test("local SEO renders from persisted review data instead of calling Google on 
  assert.match(page,/from\("google_reviews"\)/);
  assert.match(page,/from\("business_google_locations"\)/);
  assert.match(page,/reviewDataUnavailable/);
+ assert.match(page,/loadSafeGoogleBusinessConnection\(business\.id\)/);
+ assert.match(page,/connectionLookupUnavailable/);
  assert.doesNotMatch(page,/getGoogleBusinessProfileReviews/);
 });
 
