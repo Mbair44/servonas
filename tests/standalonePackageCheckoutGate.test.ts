@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { standalonePackageCheckoutEnabled, mixedPackageCheckoutEnabled } from "../lib/mixedCheckoutGate.ts";
+import { packageCheckoutAuthorization } from "../lib/mixedCheckoutGate.ts";
 
 test("standalone and mixed package gates are independent and tenant scoped",()=>{
   const previous=Object.fromEntries(["STANDALONE_PACKAGE_CHECKOUT_ENABLED","STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS","MIXED_PACKAGE_CHECKOUT_ENABLED","MIXED_PACKAGE_CHECKOUT_BUSINESS_IDS"].map(key=>[key,process.env[key]]));
@@ -11,6 +12,18 @@ test("standalone and mixed package gates are independent and tenant scoped",()=>
   assert.equal(standalonePackageCheckoutEnabled("tenant-b"),false);
   assert.equal(mixedPackageCheckoutEnabled("tenant-a"),false);
   for(const [key,value] of Object.entries(previous))if(value===undefined)delete process.env[key];else process.env[key]=value;
+});
+
+test("unauthorized mixed carts return an actionable authorization result",()=>{
+  const result=packageCheckoutAuthorization({packageCount:1,rentalCount:1,addonCount:0,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:true});
+  assert.equal(result.allowed,false);
+  assert.match(result.message,/Online checkout for packages is not available/);
+});
+
+test("authorized standalone carts and enabled mixed carts are accepted by composition",()=>{
+  assert.equal(packageCheckoutAuthorization({packageCount:1,rentalCount:0,addonCount:0,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:true}).allowed,true);
+  assert.equal(packageCheckoutAuthorization({packageCount:1,rentalCount:1,addonCount:0,mixedCheckoutEnabled:true,standalonePackageCheckoutEnabled:false}).allowed,true);
+  assert.equal(packageCheckoutAuthorization({packageCount:1,rentalCount:0,addonCount:1,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:true}).allowed,false);
 });
 
 test("checkout dispatch delegates package authorization to the tenant-aware handler",async()=>{
