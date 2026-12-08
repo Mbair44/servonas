@@ -18,6 +18,11 @@ test("rental availability feedback is visible, deduplicated, and invalidated bef
  const details=await readFile(new URL("../apps/mobile/components/booking-details.tsx",import.meta.url),"utf8");
  for(const marker of ["previewInFlight.current","availabilityInputKey","Check availability again after changing rental dates, quantities, or inventory.","Inventory is available for the selected dates and quantities.","loading={checking}","ErrorState message={error} onRetry={()=>void preview(\"availability\")}","defaultRentalSchedule","validateRentalSchedule","disabled={checking||!!scheduleError}","@react-native-community/datetimepicker","PickerField","event.type!==\"dismissed\"","timeZoneName={timeZone}"])assert.ok(details.includes(marker),marker);
 });
+
+test("rental quote review presents retryable assignment errors",async()=>{
+ const details=await readFile(new URL("../apps/mobile/components/booking-details.tsx",import.meta.url),"utf8");
+ for(const marker of ["ErrorState message={error} onRetry={()=>void(draft.kind===\"rental\"?preview(\"quote\"):servicePreview())}","loading={checking}","Review authoritative quote"])assert.ok(details.includes(marker),marker);
+});
 test("booking wizard marks required inputs, validates delivery fields, and retains optional customer fields",async()=>{
  const [details,newBooking]=await Promise.all([readFile(new URL("../apps/mobile/components/booking-details.tsx",import.meta.url),"utf8"),readFile(new URL("../apps/mobile/app/(office)/bookings/[businessId]/new.tsx",import.meta.url),"utf8")]);
  for(const marker of ["validateDelivery","Delivery address fields marked * are required","Address *","inputInvalid","fieldError","disabled={!draft.rentalLines.length}"])assert.ok(details.includes(marker),marker);
