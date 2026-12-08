@@ -235,8 +235,7 @@ export function buildLocalSeoReport(input:{
   });
  }
 
- const healthy:LocalSeoRecommendation[]=[
-  {
+ const healthyGoogleItems:LocalSeoRecommendation[]=input.googleBusinessConnected?[{
    dedupeKey:"local-seo:healthy:website",
    type:"missing_service_page",
    priority:"healthy",
@@ -269,8 +268,8 @@ export function buildLocalSeoReport(input:{
    metadata:{},
    dismissedAt:null,
    completedAt:null,
-  },
- ];
+  }]:[];
+ const healthy:LocalSeoRecommendation[]=healthyGoogleItems;
 
  const merged=mergeState([...recommendations,...healthy],input.states);
  const actionable=merged.filter((item)=>item.priority!=="healthy");
