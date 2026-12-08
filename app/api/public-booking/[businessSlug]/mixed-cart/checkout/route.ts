@@ -33,7 +33,9 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
   let standaloneCandidate=false;
   try {
     const selections=parseRentalSelections(body.selections);
-    standaloneCandidate=selections.some(line=>line.kind==="package")&&selections.every(line=>line.kind!=="addon");
+    // Standalone release is intentionally package-only. A package combined
+    // with a direct rental is mixed checkout and must use its own gate.
+    standaloneCandidate=selections.length>0&&selections.every(line=>line.kind==="package");
   } catch { /* authoritative quote validation follows */ }
   const standaloneAllowed=standaloneCandidate&&standalonePackageCheckoutEnabled(settings.business_id);
   if (!standaloneAllowed&&!mixedPackageCheckoutEnabled(settings.business_id)) {
