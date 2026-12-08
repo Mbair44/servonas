@@ -16,7 +16,7 @@ test("rental checkout makes today's charge, remaining balance, and timing clear"
  assert.match(source,/authorize the scheduled remaining-balance payment/);
 });
 
-test("auto-applied landing offer hides the promo entry and place selection replaces stale address fields",async()=>{
+test("auto-applied landing offer hides the promo entry and address selection preserves manual edits",async()=>{
  const source=await read("components/PartyRentalBookingClient.tsx");
  assert.match(source,/appliedPromo\?\.automatic\?<div className="promo-code-box promo-code-box-applied"/);
  assert.match(source,/cityEditedRef\.current=false/);
