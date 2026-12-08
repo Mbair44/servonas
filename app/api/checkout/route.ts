@@ -100,7 +100,7 @@ export async function POST(request: Request) {
   logCheckoutStage("request_started",{attemptId});
   try {
     const body = (await request.json()) as CheckoutBody;
-    attemptId=checkoutAttemptId(request.headers.get("x-checkout-attempt-id")??body.checkoutAttemptId);
+    attemptId=checkoutAttemptId(request.headers.get("x-checkout-attempt-id")??body.checkoutAttemptId??attemptId);
     if (body.setupSelected !== undefined && ![true,false,"true","false"].includes(body.setupSelected)) {
       return NextResponse.json({ error: "Invalid setup selection." }, { status: 400 });
     }
@@ -123,12 +123,15 @@ export async function POST(request: Request) {
       if(!body.mixedAcceptance){
         const response=await postMixed(mixedBody);
         if(!response.ok)return response;
-        const {quote,identity,expiresAt}=await response.json();
-        return NextResponse.json({subtotalCents:quote.subtotalCents,discountCents:quote.discountCents,deliveryFeeCents:quote.deliveryFeeCents,
+        const {quote,identity,expiresAt,checkoutSessionId}=await response.json();
+        const outerResponse=NextResponse.json({subtotalCents:quote.subtotalCents,discountCents:quote.discountCents,deliveryFeeCents:quote.deliveryFeeCents,
           taxCents:quote.taxCents,totalCents:quote.totalCents,depositCents:quote.depositCents,remainingBalanceCents:quote.remainingBalanceCents,
           displayMode:quote.snapshot.settings.displayMode,requiresPriceReview:true,
           setupFeeCents:readAcceptedRentalSetup(quote.snapshot)?.feeCents??0,mixedAcceptance:{quote,identity,expiresAt}},
           {headers:{"Set-Cookie":response.headers.get("set-cookie")??"","Cache-Control":"no-store"}});
+        if(typeof checkoutSessionId==="string"&&/^[a-f0-9-]{36}$/i.test(checkoutSessionId))
+          outerResponse.cookies.set("servonas-mixed-checkout",checkoutSessionId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",maxAge:1800,path:"/"});
+        return outerResponse;
       }
       const {quote,identity,expiresAt}=body.mixedAcceptance;
       if(!quote||!hasText(identity)||!Number.isSafeInteger(expiresAt)||
