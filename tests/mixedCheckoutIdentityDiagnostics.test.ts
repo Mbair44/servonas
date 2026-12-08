@@ -9,5 +9,6 @@ test("redacted identity diagnostics identify only changed fields",()=>{
  const expected=identityFieldFingerprints(secret,context,accepted);
  const current=identityFieldFingerprints(secret,context,{...accepted,window:{...accepted.window,zipCode:"85296"}});
  assert.deepEqual(identityFieldMismatches(expected,current),["window.zipCode"]);
+ assert.deepEqual(identityFieldMismatches({...expected,unexpected:"client-value"},{...current,unexpected:"changed"}),["window.zipCode"]);
  assert.equal(Object.values(expected).some(value=>value.includes("fixture")),false);
 });
