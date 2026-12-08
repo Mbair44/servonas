@@ -132,8 +132,9 @@ test("party rental booking blocks empty checkout and uses a storefront-style par
  assert.match(source,/selected\.length/);
  assert.match(source,/selection-bar/);
  assert.match(source,/const checkoutEmptyState=<section className="rental-checkout-screen">/);
- assert.match(source,/const shouldRenderCheckoutScreen=mixed\.hydrated&&!packageCartActive&&\(showCheckout\|\|\(initialCheckout&&cartStateHydrated\)\);/);
- assert.match(source,/shouldRenderCheckoutScreen\?\(selected\.length\?<section className="rental-checkout-screen">\{reservationContent\}<\/section>:checkoutEmptyState\):/);
+ // Authorized standalone package checkout renders the shared checkout screen when the tenant gate permits it.
+ assert.match(source,/const shouldRenderCheckoutScreen=mixed\.hydrated&&\(showCheckout\|\|\(initialCheckout&&cartStateHydrated\)\);/);
+ assert.match(source,/shouldRenderCheckoutScreen\?\(\(selected\.length\|\|packageCartActive\)\?<section className="rental-checkout-screen">\{reservationContent\}<\/section>:checkoutEmptyState\):/);
  assert.match(source,/rental-checkout-screen-header/);
  assert.match(styles,/\.rental-checkout-screen\{/);
  assert.match(styles,/\.rental-checkout-screen-header\{/);

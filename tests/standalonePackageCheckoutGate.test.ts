@@ -13,6 +13,13 @@ test("standalone package gate is tenant-scoped and never enables mixed checkout"
  if(ids===undefined)delete process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS;else process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS=ids;
 });
 
+test("tenant public configuration exposes standalone eligibility separately from mixed checkout",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const setup=await readFile(new URL("../app/api/public-booking/[businessSlug]/setup-service/route.ts",import.meta.url),"utf8");
+ assert.match(setup,/standalonePackageCheckoutEnabled: standalonePackageCheckoutEnabledForTenant/);
+ assert.match(setup,/mixedCheckoutEnabled, standalonePackageCheckoutEnabled/);
+});
+
 test("standalone eligibility is package-only",async()=>{
  const {readFile}=await import("node:fs/promises");
  const source=await readFile(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");
