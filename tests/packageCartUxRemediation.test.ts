@@ -20,7 +20,7 @@ test("package quantity changes clear the shared booking notice",()=>{
 
 test("package add action remains rendered and usable at narrow widths",()=>{
  assert.match(website,/\.package-card-actions\{display:grid;width:100%/);
- assert.match(website,/\.package-quantity-picker\{display:grid;width:100%/);
+ assert.match(website,/\.package-quantity-picker\{display:grid;width:100%;grid-template-columns:minmax\(0,1fr\)/);
  assert.match(website,/\.package-quantity-picker \.package-add-button\{display:flex;width:100%;min-width:0;min-height:44px/);
  assert.match(website,/white-space:normal;overflow-wrap:anywhere/);
 });
