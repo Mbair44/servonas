@@ -8,7 +8,7 @@ const rule = { enabled: true, name: "Setup and teardown", description: null, min
 test("adapter preserves authoritative checkout totals and adds immutable setup metadata", () => {
   const snapshot = attachSetupFinancialSnapshot({ checkout: { totalCents: 11400, depositCents: 4500, remainingBalanceCents: 6900, snapshot: { calculationId: "tax-1" } }, setupRule: rule, setupQuote: quote });
   assert.equal(snapshot.setupService.feeCents, 1500);
-  assert.equal((snapshot.setupService as { invoiceLineAllocations?: unknown[] }).invoiceLineAllocations?.length, 1);
+  assert.equal((snapshot.setupService as { invoiceLineAllocations?: unknown[] }).invoiceLineAllocations?.length, 2);
   assert.equal((snapshot as { calculationId?: string }).calculationId, "tax-1");
 });
 

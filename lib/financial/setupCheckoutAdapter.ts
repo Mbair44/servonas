@@ -20,6 +20,7 @@ export function attachSetupFinancialSnapshot(input: {
   setupRule: SetupServiceRule;
   setupQuote: SetupServiceSelectionQuote;
   setupFinancial?: Pick<SetupServiceFinancialContract, "setup" | "payment" | "immutableSnapshot">;
+  acceptedLines?: readonly { id: string; amountCents: number; discountCents?: number; taxCents?: number; providerDetails?: unknown }[];
 }) {
   if (!Number.isSafeInteger(input.checkout.totalCents) || input.checkout.totalCents < 0 ||
       !Number.isSafeInteger(input.checkout.depositCents) || input.checkout.depositCents < 0 ||
@@ -41,21 +42,36 @@ export function attachSetupFinancialSnapshot(input: {
     initialPaymentAllocation: input.setupFinancial.payment.initialPaymentAllocation,
     remainingSetupObligationCents: Math.max(0, input.setupFinancial.setup.netCents + input.setupFinancial.setup.taxCents - input.setupFinancial.payment.initialPaymentAllocation.setupCents - input.setupFinancial.payment.initialPaymentAllocation.setupTaxCents),
   } : selected;
-  const invoiceLineAllocations = input.setupQuote.selectedProducts.map((line, index) => ({
+  const invoiceLineAllocations = input.setupQuote.selectedProducts.map((line, index) => {
+    const accepted = input.acceptedLines?.find(candidate => candidate.id === `${line.inventoryItemId === line.inventoryItemId ? "rental_setup_service:product:" : ""}${line.inventoryItemId}`);
+    const grossCents = line.quantity * line.unitRateCents;
+    const discountCents = accepted?.discountCents ?? 0;
+    return {
     id: `rental_setup:${line.inventoryItemId}:${index}`,
     productId: line.inventoryItemId,
     description: line.inventoryItemId,
     quantity: line.quantity,
     unitRateCents: line.unitRateCents,
-    grossCents: line.quantity * line.unitRateCents,
-    discountCents: 0,
-    netCents: line.quantity * line.unitRateCents,
-    taxCents: 0,
+    grossCents,
+    discountCents,
+    netCents: grossCents - discountCents,
+    taxCents: accepted?.taxCents ?? 0,
+    taxProviderMetadata: accepted?.providerDetails ?? null,
     complimentary: line.overrideMode === "complimentary",
     originallyPaid: line.overrideMode !== "complimentary" && line.unitRateCents > 0,
-  }));
+  };});
   const minimumAdjustment = input.setupQuote.minimumChargeAdjustmentCents;
-  const allocationTotal = invoiceLineAllocations.reduce((sum, line) => sum + line.grossCents, 0) + minimumAdjustment;
+  const minimumAccepted = input.acceptedLines?.find(candidate => candidate.id === "rental_setup_service:minimum");
+  if (minimumAdjustment > 0) invoiceLineAllocations.push({
+    id: "rental_setup:minimum", productId: "", description: "Setup minimum adjustment", quantity: 1,
+    unitRateCents: minimumAdjustment, grossCents: minimumAdjustment,
+    discountCents: minimumAccepted?.discountCents ?? 0,
+    netCents: minimumAdjustment - (minimumAccepted?.discountCents ?? 0),
+    taxCents: minimumAccepted?.taxCents ?? 0,
+    taxProviderMetadata: minimumAccepted?.providerDetails ?? null,
+    complimentary: false, originallyPaid: true,
+  });
+  const allocationTotal = invoiceLineAllocations.reduce((sum, line) => sum + line.grossCents, 0);
   if (allocationTotal !== input.setupQuote.rawServiceSubtotalCents + minimumAdjustment) throw new Error("Setup invoice allocation does not reconcile.");
   return { ...input.checkout.snapshot, setupService: { ...setup, invoiceLineAllocations, minimumAdjustmentCents: minimumAdjustment } };
 }
