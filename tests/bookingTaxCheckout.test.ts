@@ -28,7 +28,7 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
   '@/lib/thanksgivingRentalOffer':holiday,
   '@/lib/rentalDeliveryRules':deliveryRules,
   '@/lib/rentalSetupService':setupService,
-  '@/lib/setupCheckoutGate':{setupServiceCheckoutEnabledForBusiness:()=>false},
+  '@/lib/setupCheckoutGate':{setupServiceCheckoutEnabledForBusiness:()=>false,setupServicePerProductSelectionEnabledForBusiness:()=>false},
   '@/app/api/public-booking/[businessSlug]/mixed-cart/checkout/route':{},
   '@/lib/rentalPower':{rentalPowerRequirement:()=>({hasUnconfiguredItems:false,totalOutlets:0,instructions:[]})},
   '@/lib/rentalPaymentPolicy':{rentalPublicPaymentPolicy:()=>({depositPercent:payLater?0:50,requiresOnlineDeposit:!payLater,onlinePaymentsReady:!payLater})},
@@ -58,6 +58,7 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
   '@/lib/rentalBundleResolver':{resolveRentalBundle:()=>{throw Error('not used by standalone fixture');},allocateBundleRevenue:()=>[]},
   '@/lib/customerAddonEligibility':{eligibleCustomerAddons:async()=>customerAddon?rows.job_addon_catalog:[]},
   '@/lib/customerCatalogAddonFeature':{customerCatalogAddonsUiEnabled:()=>true},
+  '@/lib/financial/setupCheckoutAdapter':{attachSetupFinancialSnapshot:({checkout}:any)=>checkout.snapshot},
  };
  const exports:any={};const code=ts.transpileModule(readFileSync(new URL('../app/api/checkout/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true}}).outputText;
  runInNewContext(code,{exports,require:(name:string)=>{if(!(name in modules))throw Error(`Unexpected dependency ${name}`);return modules[name];},process:{env:{STRIPE_SECRET_KEY:'test',GOOGLE_MAPS_API_KEY:'test',NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:'test'}},console});
