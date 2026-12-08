@@ -12,6 +12,7 @@ export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQ
  const [error,setError]=useState("");
  const [pending,setPending]=useState(false);
  const [confirmation,setConfirmation]=useState("");
+ const [confirmationQuantity,setConfirmationQuantity]=useState<number>();
  const busy=useRef(false);
  const datesSelected=Boolean(start&&end);
  const fixedPrice=pkg.weekdayCents===pkg.weekendCents;
@@ -36,7 +37,7 @@ export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQ
   if(!onQuantityChange||changing||pending)return;
   if(!datesSelected&&quantity>(selectedQuantity??0)){setError("Choose an event date before adding this package.");return;}
   setPending(true);setError("");setConfirmation("");
-  try{const confirmed=await onQuantityChange(quantity);if(confirmed!==false)setConfirmation(quantity>0?`${pkg.name} added to your booking.`:"Package removed from your booking.");}
+  try{const confirmed=await onQuantityChange(quantity);if(confirmed!==false){setConfirmationQuantity(quantity);setConfirmation(quantity>0?`${pkg.name} quantity updated.`:"Package removed from your booking.");}}
   catch(cause){setError(cause instanceof Error?cause.message:"That package could not be added. Please try again.");}
   finally{setPending(false);}
  }
@@ -61,7 +62,7 @@ export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQ
      <button type="button" className="package-add-button" disabled={!datesSelected||changing||pending||(selectedQuantity??0)>=10000} onClick={()=>void changeQuantity((selectedQuantity??0)+1)}>{pending?"Adding…":selectedQuantity?"Add one":"Add to cart"}</button>
     </div>
     {!datesSelected&&<small className="package-date-hint">Choose an event date to check availability.</small>}
-    {confirmation&&<p className="package-cart-confirmation" role="status" aria-live="polite">✓ {confirmation} <a href="#mixed-cart-title">View booking</a></p>}
+    {confirmation&&confirmationQuantity===selectedQuantity&&<p className="package-cart-confirmation" role="status" aria-live="polite">✓ {confirmation} <a href="#mixed-cart-title">View booking</a></p>}
    </div>:bookingHref&&<a className="site-secondary-button" href={bookingHref}>Select package</a>}
    {!onQuantityChange&&<a className="site-secondary-button" href="#contact">Ask about this package</a>}
   </div>
