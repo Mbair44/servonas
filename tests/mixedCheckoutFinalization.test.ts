@@ -3,7 +3,7 @@ import {test} from "node:test";
 import type Stripe from "stripe";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {classifyMixedCheckoutSession,verifyMixedFullRefund} from "../lib/mixedCheckoutEvidence.ts";
-import {issueMixedCheckoutIdentity,verifyMixedCheckoutIdentity} from "../lib/mixedCheckoutIdentity.ts";
+import {issueMixedCheckoutIdentity,verifyMixedCheckoutIdentity,acceptServerMixedCheckout} from "../lib/mixedCheckoutIdentity.ts";
 import {reconcileMixedStripeSession} from "../lib/mixedCheckoutFinalization.ts";
 import type {MixedPaymentState} from "../lib/mixedCheckoutPaymentRecovery.ts";
 
@@ -104,6 +104,32 @@ test("server-issued identity survives line reordering and provider metadata refr
  assert.throws(()=>verifyMixedCheckoutIdentity(secret,{...context,verifiedCheckoutSessionId:"other"},accepted,token,now),/does not match/);
  assert.throws(()=>verifyMixedCheckoutIdentity(secret,context,{...accepted,quote:{...accepted.quote,totalCents:8389}},token,now),/does not match/);
  assert.throws(()=>verifyMixedCheckoutIdentity(secret,context,accepted,token,10000),/no longer available/);
+});
+
+test("equivalent ZIP and ZIP+4 address windows verify with the same quote identity",()=>{
+ const secret="fixture-key-at-least-thirty-two-bytes",now=1000;
+ const context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999};
+ const accepted={window:{rentalDate:"2033-08-09",email:"fixture@example.test",address:"1925 South Rock Court",city:"Gilbert",zipCode:"85295"},account:"acct_fixture",quote:{
+  totalCents:9000,lines:[{kind:"package",id:"seating-24",quantity:1}],snapshot:{lines:[{id:"seating-24",taxCents:0}]},
+ }};
+ const token=issueMixedCheckoutIdentity(secret,context,accepted,now);
+ assert.equal(verifyMixedCheckoutIdentity(secret,context,{...accepted,window:{...accepted.window,zipCode:"85295-4971"}},token,now),
+  verifyMixedCheckoutIdentity(secret,context,accepted,token,now));
+});
+
+test("identity normalization rejects different ZIPs and street addresses while preserving authoritative ZIP+4 for reservation persistence",async()=>{
+ const secret="fixture-key-at-least-thirty-two-bytes",now=1000;
+ const context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999999999999};
+ const accepted={window:{rentalDate:"2033-08-09",email:"fixture@example.test",address:"1925 South Rock Court",city:"Gilbert",zipCode:"85295-4971"},account:"acct_fixture",quote:{
+  totalCents:9000,lines:[{kind:"package",id:"seating-24",quantity:1}],snapshot:{lines:[{id:"seating-24",taxCents:0}]},
+ }};
+ const token=issueMixedCheckoutIdentity(secret,context,accepted,now);
+ assert.throws(()=>verifyMixedCheckoutIdentity(secret,context,{...accepted,window:{...accepted.window,zipCode:"85296"}},token,now),/does not match/);
+ assert.throws(()=>verifyMixedCheckoutIdentity(secret,context,{...accepted,window:{...accepted.window,address:"1926 South Rock Court"}},token,now),/does not match/);
+ let rpcWindow:Record<string,unknown>|undefined;
+ const db={rpc:async(name:string,params:Record<string,unknown>)=>{assert.equal(name,"accept_mixed_checkout_quote");rpcWindow=params.p_window as Record<string,unknown>;return {data:{status:"pending_payment",booking_id:"booking"},error:null};}} as never;
+ await acceptServerMixedCheckout(db,secret,context,accepted,token);
+ assert.equal(rpcWindow?.zipCode,"85295-4971");
 });
 
 test("a reduced browser submit payload cannot reuse a quote identity after server repricing",()=>{
