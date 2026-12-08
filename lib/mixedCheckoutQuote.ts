@@ -143,8 +143,17 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   discountIncludesDelivery:Boolean(orderPromo),delivery:{id:"delivery",amountCents:deliveryFee,taxable:deliverySettings.data?.delivery_taxable??false},
   settings,exempt:Boolean(customer.data?.tax_exempt),depositPercent
  },context.taxProvider??bookingTaxProvider(context.connectedAccountId,{line1:destination.streetAddress,city:destination.city,state:destination.state,postal_code:destination.postalCode,country:destination.country},settings.displayMode));
+ let paymentQuote=tax;
+ if(perProductSetup?.selected) {
+  const setupLines=tax.snapshot.lines.filter(line=>line.id.startsWith("rental_setup_service:product:")||line.id==="rental_setup_service:minimum");
+  const setupPrincipalCents=setupLines.reduce((sum,line)=>sum+line.amountCents,0);
+  const setupTaxCents=setupLines.reduce((sum,line)=>sum+line.taxCents,0);
+  const eligibleDepositBasis=Math.max(0,tax.totalCents-setupPrincipalCents-setupTaxCents);
+  const correctedDepositCents=Math.min(tax.totalCents,Math.round(eligibleDepositBasis*depositPercent/100));
+  paymentQuote={...tax,depositCents:correctedDepositCents,remainingBalanceCents:tax.totalCents-correctedDepositCents};
+ }
  const setupSnapshot=perProductSetup?setupModule.setupServiceSelectionSnapshot(setupRule!,perProductSetup):setupRule&&setupFee.eligible&&typeof request.setupSelected==="boolean"?setupModule.setupServiceSnapshot(setupRule,setupQuantities,setupFee.feeCents,request.setupSelected):null;if(setupSnapshot)Object.assign(tax.snapshot,{setupService:setupSnapshot});
- return {businessId,currency:"USD" as const,schedule,lines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...tax,
+ return {businessId,currency:"USD" as const,schedule,lines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...paymentQuote,
   rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
-  paymentAllocation:mixedCheckoutPaymentAllocation(tax)};
+  paymentAllocation:mixedCheckoutPaymentAllocation(paymentQuote)};
 }

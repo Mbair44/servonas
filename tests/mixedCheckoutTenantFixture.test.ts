@@ -15,7 +15,7 @@ const packageId="00000000-0000-4000-8000-000000000002";
 const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 
-function tenantFixture(){
+function tenantFixture(options:{discount?:boolean}={}){
  const data:Record<string,unknown>={
   business_billing_settings:{tax_enabled:false,default_tax_rate_basis_points:0,default_invoice_item_taxable:false},
   booking_settings:{rental_deposit_percent:50},customers:null,
@@ -38,7 +38,7 @@ function tenantFixture(){
   "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({available:true,conflicts:[],packageResources:[{required:1,available:1}]})},
   "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({item:{name:input.rentalItemId===table?"Tables":"Chairs",category:input.rentalItemId===table?"Tables":"Chairs",is_taxable:false,category_id:null},finalRentalPriceCents:input.rentalItemId===table?300:50})},
   "./customerAddonEligibility":{eligibleCustomerAddons:async()=>[]},
-  "./discounts":{validateRentalPromo:async()=>null},
+  "./discounts":{validateRentalPromo:async()=>options.discount?{ok:true,discountCents:1140,discountId:"fixture-coupon",snapshot:{appliesTo:"order"}}:null},
   "./promotionEligibility":{loadPromotionEligibility:async()=>({eligibleIds:new Set<string>()})},
   "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>({eligible:true,feeCents:0})},
   "./bookingTaxProvider":{bookingTaxProvider:()=>async(lines:any[])=>({calculationId:"fixture-tax",lines:lines.map(line=>({id:line.id,taxCents:0}))})},"./mixedCheckoutFinance":finance,
@@ -64,7 +64,17 @@ test("authoritative standalone package quote expands tenant package equipment on
  assert.equal(quote.setupService.feeCents,2400);
  assert.deepEqual(quote.setupService.selectedProducts.map((row:any)=>[row.inventoryItemId,row.quantity,row.unitRateCents]),[[table,4,300],[chair,24,50]]);
  assert.equal(quote.totalCents,11400);
- assert.equal(quote.depositCents,5700);
- assert.equal(quote.remainingBalanceCents,5700);
+ assert.equal(quote.depositCents,4500);
+ assert.equal(quote.remainingBalanceCents,6900);
  assert.equal(quote.lines[0].revision,"rev-seating-24");
+});
+
+test("package setup and rental receive deterministic order-wide discount allocation",async()=>{
+ const fixture=tenantFixture({discount:true});
+ const quote=await fixture.quote(fixture.db,{businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true},
+  {start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",promoCode:"SAVE10",setupSelected:true,setupProductIds:[table,chair],selections:[{kind:"package",id:packageId,quantity:1}]});
+ assert.equal(quote.totalCents,10260);
+ assert.equal(quote.depositCents,4050);
+ assert.equal(quote.remainingBalanceCents,6210);
+ assert.deepEqual(quote.snapshot.lines.filter((line:any)=>line.id.startsWith("rental_setup_service:product:")).map((line:any)=>[line.id,line.discountCents]),[[`rental_setup_service:product:${table}`,120],[`rental_setup_service:product:${chair}`,120]]);
 });
