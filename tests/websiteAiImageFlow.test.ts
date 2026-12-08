@@ -5,7 +5,7 @@ import {readFile} from "node:fs/promises";
 const read=(path:string)=>readFile(new URL(path,import.meta.url),"utf8");
 
 test("website ai image migration adds generation ledger pricing and analytics tables",async()=>{
- const sql=await read("../supabase/migrations/20260820000100_website_ai_image_generation.sql");
+ const sql=await read("../supabase/migrations/20260820000150_website_ai_image_generation.sql");
  assert.match(sql,/create table public\.ai_image_model_pricing/);
  assert.match(sql,/create table public\.website_ai_image_generations/);
  assert.match(sql,/create table public\.website_ai_image_events/);

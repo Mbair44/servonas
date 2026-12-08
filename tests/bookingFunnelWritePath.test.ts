@@ -127,7 +127,7 @@ test("booking funnel route updates session metrics without inflating event count
   const migration=await read("supabase/migrations/20260831000400_booking_funnel_session_engagement.sql");
   const timingMigration=await read("supabase/migrations/20260902000200_booking_funnel_duration_quality.sql");
   const atomicMigration=await read("supabase/migrations/20261002000100_atomic_booking_attribution_session_upsert.sql");
-  const qualityMigration=await read("supabase/migrations/20260903000200_booking_funnel_session_quality.sql");
+  const qualityMigration=await read("supabase/migrations/20260903000250_booking_funnel_session_quality.sql");
  assert.match(route,/touchOnly:Boolean\(body\.touchOnly\)/);
  assert.match(route,/if\(body\.touchOnly\|\|event==="session_heartbeat"\)return diagnosticResponse\("session_touched"\);/);
  assert.match(atomicMigration,/total_session_duration_seconds/);

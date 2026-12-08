@@ -54,7 +54,7 @@ test("offer history reads its own tenant-scoped result rather than package setti
  assert.match(page,/historyCount=historyResult\.count\?\?0/);
 });
 test("package recommendations and trigger categories use tenant-owned records",()=>{
- const migration=fs.readFileSync("supabase/migrations/20261204000100_atomic_smart_upsell_settings.sql","utf8");
+ const migration=fs.readFileSync("supabase/migrations/20261204000125_atomic_smart_upsell_settings.sql","utf8");
  assert.match(page,/weekday_price_cents/);assert.match(page,/selectedPackageIds/);assert.match(page,/selectedCategories/);assert.match(page,/rental_inventory_categories/);assert.match(page,/checkout_upsell_eligible/);assert.match(migration,/Only published, customer-visible, checkout-eligible packages can be recommended/);assert.match(migration,/A selected trigger category is unavailable in this workspace/);
 });
 test("settings action validates tenant inventory and refuses ungated activation",()=>{
