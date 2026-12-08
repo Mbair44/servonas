@@ -7,5 +7,12 @@ export function mixedPackageCheckoutEnabled(businessId?: string): boolean {
   return !allow?.length || (!!businessId && allow.includes(businessId));
 }
 
+/** Standalone furniture-package release gate; never enables mixed checkout. */
+export function standalonePackageCheckoutEnabled(businessId?: string): boolean {
+  if (process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED !== "true") return false;
+  const allow = process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS?.split(",").map(v => v.trim()).filter(Boolean);
+  return !allow?.length || (!!businessId && allow.includes(businessId));
+}
+
 export const mixedPackageCheckoutDisabledMessage =
   "Online checkout for packages is not available yet. Contact the rental business to complete this booking.";
