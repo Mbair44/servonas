@@ -225,8 +225,6 @@ jobs:
         run: |
           set -o pipefail
           psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres \
-            --set=ON_ERROR_STOP=1 --file=scripts/phase2a_fixture.sql
-          psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres \
             --set=ON_ERROR_STOP=1 --file=scripts/phase2a_reconciliation_transaction.sql
           (psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/phase2a_reconciliation_transaction.sql) &
           p1=$!

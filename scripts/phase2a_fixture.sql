@@ -14,20 +14,13 @@ begin;
 \set deposit_event '00000000-0000-0000-0000-000000000617'
 \set final_event '00000000-0000-0000-0000-000000000618'
 \set deposit_payment '00000000-0000-0000-0000-000000000717'
--- booking_change_audit is optional in the legacy rehearsal baseline.
-delete from public.platform_payment_allocations where id=:'final_allocation';
-delete from public.payment_webhook_events where id in (:'deposit_event', :'final_event');
-delete from public.payments where id in (:'deposit_payment', :'final_payment');
-delete from public.invoice_events where invoice_id=:'invoice';
-delete from public.invoices where id=:'invoice';
-delete from public.jobs where id=:'job';
-delete from public.bookings where id in (:'booking', :'other_booking');
-delete from public.customers where id in (:'customer', :'other_customer');
-delete from public.business_payment_accounts where business_id in (:'tenant', :'other_tenant');
-delete from public.businesses where id in (:'tenant', :'other_tenant');
+-- Migration rehearsal starts from a fresh disposable database. Do not delete
+-- fixture rows: production audit history is immutable and protected cascades
+-- must remain active.
 insert into public.businesses(id,name,slug,business_model,enabled_modules)
 values (:'tenant','Issue 99 Fixture','issue-99-fixture','rentals','["booking","payments","customers"]'::jsonb),
-       (:'other_tenant','Issue 99 Other Tenant','issue-99-other','rentals','["booking","payments","customers"]'::jsonb);
+       (:'other_tenant','Issue 99 Other Tenant','issue-99-other','rentals','["booking","payments","customers"]'::jsonb)
+on conflict (id) do nothing;
 insert into public.business_payment_accounts(business_id,provider,provider_account_id,onboarding_status,charges_enabled,payouts_enabled)
 values (:'tenant','stripe','acct_fixture_csb','complete',true,true), (:'other_tenant','stripe','acct_fixture_other','complete',true,true);
 insert into public.customers(id,business_id,first_name,last_name,email,phone)
