@@ -224,7 +224,7 @@ type InvoiceSetupLine = {
   unit_type_snapshot: string;
   unit_price_cents: number;
   line_total_cents: number;
-  tax_provider_metadata?: { serviceId?: string } | null;
+  tax_provider_metadata?: { serviceId?: string; productId?: string } | null;
 };
 
 /** Project a historical combined visit line without increasing the invoice total. */
@@ -240,7 +240,31 @@ export function rentalSetupInvoiceLines(
   if (lines.length !== 1 || visit.unit_type_snapshot !== "visit" || visit.quantity !== 1 ||
       visit.unit_price_cents !== invoice.subtotal_cents) return lines;
 
-  const snapshot = record(booking.tax_snapshot);
+  const rawSnapshot = record(booking.tax_snapshot);
+  const rawSetup = record(rawSnapshot?.setupService);
+  const allocations = Array.isArray(rawSetup?.invoiceLineAllocations) ? rawSetup.invoiceLineAllocations.map(record).filter((line): line is Record<string, unknown> => Boolean(line)) : [];
+  if (allocations.length) {
+    const valid = allocations.every(line => typeof line.id === "string" && typeof line.productId === "string" &&
+      typeof line.description === "string" && Number.isSafeInteger(line.quantity) && Number(line.quantity) > 0 &&
+      cents(line.unitRateCents) && cents(line.grossCents) && cents(line.discountCents) && cents(line.netCents) && cents(line.taxCents));
+    const minimum = rawSetup?.minimumAdjustmentCents;
+    const gross = allocations.reduce((sum, line) => sum + Number(line.grossCents), 0) + (cents(minimum) ? minimum : 0);
+    const net = allocations.reduce((sum, line) => sum + Number(line.netCents), 0) + (cents(minimum) ? minimum : 0);
+    const tax = allocations.reduce((sum, line) => sum + Number(line.taxCents), 0);
+    if (!valid || gross !== setup.feeCents || net + tax > visit.line_total_cents) return lines;
+    const projected = allocations.map(line => ({
+      id: String(line.id), name_snapshot: String(line.description), description_snapshot: null,
+      quantity: Number(line.quantity), unit_type_snapshot: "service", unit_price_cents: Number(line.netCents) / Number(line.quantity),
+      line_total_cents: Number(line.netCents) + Number(line.taxCents),
+      tax_provider_metadata: { serviceId: RENTAL_SETUP_SERVICE_ID, productId: String(line.productId) },
+    }));
+    if (cents(minimum) && minimum > 0) projected.push({ id: `${RENTAL_SETUP_SERVICE_ID}:minimum`, name_snapshot: "Setup minimum adjustment", description_snapshot: null, quantity: 1, unit_type_snapshot: "service", unit_price_cents: minimum, line_total_cents: minimum, tax_provider_metadata: { serviceId: RENTAL_SETUP_SERVICE_ID, productId: "" } });
+    const total = projected.reduce((sum, line) => sum + line.line_total_cents, 0);
+    if (total > visit.line_total_cents) return lines;
+    return [{ ...visit, unit_price_cents: visit.unit_price_cents - total, line_total_cents: visit.line_total_cents - total }, ...projected];
+  }
+
+  const snapshot = rawSnapshot;
   const taxLine = Array.isArray(snapshot?.lines)
     ? snapshot.lines.map(record).find(line => line?.id === RENTAL_SETUP_SERVICE_ID)
     : undefined;

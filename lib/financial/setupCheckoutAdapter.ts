@@ -41,5 +41,21 @@ export function attachSetupFinancialSnapshot(input: {
     initialPaymentAllocation: input.setupFinancial.payment.initialPaymentAllocation,
     remainingSetupObligationCents: Math.max(0, input.setupFinancial.setup.netCents + input.setupFinancial.setup.taxCents - input.setupFinancial.payment.initialPaymentAllocation.setupCents - input.setupFinancial.payment.initialPaymentAllocation.setupTaxCents),
   } : selected;
-  return { ...input.checkout.snapshot, setupService: setup };
+  const invoiceLineAllocations = input.setupQuote.selectedProducts.map((line, index) => ({
+    id: `rental_setup:${line.inventoryItemId}:${index}`,
+    productId: line.inventoryItemId,
+    description: line.inventoryItemId,
+    quantity: line.quantity,
+    unitRateCents: line.unitRateCents,
+    grossCents: line.quantity * line.unitRateCents,
+    discountCents: 0,
+    netCents: line.quantity * line.unitRateCents,
+    taxCents: 0,
+    complimentary: line.overrideMode === "complimentary",
+    originallyPaid: line.overrideMode !== "complimentary" && line.unitRateCents > 0,
+  }));
+  const minimumAdjustment = input.setupQuote.minimumChargeAdjustmentCents;
+  const allocationTotal = invoiceLineAllocations.reduce((sum, line) => sum + line.grossCents, 0) + minimumAdjustment;
+  if (allocationTotal !== input.setupQuote.rawServiceSubtotalCents + minimumAdjustment) throw new Error("Setup invoice allocation does not reconcile.");
+  return { ...input.checkout.snapshot, setupService: { ...setup, invoiceLineAllocations, minimumAdjustmentCents: minimumAdjustment } };
 }
