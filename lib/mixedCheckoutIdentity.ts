@@ -51,7 +51,7 @@ function normalizedAcceptance(accepted:Acceptance){
  }:accepted.quote.delivery;
  const stableSnapshot={
   settings:record(snapshot.settings),customerExempt:snapshot.customerExempt,
-  setupService:record(snapshot.setupService),lines:ordered(snapshot.lines,"id"),
+  setupService:snapshot.setupService===null?null:record(snapshot.setupService),lines:ordered(snapshot.lines,"id"),
  };
  const quote={
   businessId:accepted.quote.businessId,currency:accepted.quote.currency,
