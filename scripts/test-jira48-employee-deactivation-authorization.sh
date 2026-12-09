@@ -179,7 +179,7 @@ do $$ begin
       and acl.grantee=0
       and acl.privilege_type='EXECUTE'
   ) then raise exception 'PUBLIC function privilege present'; end if;
-  if not has_function_privilege('public.is_assigned_technician(uuid,uuid)','authenticated','execute') then raise exception 'authenticated function privilege missing'; end if;
+  if not has_function_privilege('authenticated','public.is_assigned_technician(uuid,uuid)','execute') then raise exception 'authenticated function privilege missing'; end if;
 end $$;
 
 select 'jira48 authorization behavior: PASS';
