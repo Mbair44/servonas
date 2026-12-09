@@ -15,6 +15,15 @@ values
  ('39b00000-0000-4000-8000-000000000002',true,'ticket39-legacy','Synthetic legacy rental storefront.','America/Phoenix',0,90,60,false,true)
 on conflict (business_id) do update set enabled=excluded.enabled,public_slug=excluded.public_slug,welcome_message=excluded.welcome_message;
 
+insert into public.booking_availability (business_id,weekday,start_time,end_time,active)
+select business_id,weekday,'09:00'::time,'17:00'::time,true
+from (values
+ ('39a00000-0000-4000-8000-000000000001'::uuid),
+ ('39b00000-0000-4000-8000-000000000002'::uuid)
+) tenants(business_id)
+cross join generate_series(0,6) as days(weekday)
+on conflict (business_id,weekday,start_time,end_time) do update set active=true;
+
 insert into public.business_website_settings (business_id,public_slug,status,booking_enabled,hero_heading,hero_subheading)
 values
  ('39a00000-0000-4000-8000-000000000001','ticket39-copper-state','published',true,'Synthetic Copper State Bounce','Tables, chairs, and seating packages.'),
