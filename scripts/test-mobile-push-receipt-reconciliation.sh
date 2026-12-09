@@ -90,7 +90,11 @@ do $$ declare claim_oid oid := to_regprocedure('public.claim_inbound_message_pus
 end $$;
 select 'mobile push receipt reconciliation PostgreSQL integration passed' as result;
 SQL
-"${psql[@]}" -f scripts/phase4b_receipt_postverify.sql >/dev/null
+echo 'HANDOFF_CHECK: execute post-verification SQL'
+if ! "${psql[@]}" -f scripts/phase4b_receipt_postverify.sql >"$root/postverify.log" 2>&1; then
+ echo 'HANDOFF_CHECK_FAILED: post-verification SQL'; sed -n '1,160p' "$root/postverify.log"; exit 1
+fi
+echo 'HANDOFF_CHECK: post-verification SQL passed'
 set +e
 "$pg_bin/psql" -X -v ON_ERROR_STOP=0 -h "$socket" -p "$port" -U postgres -d postgres <<'SQL' >/dev/null 2>&1
 begin;
