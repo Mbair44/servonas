@@ -366,6 +366,30 @@ export async function changeJobStatus(slug: string, jobId: string, formData: For
   redirect(`/app/${slug}/jobs/${jobId}?success=${encodeURIComponent(result!.completionMessage)}`);
 }
 
+export async function assignRentalOperation(slug: string, jobId: string, operationId: string, formData: FormData) {
+  const { supabase, business, role, user } = await requireWorkspaceCapability(slug, "job_management");
+  if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+  const technicianId = text(formData, "technicianId");
+  if (!technicianId) redirect(`/app/${slug}/jobs/${jobId}?error=Choose+a+technician`);
+  const assignmentRole = formData.get("assignmentRole") === "secondary" ? "secondary" : "primary";
+  const { data: existing } = await supabase.from("rental_operation_assignments").select("id").eq("business_id", business.id).eq("operation_id", operationId).eq("technician_id", technicianId).eq("is_active", true).maybeSingle();
+  const { error } = existing
+    ? await supabase.from("rental_operation_assignments").update({ assignment_role: assignmentRole, assigned_by: user.id }).eq("id", existing.id).eq("business_id", business.id)
+    : await supabase.from("rental_operation_assignments").insert({ business_id: business.id, operation_id: operationId, technician_id: technicianId, assignment_role: assignmentRole, assigned_by: user.id });
+  if (error) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Rental operation assignment could not be saved.")}`);
+  revalidatePath(`/app/${slug}/jobs/${jobId}`); revalidatePath("/tech");
+  redirect(`/app/${slug}/jobs/${jobId}?success=Rental+operation+assignment+saved`);
+}
+
+export async function removeRentalOperationAssignment(slug: string, jobId: string, assignmentId: string) {
+  const { supabase, business, role, user } = await requireWorkspaceCapability(slug, "job_management");
+  if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+  const { error } = await supabase.from("rental_operation_assignments").update({ is_active: false, removed_at: new Date().toISOString(), removed_by: user.id }).eq("id", assignmentId).eq("business_id", business.id).eq("is_active", true);
+  if (error) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Rental operation assignment could not be removed.")}`);
+  revalidatePath(`/app/${slug}/jobs/${jobId}`); revalidatePath("/tech");
+  redirect(`/app/${slug}/jobs/${jobId}?success=Rental+operation+assignment+removed`);
+}
+
 export async function saveJobAddon(slug:string,jobId:string,formData:FormData){
  const {supabase,business,role}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);

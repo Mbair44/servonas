@@ -16,6 +16,7 @@ export function rentalLifecycleSmsBody(type: LifecycleType, businessName: string
  const prefix = `${businessName}: `;
  if (type === "reminder") {const reminder=power&&!(power.selection==="generator_request"&&power.generatorConfirmed)?powerReminder({totalOutlets:Number(power.outlets??0),hasUnconfiguredItems:power.unconfigured},power.selection):"";return `${prefix}🎉 Just a reminder that your ${items} rental is coming up on ${date(rentalDate)}.${reminder?` ${reminder}`:""} We’re excited to be part of your event! Questions? Just reply here. Reply STOP to opt out.`;}
  if (type === "technician_en_route") return `${prefix}🚚 We’re on the way with your ${items}! We’ll see you soon. Questions? Just reply here. Reply STOP to opt out.`;
+ if (type === "pickup_en_route") return `${prefix}🚚 We’re on the way to pick up your ${items}. We’ll see you soon. Questions? Just reply here. Reply STOP to opt out.`;
  if (type === "review_request") return `${prefix}Thanks for choosing us! 🎉 We hope you had a great experience with your ${items}. We’d love your feedback: ${payment?.reviewUrl} Reply STOP to opt out.`;
  return `${prefix}Payment received! We received your ${money(payment?.amountCents ?? 0)} payment for your ${items} rental.${payment?.balanceDueCents ? ` Remaining balance: ${money(payment.balanceDueCents)}.` : " Your rental is paid in full."}${payment?.receiptUrl ? ` View your receipt and full charges: ${payment.receiptUrl}` : ""} Thanks! Reply STOP to opt out.`;
 }
@@ -34,10 +35,10 @@ export async function sendRentalLifecycleSms(input: { type: LifecycleType; booki
  const { data: booking, error: bookingError } = await bookingQuery.maybeSingle();
  if (bookingError || !booking || !booking.job_id || !["paid", "confirmed", "completed"].includes(booking.status)) return { ok: true, skipped: true, reason: "rental_booking_not_confirmed" };
  if (!booking.sms_consent) return { ok: true, skipped: true, reason: "sms_consent_not_granted" };
- if (input.type === "reminder" || input.type === "technician_en_route") {
+ if (input.type === "reminder" || input.type === "technician_en_route" || input.type === "pickup_en_route") {
   const {data:job,error:jobError}=await db.from("jobs").select("suppress_rental_reminder_sms,suppress_technician_en_route_sms").eq("id",booking.job_id).eq("business_id",booking.business_id).maybeSingle();
   if (jobError || !job) return { ok: false, error: "Job SMS preferences could not be loaded." };
-  if (isRentalLifecycleSmsSuppressed(input.type,job)) return { ok: true, skipped: true, reason: "job_sms_suppressed" };
+  if (input.type !== "pickup_en_route" && isRentalLifecycleSmsSuppressed(input.type,job)) return { ok: true, skipped: true, reason: "job_sms_suppressed" };
  }
  const customer = first(booking.customers), business = first(booking.businesses);
  if (!customer?.phone_normalized || customer.sms_consent_status !== "express") return { ok: true, skipped: true, reason: "sms_consent_not_current" };
