@@ -14,3 +14,15 @@ test("proposal fingerprint is not an identity uniqueness constraint",async()=>{
  assert.match(migration,/unique\(booking_id,idempotency_key\)/);
  assert.doesNotMatch(migration,/create unique index[\s\S]*proposal_fingerprint/);
 });
+test("PR 1 persistence migration keeps evidence immutable and financially non-actionable",async()=>{
+ const migration=await read("supabase/migrations/20261209000100_booking_amendment_persistent_lifecycle.sql");
+ assert.match(migration,/create table public\.booking_amendment_revisions/);
+ assert.match(migration,/create table public\.booking_amendment_acceptances/);
+ assert.match(migration,/create table public\.booking_amendment_recovery_claims/);
+ assert.match(migration,/unique\(business_id,amendment_id,idempotency_key\)/);
+ assert.doesNotMatch(migration,/unique\(business_id,amendment_id,proposal_fingerprint\)/);
+ assert.match(migration,/Amendment evidence is immutable/);
+ assert.match(migration,/Financial lifecycle states are unavailable in PR 1/);
+ assert.match(migration,/Recovery evidence requires an existing recovery-required amendment/);
+ assert.doesNotMatch(migration,/create or replace function public\.commit_booking_amendment/);
+});

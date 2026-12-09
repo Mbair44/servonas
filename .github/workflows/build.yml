@@ -42,6 +42,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y postgresql-16
 
+      - name: Install PostgreSQL 17 harness binaries
+        run: sudo apt-get install --no-install-recommends -y postgresql-17
+
       - name: Type check
         run: pnpm exec tsc --noEmit
 
@@ -111,6 +114,18 @@ jobs:
           PG_BIN_DIR: /usr/lib/postgresql/16/bin
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-booking-amendment-lifecycle-atomic.sh
+
+      - name: Booking amendment persistent lifecycle and acceptance PostgreSQL gate
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-booking-amendment-persistent-lifecycle.sh
+
+      - name: Booking amendment persistent lifecycle PostgreSQL 17 gate
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/17/bin
+          PATH: /usr/lib/postgresql/17/bin:/usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-booking-amendment-persistent-lifecycle.sh
 
       - name: Build
         if: always()
