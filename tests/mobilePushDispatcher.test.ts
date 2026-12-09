@@ -9,9 +9,26 @@ test("immediate dispatch is asynchronous after durable enqueue and shares the fa
   readFile(new URL("../app/api/cron/mobile-inbound-push/route.ts",import.meta.url),"utf8"),
  ]);
  assert.match(webhook,/enqueue_inbound_message_push_intents/);
- assert.match(webhook,/after\(async\(\)=>\{try\{await dispatchInboundMessagePushes\(db\)/);
+ assert.match(webhook,/after\(async\(\)=>\{const startedAt=Date\.now\(\);/);
+ assert.match(webhook,/dispatchInboundMessagePushes\(db\)/);
  assert.match(dispatcher,/export async function dispatchInboundMessagePushes/);
  assert.match(cron,/dispatchInboundMessagePushes\(db\)/);
+});
+
+test("immediate and cron paths use the same preview builder and privacy-safe telemetry",async()=>{
+ const [webhook,dispatcher,preview,telemetry]=await Promise.all([
+  readFile(new URL("../app/api/twilio/inbound/route.ts",import.meta.url),"utf8"),
+  readFile(new URL("../lib/mobilePush/dispatcher.ts",import.meta.url),"utf8"),
+  readFile(new URL("../lib/mobilePush/preview.ts",import.meta.url),"utf8"),
+  readFile(new URL("../lib/mobilePush/telemetry.ts",import.meta.url),"utf8"),
+ ]);
+ assert.match(webhook,/fast_path_registered/);
+ assert.match(webhook,/fast_path_started/);
+ assert.match(dispatcher,/buildIncomingMessagePreview/);
+ assert.match(dispatcher,/counterparty_phone_e164,body/);
+ assert.match(dispatcher,/worker_completed/);
+ assert.match(preview,/title:`\$\{sender\} · \$\{input\.businessName\}`/);
+ assert.doesNotMatch(telemetry,/body|phone|token|preview/);
 });
 
 test("dispatcher preserves the no-duplicate submission boundary and quarantine",async()=>{

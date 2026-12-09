@@ -9,6 +9,7 @@ import {sendInboundSmsEmailAlert} from "@/lib/communications/inboundSmsEmailServ
 import {maxCustomerMediaAttachments,processCustomerMessageMedia,supportedCustomerMedia} from "@/lib/customerMessages/media";
 import {isBusinessTwilioEnabled} from "@/lib/twilio/access";
 import {dispatchInboundMessagePushes} from "@/lib/mobilePush/dispatcher";
+import {pushTraceId,logPushEvent} from "@/lib/mobilePush/telemetry";
 
 export const runtime="nodejs";
 
@@ -60,7 +61,9 @@ export async function POST(request:Request){
  // The durable intent is acknowledged before dispatch begins. `after` lets the
  // platform run the fast path after the Twilio response while the five-minute
  // cron remains the recovery path if this task is delayed or interrupted.
- after(async()=>{try{await dispatchInboundMessagePushes(db);}catch(error){console.error("Inbound push fast worker failed",{messageSid:sid,errorName:error instanceof Error?error.name:"unknown"});}});
+ const traceId=pushTraceId(timelineMessageId!);
+ logPushEvent("fast_path_registered",{traceId,dispatchMode:"after"});
+ after(async()=>{const startedAt=Date.now();logPushEvent("fast_path_started",{traceId,dispatchMode:"after"});try{const result=await dispatchInboundMessagePushes(db);logPushEvent("fast_path_completed",{traceId,dispatchMode:"after",durationMs:Date.now()-startedAt,...result});}catch(error){logPushEvent("fast_path_failed",{traceId,dispatchMode:"after",durationMs:Date.now()-startedAt,errorName:error instanceof Error?error.name:"unknown"});}});
  if(!result.duplicate)console.info("Twilio inbound SMS received",{businessId:result.business_id,messageId:result.message_id,duplicate:false});
  if(!result.duplicate){
   const {data:alertSettings,error:alertSettingsError}=await db.from("business_inbound_sms_settings").select("email_alerts_enabled").eq("business_id",result.business_id).maybeSingle();
