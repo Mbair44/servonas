@@ -21,8 +21,35 @@ create table public.customer_messages(business_id uuid not null,id uuid not null
 create table public.mobile_device_registrations(id uuid primary key,business_id uuid not null,is_active boolean not null default true,deactivated_at timestamptz,updated_at timestamptz not null default now());
 create table public.inbound_message_push_outbox(id uuid primary key,business_id uuid not null,message_id uuid not null,device_registration_id uuid not null,status text not null,provider_outcome jsonb not null default '{}'::jsonb,created_at timestamptz not null default now(),updated_at timestamptz not null default now(),delivered_at timestamptz);
 SQL
-"${psql[@]}" -f supabase/migrations/20261208000300_mobile_push_receipt_reconciliation.sql >/dev/null
-"${psql[@]}" -f supabase/migrations/20261209000100_mobile_push_receipt_acl_and_diagnostics.sql >/dev/null
+"${psql[@]}" <<'SQL'
+insert into businesses values('00000000-0000-0000-0000-000000000009');
+insert into customer_messages values('00000000-0000-0000-0000-000000000009','10000000-0000-0000-0000-000000000009','inbound');
+insert into mobile_device_registrations values('20000000-0000-0000-0000-000000000009','00000000-0000-0000-0000-000000000009',true,null,'2026-12-08T00:00:00+00:00');
+insert into inbound_message_push_outbox(id,business_id,message_id,device_registration_id,status,provider_outcome,delivered_at) values('30000000-0000-0000-0000-000000000009','00000000-0000-0000-0000-000000000009','10000000-0000-0000-0000-000000000009','20000000-0000-0000-0000-000000000009','delivered','{}',now());
+SQL
+baseline_counts=$("${psql[@]}" -At -c "select (select count(*)::text from inbound_message_push_outbox where id='30000000-0000-0000-0000-000000000009')||(select count(*)::text from customer_messages where id='10000000-0000-0000-0000-000000000009')||(select count(*)::text from mobile_device_registrations where id='20000000-0000-0000-0000-000000000009')")
+success_snapshot=$("${psql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")
+foundation_dump="$root/foundation.sql"
+"$pg_bin/pg_dump" -h "$socket" -p "$port" -U postgres -d postgres --clean --if-exists >"$foundation_dump"
+rollback_db="phase4b_rollback_${RANDOM}"
+"$pg_bin/createdb" -h "$socket" -p "$port" -U postgres "$rollback_db"
+"$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d "$rollback_db" -f "$foundation_dump" >/dev/null
+rbpsql=("$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d "$rollback_db")
+rollback_snapshot=$("${rbpsql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")
+"${psql[@]}" -f scripts/phase4b_receipt_preflight.sql >/dev/null
+"${psql[@]}" -f scripts/phase4b_receipt_apply_atomic.sql >/dev/null
+echo 'PRESERVATION_CHECK: compare original fields immediately after migration'
+success_after_snapshot=$("${psql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) - array['receipt_status','receipt_attempt_count','receipt_next_attempt_at','receipt_lease_owner','receipt_lease_expires_at','receipt_checked_at'] from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")
+if [[ "$success_after_snapshot" != "$success_snapshot" ]]; then
+ echo 'PRESERVATION_CHECK_FAILED: original-field snapshot differs'
+ echo "before=$success_snapshot"
+ echo "after=$success_after_snapshot"
+ diff_text=$(diff -u <(printf '%s\n' "$success_snapshot") <(printf '%s\n' "$success_after_snapshot") || true)
+ echo "diff=$diff_text"
+ exit 1
+fi
+echo 'PRESERVATION_CHECK: original fields unchanged'
+echo 'PRESERVATION_CHECK: historical snapshot unchanged'
 "${psql[@]}" <<'SQL'
 insert into businesses values('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002');
 insert into customer_messages values('00000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','inbound'),('00000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','inbound');
@@ -75,3 +102,40 @@ do $$ declare claim_oid oid := to_regprocedure('public.claim_inbound_message_pus
 end $$;
 select 'mobile push receipt reconciliation PostgreSQL integration passed' as result;
 SQL
+echo 'HANDOFF_CHECK: execute post-verification SQL'
+if ! "${psql[@]}" -f scripts/phase4b_receipt_postverify.sql >"$root/postverify.log" 2>&1; then
+ echo 'HANDOFF_CHECK_FAILED: post-verification SQL'; sed -n '1,160p' "$root/postverify.log"; exit 1
+fi
+echo 'HANDOFF_CHECK: post-verification SQL passed'
+set +e
+"$pg_bin/psql" -X -v ON_ERROR_STOP=0 -h "$socket" -p "$port" -U postgres -d postgres <<'SQL' >/dev/null 2>&1
+begin;
+alter table public.inbound_message_push_outbox add column phase4b_rollback_probe integer;
+do $$ begin raise exception 'intentional rollback assertion'; end $$;
+commit;
+SQL
+rollback_status=$?
+set -e
+echo "HANDOFF_CHECK: intentional probe exit=$rollback_status"
+test "$rollback_status" -eq 0
+test "$("${psql[@]}" -At -c "select count(*) from information_schema.columns where table_schema='public' and table_name='inbound_message_push_outbox' and column_name='phase4b_rollback_probe';")" = 0
+test "$("${psql[@]}" -At -c "select (select count(*)::text from inbound_message_push_outbox where id='30000000-0000-0000-0000-000000000009')||(select count(*)::text from customer_messages where id='10000000-0000-0000-0000-000000000009')||(select count(*)::text from mobile_device_registrations where id='20000000-0000-0000-0000-000000000009')")" = "$baseline_counts"
+rollback_copy="$root/phase4b-atomic-rollback.sql"
+sed '$s/^commit;$/do \$\$ begin raise exception '\''forced handoff assertion failure'\''; end \$\$;/' scripts/phase4b_receipt_apply_atomic.sql >"$rollback_copy"
+echo 'ROLLBACK_CHECK: execute atomic handoff with forced assertion'
+set +e
+"${rbpsql[@]}" -f "$rollback_copy" >"$root/rollback.log" 2>&1
+rollback_atomic_status=$?
+set -e
+trap 'status=$?; if [[ "$status" -ne 0 ]]; then echo "ROLLBACK_CHECK_FAILED: assertion status=$status"; cat "$root/rollback.log"; fi; exit "$status"' ERR
+test "$rollback_atomic_status" -ne 0
+grep -Fq 'forced handoff assertion failure' "$root/rollback.log" || { echo 'ROLLBACK_CHECK_FAILED: intended assertion missing'; cat "$root/rollback.log"; exit 1; }
+echo 'ROLLBACK_CHECK: receipt columns and functions absent'
+test "$("${rbpsql[@]}" -At -c "select count(*) from information_schema.columns where table_schema='public' and table_name='inbound_message_push_outbox' and column_name in ('receipt_status','receipt_attempt_count','receipt_next_attempt_at','receipt_lease_owner','receipt_lease_expires_at','receipt_checked_at')")" = 0
+test "$("${rbpsql[@]}" -At -c "select count(*) from pg_proc where oid in (to_regprocedure('public.claim_inbound_message_push_receipts(integer,text)'),to_regprocedure('public.complete_inbound_message_push_receipt(uuid,text,text,jsonb,timestamptz,boolean,timestamptz)'))")" = 0
+test "$("${rbpsql[@]}" -At -c "select count(*) from pg_class where relname='inbound_message_push_receipt_claim_idx' or relname='mobile_push_receipt_exhaustion_diagnostics'")" = 0
+test "$("${rbpsql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")" = "$rollback_snapshot"
+echo 'ROLLBACK_CHECK: cleanup isolated rollback database'
+"$pg_bin/dropdb" -h "$socket" -p "$port" -U postgres "$rollback_db"
+trap - ERR
+echo 'phase4b handoff scripts and rollback test passed'
