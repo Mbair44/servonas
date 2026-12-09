@@ -5,7 +5,7 @@ pg_bin="${PG_BIN_DIR:-}"
 if [[ -z "$pg_bin" ]]; then for prefix in "$(brew --prefix postgresql@16 2>/dev/null || true)" /opt/homebrew/opt/postgresql@16 /usr/local/opt/postgresql@16; do [[ -x "$prefix/bin/psql" && -x "$prefix/bin/initdb" && -x "$prefix/bin/pg_ctl" ]] && pg_bin="$prefix/bin" && break; done; fi
 [[ -n "$pg_bin" && -x "$pg_bin/psql" ]] || { echo "PostgreSQL 16 tools required" >&2; exit 2; }
 socket="$root/socket"; mkdir "$socket"; port=$((54330 + RANDOM % 200)); "$pg_bin/initdb" -D "$root/data" -A trust --no-locale -U postgres >/dev/null
-if ! "$pg_bin/pg_ctl" -D "$root/data" -l "$root/postgres.log" -o "-c listen_addresses='' -k '$socket' -p $port" -w start >/dev/null; then
+if ! "$pg_bin/pg_ctl" -D "$root/data" -l "$root/postgres.log" -o "-c listen_addresses='' -k '$socket' -p $port -c shared_memory_type=mmap" -w start >/dev/null; then
  cat "$root/postgres.log" >&2
  exit 1
 fi
@@ -22,6 +22,7 @@ create table public.mobile_device_registrations(id uuid primary key,business_id 
 create table public.inbound_message_push_outbox(id uuid primary key,business_id uuid not null,message_id uuid not null,device_registration_id uuid not null,status text not null,provider_outcome jsonb not null default '{}'::jsonb,created_at timestamptz not null default now(),updated_at timestamptz not null default now(),delivered_at timestamptz);
 SQL
 "${psql[@]}" -f supabase/migrations/20261208000300_mobile_push_receipt_reconciliation.sql >/dev/null
+"${psql[@]}" -f supabase/migrations/20261209000100_mobile_push_receipt_acl_and_diagnostics.sql >/dev/null
 "${psql[@]}" <<'SQL'
 insert into businesses values('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002');
 insert into customer_messages values('00000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','inbound'),('00000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','inbound');
@@ -63,5 +64,14 @@ select public.complete_inbound_message_push_receipt('30000000-0000-0000-0000-000
 do $$ begin if not (select is_active from mobile_device_registrations where id='20000000-0000-0000-0000-000000000001') then raise exception 'credential failure deactivated device'; end if; end $$;
 -- SECURITY DEFINER entry points are service-role-only.
 do $$ begin if has_function_privilege('anon','public.claim_inbound_message_push_receipts(integer,text)','execute') or has_function_privilege('authenticated','public.claim_inbound_message_push_receipts(integer,text)','execute') or has_function_privilege('anon','public.complete_inbound_message_push_receipt(uuid,text,text,jsonb,timestamp with time zone,boolean,timestamp with time zone)','execute') or has_function_privilege('authenticated','public.complete_inbound_message_push_receipt(uuid,text,text,jsonb,timestamp with time zone,boolean,timestamp with time zone)','execute') or not has_function_privilege('service_role','public.complete_inbound_message_push_receipt(uuid,text,text,jsonb,timestamp with time zone,boolean,timestamp with time zone)','execute') then raise exception 'receipt RPC grants are not service-role-only'; end if; end $$;
+do $$ begin
+ if not exists (select 1 from public.mobile_push_receipt_exhaustion_diagnostics where id='30000000-0000-0000-0000-000000000003') then raise exception 'exhausted receipt is not observable'; end if;
+ if has_table_privilege('anon','public.mobile_push_receipt_exhaustion_diagnostics','select') or has_table_privilege('authenticated','public.mobile_push_receipt_exhaustion_diagnostics','select') or not has_table_privilege('service_role','public.mobile_push_receipt_exhaustion_diagnostics','select') then raise exception 'diagnostic privileges are not service-role-only'; end if;
+end $$;
+do $$ declare claim_oid oid := to_regprocedure('public.claim_inbound_message_push_receipts(integer,text)'); complete_oid oid := to_regprocedure('public.complete_inbound_message_push_receipt(uuid,text,text,jsonb,timestamptz,boolean,timestamptz)'); begin
+ if claim_oid is null or complete_oid is null then raise exception 'exact receipt signatures missing'; end if;
+ if has_function_privilege('anon',claim_oid,'execute') or has_function_privilege('authenticated',claim_oid,'execute') or has_function_privilege('anon',complete_oid,'execute') or has_function_privilege('authenticated',complete_oid,'execute') then raise exception 'explicit receipt grants remain'; end if;
+ if not has_function_privilege('service_role',claim_oid,'execute') or not has_function_privilege('service_role',complete_oid,'execute') then raise exception 'service_role receipt grants missing'; end if;
+end $$;
 select 'mobile push receipt reconciliation PostgreSQL integration passed' as result;
 SQL
