@@ -52,7 +52,7 @@ do $$ declare n integer; r record; begin
   select count(*) into n
   from pg_proc p
   join pg_namespace ns on ns.oid=p.pronamespace
-  join expected e on e.name=p.proname and e.args=oidvectortypes(p.proargtypes)
+  join expected e on e.name=p.proname and e.args=replace(oidvectortypes(p.proargtypes),', ',' ')
   where ns.nspname='public';
   if n<>6 then raise exception 'expected six worker RPCs, found %',n; end if;
   for r in
@@ -66,7 +66,7 @@ do $$ declare n integer; r record; begin
     select p.oid
     from pg_proc p
     join pg_namespace ns on ns.oid=p.pronamespace
-    join expected e on e.name=p.proname and e.args=oidvectortypes(p.proargtypes)
+    join expected e on e.name=p.proname and e.args=replace(oidvectortypes(p.proargtypes),', ',' ')
     where ns.nspname='public'
   loop
     if exists(select 1 from aclexplode(coalesce((select proacl from pg_proc where oid=r.oid),acldefault('f',(select proowner from pg_proc where oid=r.oid)))) a where a.grantee=0 and a.privilege_type='EXECUTE') then raise exception 'PUBLIC execute remains for %',r.oid::regprocedure; end if;
