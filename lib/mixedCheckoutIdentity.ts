@@ -40,13 +40,13 @@ function normalizedAcceptance(accepted:Acceptance){
  const lines=Array.isArray(accepted.quote.lines)?accepted.quote.lines.map(line=>{
   const value=record(line);
   return {kind:value.kind,id:value.id,quantity:value.quantity,unitPriceCents:value.unitPriceCents,revision:value.revision,
-   ...(Array.isArray(value.components)?{components:ordered(value.components,"inventoryItemId").map(component=>{
+   ...(Array.isArray(value.components)?{components:(ordered(value.components,"inventoryItemId") as unknown[]).map((component:unknown)=>{
     const part=record(component);
     return {inventoryItemId:part.inventoryItemId,quantity:part.quantity,listUnitPriceCents:part.listUnitPriceCents};
    })}:{}),
   };
  }).sort((left,right)=>`${left.kind}:${left.id}`.localeCompare(`${right.kind}:${right.id}`,"en-US")):accepted.quote.lines;
- const equipment=Array.isArray(accepted.quote.equipment)?ordered(accepted.quote.equipment,"inventoryItemId").map(item=>{
+ const equipment=Array.isArray(accepted.quote.equipment)?(ordered(accepted.quote.equipment,"inventoryItemId") as unknown[]).map((item:unknown)=>{
   const value=record(item);return {inventoryItemId:value.inventoryItemId,quantity:value.quantity};
  }):accepted.quote.equipment;
  // The quote is regenerated on submit. Hash only stable checkout contract
@@ -60,7 +60,7 @@ function normalizedAcceptance(accepted:Acceptance){
  }:accepted.quote.delivery;
  const stableSnapshot={
   settings:record(snapshot.settings),customerExempt:snapshot.customerExempt,
-  setupService:record(snapshot.setupService),lines:Array.isArray(snapshot.lines)?ordered(snapshot.lines,"id").map(line=>{
+  setupService:record(snapshot.setupService),lines:Array.isArray(snapshot.lines)?(ordered(snapshot.lines,"id") as unknown[]).map((line:unknown)=>{
    const value=record(line);
    return {id:value.id,amountCents:value.amountCents,taxable:value.taxable,taxCode:value.taxCode,taxCents:value.taxCents,discountEligible:value.discountEligible};
   }):snapshot.lines,
