@@ -221,7 +221,7 @@ begin
     if v.agreement_fingerprint<>v_agreement or v.acceptance_method<>p_acceptance_method or v.actor_user_id is distinct from (case when p_acceptance_method='staff_recorded' then v_actor else null end) or v.customer_id is distinct from (case when p_acceptance_method='customer' then p_customer_id else null end) or v.token_hash is distinct from p_token_hash or v.acceptance_reason is distinct from p_acceptance_reason or v.method_details is distinct from coalesce(p_method_details,'{}'::jsonb) then raise exception 'Conflicting acceptance evidence' using errcode='23505'; end if;
     return v;
   end if;
-  insert into public.booking_amendment_acceptances(business_id,amendment_id,revision_id,actor_user_id,customer_id,acceptance_method,acceptance_reason,method_details,agreement_fingerprint,displayed_summary_hash,expires_at,token_hash)
+  insert into public.booking_amendment_acceptances(business_id,amendment_id,revision_id,booking_id,actor_user_id,customer_id,acceptance_method,acceptance_reason,method_details,agreement_fingerprint,displayed_summary_hash,expires_at,token_hash)
   values(p_business_id,p_amendment_id,p_revision_id,r.booking_id,case when p_acceptance_method='staff_recorded' then v_actor end,case when p_acceptance_method='customer' then p_customer_id end,p_acceptance_method,nullif(trim(p_acceptance_reason),''),coalesce(p_method_details,'{}'::jsonb),v_agreement,v_summary_hash,least(r.preview_expires_at,now()+interval '30 minutes'),p_token_hash) returning * into v;
   return v;
 end $$;
