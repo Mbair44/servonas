@@ -41,14 +41,20 @@ SQL
 parallel_proposal_sql="set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='10000000-0000-0000-0000-000000000001'; set app.business_id='00000000-0000-0000-0000-000000000001'; set app.business_role='owner'; select public.create_booking_amendment_revision('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033','00000000-0000-0000-0000-000000000011','observed:booking:parallel','new_date','{\"rentalDate\":\"2035-02-01\"}','idem-parallel');"
 "$psql_bin" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -c "$parallel_proposal_sql" >"$root/parallel-proposal-1.log" 2>&1 & parallel_proposal_1=$!
 "$psql_bin" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -c "$parallel_proposal_sql" >"$root/parallel-proposal-2.log" 2>&1 & parallel_proposal_2=$!
-wait "$parallel_proposal_1" "$parallel_proposal_2"
+if ! wait "$parallel_proposal_1" "$parallel_proposal_2"; then
+  cat "$root/parallel-proposal-1.log" "$root/parallel-proposal-2.log" >&2
+  exit 1
+fi
 
 parallel_accept_setup="set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='10000000-0000-0000-0000-000000000001'; set app.business_id='00000000-0000-0000-0000-000000000001'; set app.business_role='owner'; select public.transition_booking_amendment_revision('00000000-0000-0000-0000-000000000001',(select id from public.booking_amendment_revisions order by amendment_revision desc limit 1),'draft','previewed');"
 "$psql_bin" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -c "$parallel_accept_setup" >/dev/null
 parallel_accept_sql="set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='10000000-0000-0000-0000-000000000001'; set app.business_id='00000000-0000-0000-0000-000000000001'; set app.business_role='owner'; select public.record_booking_amendment_acceptance_evidence('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033',(select id from public.booking_amendment_revisions order by amendment_revision desc limit 1),'staff_recorded',null,'{\"rentalDate\":\"2035-02-01\"}',null,'Parallel operational review','{\"channel\":\"parallel-test\"}');"
 "$psql_bin" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -c "$parallel_accept_sql" >"$root/parallel-accept-1.log" 2>&1 & parallel_accept_1=$!
 "$psql_bin" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -c "$parallel_accept_sql" >"$root/parallel-accept-2.log" 2>&1 & parallel_accept_2=$!
-wait "$parallel_accept_1" "$parallel_accept_2"
+if ! wait "$parallel_accept_1" "$parallel_accept_2"; then
+  cat "$root/parallel-accept-1.log" "$root/parallel-accept-2.log" >&2
+  exit 1
+fi
 sql <<'SQL'
 set role authenticated;
 set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='10000000-0000-0000-0000-000000000001'; set app.business_id='00000000-0000-0000-0000-000000000001'; set app.business_role='owner';
