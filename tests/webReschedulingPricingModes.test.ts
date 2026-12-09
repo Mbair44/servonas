@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {preserveLinkedBookingFinancialSnapshot,validateLinkedBookingPricingMode} from "../app/app/[businessSlug]/jobs/actions.ts";
+import {preserveLinkedBookingFinancialSnapshot,validateLinkedBookingPricingMode} from "../lib/linkedBookingFinancialProtection.ts";
 
 test("linked rental financial protection preserves the authoritative snapshot on same-date and date-change edits",()=>{
  const owned={subtotal:100,tax_amount:8,discount_amount:5,discount_snapshot:{id:"original"},payment_status:"partial"};

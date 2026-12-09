@@ -10,7 +10,7 @@ import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms"
 import { sendInvoiceFinancialEmail } from "@/lib/communications/invoiceEmailService";
 import { sendBookingPaymentReceiptEmail } from "@/lib/communications/bookingPaymentReceiptEmailService";
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
-import {bookingBalanceAfterDeliveryChange,bookingBalanceForTotal,jobFinancialTotalCents} from "@/lib/financial/bookingBalance";
+import {bookingBalanceAfterDeliveryChange} from "@/lib/financial/bookingBalance";
 import { zonedDateTimeToUtc } from "@/lib/bookingTime";
 import { checkJobSchedule, validateJobSchedule } from "@/lib/jobScheduling";
 import { jobPriorities, jobStatuses, nonNegativeMoney, paymentStatuses, validateJobTimes } from "@/lib/jobValidation";
@@ -20,6 +20,7 @@ import {applyAssistedBookingAttribution} from "@/lib/assistedBookingAttribution"
 import {jobMarketingSource} from "@/lib/jobMarketingSource";
 import { changeJobStatusWorkflow, JobStatusWorkflowError } from "@/lib/jobs/changeJobStatus";
 import {createServiceJob} from "@/lib/jobs/createServiceJob";
+import {preserveLinkedBookingFinancialSnapshot,validateLinkedBookingPricingMode} from "@/lib/linkedBookingFinancialProtection";
 
 export type JobActionState = { error?: string; warning?: string; fieldErrors?: Record<string, string>; values?: Record<string, string>; technicianIds?: string[] };
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -191,27 +192,6 @@ export async function createJob(slug: string, _state: JobActionState, formData: 
   redirect(`/app/${slug}/jobs/${job.id}?success=Job+created`);
 }
 
-export function preserveLinkedBookingFinancialSnapshot<T extends Record<string, unknown>>(payload: T, owned: Record<string, unknown>): T {
-  return {
-    ...payload,
-    subtotal: owned.subtotal,
-    tax_amount: owned.tax_amount,
-    discount_amount: owned.discount_amount,
-    discount_snapshot: owned.discount_snapshot,
-    payment_status: owned.payment_status,
-  } as T;
-}
-
-export function validateLinkedBookingPricingMode(input: { hasLinkedBooking: boolean; pricingMode: string; role: string; reason: string }): string | null {
-  if (!input.hasLinkedBooking) return null;
-  if (!["keep_original", "new_date", "custom"].includes(input.pricingMode)) return "Choose a valid pricing option.";
-  if (input.pricingMode === "custom" && (!(input.role === "owner" || input.role === "admin") || input.reason.trim().length < 3)) {
-    return "Custom pricing preview requires an owner/admin and a reason of at least 3 characters.";
-  }
-  if (input.pricingMode !== "keep_original") return "This pricing option is preview-only. Choose Keep Original Pricing to save the date change; revised financial application is not available yet.";
-  return null;
-}
-
 export async function updateJob(slug: string, jobId: string, _state: JobActionState, formData: FormData): Promise<JobActionState> {
   const context = await requireWorkspaceCapability(slug,"job_management");
   const { supabase, user, business, role } = context;
@@ -225,7 +205,6 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   let payload = { ...prepared.payload! };
   const pricingMode = text(formData, "pricingMode") || "keep_original";
   const customPricingReason = text(formData, "customPricingReason");
-  const dateChanged = payload.starts_at !== owned.starts_at || payload.ends_at !== owned.ends_at;
   const { data: linkedBookingForPricing, error: linkedBookingLookupError } = await supabase.from("bookings").select("id,total_cents,discount_cents,amount_paid_cents,balance_due_cents,balance_charge_scheduled_for").eq("business_id", business.id).eq("job_id", jobId).maybeSingle();
   if (linkedBookingLookupError) {
     console.error("Linked booking lookup failed", { code: linkedBookingLookupError.code, businessId: business.id, jobId });
@@ -233,11 +212,6 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   }
   const pricingModeError = validateLinkedBookingPricingMode({ hasLinkedBooking: Boolean(linkedBookingForPricing), pricingMode, role, reason: customPricingReason });
   if (pricingModeError) return { error: pricingModeError, values };
-  if (dateChanged && linkedBookingForPricing && pricingMode === "keep_original") {
-    // A date-only save must not let the generic job editor overwrite the
-    // booking's agreed financial snapshot.
-    payload = preserveLinkedBookingFinancialSnapshot(payload, owned);
-  }
   if (linkedBookingForPricing) payload = preserveLinkedBookingFinancialSnapshot(payload, owned);
   // Linked rental bookings retain their agreed financial snapshot during a job
   // reschedule. The database trigger owns availability, reservation movement,
@@ -247,21 +221,12 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
     console.error("Office job update failed", { code: error.code, businessId: business.id, jobId });
     return { error: "The job could not be saved.", values };
   }
-  const previousTotalCents=jobFinancialTotalCents({subtotal:Number(owned.subtotal),taxAmount:Number(owned.tax_amount),discountAmount:Number(owned.discount_amount)}),updatedTotalCents=jobFinancialTotalCents({subtotal:Number(payload.subtotal),taxAmount:Number(payload.tax_amount),discountAmount:Number(payload.discount_amount)});
   const booking = linkedBookingForPricing;
   if(booking){
     if(payload.starts_at !== owned.starts_at || payload.ends_at !== owned.ends_at){
       const timeParts=(value:string|null)=>value?new Intl.DateTimeFormat("en-GB",{timeZone:business.timezone??"America/Phoenix",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(value)):null;
       const {error:bookingScheduleError}=await supabase.from("bookings").update({event_start_time:timeParts(payload.starts_at),event_end_time:timeParts(payload.ends_at)}).eq("id",booking.id).eq("business_id",business.id);
       if(bookingScheduleError)return{error:"The job was saved, but its booking schedule could not be updated.",values};
-    }
-    const balance=bookingBalanceForTotal(updatedTotalCents,booking.amount_paid_cents),discountCents=Math.round(Number(payload.discount_amount)*100),financialTotalChanged=previousTotalCents!==updatedTotalCents,bookingBalanceIsStale=Number(booking.total_cents)!==balance.totalCents||Number(booking.balance_due_cents)!==balance.balanceDueCents||Number(booking.discount_cents)!==discountCents;
-    if(!linkedBookingForPricing && (financialTotalChanged||bookingBalanceIsStale)){
-      const {error:bookingUpdateError}=await supabase.from("bookings").update({total_cents:balance.totalCents,discount_cents:discountCents,balance_due_cents:balance.balanceDueCents,balance_charge_scheduled_for:balance.balanceDueCents>0?booking.balance_charge_scheduled_for:null}).eq("id",booking.id).eq("business_id",business.id);
-      if(bookingUpdateError){
-        console.error("Linked booking balance update failed",{code:bookingUpdateError.code,businessId:business.id,jobId,bookingId:booking.id});
-        return{error:"The job was saved, but its booking balance could not be updated.",values};
-      }
     }
   }
   const bookingItemId=text(formData,"bookingItemId"),replacementInventoryItemId=text(formData,"rentalInventoryItemId");
