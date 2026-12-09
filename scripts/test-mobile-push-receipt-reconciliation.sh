@@ -22,7 +22,7 @@ create table public.mobile_device_registrations(id uuid primary key,business_id 
 create table public.inbound_message_push_outbox(id uuid primary key,business_id uuid not null,message_id uuid not null,device_registration_id uuid not null,status text not null,provider_outcome jsonb not null default '{}'::jsonb,created_at timestamptz not null default now(),updated_at timestamptz not null default now(),delivered_at timestamptz);
 SQL
 "${psql[@]}" -f supabase/migrations/20261208000300_mobile_push_receipt_reconciliation.sql >/dev/null
-"${psql[@]}" -f supabase/migrations/20261209000100_mobile_push_receipt_acl_and_diagnostics.sql >/dev/null
+"${psql[@]}" -f supabase/migrations/20261209000500_mobile_push_receipt_acl_and_diagnostics.sql >/dev/null
 "${psql[@]}" <<'SQL'
 insert into businesses values('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002');
 insert into customer_messages values('00000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','inbound'),('00000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','inbound');
