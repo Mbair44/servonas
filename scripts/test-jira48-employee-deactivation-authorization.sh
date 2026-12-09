@@ -66,10 +66,28 @@ create table public.customers(id uuid primary key, business_id uuid not null);
 create table public.service_locations(id uuid primary key, business_id uuid not null);
 create table public.job_status_history(id uuid primary key, business_id uuid not null, job_id uuid not null);
 create table public.job_photos(id uuid primary key, business_id uuid not null, job_id uuid not null, uploaded_by uuid);
+create table public.employee_compensation_rates(id uuid primary key, business_id uuid not null);
+create table public.employee_onboarding(id uuid primary key, business_id uuid not null);
+create table public.employee_role_assignments(id uuid primary key, business_id uuid not null);
+create table public.recruiting_hires(id uuid primary key, business_id uuid not null);
+create table public.business_invitations(id uuid primary key, business_id uuid not null);
+create table public.business_members(id uuid primary key, business_id uuid not null);
+create table public.bookings(id uuid primary key, business_id uuid not null);
+create table public.rental_manifest_progress(id uuid primary key, business_id uuid not null);
 
 create function public.has_business_role(uuid,text[]) returns boolean
 language sql stable security definer set search_path=public
 as $$ select false $$;
+
+create function public.hire_recruiting_applicant(uuid,uuid,text,text,date,text,integer,text,uuid,text) returns void language plpgsql as $$ begin return; end $$;
+create function public.set_employee_compensation(uuid,text,integer,text,date) returns void language plpgsql as $$ begin return; end $$;
+create function public.accept_business_invitation(uuid) returns void language plpgsql as $$ begin return; end $$;
+create function public.transition_assigned_job_status(uuid,text) returns void language plpgsql as $$ begin return; end $$;
+create function public.transition_assigned_job_status_v2(uuid,text,uuid) returns void language plpgsql as $$ begin return; end $$;
+create function public.append_assigned_job_note(uuid,text) returns void language plpgsql as $$ begin return; end $$;
+create function public.append_assigned_job_note_v2(uuid,text,uuid) returns void language plpgsql as $$ begin return; end $$;
+create function public.is_active_assigned_job_technician(uuid,uuid) returns boolean language sql as $$ select false $$;
+create function public.is_active_primary_job_technician(uuid,uuid) returns boolean language sql as $$ select false $$;
 
 alter table public.jobs enable row level security;
 alter table public.customers enable row level security;
@@ -96,6 +114,7 @@ insert into public.job_assignments(business_id,job_id,technician_id,assignment_r
  ('00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000020001','00000000-0000-0000-0000-000000002001','primary');
 
 \i supabase/migrations/20261209000100_jira48_employee_deactivation_authorization.sql
+\i supabase/migrations/20261209000200_jira48_policy_privilege_reconciliation.sql
 
 create policy jira48_jobs on public.jobs for select to authenticated
 using (public.is_assigned_technician(business_id,id));
