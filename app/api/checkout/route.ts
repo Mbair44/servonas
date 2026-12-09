@@ -34,6 +34,8 @@ import {calculateSetupServiceFee,groupSetupQuantities,readAcceptedRentalSetup,RE
 import {POST as mixedCheckoutPost} from "@/app/api/public-booking/[businessSlug]/mixed-cart/checkout/route";
 import {setupServicePerProductSelectionEnabledForBusiness} from "@/lib/setupCheckoutGate";
 import {attachSetupFinancialSnapshot} from "@/lib/financial/setupCheckoutAdapter";
+import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
+import {checkoutAttemptId,logCheckoutStage} from "@/lib/checkoutObservability";
 
 type RequestedItem = { inventoryItemId?: string; quantity?: number };
 type RequestedOperator = { inventoryItemId?: string; selected?: boolean };
@@ -43,6 +45,7 @@ type RequestedThemedBanner = { bannerId?: string; inventoryItemId?: string };
 type CopperStatePowerNeed = "electricity" | "generator_request" | "unsure";
 type BundleSelections = { groupItems?: Record<string,string[]>; addonItems?: string[] };
 type CheckoutBody = {
+  checkoutAttemptId?: string;
   setupSelected?: boolean|string;
   setupProductIds?: string[]|string;
   cancellationPolicyAccepted?:boolean|string;
@@ -54,7 +57,7 @@ type CheckoutBody = {
   acceptedDepositCents?: number;
   items?: RequestedItem[];
   selections?: unknown;
-  mixedAcceptance?: { quote: Record<string, unknown>; identity: string; expiresAt: number };
+  mixedAcceptance?: { quote: Record<string, unknown>; identity: string; expiresAt: number; identityDiagnostics?: Record<string,string> };
   bundleId?: string;
   bundleSelections?: BundleSelections;
   rentalDate?: string;
@@ -96,8 +99,11 @@ function hasText(value: unknown): value is string {
 function quantityExceeds(quantity:number,maximum:number){return !Number.isSafeInteger(quantity)||quantity<1||quantity>maximum;}
 
 export async function POST(request: Request) {
+  let attemptId=checkoutAttemptId(request.headers.get("x-checkout-attempt-id"));
+  logCheckoutStage("request_started",{attemptId});
   try {
     const body = (await request.json()) as CheckoutBody;
+    attemptId=checkoutAttemptId(request.headers.get("x-checkout-attempt-id")??body.checkoutAttemptId??attemptId);
     if (body.setupSelected !== undefined && ![true,false,"true","false"].includes(body.setupSelected)) {
       return NextResponse.json({ error: "Invalid setup selection." }, { status: 400 });
     }
@@ -110,26 +116,29 @@ export async function POST(request: Request) {
       const mixedBody={...body,setupSelected:body.setupSelected===undefined?undefined:body.setupSelected===true||body.setupSelected==="true",start:`${body.rentalDate}T${body.startTime}`,end:`${body.rentalEndDate}T${body.endTime}`,action:"quote",destination};
       const cookie=request.headers.get("cookie")??"";
       const postMixed=(payload:Record<string,unknown>)=>mixedCheckoutPost(new Request(request.url,{
-        method:"POST",headers:{"content-type":"application/json",cookie},body:JSON.stringify(payload),
+        method:"POST",headers:{"content-type":"application/json",cookie,"x-checkout-attempt-id":attemptId},body:JSON.stringify(payload),
       }),{params:Promise.resolve({businessSlug:body.businessSlug!})});
       if(!body.mixedAcceptance){
         const response=await postMixed(mixedBody);
         if(!response.ok)return response;
-        const {quote,identity,expiresAt}=await response.json();
-        return NextResponse.json({subtotalCents:quote.subtotalCents,discountCents:quote.discountCents,deliveryFeeCents:quote.deliveryFeeCents,
+        const {quote,identity,expiresAt,checkoutSessionId,identityDiagnostics}=await response.json();
+        const outerResponse=NextResponse.json({subtotalCents:quote.subtotalCents,discountCents:quote.discountCents,deliveryFeeCents:quote.deliveryFeeCents,
           taxCents:quote.taxCents,totalCents:quote.totalCents,depositCents:quote.depositCents,remainingBalanceCents:quote.remainingBalanceCents,
           displayMode:quote.snapshot.settings.displayMode,requiresPriceReview:true,
-          setupFeeCents:readAcceptedRentalSetup(quote.snapshot)?.feeCents??0,mixedAcceptance:{quote,identity,expiresAt}},
+          setupFeeCents:readAcceptedRentalSetup(quote.snapshot)?.feeCents??0,mixedAcceptance:{quote,identity,expiresAt,identityDiagnostics}},
           {headers:{"Set-Cookie":response.headers.get("set-cookie")??"","Cache-Control":"no-store"}});
+        if(typeof checkoutSessionId==="string"&&/^[a-f0-9-]{36}$/i.test(checkoutSessionId))
+          outerResponse.cookies.set("servonas-mixed-checkout",checkoutSessionId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",maxAge:1800,path:"/"});
+        return outerResponse;
       }
-      const {quote,identity,expiresAt}=body.mixedAcceptance;
+      const {quote,identity,expiresAt,identityDiagnostics}=body.mixedAcceptance;
       if(!quote||!hasText(identity)||!Number.isSafeInteger(expiresAt)||
         body.acceptedTotalCents!==quote.totalCents||body.acceptedDepositCents!==quote.depositCents)
         return NextResponse.json({error:"Review the current checkout quote before continuing."},{status:409});
       const setup=readAcceptedRentalSetup(quote.snapshot);
       if(Boolean(setup?.selected)!==Boolean(mixedBody.setupSelected))
         return NextResponse.json({error:"Review the current setup selection before continuing."},{status:409});
-      const response=await postMixed({...mixedBody,action:"submit",quote,identity,expiresAt});
+      const response=await postMixed({...mixedBody,action:"submit",quote,identity,expiresAt,identityDiagnostics});
       const result=await response.json();
       if(!response.ok)return NextResponse.json(result,{status:response.status});
       return NextResponse.json({...result,totalCents:quote.totalCents,setupService:setup,

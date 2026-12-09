@@ -42,6 +42,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y postgresql-16
 
+      - name: Install PostgreSQL 17 harness binaries
+        run: sudo apt-get install --no-install-recommends -y postgresql-17
+
       - name: Type check
         run: pnpm exec tsc --noEmit
 
@@ -56,6 +59,23 @@ jobs:
 
       - name: Baseline comparator regression tests
         run: pnpm run test:baseline-comparator
+
+      - name: Mobile push receipt PostgreSQL integration
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-mobile-push-receipt-reconciliation.sh
+      - name: Mobile push RPC privilege hardening PostgreSQL integration
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-mobile-push-rpc-privilege-hardening.sh
+
+      - name: Jira #48 employee deactivation authorization PostgreSQL integration
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-jira48-employee-deactivation-authorization.sh
 
       - name: Full test suite and baseline comparison
         run: |
@@ -82,6 +102,30 @@ jobs:
           PG_BIN_DIR: /usr/lib/postgresql/16
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-critical-booking-release-gate.sh
+
+      - name: Booking amendment lifecycle PostgreSQL foundation gate
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-booking-amendment-lifecycle-foundation.sh
+
+      - name: Booking amendment lifecycle atomic permission rollback gate
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-booking-amendment-lifecycle-atomic.sh
+
+      - name: Booking amendment persistent lifecycle and acceptance PostgreSQL gate
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-booking-amendment-persistent-lifecycle.sh
+
+      - name: Booking amendment persistent lifecycle PostgreSQL 17 gate
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/17/bin
+          PATH: /usr/lib/postgresql/17/bin:/usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-booking-amendment-persistent-lifecycle.sh
 
       - name: Build
         if: always()

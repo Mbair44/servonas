@@ -36,6 +36,7 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
   '@/lib/pricing/persistPaymentAllocation':{persistPaymentAllocation:async()=>null,associatePaymentAllocationCheckout:noop},
   '@/lib/pricing/platformFeeEngine':{preparePlatformFee:async()=>null},
   '@/lib/bookingTax':{calculateBookingTax},
+  '@/lib/checkoutObservability':{checkoutAttemptId:()=> 'test-attempt',logCheckoutStage:()=>undefined},
   '@/lib/stripeTaxCodes':{resolveRentalStripeTaxCode:({itemTaxCode,categoryTaxCode,businessDefaultTaxCode}:any)=>({taxCode:itemTaxCode??categoryTaxCode??businessDefaultTaxCode??null,source:null})},
   '@/lib/bookingTaxDiagnostics':{bookingTaxLineDiagnostics:()=>[]},
   '@/lib/bookingTaxProvider':{logInactiveBookingTaxSettings:async(...args:unknown[])=>{diagnosticCalls.push(args);},bookingTaxProvider:()=>async(lines:any[])=>{providerLines.push(lines);if(providerFailure)throw Object.assign(Error('offline'),{code:inactiveTax?'stripe_tax_inactive':'other'});return {calculationId:'calc_test',lines:lines.map(line=>({id:line.id,taxCents:setup?0:Math.round(line.amountCents*.08)}))};}},

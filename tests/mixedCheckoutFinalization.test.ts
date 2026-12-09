@@ -5,6 +5,7 @@ import type {SupabaseClient} from "@supabase/supabase-js";
 import {classifyMixedCheckoutSession,verifyMixedFullRefund} from "../lib/mixedCheckoutEvidence.ts";
 import {issueMixedCheckoutIdentity,verifyMixedCheckoutIdentity,acceptServerMixedCheckout} from "../lib/mixedCheckoutIdentity.ts";
 import {reconcileMixedStripeSession} from "../lib/mixedCheckoutFinalization.ts";
+import {recoverMixedCheckout} from "../lib/mixedCheckoutPaymentRecovery.ts";
 import type {MixedPaymentState} from "../lib/mixedCheckoutPaymentRecovery.ts";
 
 const attempt:MixedPaymentState={
@@ -106,6 +107,31 @@ test("server-issued identity survives line reordering and provider metadata refr
  assert.throws(()=>verifyMixedCheckoutIdentity(secret,context,accepted,token,10000),/no longer available/);
 });
 
+test("identity binds every authoritative checkout dimension while ignoring only volatile metadata",()=>{
+ const secret="fixture-key-at-least-thirty-two-bytes",now=1000;
+ const context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999999999999};
+ const accepted={window:{firstName:"A",lastName:"Customer",email:"a@example.test",phone:"4805550100",address:"1 Main St",city:"Mesa",zipCode:"85201",rentalDate:"2033-08-09",startTime:"09:00",endTime:"17:00"},account:"acct_fixture",quote:{
+  businessId:"tenant",currency:"USD",schedule:{eventDate:"2033-08-09",pickupDate:"2033-08-09",eventStartTime:"09:00",pickupTime:"17:00"},
+  lines:[{kind:"package",id:"seating-24",quantity:1,revision:"rev-1",components:[{inventoryItemId:"chair",quantity:24,category:"Tables & Chairs",listUnitPriceCents:375}]}],
+  equipment:[{inventoryItemId:"chair",quantity:24}],delivery:{eligible:true,feeCents:0,taxCents:0,providerDetails:{distance:3}},discount:null,setupService:null,
+  subtotalCents:9000,rentalSubtotalCents:9000,addonSubtotalCents:0,discountCents:0,deliveryFeeCents:0,taxCents:0,totalCents:9000,depositCents:4500,remainingBalanceCents:4500,displayMode:"exclusive",
+  paymentAllocation:{flow:"public_rental_checkout",currency:"USD",expectedPaymentCents:4500},snapshot:{settings:{displayMode:"exclusive"},customerExempt:false,lines:[{id:"chair",amountCents:9000,taxCents:0,providerDetails:{calculationId:"volatile-a"}}]}
+ }};
+ const token=issueMixedCheckoutIdentity(secret,context,accepted,now);
+ const volatile={...accepted,quote:{...accepted.quote,lines:[{...accepted.quote.lines[0],name:"Renamed package",category:"Furniture",components:[{...accepted.quote.lines[0].components[0],name:"Renamed chair",category:"Furniture"}]}],delivery:{...accepted.quote.delivery,providerDetails:{distance:99}},snapshot:{...accepted.quote.snapshot,providerDetails:{requestId:"new"},lines:[{...accepted.quote.snapshot.lines[0],providerDetails:{calculationId:"volatile-b"},description:"Presentation-only"}]}}};
+ assert.doesNotThrow(()=>verifyMixedCheckoutIdentity(secret,context,volatile,token,now));
+ const rejects:[string,(q:any)=>any][]=[
+  ["pricing",q=>({...q,totalCents:9100})],["inventory",q=>({...q,equipment:[{inventoryItemId:"table",quantity:24}]})],
+  ["address",q=>q],["schedule",q=>({...q,schedule:{...q.schedule,eventDate:"2033-08-10"}})],
+  ["tenant",q=>({...q,businessId:"other"})],["allocation",q=>({...q,paymentAllocation:{...q.paymentAllocation,expectedPaymentCents:4600}})],
+ ];
+ for(const [label,change] of rejects){
+  const quote=label==="address"?accepted.quote:{...change(accepted.quote),...(label==="address"?{}:{})};
+  const window=label==="address"?{...accepted.window,address:"2 Main St"}:accepted.window;
+  assert.throws(()=>verifyMixedCheckoutIdentity(secret,context,{...accepted,window,quote},token,now),/does not match/,label);
+ }
+});
+
 test("equivalent ZIP and ZIP+4 address windows verify with the same quote identity",()=>{
  const secret="fixture-key-at-least-thirty-two-bytes",now=1000;
  const context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999};
@@ -132,8 +158,24 @@ test("identity normalization rejects different ZIPs and street addresses while p
  assert.equal(rpcWindow?.zipCode,"85295-4971");
 });
 
+test("reservation payload preserves an unselected setup service as null",async()=>{
+ const secret="fixture-key-at-least-thirty-two-bytes",now=1000;
+ const context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999999999999};
+ const accepted={window:{rentalDate:"2033-08-09",email:"fixture@example.test"},account:"acct_fixture",quote:{
+  businessId:"tenant",currency:"USD",schedule:{eventDate:"2033-08-09",pickupDate:"2033-08-09",eventStartTime:"09:00",pickupTime:"17:00"},
+  lines:[{kind:"package",id:"seating-24",quantity:1,unitPriceCents:9000}],snapshot:{settings:{displayMode:"exclusive"},setupService:null,lines:[{id:"seating-24",taxCents:0}]},
+  setupService:null,subtotalCents:9000,rentalSubtotalCents:9000,addonSubtotalCents:0,discountCents:0,deliveryFeeCents:0,taxCents:0,totalCents:9000,depositCents:4500,remainingBalanceCents:4500,displayMode:"exclusive",paymentAllocation:{expectedPaymentCents:4500,currency:"USD",flow:"public_rental_checkout",taxSplitStatus:"available",eligibleTaxCents:0,eligibleChargeCents:4500},delivery:{eligible:true,feeCents:0,taxCents:0},equipment:[]
+ }};
+ const token=issueMixedCheckoutIdentity(secret,context,accepted,now);
+ let rpcQuote:Record<string,unknown>|undefined;
+ const db={rpc:async(name:string,params:Record<string,unknown>)=>{assert.equal(name,"accept_mixed_checkout_quote");rpcQuote=params.p_quote as Record<string,unknown>;return {data:{status:"ready",booking_id:"booking"},error:null};}} as never;
+ await acceptServerMixedCheckout(db,secret,context,accepted,token);
+ assert.equal(rpcQuote?.setupService,null);
+ assert.equal((rpcQuote?.snapshot as Record<string,unknown>).setupService,null);
+});
+
 test("a reduced browser submit payload cannot reuse a quote identity after server repricing",()=>{
- const secret="fixture-key-at-least-thirty-two-bytes",context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999};
+ const secret="fixture-key-at-least-thirty-two-bytes",context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999999999999};
  const accepted={window:{rentalDate:"2033-08-09",email:"fixture@example.test"},account:"acct_fixture",quote:{
   totalCents:9000,lines:[{kind:"package",id:"seating-24",quantity:1,components:[{inventoryItemId:"chair",category:"Tables & Chairs"}]}],
   snapshot:{calculationId:"authoritative",lines:[{id:"seating-24",taxCents:0}]},
@@ -142,6 +184,26 @@ test("a reduced browser submit payload cannot reuse a quote identity after serve
  const reduced={...accepted,quote:{totalCents:9000,lines:accepted.quote.lines.map(({id,quantity})=>({kind:"package",id,quantity})),snapshot:{}}};
  assert.throws(()=>verifyMixedCheckoutIdentity(secret,context,reduced,token,1000),/does not match/);
  assert.throws(()=>verifyMixedCheckoutIdentity(secret,context,{...accepted,quote:{...accepted.quote,totalCents:9100}},token,1000),/does not match/);
+});
+
+test("two-request furniture review preserves the accepted contract through reservation and Stripe session creation",async()=>{
+ const secret="fixture-key-at-least-thirty-two-bytes",context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999999999999};
+ const reviewed={window:{firstName:"A",lastName:"Customer",email:"a@example.test",phone:"4805550100",address:"1 Main St",city:"Mesa",zipCode:"85201",rentalDate:"2033-08-09",rentalEndDate:"2033-08-09",startTime:"09:00",endTime:"17:00"},account:"acct_fixture",quote:{
+  businessId:"tenant",currency:"USD",schedule:{eventDate:"2033-08-09",pickupDate:"2033-08-09",eventStartTime:"09:00",pickupTime:"17:00"},
+  lines:[{kind:"package",id:"seating-24",quantity:1,revision:"rev-1",name:"Seating for 24",components:[{inventoryItemId:"chair",quantity:24,category:"Tables & Chairs",name:"White Folding Chair",listUnitPriceCents:375}]}],
+  equipment:[{inventoryItemId:"chair",quantity:24}],delivery:{eligible:true,feeCents:10000,taxCents:0,providerDetails:{distance:3}},discount:null,setupService:null,
+  subtotalCents:9000,rentalSubtotalCents:9000,addonSubtotalCents:0,discountCents:0,deliveryFeeCents:10000,taxCents:0,totalCents:19000,depositCents:9500,remainingBalanceCents:9500,displayMode:"exclusive",
+  paymentAllocation:{flow:"public_rental_checkout",currency:"USD",expectedPaymentCents:9500,eligibleChargeCents:9500,eligibleTaxCents:0,prohibitedTipsCents:0,prohibitedRefundableSecurityDepositCents:0,prohibitedOverpaymentCents:0,taxSplitStatus:"available",version:1} as const,snapshot:{settings:{displayMode:"exclusive"},customerExempt:false,lines:[{id:"chair",amountCents:9000,taxCents:0,providerDetails:{calculationId:"review"}}]}
+ }};
+ const identity=issueMixedCheckoutIdentity(secret,context,reviewed);
+ const regenerated={...reviewed,quote:{...reviewed.quote,lines:[{...reviewed.quote.lines[0],name:"Furniture package",components:[{...reviewed.quote.lines[0].components[0],name:"Chair"}]}],delivery:{...reviewed.quote.delivery,providerDetails:{distance:4}},snapshot:{...reviewed.quote.snapshot,lines:[{...reviewed.quote.snapshot.lines[0],providerDetails:{calculationId:"submit"}}]}}};
+ assert.doesNotThrow(()=>verifyMixedCheckoutIdentity(secret,context,regenerated,identity));
+ let reserved=false,created=false;
+ const db={rpc:async(name:string)=>{if(name==="accept_mixed_checkout_quote"){reserved=true;return {data:{status:"pending_payment",booking_id:"booking"},error:null};}return {data:null,error:null};}} as unknown as SupabaseClient;
+ await acceptServerMixedCheckout(db,secret,context,regenerated,identity);
+ const state:MixedPaymentState={booking_id:"booking",business_id:"tenant",quote_fingerprint:"fingerprint",account_id:"acct_fixture",stripe_key:"mixed-rental-checkout:booking",status:"submitted",created_at:"2033-08-09T09:00:00Z",submitted_at:"2033-08-09T09:00:00Z",session_id:null,accepted_quote:{currency:"USD",depositCents:9500,totalCents:19000,taxCents:0,paymentAllocation:regenerated.quote.paymentAllocation},session_parameters:{expires_at:9999999999,line_items:[{quantity:1,price_data:{currency:"usd",unit_amount:9500,product_data:{name:"Rental booking payment"}}}]}};
+ const result=await recoverMixedCheckout(state,{now:()=>1000,prepare:async()=>state,create:async(params,account,key)=>{created=true;assert.equal(account,"acct_fixture");assert.equal(key,state.stripe_key);assert.equal(params.line_items?.[0].price_data?.unit_amount,9500);return {id:"cs_fixture",currency:"usd",amount_total:9500,status:"open",payment_status:"unpaid",url:"https://checkout.stripe.com/cs_fixture",metadata:{business_id:"tenant",mixed_booking_id:"booking",mixed_quote_fingerprint:"fingerprint"}};},retrieve:async()=>{throw Error("not expected");},attach:async()=>undefined});
+ assert.equal(reserved,true);assert.equal(created,true);assert.deepEqual(result,{kind:"checkout",url:"https://checkout.stripe.com/cs_fixture"});
 });
 
 test("fulfillment retries a failed email and skips completed work on repeated delivery",async()=>{

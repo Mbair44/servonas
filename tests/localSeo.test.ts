@@ -67,6 +67,15 @@ test("a location draft remains actionable until it is published",()=>{
  assert.equal(published.recommendations.some(item=>item.type==="missing_location_page"),false);
 });
 
+test("disconnected Google Business Profile stays actionable and is not shown as healthy",()=>{
+ const base={businessName:"Example Co",phone:null,websiteBasePath:"https://example.com",serviceAreas:[],websiteStatus:"published" as const,googleBusinessLocationTitle:null,googleBusinessSupportsServices:false,services:[],locations:[],unansweredReviews:[],mappings:[],states:[],reviewSnippets:[]};
+ const disconnected=buildLocalSeoReport({...base,googleBusinessConnected:false});
+ const connected=buildLocalSeoReport({...base,googleBusinessConnected:true,googleBusinessLocationTitle:"Example Co"});
+ assert.equal(disconnected.healthy.some(item=>item.type==="missing_business_profile_connection"),false);
+ assert.ok(disconnected.recommendations.some(item=>item.type==="missing_business_profile_connection"&&item.priority!=="healthy"));
+ assert.ok(connected.healthy.some(item=>item.type==="missing_business_profile_connection"));
+});
+
 test("location page helpers create stable slugs and detect thin duplicate copy",()=>{
  assert.equal(locationPageSlug("Gilbert","AZ","Bounce House Rentals"),"gilbert-az-bounce-house-rentals");
  assert.ok(locationPageSimilarity("Bounce house rentals for Gilbert families and school events","Bounce house rentals for Gilbert families and church events")>.5);
@@ -122,6 +131,8 @@ test("local SEO renders from persisted review data instead of calling Google on 
  assert.match(page,/from\("google_reviews"\)/);
  assert.match(page,/from\("business_google_locations"\)/);
  assert.match(page,/reviewDataUnavailable/);
+ assert.match(page,/loadSafeGoogleBusinessConnection\(business\.id\)/);
+ assert.match(page,/connectionLookupUnavailable/);
  assert.doesNotMatch(page,/getGoogleBusinessProfileReviews/);
 });
 

@@ -24,7 +24,7 @@ export async function GET(request:Request){
  for(const item of claimed??[]){
   const [{data:message},{data:device},{data:business}]=await Promise.all([
    db.from("customer_messages").select("id,business_id,direction,customer_id").eq("id",item.message_id).eq("business_id",item.business_id).maybeSingle(),
-   db.from("mobile_device_registrations").select("id,user_id,expo_push_token,installation_id,is_active").eq("id",item.device_registration_id).eq("business_id",item.business_id).maybeSingle(),
+   db.from("mobile_device_registrations").select("id,user_id,expo_push_token,installation_id,is_active,updated_at").eq("id",item.device_registration_id).eq("business_id",item.business_id).maybeSingle(),
    db.from("businesses").select("name").eq("id",item.business_id).maybeSingle(),
   ]);
   if(!message||message.direction!=="inbound"||!device?.is_active||!device.installation_id||!business){await finish(db,item.id,owner,"terminal_failure",{provider_outcome:{reason:"source_or_device_unavailable"}});skipped++;continue;}
@@ -37,7 +37,7 @@ export async function GET(request:Request){
   const submissionToken=randomUUID();const {data:begun,error:beginError}=await db.rpc("begin_inbound_message_push_submission",{p_id:item.id,p_lease_owner:owner,p_submission_token:submissionToken});
   if(beginError||!begun){console.error("Mobile push submission ownership lost",{id:item.id,code:beginError?.code});skipped++;continue;}
   const result=await sendExpoIncomingMessagePush({token:device.expo_push_token,businessId:item.business_id,messageId:item.message_id,conversationKey:message.customer_id?`customer:${message.customer_id}`:null,title:business.name});
-  if(result.kind==="accepted"){await complete(db,item.id,owner,submissionToken,"delivered",{provider_outcome:{accepted:true}});accepted++;continue;}
+  if(result.kind==="accepted"){await complete(db,item.id,owner,submissionToken,"delivered",{provider_outcome:{accepted:true,ticket_id:result.ticketId,device_registration_updated_at:device.updated_at}});accepted++;continue;}
   if(result.kind==="invalid_token"){await db.from("mobile_device_registrations").update({is_active:false,deactivated_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",device.id).eq("business_id",item.business_id);await complete(db,item.id,owner,submissionToken,"terminal_failure",{provider_outcome:{reason:result.reason}});skipped++;continue;}
   if(result.kind==="rejected"){await complete(db,item.id,owner,submissionToken,"terminal_failure",{provider_outcome:{reason:result.reason,details:result.details}});skipped++;continue;}
   if(result.kind==="uncertain"){await complete(db,item.id,owner,submissionToken,"uncertain",{provider_outcome:{reason:"provider_outcome_uncertain",provider_reason:result.reason}});uncertain++;continue;}
