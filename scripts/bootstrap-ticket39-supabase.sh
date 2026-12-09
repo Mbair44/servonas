@@ -113,20 +113,35 @@ test "$(find "$work_root/supabase/migrations" -maxdepth 1 -type f -name '*.sql' 
 # Use isolated ports derived from the process id and retain the generated local
 # JWT/API values. Never read repository .env files or hosted project metadata.
 base_port=$((56000 + ($$ % 1000)))
-sed -i.bak \
-  -e "s/\"project_id\": \"[^\"]*\"/\"project_id\": \"$project_id\"/" \
-  -e "s/\"port\": 54321/\"port\": $base_port/" \
-  -e "s/\"port\": 54322/\"port\": $((base_port+1))/" \
-  -e "s/\"port\": 54323/\"port\": $((base_port+2))/" \
-  -e "s/\"port\": 54324/\"port\": $((base_port+3))/" \
-  "$work_root/supabase/config.jsonc"
-rm -f "$work_root/supabase/config.jsonc.bak"
+if [[ -f "$work_root/supabase/config.jsonc" ]]; then
+  sed -i.bak \
+    -e "s/\"project_id\": \"[^\"]*\"/\"project_id\": \"$project_id\"/" \
+    -e "s/\"port\": 54321/\"port\": $base_port/" \
+    -e "s/\"port\": 54322/\"port\": $((base_port+1))/" \
+    -e "s/\"port\": 54323/\"port\": $((base_port+2))/" \
+    -e "s/\"port\": 54324/\"port\": $((base_port+3))/" \
+    -e "s/\"port\": 54327/\"port\": $((base_port+6))/" \
+    "$work_root/supabase/config.jsonc"
+  rm -f "$work_root/supabase/config.jsonc.bak"
+elif [[ -f "$work_root/supabase/config.toml" ]]; then
+  sed -i.bak \
+    -e "s/^project_id = .*/project_id = \"$project_id\"/" \
+    -e "s/^port = 54321$/port = $base_port/" \
+    -e "s/^port = 54322$/port = $((base_port+1))/" \
+    -e "s/^port = 54323$/port = $((base_port+2))/" \
+    -e "s/^port = 54324$/port = $((base_port+3))/" \
+    -e "s/^port = 54327$/port = $((base_port+6))/" \
+    "$work_root/supabase/config.toml"
+  rm -f "$work_root/supabase/config.toml.bak"
+else
+  fail "Supabase init produced no supported config file"
+fi
 
 "${cli[@]}" start --workdir "$work_root"
 status_file="$work_root/status.json"
 "${cli[@]}" status --workdir "$work_root" --output env >"$status_file" 2>&1
-grep -Fq '"DB_URL":"postgresql://postgres:postgres@127.0.0.1:' "$status_file" || fail "local database identity verification failed"
-grep -Fq '"API_URL":"http://127.0.0.1:' "$status_file" || fail "local API identity verification failed"
+grep -Eq '^DB_URL="postgresql://postgres:postgres@127\.0\.0\.1:[0-9]+/postgres"$' "$status_file" || fail "local database identity verification failed"
+grep -Eq '^API_URL="http://127\.0\.0\.1:[0-9]+"$' "$status_file" || fail "local API identity verification failed"
 "${cli[@]}" db reset --local --workdir "$work_root"
 echo "ticket39 local Supabase bootstrap passed: $project_id"
 echo "work_root=$work_root"
