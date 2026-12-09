@@ -38,6 +38,17 @@ SQL
 "$psql_bin" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -f supabase/migrations/20261208000200_booking_amendment_lifecycle_foundation.sql >/dev/null
 "$psql_bin" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -f supabase/migrations/20261208000300_booking_amendment_lifecycle_permissions.sql >/dev/null
 "$psql_bin" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -f supabase/migrations/20261209000100_booking_amendment_persistent_lifecycle.sql >/dev/null
+parallel_proposal_sql="set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='10000000-0000-0000-0000-000000000001'; set app.business_id='00000000-0000-0000-0000-000000000001'; set app.business_role='owner'; select public.create_booking_amendment_revision('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033','00000000-0000-0000-0000-000000000011','observed:booking:parallel','new_date','{\"rentalDate\":\"2035-02-01\"}','idem-parallel');"
+"$psql_bin" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -c "$parallel_proposal_sql" >"$root/parallel-proposal-1.log" 2>&1 & parallel_proposal_1=$!
+"$psql_bin" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -c "$parallel_proposal_sql" >"$root/parallel-proposal-2.log" 2>&1 & parallel_proposal_2=$!
+wait "$parallel_proposal_1" "$parallel_proposal_2"
+
+parallel_accept_setup="set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='10000000-0000-0000-0000-000000000001'; set app.business_id='00000000-0000-0000-0000-000000000001'; set app.business_role='owner'; select public.transition_booking_amendment_revision('00000000-0000-0000-0000-000000000001',(select id from public.booking_amendment_revisions order by amendment_revision desc limit 1),'draft','previewed');"
+"$psql_bin" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -c "$parallel_accept_setup" >/dev/null
+parallel_accept_sql="set role authenticated; set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='10000000-0000-0000-0000-000000000001'; set app.business_id='00000000-0000-0000-0000-000000000001'; set app.business_role='owner'; select public.record_booking_amendment_acceptance_evidence('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033',(select id from public.booking_amendment_revisions order by amendment_revision desc limit 1),'staff_recorded',null,'{\"rentalDate\":\"2035-02-01\"}',null,'Parallel operational review','{\"channel\":\"parallel-test\"}');"
+"$psql_bin" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -c "$parallel_accept_sql" >"$root/parallel-accept-1.log" 2>&1 & parallel_accept_1=$!
+"$psql_bin" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -c "$parallel_accept_sql" >"$root/parallel-accept-2.log" 2>&1 & parallel_accept_2=$!
+wait "$parallel_accept_1" "$parallel_accept_2"
 sql <<'SQL'
 set role authenticated;
 set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='10000000-0000-0000-0000-000000000001'; set app.business_id='00000000-0000-0000-0000-000000000001'; set app.business_role='owner';
@@ -57,10 +68,15 @@ select public.record_booking_amendment_acceptance_evidence('00000000-0000-0000-0
 reset role;
 do $$ begin
  if exists(select 1 from booking_amendment_revisions where status in('committing','committed')) then raise exception 'financial state reachable'; end if;
- if (select count(*) from booking_amendment_acceptances)<>1 then raise exception 'acceptance evidence missing'; end if;
- if (select count(*) from booking_amendment_revision_events)<>1 then raise exception 'transition history missing'; end if;
+ if (select count(*) from booking_amendment_acceptances)<>2 then raise exception 'acceptance evidence concurrency failed'; end if;
+ if (select count(*) from booking_amendment_revision_events)<>2 then raise exception 'transition history concurrency failed'; end if;
  if (select count(*) from booking_amendments where status='applied')<>1 then raise exception 'legacy amendment changed'; end if;
  if exists(select 1 from pg_policies where tablename in('booking_amendment_revisions','booking_amendment_acceptances','booking_amendment_recovery_claims') and cmd in('INSERT','UPDATE','DELETE')) then raise exception 'client mutation policy exists'; end if;
+ if has_table_privilege('service_role','public.booking_amendment_revisions','select')=false then raise exception 'service_role SELECT grant missing'; end if;
+ if has_table_privilege('service_role','public.booking_amendment_revisions','insert') or has_table_privilege('service_role','public.booking_amendment_revisions','update') or has_table_privilege('service_role','public.booking_amendment_revisions','delete') or has_table_privilege('service_role','public.booking_amendment_revisions','truncate') or has_table_privilege('service_role','public.booking_amendment_revisions','references') or has_table_privilege('service_role','public.booking_amendment_revisions','trigger') or has_table_privilege('service_role','public.booking_amendment_revisions','maintain') then raise exception 'service_role mutation privilege remains'; end if;
+ begin update public.booking_amendment_revisions set status='previewed' where id=(select id from public.booking_amendment_revisions where idempotency_key='idem-1'); raise exception 'direct lifecycle update bypassed authorization'; exception when insufficient_privilege then null; end;
+ begin insert into public.booking_amendment_revisions(business_id,amendment_id,booking_id,amendment_revision,base_booking_revision,pricing_mode,normalized_proposal,proposal_fingerprint,idempotency_key,preview_expires_at,created_by) values('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033','00000000-0000-0000-0000-000000000022',999,'mismatch','new_date','{}',repeat('a',64),'mismatch',now()+interval '1 hour','10000000-0000-0000-0000-000000000001'); raise exception 'same-tenant booking mismatch accepted'; exception when foreign_key_violation then null; end;
+ if has_function_privilege('service_role',to_regprocedure('public.record_booking_amendment_recovery_claim(uuid,uuid,uuid,text,text,text,text)'),'execute') then raise exception 'deferred recovery RPC is exposed'; end if;
 end $$;
 set role authenticated;
 do $$ begin
