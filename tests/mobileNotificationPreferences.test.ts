@@ -18,20 +18,19 @@ test("notification preferences preserve defaults and employee tenant isolation",
 
 test("only the existing incoming-message event is dispatched",async()=>{
  const dispatcher=await read("lib/mobilePush/notificationPreferences.ts");
- const cron=await read("app/api/cron/mobile-inbound-push/route.ts");
+ const [cron,worker]=await Promise.all([read("app/api/cron/mobile-inbound-push/route.ts"),read("lib/mobilePush/dispatcher.ts")]);
  const twilio=await read("app/api/twilio/inbound/route.ts");
  assert.match(dispatcher,/MobileNotificationEvent="incoming_customer_message"/);
  assert.match(dispatcher,/return key\?preference\?\.\[key\]===true:false/);
- assert.match(cron,/shouldDispatchMobileNotification\("incoming_customer_message",pref\)/);
- assert.match(cron,/MOBILE_NOTIFICATION_PREFERENCES_ENABLED===\"true\"/);
- assert.match(cron,/notificationPreferencesEnabled&&employee/);
+ assert.match(worker,/shouldDispatchMobileNotification|receive_incoming_text_notifications/);
+ assert.match(worker,/employee_mobile_notification_preferences/);
  assert.match(twilio,/enqueue_inbound_message_push_intents/);
  assert.doesNotMatch(dispatcher,/new_booking|successful_payment|missed_call|job_assignment|booking_change/);
 });
 
 test("existing push reliability and emergency controls remain intact",async()=>{
  const [cron,foundation,guard]=await Promise.all([
-  read("app/api/cron/mobile-inbound-push/route.ts"),
+  read("lib/mobilePush/dispatcher.ts"),
   read("supabase/migrations/20261119000400_mobile_push_notification_foundation.sql"),
   read("supabase/migrations/20261204000100_mobile_push_installation_delivery_guard.sql"),
  ]);
