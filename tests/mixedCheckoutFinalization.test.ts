@@ -109,7 +109,7 @@ test("server-issued identity survives line reordering and provider metadata refr
 
 test("identity binds every authoritative checkout dimension while ignoring only volatile metadata",()=>{
  const secret="fixture-key-at-least-thirty-two-bytes",now=1000;
- const context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999};
+ const context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999999999999};
  const accepted={window:{firstName:"A",lastName:"Customer",email:"a@example.test",phone:"4805550100",address:"1 Main St",city:"Mesa",zipCode:"85201",rentalDate:"2033-08-09",startTime:"09:00",endTime:"17:00"},account:"acct_fixture",quote:{
   businessId:"tenant",currency:"USD",schedule:{eventDate:"2033-08-09",pickupDate:"2033-08-09",eventStartTime:"09:00",pickupTime:"17:00"},
   lines:[{kind:"package",id:"seating-24",quantity:1,revision:"rev-1",components:[{inventoryItemId:"chair",quantity:24,category:"Tables & Chairs",listUnitPriceCents:375}]}],
@@ -156,6 +156,22 @@ test("identity normalization rejects different ZIPs and street addresses while p
  const db={rpc:async(name:string,params:Record<string,unknown>)=>{assert.equal(name,"accept_mixed_checkout_quote");rpcWindow=params.p_window as Record<string,unknown>;return {data:{status:"pending_payment",booking_id:"booking"},error:null};}} as never;
  await acceptServerMixedCheckout(db,secret,context,accepted,token);
  assert.equal(rpcWindow?.zipCode,"85295-4971");
+});
+
+test("reservation payload preserves an unselected setup service as null",async()=>{
+ const secret="fixture-key-at-least-thirty-two-bytes",now=1000;
+ const context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999999999999};
+ const accepted={window:{rentalDate:"2033-08-09",email:"fixture@example.test"},account:"acct_fixture",quote:{
+  businessId:"tenant",currency:"USD",schedule:{eventDate:"2033-08-09",pickupDate:"2033-08-09",eventStartTime:"09:00",pickupTime:"17:00"},
+  lines:[{kind:"package",id:"seating-24",quantity:1,unitPriceCents:9000}],snapshot:{settings:{displayMode:"exclusive"},setupService:null,lines:[{id:"seating-24",taxCents:0}]},
+  setupService:null,subtotalCents:9000,rentalSubtotalCents:9000,addonSubtotalCents:0,discountCents:0,deliveryFeeCents:0,taxCents:0,totalCents:9000,depositCents:4500,remainingBalanceCents:4500,displayMode:"exclusive",paymentAllocation:{expectedPaymentCents:4500,currency:"USD",flow:"public_rental_checkout",taxSplitStatus:"available",eligibleTaxCents:0,eligibleChargeCents:4500},delivery:{eligible:true,feeCents:0,taxCents:0},equipment:[]
+ }};
+ const token=issueMixedCheckoutIdentity(secret,context,accepted,now);
+ let rpcQuote:Record<string,unknown>|undefined;
+ const db={rpc:async(name:string,params:Record<string,unknown>)=>{assert.equal(name,"accept_mixed_checkout_quote");rpcQuote=params.p_quote as Record<string,unknown>;return {data:{status:"ready",booking_id:"booking"},error:null};}} as never;
+ await acceptServerMixedCheckout(db,secret,context,accepted,token);
+ assert.equal(rpcQuote?.setupService,null);
+ assert.equal((rpcQuote?.snapshot as Record<string,unknown>).setupService,null);
 });
 
 test("a reduced browser submit payload cannot reuse a quote identity after server repricing",()=>{
