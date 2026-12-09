@@ -4,11 +4,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const migration = readFileSync(
-  join(process.cwd(), "supabase/migrations/20261209000100_jira48_employee_deactivation_authorization.sql"),
+  join(process.cwd(), "supabase/migrations/20261209000300_jira48_employee_deactivation_authorization.sql"),
   "utf8",
 );
 const policyMigration = readFileSync(
-  join(process.cwd(), "supabase/migrations/20261209000200_jira48_policy_privilege_reconciliation.sql"),
+  join(process.cwd(), "supabase/migrations/20261209000400_jira48_policy_privilege_reconciliation.sql"),
   "utf8",
 );
 

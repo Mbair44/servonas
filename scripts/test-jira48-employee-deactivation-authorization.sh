@@ -116,8 +116,8 @@ insert into public.job_assignments(business_id,job_id,technician_id,assignment_r
  ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000010001','00000000-0000-0000-0000-000000001002','helper'),
  ('00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000020001','00000000-0000-0000-0000-000000002001','primary');
 
-\i supabase/migrations/20261209000100_jira48_employee_deactivation_authorization.sql
-\i supabase/migrations/20261209000200_jira48_policy_privilege_reconciliation.sql
+\i supabase/migrations/20261209000300_jira48_employee_deactivation_authorization.sql
+\i supabase/migrations/20261209000400_jira48_policy_privilege_reconciliation.sql
 
 create policy jira48_jobs on public.jobs for select to authenticated
 using (public.is_assigned_technician(business_id,id));
