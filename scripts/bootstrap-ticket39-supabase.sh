@@ -10,8 +10,11 @@ run_id="servonas-ticket39-${RANDOM}-${$}"
 work_root="${TICKET39_SUPABASE_ROOT:-${TMPDIR:-/tmp}/${run_id}}"
 project_id="${run_id}"
 cleanup_on_exit="${TICKET39_KEEP_LOCAL_STACK:-0}"
+command_timeout_seconds="${TICKET39_COMMAND_TIMEOUT_SECONDS:-900}"
+credentials_file="$work_root/ticket39.local.env"
 
 fail(){ echo "ticket39 bootstrap: $*" >&2; exit 1; }
+run_bounded(){ timeout "$command_timeout_seconds" env SUPABASE_TELEMETRY_DISABLED=1 "${cli[@]}" "$@"; }
 [[ -z "${SUPABASE_ACCESS_TOKEN:-}" ]] || fail "SUPABASE_ACCESS_TOKEN must be unset for local-only bootstrap"
 [[ -z "${SUPABASE_PROJECT_REF:-}" ]] || fail "SUPABASE_PROJECT_REF must be unset for local-only bootstrap"
 [[ -z "${SUPABASE_DB_URL:-}" ]] || fail "SUPABASE_DB_URL must be unset for local-only bootstrap"
@@ -21,7 +24,7 @@ command -v pnpm >/dev/null || fail "pnpm is required"
 
 cleanup(){
   if [[ "$cleanup_on_exit" != "1" && -d "$work_root/supabase" ]]; then
-    "${cli[@]}" stop --workdir "$work_root" >/dev/null 2>&1 || true
+    run_bounded stop --workdir "$work_root" >/dev/null 2>&1 || true
     rm -rf "$work_root"
   fi
 }
@@ -30,7 +33,7 @@ trap cleanup EXIT INT TERM
 rm -rf "$work_root"
 mkdir -p "$work_root/supabase/migrations"
 
-"${cli[@]}" init --workdir "$work_root" --yes >/dev/null
+run_bounded init --workdir "$work_root" --yes >/dev/null
 
 # Preserve the tracked migration chain exactly; only the temporary project gets
 # the synthetic historical baseline migration below.
@@ -137,12 +140,24 @@ else
   fail "Supabase init produced no supported config file"
 fi
 
-"${cli[@]}" start --workdir "$work_root"
-status_file="$work_root/status.json"
-"${cli[@]}" status --workdir "$work_root" --output env >"$status_file" 2>&1
+run_bounded start --workdir "$work_root"
+status_file="$work_root/status.env"
+run_bounded status --workdir "$work_root" --output env >"$status_file"
 grep -Eq '^DB_URL="postgresql://postgres:postgres@127\.0\.0\.1:[0-9]+/postgres"$' "$status_file" || fail "local database identity verification failed"
 grep -Eq '^API_URL="http://127\.0\.0\.1:[0-9]+"$' "$status_file" || fail "local API identity verification failed"
-"${cli[@]}" db reset --local --workdir "$work_root"
+grep -Eq '^ANON_KEY="[^"]+"$' "$status_file" || fail "local anonymous API credential was not returned by Supabase CLI"
+grep -Eq '^SERVICE_ROLE_KEY="[^"]+"$' "$status_file" || fail "local service-role API credential was not returned by Supabase CLI"
+umask 077
+cp "$status_file" "$credentials_file"
+chmod 600 "$credentials_file"
+api_url="$(sed -n 's/^API_URL="\([^"]*\)"$/\1/p' "$credentials_file")"
+anon_key="$(sed -n 's/^ANON_KEY="\([^"]*\)"$/\1/p' "$credentials_file")"
+curl --fail --silent --show-error --max-time "$command_timeout_seconds" \
+  -H "apikey: $anon_key" -H "Authorization: Bearer $anon_key" \
+  "$api_url/rest/v1/booking_settings?select=business_id,public_slug&public_slug=eq.ticket39-copper-state&enabled=eq.true" >/dev/null \
+  || fail "local public booking settings API verification failed"
 echo "ticket39 local Supabase bootstrap passed: $project_id"
 echo "work_root=$work_root"
-cat "$status_file"
+echo "credentials_file=$credentials_file"
+echo "api_url=$api_url"
+echo "local API credentials retrieved and verified (values withheld)"
