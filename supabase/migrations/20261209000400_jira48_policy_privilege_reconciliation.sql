@@ -14,6 +14,7 @@ create policy "office and assigned technicians view jobs" on public.jobs
   );
 
 drop policy if exists "members can view customers" on public.customers;
+drop policy if exists "Members can view customers" on public.customers;
 drop policy if exists "office and assigned technicians view customers" on public.customers;
 create policy "office and assigned technicians view customers" on public.customers
   for select to authenticated using (
@@ -79,6 +80,8 @@ revoke truncate on public.employees,
   public.recruiting_hires,
   public.business_invitations,
   public.business_members,
+  public.job_applications,
+  public.job_postings,
   public.technician_profiles,
   public.jobs,
   public.job_assignments,

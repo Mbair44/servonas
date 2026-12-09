@@ -74,6 +74,8 @@ create table public.employee_onboarding(id uuid primary key, business_id uuid no
 create table public.employee_role_assignments(id uuid primary key, business_id uuid not null);
 create table public.recruiting_hires(id uuid primary key, business_id uuid not null);
 create table public.business_invitations(id uuid primary key, business_id uuid not null);
+create table public.job_applications(id uuid primary key, business_id uuid not null);
+create table public.job_postings(id uuid primary key, business_id uuid not null);
 create table public.business_members(id uuid primary key, business_id uuid not null);
 create table public.bookings(id uuid primary key, business_id uuid not null);
 create table public.rental_manifest_progress(id uuid primary key, business_id uuid not null);
@@ -116,6 +118,11 @@ insert into public.job_assignments(business_id,job_id,technician_id,assignment_r
  ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000010001','00000000-0000-0000-0000-000000001002','helper'),
  ('00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000020001','00000000-0000-0000-0000-000000002001','primary');
 
+create policy "members can view customers" on public.customers
+  for select to authenticated using (true);
+create policy "Members can view customers" on public.customers
+  for select to authenticated using (true);
+
 \i supabase/migrations/20261209000300_jira48_employee_deactivation_authorization.sql
 \i supabase/migrations/20261209000400_jira48_policy_privilege_reconciliation.sql
 
@@ -134,6 +141,12 @@ using (public.is_assigned_technician(business_id,job_id));
 
 grant usage on schema public to authenticated;
 grant select on public.jobs,public.customers,public.service_locations,public.job_assignments,public.job_status_history,public.job_photos to authenticated;
+
+do $$ begin
+  if exists (select 1 from pg_policies where schemaname='public' and tablename='customers' and policyname in ('members can view customers','Members can view customers')) then
+    raise exception 'legacy customer policy survived reconciliation';
+  end if;
+end $$;
 
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000011',false);
 do $$ begin
