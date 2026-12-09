@@ -10,7 +10,7 @@ if [[ -z "$pg" ]]; then
 fi
 [[ -n "$pg" ]] || { echo "PostgreSQL 16 is required." >&2; exit 2; }
 
-root="$(mktemp -d /private/tmp/servonas-jira48-auth.XXXXXX)"
+root="$(mktemp -d "${TMPDIR:-/tmp}/servonas-jira48-auth.XXXXXX")"
 socket="$root/socket"
 port=$((20000 + RANDOM % 10000))
 mkdir "$socket"
