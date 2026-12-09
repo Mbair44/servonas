@@ -38,6 +38,9 @@ rbpsql=("$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres
 rollback_snapshot=$("${rbpsql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")
 "${psql[@]}" -f scripts/phase4b_receipt_preflight.sql >/dev/null
 "${psql[@]}" -f scripts/phase4b_receipt_apply_atomic.sql >/dev/null
+echo 'PRESERVATION_CHECK: compare historical snapshot immediately after migration'
+test "$("${psql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")" = "$success_snapshot"
+echo 'PRESERVATION_CHECK: historical snapshot unchanged'
 "${psql[@]}" <<'SQL'
 insert into businesses values('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002');
 insert into customer_messages values('00000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','inbound'),('00000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','inbound');
@@ -104,6 +107,7 @@ commit;
 SQL
 rollback_status=$?
 set -e
+echo "HANDOFF_CHECK: intentional probe exit=$rollback_status"
 test "$rollback_status" -eq 0
 test "$("${psql[@]}" -At -c "select count(*) from information_schema.columns where table_schema='public' and table_name='inbound_message_push_outbox' and column_name='phase4b_rollback_probe';")" = 0
 test "$("${psql[@]}" -At -c "select (select count(*)::text from inbound_message_push_outbox where id='30000000-0000-0000-0000-000000000009')||(select count(*)::text from customer_messages where id='10000000-0000-0000-0000-000000000009')||(select count(*)::text from mobile_device_registrations where id='20000000-0000-0000-0000-000000000009')")" = "$baseline_counts"
