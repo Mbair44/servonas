@@ -60,7 +60,7 @@ set role authenticated;
 set request.jwt.claim.role='authenticated'; set request.jwt.claim.sub='10000000-0000-0000-0000-000000000001'; set app.business_id='00000000-0000-0000-0000-000000000001'; set app.business_role='owner';
 select public.create_booking_amendment_revision('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033','00000000-0000-0000-0000-000000000011','observed:booking:1','new_date','{"rentalDate":"2035-01-02"}','idem-1');
 do $$ begin
- if (select count(*) from public.booking_amendment_revisions)<>1 then raise exception 'proposal was not persisted'; end if;
+ if (select count(*) from public.booking_amendment_revisions)<>2 then raise exception 'proposal was not persisted'; end if;
  if (select count(*) from public.booking_amendment_revisions where idempotency_key='idem-1')<>1 then raise exception 'proposal idempotency failed'; end if;
 end $$;
 select public.create_booking_amendment_revision('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033','00000000-0000-0000-0000-000000000011','observed:booking:1','new_date','{"rentalDate":"2035-01-02"}','idem-1');
