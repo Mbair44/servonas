@@ -1,4 +1,4 @@
-export type RentalLifecycleSmsType = "reminder" | "technician_en_route" | "review_request" | "payment_receipt";
+export type RentalLifecycleSmsType = "reminder" | "technician_en_route" | "pickup_en_route" | "review_request" | "payment_receipt";
 
 export type RentalLifecycleSmsPreferences = {
   suppress_rental_reminder_sms?: boolean | null;
