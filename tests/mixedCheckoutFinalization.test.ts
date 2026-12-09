@@ -106,6 +106,31 @@ test("server-issued identity survives line reordering and provider metadata refr
  assert.throws(()=>verifyMixedCheckoutIdentity(secret,context,accepted,token,10000),/no longer available/);
 });
 
+test("identity binds every authoritative checkout dimension while ignoring only volatile metadata",()=>{
+ const secret="fixture-key-at-least-thirty-two-bytes",now=1000;
+ const context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999};
+ const accepted={window:{firstName:"A",lastName:"Customer",email:"a@example.test",phone:"4805550100",address:"1 Main St",city:"Mesa",zipCode:"85201",rentalDate:"2033-08-09",startTime:"09:00",endTime:"17:00"},account:"acct_fixture",quote:{
+  businessId:"tenant",currency:"USD",schedule:{eventDate:"2033-08-09",pickupDate:"2033-08-09",eventStartTime:"09:00",pickupTime:"17:00"},
+  lines:[{kind:"package",id:"seating-24",quantity:1,revision:"rev-1",components:[{inventoryItemId:"chair",quantity:24,category:"Tables & Chairs",listUnitPriceCents:375}]}],
+  equipment:[{inventoryItemId:"chair",quantity:24}],delivery:{eligible:true,feeCents:0,taxCents:0,providerDetails:{distance:3}},discount:null,setupService:null,
+  subtotalCents:9000,rentalSubtotalCents:9000,addonSubtotalCents:0,discountCents:0,deliveryFeeCents:0,taxCents:0,totalCents:9000,depositCents:4500,remainingBalanceCents:4500,displayMode:"exclusive",
+  paymentAllocation:{flow:"public_rental_checkout",currency:"USD",expectedPaymentCents:4500},snapshot:{settings:{displayMode:"exclusive"},customerExempt:false,lines:[{id:"chair",amountCents:9000,taxCents:0,providerDetails:{calculationId:"volatile-a"}}]}
+ }};
+ const token=issueMixedCheckoutIdentity(secret,context,accepted,now);
+ const volatile={...accepted,quote:{...accepted.quote,delivery:{...accepted.quote.delivery,providerDetails:{distance:99}},snapshot:{...accepted.quote.snapshot,providerDetails:{requestId:"new"},lines:[{...accepted.quote.snapshot.lines[0],providerDetails:{calculationId:"volatile-b"}}]}}};
+ assert.doesNotThrow(()=>verifyMixedCheckoutIdentity(secret,context,volatile,token,now));
+ const rejects:[string,(q:any)=>any][]=[
+  ["pricing",q=>({...q,totalCents:9100})],["inventory",q=>({...q,equipment:[{inventoryItemId:"table",quantity:24}]})],
+  ["address",q=>q],["schedule",q=>({...q,schedule:{...q.schedule,eventDate:"2033-08-10"}})],
+  ["tenant",q=>({...q,businessId:"other"})],["allocation",q=>({...q,paymentAllocation:{...q.paymentAllocation,expectedPaymentCents:4600}})],
+ ];
+ for(const [label,change] of rejects){
+  const quote=label==="address"?accepted.quote:{...change(accepted.quote),...(label==="address"?{}:{})};
+  const window=label==="address"?{...accepted.window,address:"2 Main St"}:accepted.window;
+  assert.throws(()=>verifyMixedCheckoutIdentity(secret,context,{...accepted,window,quote},token,now),/does not match/,label);
+ }
+});
+
 test("equivalent ZIP and ZIP+4 address windows verify with the same quote identity",()=>{
  const secret="fixture-key-at-least-thirty-two-bytes",now=1000;
  const context={businessId:"tenant",verifiedCheckoutSessionId:"server-session",expiresAt:9999};

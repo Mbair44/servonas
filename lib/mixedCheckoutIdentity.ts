@@ -41,8 +41,30 @@ function normalizedAcceptance(accepted:Acceptance){
   const value=record(line);
   return value.components?{...value,components:ordered(value.components,"inventoryItemId")}:value;
  }).sort((left,right)=>`${left.kind}:${left.id}`.localeCompare(`${right.kind}:${right.id}`,"en-US")):accepted.quote.lines;
- const quote={...accepted.quote,lines,equipment:ordered(accepted.quote.equipment,"inventoryItemId"),
-  snapshot:{...snapshot,lines:ordered(snapshot.lines,"id")}};
+ // The quote is regenerated on submit. Hash only stable checkout contract
+ // fields; provider/geocoder metadata may legitimately differ between
+ // equivalent requests. Financial values, schedule, inventory, revisions,
+ // discount/setup snapshots, tax inputs, and payment allocation remain bound.
+ const delivery=record(accepted.quote.delivery);
+ const stableDelivery=Object.keys(delivery).length?{
+  eligible:delivery.eligible,feeCents:delivery.feeCents,taxCents:delivery.taxCents,
+  requiresQuote:delivery.requiresQuote,
+ }:accepted.quote.delivery;
+ const stableSnapshot={
+  settings:record(snapshot.settings),customerExempt:snapshot.customerExempt,
+  setupService:record(snapshot.setupService),lines:ordered(snapshot.lines,"id"),
+ };
+ const quote={
+  businessId:accepted.quote.businessId,currency:accepted.quote.currency,
+  schedule:accepted.quote.schedule,lines,equipment:ordered(accepted.quote.equipment,"inventoryItemId"),
+  delivery:stableDelivery,discount:accepted.quote.discount,setupService:accepted.quote.setupService,
+  subtotalCents:accepted.quote.subtotalCents,rentalSubtotalCents:accepted.quote.rentalSubtotalCents,
+  addonSubtotalCents:accepted.quote.addonSubtotalCents,discountCents:accepted.quote.discountCents,
+  deliveryFeeCents:accepted.quote.deliveryFeeCents,taxCents:accepted.quote.taxCents,
+  totalCents:accepted.quote.totalCents,depositCents:accepted.quote.depositCents,
+  remainingBalanceCents:accepted.quote.remainingBalanceCents,displayMode:accepted.quote.displayMode,
+  paymentAllocation:accepted.quote.paymentAllocation,snapshot:stableSnapshot,
+ };
  return {...accepted,quote};
 }
 
