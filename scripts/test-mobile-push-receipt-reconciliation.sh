@@ -44,8 +44,8 @@ if [[ "$success_after_snapshot" != "$success_snapshot" ]]; then
  echo 'PRESERVATION_CHECK_FAILED: original-field snapshot differs'
  echo "before=$success_snapshot"
  echo "after=$success_after_snapshot"
- diff_json=$("${psql[@]}" -At -c "select jsonb_pretty('$success_snapshot'::jsonb - '$success_after_snapshot'::jsonb)") || true
- echo "diff=$diff_json"
+ diff_text=$(diff -u <(printf '%s\n' "$success_snapshot") <(printf '%s\n' "$success_after_snapshot") || true)
+ echo "diff=$diff_text"
  exit 1
 fi
 echo 'PRESERVATION_CHECK: original fields unchanged'
@@ -127,12 +127,15 @@ set +e
 "${rbpsql[@]}" -f "$rollback_copy" >"$root/rollback.log" 2>&1
 rollback_atomic_status=$?
 set -e
+trap 'status=$?; if [[ "$status" -ne 0 ]]; then echo "ROLLBACK_CHECK_FAILED: assertion status=$status"; cat "$root/rollback.log"; fi; exit "$status"' ERR
 test "$rollback_atomic_status" -ne 0
-rg -q 'forced handoff assertion failure' "$root/rollback.log"
+grep -Fq 'forced handoff assertion failure' "$root/rollback.log" || { echo 'ROLLBACK_CHECK_FAILED: intended assertion missing'; cat "$root/rollback.log"; exit 1; }
 echo 'ROLLBACK_CHECK: receipt columns and functions absent'
 test "$("${rbpsql[@]}" -At -c "select count(*) from information_schema.columns where table_schema='public' and table_name='inbound_message_push_outbox' and column_name in ('receipt_status','receipt_attempt_count','receipt_next_attempt_at','receipt_lease_owner','receipt_lease_expires_at','receipt_checked_at')")" = 0
 test "$("${rbpsql[@]}" -At -c "select count(*) from pg_proc where oid in (to_regprocedure('public.claim_inbound_message_push_receipts(integer,text)'),to_regprocedure('public.complete_inbound_message_push_receipt(uuid,text,text,jsonb,timestamptz,boolean,timestamptz)'))")" = 0
 test "$("${rbpsql[@]}" -At -c "select count(*) from pg_class where relname='inbound_message_push_receipt_claim_idx' or relname='mobile_push_receipt_exhaustion_diagnostics'")" = 0
 test "$("${rbpsql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")" = "$rollback_snapshot"
+echo 'ROLLBACK_CHECK: cleanup isolated rollback database'
 "$pg_bin/dropdb" -h "$socket" -p "$port" -U postgres "$rollback_db"
+trap - ERR
 echo 'phase4b handoff scripts and rollback test passed'
