@@ -263,8 +263,8 @@ The following examples use cents, tax-exclusive amounts unless noted, and assume
 | 17 | Duplicate/unreconciled payment | Same provider payment represented twice | Fail closed; no double counting |
 | 18 | Expired tax calculation | Quote valid, tax result expired | Fail closed with tax-expired error; no quote authority |
 | 19 | Concurrent booking change | Quote fingerprint A; booking changes to fingerprint B before persist | Reject stale quote; no financial mutation |
-| 20 | Concurrent identical retry | Two identical idempotency requests | One immutable quote identity returned to both; no duplicate quote |
-| 21 | Conflicting retry | Same idempotency key, changed date or price | Reject conflicting retry |
+| 20 | Persistent idempotency boundary | Two identical idempotency requests | Pure PR 2B calculation does not claim persistence; idempotent replay is deferred to PR 2D |
+| 21 | Database concurrency boundary | Same operation submitted concurrently | Pure PR 2B calculation does not claim locking/serialization; database concurrency is deferred to PR 2D |
 | 22 | Refunded booking | Prior successful refund exists under manual-review policy | Fail closed to manual review; no automatic collection/refund |
 
 ## 11. Precise PR 2B implementation specification
@@ -307,7 +307,8 @@ PR 2B acceptance criteria:
 - Property tests prove integer conservation for line totals and discount allocation.
 - Inclusive tax is never added twice.
 - Invalid ledger states fail closed.
-- Identical fingerprints are stable across key ordering and repeated execution.
+- Identical fingerprints are stable across semantically irrelevant ordering and repeated execution.
+- Persistent idempotency and database concurrency are explicitly deferred to PR 2D and are not proven by pure unit tests.
 - Material changes alter the fingerprint.
 - Stale quotes are rejected.
 - Existing #9A, staged-amendment, Smart Upsell, and booking-management regression suites pass without financial mutations.
