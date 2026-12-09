@@ -57,6 +57,12 @@ jobs:
       - name: Baseline comparator regression tests
         run: pnpm run test:baseline-comparator
 
+      - name: Mobile push receipt PostgreSQL integration
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-mobile-push-receipt-reconciliation.sh
+
       - name: Full test suite and baseline comparison
         run: |
           set +e
@@ -88,6 +94,12 @@ jobs:
           PG_BIN_DIR: /usr/lib/postgresql/16/bin
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-booking-amendment-lifecycle-foundation.sh
+
+      - name: Booking amendment lifecycle atomic permission rollback gate
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-booking-amendment-lifecycle-atomic.sh
 
       - name: Build
         if: always()

@@ -19,8 +19,11 @@ test("rental checkout makes today's charge, remaining balance, and timing clear"
 test("auto-applied landing offer hides the promo entry and address selection preserves manual edits",async()=>{
  const source=await read("components/PartyRentalBookingClient.tsx");
  assert.match(source,/appliedPromo\?\.automatic\?<div className="promo-code-box promo-code-box-applied"/);
- assert.match(source,/cityEditedRef\.current\|\|!cityRef\.current\.value/);
- assert.match(source,/zipEditedRef\.current\|\|!zipRef\.current\.value/);
+ assert.match(source,/cityEditedRef\.current=false/);
+ assert.match(source,/zipEditedRef\.current=false/);
+ assert.match(source,/if\(cityRef\.current\)cityRef\.current\.value=selected\.city/);
+ assert.match(source,/if\(zipRef\.current\)zipRef\.current\.value=selected\.postalCode/);
+ assert.match(source,/fields\.forEach\(field=>field\.addEventListener\("input",clearSelection\)\)/);
  assert.match(source,/delivery_address_completed/);
 });
 
