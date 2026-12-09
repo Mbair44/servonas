@@ -163,7 +163,16 @@ do $$ begin
 end $$;
 
 do $$ begin
-  if has_function_privilege('public.is_assigned_technician(uuid,uuid)','public','execute') then raise exception 'PUBLIC function privilege present'; end if;
+  if exists (
+    select 1
+    from pg_proc p
+    join pg_namespace n on n.oid=p.pronamespace
+    cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
+    where n.nspname='public'
+      and p.oid='public.is_assigned_technician(uuid,uuid)'::regprocedure
+      and acl.grantee=0
+      and acl.privilege_type='EXECUTE'
+  ) then raise exception 'PUBLIC function privilege present'; end if;
   if not has_function_privilege('public.is_assigned_technician(uuid,uuid)','authenticated','execute') then raise exception 'authenticated function privilege missing'; end if;
 end $$;
 
