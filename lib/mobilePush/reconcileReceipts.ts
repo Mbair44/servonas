@@ -1,7 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {fetchExpoReceipts} from "@/lib/mobilePush/expoReceipts";
 
-type Db={rpc:(name:string,args?:Record<string,unknown>)=>Promise<{data:any;error:any}>};
+type Db={rpc:any};
 type ReceiptRow={id:string;provider_outcome:Record<string,unknown>;receipt_attempt_count:number};
 async function bounded<T>(work:Promise<T>,ms:number):Promise<T>{return await Promise.race([work,new Promise<T>((_,reject)=>setTimeout(()=>reject(new Error("receipt operation timeout")),Math.max(1,ms)))])}
 export async function reconcileMobilePushReceipts(db:Db,options:{batch?:number;budgetMs?:number;rpcTimeoutMs?:number;request?:typeof fetch}={}){
@@ -20,7 +20,8 @@ export async function reconcileMobilePushReceipts(db:Db,options:{batch?:number;b
   const next=!exhausted?new Date(Date.now()+Math.min(3600,(2**Math.min(attempts,8))*60)*1000).toISOString():null;
   const status=result.kind==="confirmed"?"confirmed":result.kind==="permanent_failure"?"permanent_failure":"uncertain";
   const expected=typeof row.provider_outcome?.device_registration_updated_at==="string"?row.provider_outcome.device_registration_updated_at:null;
-  const {data,error:completionError}=await bounded(db.rpc("complete_inbound_message_push_receipt",{p_id:row.id,p_lease_owner:owner,p_receipt_status:status,p_provider_outcome:{receipt_status:status,receipt_reason:status==="uncertain"&&exhausted?"receipt_retry_exhausted":result.reason??status},p_next_attempt_at:status==="uncertain"?next:null,p_deactivate_invalid_device:status==="permanent_failure"&&result.reason==="invalid_device",p_expected_registration_updated_at:expected}),Math.min(rpcTimeout,Math.max(1,deadline-Date.now())));
+  const reason="reason" in result?result.reason:status;
+  const {data,error:completionError}=await bounded(db.rpc("complete_inbound_message_push_receipt",{p_id:row.id,p_lease_owner:owner,p_receipt_status:status,p_provider_outcome:{receipt_status:status,receipt_reason:status==="uncertain"&&exhausted?"receipt_retry_exhausted":reason},p_next_attempt_at:status==="uncertain"?next:null,p_deactivate_invalid_device:status==="permanent_failure"&&reason==="invalid_device",p_expected_registration_updated_at:expected}),Math.min(rpcTimeout,Math.max(1,deadline-Date.now())));
   if(completionError||data!==true){completionFailures++;continue;}
   processed++;
   if(status==="confirmed")confirmed++;else if(status==="permanent_failure")permanent++;else if(result.kind==="temporary")temporary++;else uncertain++;
