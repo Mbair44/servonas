@@ -23,6 +23,7 @@ export async function fetchExpoReceipts(ticketIds:string[],request:FetchLike=fet
  if(response.status===429)return new Map(ticketIds.map(id=>[id,{kind:"temporary",reason:"http_429"}]));
  if(response.status>=500)return new Map(ticketIds.map(id=>[id,{kind:"uncertain",reason:`http_${response.status}`}]));
  if(!response.ok)return new Map(ticketIds.map(id=>[id,{kind:"uncertain",reason:`http_${response.status}`}]));
- const body=await response.json().catch(()=>null);
+  let body:unknown=null;const bodyTimer=setTimeout(()=>controller.abort(),Math.max(1,timeoutMs));
+  try{body=await Promise.race([response.json(),new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error("receipt response body timeout")),Math.max(1,timeoutMs))) ]).catch(()=>null);}finally{clearTimeout(bodyTimer);}
  try{return new Map(ticketIds.map(id=>[id,classifyExpoReceipt(id,body)]));}finally{clearTimeout(timeout);}
 }

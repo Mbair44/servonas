@@ -18,6 +18,10 @@ test("receipt polling batches tickets and retries transport/provider throttling"
  assert.deepEqual([...result.values()],[{kind:"confirmed"},{kind:"temporary",reason:"MessageRateExceeded"}]);assert.deepEqual(JSON.parse(String(calls[0]?.body)),{ids:["a","b"]});
  const retry=await fetchExpoReceipts([ticket],async()=>new Response("",{status:429}));assert.deepEqual(retry.get(ticket),{kind:"temporary",reason:"http_429"});
 });
+test("receipt response-body timeout becomes uncertain and settles timers",async()=>{
+ const response=new Response("",{status:200});Object.defineProperty(response,"json",{value:async()=>new Promise(()=>{})});
+ const result=await fetchExpoReceipts([ticket],async()=>response,10);assert.deepEqual(result.get(ticket),{kind:"uncertain",reason:"malformed_receipt_response"});
+});
 test("shared receipt processor backoffs uncertain outcomes and diagnoses exhaustion",async()=>{
  const calls:any[]=[];const db={rpc:async(name:string,args:any)=>{calls.push({name,args});if(name.includes("claim"))return {data:[{id:"a",provider_outcome:{ticket_id:"a"},receipt_attempt_count:5},{id:"b",provider_outcome:{ticket_id:"b"},receipt_attempt_count:6}],error:null};return {data:true,error:null};}};
  const result=await reconcileMobilePushReceipts(db,{budgetMs:2000,request:async()=>new Response(JSON.stringify({data:{a:{details:{error:"malformed"}},b:{details:{error:"malformed"}}}}),{status:200})});
