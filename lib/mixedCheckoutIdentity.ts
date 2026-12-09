@@ -39,8 +39,16 @@ function normalizedAcceptance(accepted:Acceptance){
  const snapshot=record(accepted.quote.snapshot);
  const lines=Array.isArray(accepted.quote.lines)?accepted.quote.lines.map(line=>{
   const value=record(line);
-  return value.components?{...value,components:ordered(value.components,"inventoryItemId")}:value;
+  return {kind:value.kind,id:value.id,quantity:value.quantity,unitPriceCents:value.unitPriceCents,revision:value.revision,
+   ...(Array.isArray(value.components)?{components:(ordered(value.components,"inventoryItemId") as unknown[]).map((component:unknown)=>{
+    const part=record(component);
+    return {inventoryItemId:part.inventoryItemId,quantity:part.quantity,listUnitPriceCents:part.listUnitPriceCents};
+   })}:{}),
+  };
  }).sort((left,right)=>`${left.kind}:${left.id}`.localeCompare(`${right.kind}:${right.id}`,"en-US")):accepted.quote.lines;
+ const equipment=Array.isArray(accepted.quote.equipment)?(ordered(accepted.quote.equipment,"inventoryItemId") as unknown[]).map((item:unknown)=>{
+  const value=record(item);return {inventoryItemId:value.inventoryItemId,quantity:value.quantity};
+ }):accepted.quote.equipment;
  // The quote is regenerated on submit. Hash only stable checkout contract
  // fields; provider/geocoder metadata may legitimately differ between
  // equivalent requests. Financial values, schedule, inventory, revisions,
@@ -52,11 +60,14 @@ function normalizedAcceptance(accepted:Acceptance){
  }:accepted.quote.delivery;
  const stableSnapshot={
   settings:record(snapshot.settings),customerExempt:snapshot.customerExempt,
-  setupService:record(snapshot.setupService),lines:ordered(snapshot.lines,"id"),
+  setupService:record(snapshot.setupService),lines:Array.isArray(snapshot.lines)?(ordered(snapshot.lines,"id") as unknown[]).map((line:unknown)=>{
+   const value=record(line);
+   return {id:value.id,amountCents:value.amountCents,taxable:value.taxable,taxCode:value.taxCode,taxCents:value.taxCents,discountEligible:value.discountEligible};
+  }):snapshot.lines,
  };
  const quote={
   businessId:accepted.quote.businessId,currency:accepted.quote.currency,
-  schedule:accepted.quote.schedule,lines,equipment:ordered(accepted.quote.equipment,"inventoryItemId"),
+  schedule:accepted.quote.schedule,lines,equipment,
   delivery:stableDelivery,discount:accepted.quote.discount,setupService:accepted.quote.setupService,
   subtotalCents:accepted.quote.subtotalCents,rentalSubtotalCents:accepted.quote.rentalSubtotalCents,
   addonSubtotalCents:accepted.quote.addonSubtotalCents,discountCents:accepted.quote.discountCents,
