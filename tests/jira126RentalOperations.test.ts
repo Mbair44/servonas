@@ -16,6 +16,15 @@ test("Jira 126 uses independent non-financial delivery and pickup operations", a
   assert.match(migration, /on conflict\(booking_id,operation_type\)/);
 });
 
+test("Jira 126 disambiguates operation assignment embeddings for employee and owner views", async () => {
+  const home = await read("app/tech/page.tsx");
+  const owner = await read("app/app/[businessSlug]/jobs/[jobId]/page.tsx");
+  assert.match(home, /rental_operations!rental_operation_assignments_operation_id_fkey!inner\(/);
+  assert.match(owner, /rental_operation_assignments!rental_operation_assignments_operation_id_fkey\(/);
+  assert.doesNotMatch(home, /rental_operations!inner\(/);
+  assert.doesNotMatch(owner, /rental_operation_assignments\(/);
+});
+
 test("Jira 126 operation mutation is assignment-scoped, replay-safe, and role-neutral", async () => {
   const migration = await read("supabase/migrations/20261209000500_jira126_rental_operations.sql");
   assert.match(migration, /assignment_role text not null default 'primary' check \(assignment_role in \('primary','secondary'\)\)/);
