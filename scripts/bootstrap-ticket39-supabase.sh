@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Local-only Jira #39 Supabase bootstrap. This deliberately builds a temporary
+# Supabase project outside the repository's canonical migration directory.
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cli=(pnpm dlx supabase@3.5.0)
+run_id="servonas-ticket39-${RANDOM}-${$}"
+work_root="${TICKET39_SUPABASE_ROOT:-${TMPDIR:-/tmp}/${run_id}}"
+project_id="${run_id}"
+cleanup_on_exit="${TICKET39_KEEP_LOCAL_STACK:-0}"
+
+fail(){ echo "ticket39 bootstrap: $*" >&2; exit 1; }
+[[ -z "${SUPABASE_ACCESS_TOKEN:-}" ]] || fail "SUPABASE_ACCESS_TOKEN must be unset for local-only bootstrap"
+[[ -z "${SUPABASE_PROJECT_REF:-}" ]] || fail "SUPABASE_PROJECT_REF must be unset for local-only bootstrap"
+[[ -z "${SUPABASE_DB_URL:-}" ]] || fail "SUPABASE_DB_URL must be unset for local-only bootstrap"
+command -v docker >/dev/null || fail "Docker is required"
+docker info >/dev/null 2>&1 || fail "Docker daemon is unavailable"
+command -v pnpm >/dev/null || fail "pnpm is required"
+
+cleanup(){
+  if [[ "$cleanup_on_exit" != "1" && -d "$work_root/supabase" ]]; then
+    "${cli[@]}" stop --workdir "$work_root" >/dev/null 2>&1 || true
+    rm -rf "$work_root"
+  fi
+}
+trap cleanup EXIT INT TERM
+
+rm -rf "$work_root"
+mkdir -p "$work_root/supabase/migrations"
+
+"${cli[@]}" init --workdir "$work_root" --yes >/dev/null
+
+# Preserve the tracked migration chain exactly; only the temporary project gets
+# the synthetic historical baseline migration below.
+cp "$repo_root"/supabase/migrations/*.sql "$work_root/supabase/migrations/"
+cp "$repo_root/supabase/seed-ticket39.sql" "$work_root/supabase/seed.sql"
+baseline="$work_root/supabase/migrations/20260722000000_legacy_epic_4_5_baseline.sql"
+{
+  for foundation in \
+    supabase/schema.sql \
+    supabase/servonas_multi_tenant_foundation.sql \
+    supabase/epic_1_auth_foundation.sql \
+    supabase/epic_2_business_onboarding.sql \
+    supabase/epic_2_workspace_access_fix.sql \
+    supabase/epic_3_core_platform.sql \
+    supabase/epic_4_jobs.sql \
+    supabase/epic_4_5_public_booking.sql \
+    supabase/epic_4_5_production_booking.sql; do
+    cat "$repo_root/$foundation"
+  done
+  cat <<'SQL'
+
+create table public.payments (
+  id uuid primary key default gen_random_uuid(), booking_id uuid not null references public.bookings(id) on delete restrict,
+  provider text not null, provider_payment_id text, amount_cents integer not null check (amount_cents > 0),
+  status text not null default 'pending', raw_event jsonb, created_at timestamptz not null default now(), updated_at timestamptz not null default now()
+);
+create unique index payments_provider_payment_unique on public.payments(provider,provider_payment_id) where provider_payment_id is not null;
+create index payments_booking_idx on public.payments(booking_id,created_at desc);
+create table public.inventory_items (
+  id uuid primary key default gen_random_uuid(), name text not null, slug text unique, description text, category text,
+  daily_price_cents integer not null check (daily_price_cents >= 0), quantity_available integer not null default 1 check (quantity_available > 0),
+  active boolean not null default true, image_url text, setup_minutes integer not null default 0 check (setup_minutes >= 0),
+  takedown_minutes integer not null default 0 check (takedown_minutes >= 0), created_at timestamptz not null default now(), updated_at timestamptz not null default now()
+);
+create table public.booking_items (
+  id uuid primary key default gen_random_uuid(), booking_id uuid not null references public.bookings(id) on delete cascade,
+  inventory_item_id uuid not null references public.inventory_items(id) on delete restrict, rental_date date not null,
+  quantity integer not null default 1 check (quantity > 0), unit_price_cents integer not null check (unit_price_cents >= 0),
+  status text not null default 'pending_payment', created_at timestamptz not null default now()
+);
+create index booking_items_booking_id_idx on public.booking_items(booking_id);
+create index booking_items_inventory_date_idx on public.booking_items(inventory_item_id,rental_date);
+create table public.blocked_dates (
+  id uuid primary key default gen_random_uuid(), inventory_item_id uuid not null references public.inventory_items(id) on delete cascade,
+  blocked_date date not null, reason text, created_at timestamptz not null default now(), unique (inventory_item_id,blocked_date)
+);
+alter table public.bookings
+  add column if not exists booking_number bigint generated always as identity,
+  add column if not exists updated_at timestamptz not null default now(),
+  add column if not exists customer_id uuid references public.customers(id) on delete set null,
+  add column if not exists total_cents integer not null default 0,
+  add column if not exists subtotal_cents integer,
+  add column if not exists tax_cents integer not null default 0,
+  add column if not exists discount_cents integer not null default 0,
+  add column if not exists amount_paid_cents integer not null default 0,
+  add column if not exists balance_due_cents integer not null default 0,
+  add column if not exists deposit_cents integer not null default 0,
+  add column if not exists refunded_cents integer not null default 0,
+  add column if not exists refunded_at timestamptz,
+  add column if not exists stripe_refund_id text,
+  add column if not exists refund_reason text,
+  add column if not exists delivery_address text,
+  add column if not exists delivery_city text,
+  add column if not exists delivery_state text,
+  add column if not exists delivery_zip text,
+  add column if not exists receipt_token uuid not null default gen_random_uuid();
+create unique index if not exists bookings_receipt_token_unique on public.bookings(receipt_token);
+create table if not exists public.sms_templates (template_key text primary key, display_name text not null, body text not null, enabled boolean not null default true, updated_at timestamptz not null default now());
+create table if not exists public.sms_messages (id uuid primary key default gen_random_uuid(), booking_id uuid references public.bookings(id) on delete cascade, template_key text, to_phone text not null, body text not null, status text not null default 'queued', twilio_message_sid text, error_message text, sent_at timestamptz, created_at timestamptz not null default now());
+alter table public.sms_templates enable row level security;
+alter table public.sms_messages enable row level security;
+insert into public.businesses(id,name,slug,business_model,enabled_modules)
+values ('cb25acc0-3623-4c06-9041-89a88f4ad6ed','Copper State Bounce','copper-state-bounce','rentals','["booking","payments","customers"]'::jsonb)
+on conflict (id) do nothing;
+SQL
+} > "$baseline"
+
+test "$(find "$work_root/supabase/migrations" -maxdepth 1 -type f -name '*.sql' -print | sort | head -1)" = "$baseline" || fail "temporary historical baseline is not first"
+
+# Use isolated ports derived from the process id and retain the generated local
+# JWT/API values. Never read repository .env files or hosted project metadata.
+base_port=$((56000 + ($$ % 1000)))
+sed -i.bak \
+  -e "s/\"project_id\": \"[^\"]*\"/\"project_id\": \"$project_id\"/" \
+  -e "s/\"port\": 54321/\"port\": $base_port/" \
+  -e "s/\"port\": 54322/\"port\": $((base_port+1))/" \
+  -e "s/\"port\": 54323/\"port\": $((base_port+2))/" \
+  -e "s/\"port\": 54324/\"port\": $((base_port+3))/" \
+  "$work_root/supabase/config.jsonc"
+rm -f "$work_root/supabase/config.jsonc.bak"
+
+"${cli[@]}" start --workdir "$work_root"
+status_file="$work_root/status.json"
+"${cli[@]}" status --workdir "$work_root" --output env >"$status_file" 2>&1
+grep -Fq '"DB_URL":"postgresql://postgres:postgres@127.0.0.1:' "$status_file" || fail "local database identity verification failed"
+grep -Fq '"API_URL":"http://127.0.0.1:' "$status_file" || fail "local API identity verification failed"
+"${cli[@]}" db reset --local --workdir "$work_root"
+echo "ticket39 local Supabase bootstrap passed: $project_id"
+echo "work_root=$work_root"
+cat "$status_file"
