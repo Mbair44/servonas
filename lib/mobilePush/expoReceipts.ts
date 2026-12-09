@@ -19,10 +19,10 @@ export function classifyExpoReceipt(ticketId:string,body:unknown):ExpoReceiptRes
 export async function fetchExpoReceipts(ticketIds:string[],request:FetchLike=fetch,timeoutMs=30_000):Promise<Map<string,ExpoReceiptResult>>{
  if(ticketIds.length===0)return new Map();
  let response:Response;const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),Math.max(1,timeoutMs));
- try{response=await request("https://exp.host/--/api/v2/push/getReceipts",{method:"POST",headers:{"content-type":"application/json",accept:"application/json"},body:JSON.stringify({ids:ticketIds}),signal:controller.signal});}catch{return new Map(ticketIds.map(id=>[id,{kind:"uncertain",reason:"request_failed"}]));}finally{clearTimeout(timeout);}
+ try{response=await request("https://exp.host/--/api/v2/push/getReceipts",{method:"POST",headers:{"content-type":"application/json",accept:"application/json"},body:JSON.stringify({ids:ticketIds}),signal:controller.signal});}catch{clearTimeout(timeout);return new Map(ticketIds.map(id=>[id,{kind:"uncertain",reason:"request_failed"}]));}
  if(response.status===429)return new Map(ticketIds.map(id=>[id,{kind:"temporary",reason:"http_429"}]));
  if(response.status>=500)return new Map(ticketIds.map(id=>[id,{kind:"uncertain",reason:`http_${response.status}`}]));
  if(!response.ok)return new Map(ticketIds.map(id=>[id,{kind:"uncertain",reason:`http_${response.status}`}]));
  const body=await response.json().catch(()=>null);
- return new Map(ticketIds.map(id=>[id,classifyExpoReceipt(id,body)]));
+ try{return new Map(ticketIds.map(id=>[id,classifyExpoReceipt(id,body)]));}finally{clearTimeout(timeout);}
 }
