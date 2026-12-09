@@ -5,7 +5,7 @@ import {WorkspaceNav} from "../../../WorkspaceNav";
 import {MixedBookingLines} from "@/components/MixedBookingLines";
 import {requireWorkspaceCapability} from "@/lib/workspace";
 import {resolveMixedRecovery} from "../actions";
-import {canManageBusiness,canManageCustomers} from "@/lib/access";
+import {canManageBusiness,canManageFinancials as canManageCustomers} from "@/lib/access";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {mixedBookingBalance,mixedBookingStatus,resolveMixedBookingPresentation} from "@/lib/rentalBookingPresentation";
 import {publicMoney} from "@/lib/publicBookingNumbers";
