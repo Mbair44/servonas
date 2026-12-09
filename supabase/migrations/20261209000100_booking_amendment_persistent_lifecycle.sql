@@ -57,6 +57,7 @@ create table public.booking_amendment_acceptances(
   business_id uuid not null,
   amendment_id uuid not null,
   revision_id uuid not null,
+  booking_id uuid not null,
   actor_user_id uuid references auth.users(id) on delete set null,
   customer_id uuid,
   acceptance_method text not null check(acceptance_method in ('customer','staff_recorded')),
@@ -72,7 +73,7 @@ create table public.booking_amendment_acceptances(
   invalidation_reason text,
   unique(business_id,id),
   unique(business_id,revision_id),
-  foreign key(business_id,amendment_id,revision_id) references public.booking_amendment_revisions(business_id,amendment_id,id) on delete restrict,
+  foreign key(business_id,amendment_id,revision_id,booking_id) references public.booking_amendment_revisions(business_id,amendment_id,id,booking_id) on delete restrict,
   check((actor_user_id is not null) or (customer_id is not null))
 );
 
@@ -81,6 +82,7 @@ create table public.booking_amendment_recovery_claims(
   business_id uuid not null,
   amendment_id uuid not null,
   revision_id uuid not null,
+  booking_id uuid not null,
   claimed_by uuid references auth.users(id) on delete set null,
   provider text not null check(length(trim(provider)) between 1 and 80),
   provider_object_id text not null check(length(trim(provider_object_id)) between 1 and 255),
@@ -89,7 +91,7 @@ create table public.booking_amendment_recovery_claims(
   created_at timestamptz not null default now(),
   unique(business_id,id),
   unique(business_id,amendment_id,operation_key),
-  foreign key(business_id,amendment_id,revision_id) references public.booking_amendment_revisions(business_id,amendment_id,id) on delete restrict
+  foreign key(business_id,amendment_id,revision_id,booking_id) references public.booking_amendment_revisions(business_id,amendment_id,id,booking_id) on delete restrict
 );
 
 create table public.booking_amendment_revision_events(
@@ -220,7 +222,7 @@ begin
     return v;
   end if;
   insert into public.booking_amendment_acceptances(business_id,amendment_id,revision_id,actor_user_id,customer_id,acceptance_method,acceptance_reason,method_details,agreement_fingerprint,displayed_summary_hash,expires_at,token_hash)
-  values(p_business_id,p_amendment_id,p_revision_id,case when p_acceptance_method='staff_recorded' then v_actor end,case when p_acceptance_method='customer' then p_customer_id end,p_acceptance_method,nullif(trim(p_acceptance_reason),''),coalesce(p_method_details,'{}'::jsonb),v_agreement,v_summary_hash,least(r.preview_expires_at,now()+interval '30 minutes'),p_token_hash) returning * into v;
+  values(p_business_id,p_amendment_id,p_revision_id,r.booking_id,case when p_acceptance_method='staff_recorded' then v_actor end,case when p_acceptance_method='customer' then p_customer_id end,p_acceptance_method,nullif(trim(p_acceptance_reason),''),coalesce(p_method_details,'{}'::jsonb),v_agreement,v_summary_hash,least(r.preview_expires_at,now()+interval '30 minutes'),p_token_hash) returning * into v;
   return v;
 end $$;
 
@@ -242,7 +244,7 @@ begin
     if v.revision_id<>p_revision_id or v.provider<>trim(p_provider) or v.provider_object_id<>trim(p_provider_object_id) or v.claim_reason<>trim(p_claim_reason) then raise exception 'Conflicting recovery claim retry' using errcode='23505'; end if;
     return v;
   end if;
-  insert into public.booking_amendment_recovery_claims(business_id,amendment_id,revision_id,claimed_by,provider,provider_object_id,operation_key,claim_reason) values(p_business_id,p_amendment_id,p_revision_id,actor,trim(p_provider),trim(p_provider_object_id),trim(p_operation_key),trim(p_claim_reason)) returning * into v;
+  insert into public.booking_amendment_recovery_claims(business_id,amendment_id,revision_id,booking_id,claimed_by,provider,provider_object_id,operation_key,claim_reason) values(p_business_id,p_amendment_id,p_revision_id,(select booking_id from public.booking_amendment_revisions where business_id=p_business_id and id=p_revision_id),actor,trim(p_provider),trim(p_provider_object_id),trim(p_operation_key),trim(p_claim_reason)) returning * into v;
   return v;
 end $$;
 
