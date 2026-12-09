@@ -21,8 +21,8 @@ create table public.customer_messages(business_id uuid not null,id uuid not null
 create table public.mobile_device_registrations(id uuid primary key,business_id uuid not null,is_active boolean not null default true,deactivated_at timestamptz,updated_at timestamptz not null default now());
 create table public.inbound_message_push_outbox(id uuid primary key,business_id uuid not null,message_id uuid not null,device_registration_id uuid not null,status text not null,provider_outcome jsonb not null default '{}'::jsonb,created_at timestamptz not null default now(),updated_at timestamptz not null default now(),delivered_at timestamptz);
 SQL
-"${psql[@]}" -f supabase/migrations/20261208000300_mobile_push_receipt_reconciliation.sql >/dev/null
-"${psql[@]}" -f supabase/migrations/20261209000500_mobile_push_receipt_acl_and_diagnostics.sql >/dev/null
+"${psql[@]}" -f scripts/phase4b_receipt_preflight.sql >/dev/null
+"${psql[@]}" -f scripts/phase4b_receipt_apply_atomic.sql >/dev/null
 "${psql[@]}" <<'SQL'
 insert into businesses values('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002');
 insert into customer_messages values('00000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','inbound'),('00000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','inbound');
@@ -75,3 +75,16 @@ do $$ declare claim_oid oid := to_regprocedure('public.claim_inbound_message_pus
 end $$;
 select 'mobile push receipt reconciliation PostgreSQL integration passed' as result;
 SQL
+"${psql[@]}" -f scripts/phase4b_receipt_postverify.sql >/dev/null
+set +e
+"$pg_bin/psql" -X -v ON_ERROR_STOP=0 -h "$socket" -p "$port" -U postgres -d postgres <<'SQL' >/dev/null 2>&1
+begin;
+alter table public.inbound_message_push_outbox add column phase4b_rollback_probe integer;
+do $$ begin raise exception 'intentional rollback assertion'; end $$;
+commit;
+SQL
+rollback_status=$?
+set -e
+test "$rollback_status" -eq 0
+test "$("${psql[@]}" -At -c "select count(*) from information_schema.columns where table_schema='public' and table_name='inbound_message_push_outbox' and column_name='phase4b_rollback_probe';")" = 0
+echo 'phase4b handoff scripts and rollback test passed'
