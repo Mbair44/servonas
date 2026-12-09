@@ -95,6 +95,12 @@ jobs:
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-booking-amendment-lifecycle-foundation.sh
 
+      - name: Booking amendment lifecycle atomic permission rollback gate
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-booking-amendment-lifecycle-atomic.sh
+
       - name: Build
         if: always()
         run: pnpm build
