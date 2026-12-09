@@ -54,6 +54,7 @@ do $$ begin
 end $$;
 select public.transition_booking_amendment_revision('00000000-0000-0000-0000-000000000001',(select id from booking_amendment_revisions order by amendment_revision desc limit 1),'draft','previewed');
 select public.record_booking_amendment_acceptance_evidence('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033',(select id from booking_amendment_revisions order by amendment_revision desc limit 1),'staff_recorded',null,'{"rentalDate":"2035-01-02"}',null,'Reviewed with customer; operational date only','{"channel":"internal_review"}');
+reset role;
 do $$ begin
  if exists(select 1 from booking_amendment_revisions where status in('committing','committed')) then raise exception 'financial state reachable'; end if;
  if (select count(*) from booking_amendment_acceptances)<>1 then raise exception 'acceptance evidence missing'; end if;
@@ -61,6 +62,7 @@ do $$ begin
  if (select count(*) from booking_amendments where status='applied')<>1 then raise exception 'legacy amendment changed'; end if;
  if exists(select 1 from pg_policies where tablename in('booking_amendment_revisions','booking_amendment_acceptances','booking_amendment_recovery_claims') and cmd in('INSERT','UPDATE','DELETE')) then raise exception 'client mutation policy exists'; end if;
 end $$;
+set role authenticated;
 do $$ begin
  if not has_table_privilege('authenticated','public.booking_amendment_revisions','select') then raise exception 'authenticated SELECT grant missing'; end if;
  if has_table_privilege('authenticated','public.booking_amendment_revisions','insert') or has_table_privilege('authenticated','public.booking_amendment_revisions','update') or has_table_privilege('authenticated','public.booking_amendment_revisions','delete') then raise exception 'authenticated mutation grant remains'; end if;
