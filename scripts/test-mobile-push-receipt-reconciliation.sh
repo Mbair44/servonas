@@ -28,11 +28,11 @@ insert into mobile_device_registrations values('20000000-0000-0000-0000-00000000
 insert into inbound_message_push_outbox(id,business_id,message_id,device_registration_id,status,provider_outcome,delivered_at) values('30000000-0000-0000-0000-000000000009','00000000-0000-0000-0000-000000000009','10000000-0000-0000-0000-000000000009','20000000-0000-0000-0000-000000000009','delivered','{"ticket_id":"historical-seed"}',now());
 SQL
 baseline_counts=$("${psql[@]}" -At -c "select (select count(*)::text from inbound_message_push_outbox where id='30000000-0000-0000-0000-000000000009')||(select count(*)::text from customer_messages where id='10000000-0000-0000-0000-000000000009')||(select count(*)::text from mobile_device_registrations where id='20000000-0000-0000-0000-000000000009')")
+success_snapshot=$("${psql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")
 foundation_dump="$root/foundation.sql"
 "$pg_bin/pg_dump" -h "$socket" -p "$port" -U postgres -d postgres --clean --if-exists >"$foundation_dump"
 rollback_db="phase4b_rollback_${RANDOM}"
 "$pg_bin/createdb" -h "$socket" -p "$port" -U postgres "$rollback_db"
-"$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d "$rollback_db" -c "create role service_role nologin; create role anon nologin; create role authenticated nologin;" >/dev/null
 "$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d "$rollback_db" -f "$foundation_dump" >/dev/null
 rbpsql=("$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d "$rollback_db")
 rollback_snapshot=$("${rbpsql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")
@@ -103,6 +103,7 @@ set -e
 test "$rollback_status" -eq 0
 test "$("${psql[@]}" -At -c "select count(*) from information_schema.columns where table_schema='public' and table_name='inbound_message_push_outbox' and column_name='phase4b_rollback_probe';")" = 0
 test "$("${psql[@]}" -At -c "select (select count(*)::text from inbound_message_push_outbox where id='30000000-0000-0000-0000-000000000009')||(select count(*)::text from customer_messages where id='10000000-0000-0000-0000-000000000009')||(select count(*)::text from mobile_device_registrations where id='20000000-0000-0000-0000-000000000009')")" = "$baseline_counts"
+test "$("${psql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")" = "$success_snapshot"
 rollback_copy="$root/phase4b-atomic-rollback.sql"
 sed '$s/^commit;$/do \$\$ begin raise exception '\''forced handoff assertion failure'\''; end \$\$;/' scripts/phase4b_receipt_apply_atomic.sql >"$rollback_copy"
 set +e
