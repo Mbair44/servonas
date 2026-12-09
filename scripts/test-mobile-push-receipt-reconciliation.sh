@@ -27,7 +27,7 @@ insert into customer_messages values('00000000-0000-0000-0000-000000000009','100
 insert into mobile_device_registrations values('20000000-0000-0000-0000-000000000009','00000000-0000-0000-0000-000000000009',true,null,'2026-12-08T00:00:00+00:00');
 insert into inbound_message_push_outbox(id,business_id,message_id,device_registration_id,status,provider_outcome,delivered_at) values('30000000-0000-0000-0000-000000000009','00000000-0000-0000-0000-000000000009','10000000-0000-0000-0000-000000000009','20000000-0000-0000-0000-000000000009','delivered','{"ticket_id":"historical-seed"}',now());
 SQL
-baseline_counts=$("${psql[@]}" -At -c "select (select count(*) from inbound_message_push_outbox where id='30000000-0000-0000-0000-000000000009')||(select count(*) from customer_messages where id='10000000-0000-0000-0000-000000000009')||(select count(*) from mobile_device_registrations where id='20000000-0000-0000-0000-000000000009')")
+baseline_counts=$("${psql[@]}" -At -c "select (select count(*)::text from inbound_message_push_outbox where id='30000000-0000-0000-0000-000000000009')||(select count(*)::text from customer_messages where id='10000000-0000-0000-0000-000000000009')||(select count(*)::text from mobile_device_registrations where id='20000000-0000-0000-0000-000000000009')")
 "${psql[@]}" -f scripts/phase4b_receipt_preflight.sql >/dev/null
 "${psql[@]}" -f scripts/phase4b_receipt_apply_atomic.sql >/dev/null
 "${psql[@]}" <<'SQL'
@@ -94,10 +94,9 @@ rollback_status=$?
 set -e
 test "$rollback_status" -eq 0
 test "$("${psql[@]}" -At -c "select count(*) from information_schema.columns where table_schema='public' and table_name='inbound_message_push_outbox' and column_name='phase4b_rollback_probe';")" = 0
-test "$("${psql[@]}" -At -c "select (select count(*) from inbound_message_push_outbox where id='30000000-0000-0000-0000-000000000009')||(select count(*) from customer_messages where id='10000000-0000-0000-0000-000000000009')||(select count(*) from mobile_device_registrations where id='20000000-0000-0000-0000-000000000009')")" = "$baseline_counts"
+test "$("${psql[@]}" -At -c "select (select count(*)::text from inbound_message_push_outbox where id='30000000-0000-0000-0000-000000000009')||(select count(*)::text from customer_messages where id='10000000-0000-0000-0000-000000000009')||(select count(*)::text from mobile_device_registrations where id='20000000-0000-0000-0000-000000000009')")" = "$baseline_counts"
 rollback_copy="$root/phase4b-atomic-rollback.sql"
-sed '/^commit;$/d;/^begin;$/d' scripts/phase4b_receipt_apply_atomic.sql >"$rollback_copy"
-echo "do \$\$ begin raise exception 'forced handoff assertion failure'; end \$\$;" >>"$rollback_copy"
+sed '$s/^commit;$/do \$\$ begin raise exception '\''forced handoff assertion failure'\''; end \$\$;/' scripts/phase4b_receipt_apply_atomic.sql >"$rollback_copy"
 set +e
 "$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres -f "$rollback_copy" >/dev/null 2>&1
 rollback_atomic_status=$?
