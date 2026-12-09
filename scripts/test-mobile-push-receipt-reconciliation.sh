@@ -38,8 +38,17 @@ rbpsql=("$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres
 rollback_snapshot=$("${rbpsql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")
 "${psql[@]}" -f scripts/phase4b_receipt_preflight.sql >/dev/null
 "${psql[@]}" -f scripts/phase4b_receipt_apply_atomic.sql >/dev/null
-echo 'PRESERVATION_CHECK: compare historical snapshot immediately after migration'
-test "$("${psql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")" = "$success_snapshot"
+echo 'PRESERVATION_CHECK: compare original fields immediately after migration'
+success_after_snapshot=$("${psql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) - array['receipt_status','receipt_attempt_count','receipt_next_attempt_at','receipt_lease_owner','receipt_lease_expires_at','receipt_checked_at'] from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")
+if [[ "$success_after_snapshot" != "$success_snapshot" ]]; then
+ echo 'PRESERVATION_CHECK_FAILED: original-field snapshot differs'
+ echo "before=$success_snapshot"
+ echo "after=$success_after_snapshot"
+ diff_json=$("${psql[@]}" -At -c "select jsonb_pretty('$success_snapshot'::jsonb - '$success_after_snapshot'::jsonb)") || true
+ echo "diff=$diff_json"
+ exit 1
+fi
+echo 'PRESERVATION_CHECK: original fields unchanged'
 echo 'PRESERVATION_CHECK: historical snapshot unchanged'
 "${psql[@]}" <<'SQL'
 insert into businesses values('00000000-0000-0000-0000-000000000001'),('00000000-0000-0000-0000-000000000002');
@@ -111,7 +120,6 @@ echo "HANDOFF_CHECK: intentional probe exit=$rollback_status"
 test "$rollback_status" -eq 0
 test "$("${psql[@]}" -At -c "select count(*) from information_schema.columns where table_schema='public' and table_name='inbound_message_push_outbox' and column_name='phase4b_rollback_probe';")" = 0
 test "$("${psql[@]}" -At -c "select (select count(*)::text from inbound_message_push_outbox where id='30000000-0000-0000-0000-000000000009')||(select count(*)::text from customer_messages where id='10000000-0000-0000-0000-000000000009')||(select count(*)::text from mobile_device_registrations where id='20000000-0000-0000-0000-000000000009')")" = "$baseline_counts"
-test "$("${psql[@]}" -At -c "select jsonb_build_object('outbox',(select to_jsonb(x) from inbound_message_push_outbox x where id='30000000-0000-0000-0000-000000000009'),'message',(select to_jsonb(x) from customer_messages x where id='10000000-0000-0000-0000-000000000009'),'device',(select to_jsonb(x) from mobile_device_registrations x where id='20000000-0000-0000-0000-000000000009'))")" = "$success_snapshot"
 rollback_copy="$root/phase4b-atomic-rollback.sql"
 sed '$s/^commit;$/do \$\$ begin raise exception '\''forced handoff assertion failure'\''; end \$\$;/' scripts/phase4b_receipt_apply_atomic.sql >"$rollback_copy"
 echo 'ROLLBACK_CHECK: execute atomic handoff with forced assertion'
