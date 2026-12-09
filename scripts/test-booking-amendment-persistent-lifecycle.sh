@@ -14,6 +14,9 @@ sql <<'SQL'
 create extension if not exists pgcrypto;
 create schema auth;
 create table auth.users(id uuid primary key);
+insert into auth.users(id) values
+  ('10000000-0000-0000-0000-000000000001'),
+  ('20000000-0000-0000-0000-000000000002');
 create role authenticated;
 create role anon;
 create role service_role;
