@@ -68,6 +68,12 @@ jobs:
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-mobile-push-rpc-privilege-hardening.sh
 
+      - name: Jira #48 employee deactivation authorization PostgreSQL integration
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-jira48-employee-deactivation-authorization.sh
+
       - name: Full test suite and baseline comparison
         run: |
           set +e
