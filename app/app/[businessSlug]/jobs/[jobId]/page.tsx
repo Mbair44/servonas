@@ -43,7 +43,7 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
   const [{data:addons},{data:addonCatalog},{data:rentalOperations}]=await Promise.all([
     supabase.from("job_addons").select("id,catalog_id,name_snapshot,description_snapshot,quantity,unit_price_cents,is_taxable,tax_cents,total_cents").eq("business_id",business.id).eq("job_id",jobId).order("created_at"),
     supabase.from("job_addon_catalog").select("id,name,description,default_unit_price_cents,is_taxable").eq("business_id",business.id).eq("visibility","admin_only").eq("is_active",true).order("name"),
-    supabase.from("rental_operations").select("id,operation_type,status,starts_at,ends_at,rental_operation_assignments(id,technician_id,assignment_role,is_active)").eq("business_id",business.id).eq("booking_id",deliveryBooking?.id??"").order("operation_type"),
+    supabase.from("rental_operations").select("id,operation_type,status,starts_at,ends_at,rental_operation_assignments!rental_operation_assignments_operation_id_fkey(id,technician_id,assignment_role,is_active)").eq("business_id",business.id).eq("booking_id",deliveryBooking?.id??"").order("operation_type"),
   ]);
   const mixed=canManageCustomers(role)?resolveMixedBookingPresentation(deliveryBooking?.booking_bundle_selections):null;
   const db=mixed?getSupabaseAdmin():null;
