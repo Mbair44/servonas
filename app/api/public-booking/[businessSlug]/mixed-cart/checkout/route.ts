@@ -90,7 +90,7 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     logCheckoutStage("identity_verified",{attemptId,businessId:settings.business_id});
     if(!setupServiceCheckoutEnabledForBusiness(settings.business_id)&&readAcceptedRentalSetup((quote as Record<string,unknown>).snapshot)?.selected)
       throw Error("Setup service checkout is not enabled.");
-    const acceptedResult=await acceptServerMixedCheckout(db,secret,context,accepted,token);
+    const acceptedResult=await acceptServerMixedCheckout(db,secret,context,accepted,token,attemptId);
     logCheckoutStage("reservation_completed",{attemptId,businessId:settings.business_id,bookingId:acceptedResult.bookingId,outcome:acceptedResult.status});
     if(acceptedResult.status==="invoice_later"||acceptedResult.status==="finalized"){
       const {data:booking}=await db.from("bookings").select("booking_number").eq("business_id",settings.business_id).eq("id",acceptedResult.bookingId).single();

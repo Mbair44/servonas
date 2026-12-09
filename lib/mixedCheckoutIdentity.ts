@@ -108,12 +108,24 @@ export function verifyMixedCheckoutIdentity(secret:string,context:CheckoutContex
  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
 }
 
-export async function acceptServerMixedCheckout(db:SupabaseClient,secret:string,context:CheckoutContext,accepted:Acceptance,token:string){
+export async function acceptServerMixedCheckout(db:SupabaseClient,secret:string,context:CheckoutContext,accepted:Acceptance,token:string,attemptId?:string){
  const requestId=verifyMixedCheckoutIdentity(secret,context,accepted,token);
  const normalized=normalizedAcceptance(accepted);
  const result=await db.rpc("accept_mixed_checkout_quote",{p_business:context.businessId,p_request:requestId,
   p_window:normalized.window,p_quote:normalized.quote,p_account:normalized.account});
- if(result.error||!result.data)throw Error("The accepted checkout could not be reserved.");
+ if(result.error||!result.data){
+  const error=result.error as ({code?:unknown;message?:unknown;details?:unknown;hint?:unknown}|null);
+  console.error("Mixed checkout reservation RPC failed",{
+   attemptId:attemptId??null,
+   businessId:context.businessId,
+   operation:"accept_mixed_checkout_quote",
+   errorCode:typeof error?.code==="string"?error.code:null,
+   errorMessage:typeof error?.message==="string"?error.message:null,
+   constraint:typeof error?.details==="string"?error.details:null,
+   hint:typeof error?.hint==="string"?error.hint:null,
+  });
+  throw Error("The accepted checkout could not be reserved.");
+ }
  const state=result.data;
  const status=state.status==="invoice_later"?await finalizeMixedInvoiceLater(db,{
   businessId:context.businessId,bookingId:state.booking_id,
