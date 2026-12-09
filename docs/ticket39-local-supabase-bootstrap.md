@@ -33,3 +33,13 @@ rm -rf /tmp/servonas-ticket39-<run-id>
 Do not run `supabase db push`, `supabase link`, migration repair, or hosted
 initialization from this harness. Synthetic tenant seeding and browser smoke
 tests are subsequent steps after the schema bootstrap passes.
+
+For Tenant A setup-control acceptance, the application requires both existing
+tenant-scoped gates. Keep Tenant B out of both allow-lists:
+
+```bash
+SETUP_SERVICE_CHECKOUT_ENABLED=true \
+SETUP_SERVICE_CHECKOUT_BUSINESS_IDS=39a00000-0000-4000-8000-000000000001 \
+SETUP_SERVICE_PER_PRODUCT_ENABLED=true \
+SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=39a00000-0000-4000-8000-000000000001
+```
