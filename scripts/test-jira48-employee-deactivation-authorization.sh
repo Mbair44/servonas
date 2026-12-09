@@ -160,6 +160,9 @@ end $$;
 update public.job_assignments
 set is_active=false
 where technician_id='00000000-0000-0000-0000-000000001001';
+update public.jobs
+set assigned_technician_id=null
+where id='00000000-0000-0000-0000-000000010001';
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000011',false);
 do $$ begin
   if public.is_assigned_technician('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000010001') then raise exception 'removed assignment allowed'; end if;
