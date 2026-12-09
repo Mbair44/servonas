@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-pg=""
-for prefix in "$(brew --prefix postgresql@16 2>/dev/null || true)" /opt/homebrew/opt/postgresql@16 /usr/local/opt/postgresql@16; do
-  [[ -x "$prefix/bin/psql" && -x "$prefix/bin/initdb" && -x "$prefix/bin/pg_ctl" ]] && pg="$prefix/bin" && break
-done
+pg="${PG_BIN_DIR:-}"
+if [[ -n "$pg" && ! -x "$pg/psql" ]]; then pg=""; fi
+if [[ -z "$pg" ]]; then
+  for prefix in "$(brew --prefix postgresql@16 2>/dev/null || true)" /opt/homebrew/opt/postgresql@16 /usr/local/opt/postgresql@16; do
+    [[ -x "$prefix/bin/psql" && -x "$prefix/bin/initdb" && -x "$prefix/bin/pg_ctl" ]] && pg="$prefix/bin" && break
+  done
+fi
 [[ -n "$pg" ]] || { echo "PostgreSQL 16 is required." >&2; exit 2; }
 
 root="$(mktemp -d /private/tmp/servonas-jira48-auth.XXXXXX)"
