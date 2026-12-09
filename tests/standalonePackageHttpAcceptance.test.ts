@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {createRequire} from "node:module";
 import {runInNewContext} from "node:vm";
 import ts from "typescript";
 import {tenantFixture} from "./mixedCheckoutTenantFixture.test.ts";
@@ -11,6 +12,7 @@ const tenant="00000000-0000-4000-8000-000000000001";
 const packageId="00000000-0000-4000-8000-000000000002";
 const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
+const nodeRequire=createRequire(import.meta.url);
 
 async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discountCents?:number;selectedSetupProductIds?:string[];taxLines?:Record<string,number>;depositPercent?:number;selections?:any[];expected?:{total:number;deposit:number;balance:number};setupPricesByCategory?:Record<string,number>;setupMinimum?:number;expectedTax?:{lines:any[];subtotal:number;total:number}}={}){
  const previousGate=process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED,previousIds=process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS,previousCheckout=process.env.SETUP_SERVICE_CHECKOUT_ENABLED;
@@ -64,7 +66,7 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discou
   "@/lib/tenantCheckoutOrigin":{resolveTenantCheckoutReturnOrigin:()=>({origin:"https://fixture.test",usesTenantDomain:false})},
  };
  const exports:any={};const source=readFileSync(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");
- runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,{exports,require:(name:string)=>name==="node:crypto"?require("node:crypto"):(name in modules?modules[name]:(()=>{throw Error(`Unexpected route dependency: ${name}`)})()),process:{env:{MIXED_CHECKOUT_IDENTITY_SECRET:secret,STRIPE_SECRET_KEY:"test",NEXT_PUBLIC_SITE_URL:"https://fixture.test"}},URL,Request,Response,console});
+ runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,{exports,require:(name:string)=>name==="node:crypto"?nodeRequire("node:crypto"):(name in modules?modules[name]:(()=>{throw Error(`Unexpected route dependency: ${name}`)})()),process:{env:{MIXED_CHECKOUT_IDENTITY_SECRET:secret,STRIPE_SECRET_KEY:"test",NEXT_PUBLIC_SITE_URL:"https://fixture.test"}},URL,Request,Response,console});
  const payload={action:"submit",selections:window.selections,start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:window.email,firstName:window.firstName,lastName:window.lastName,phone:window.phone,destination,promoCode:options.discount?"SAVE10":undefined,setupSelected:true,setupProductIds:selectedSetupProductIds,identity,expiresAt,agreementAccepted:true};
  const staleRequest=new Request("https://fixture.test/api/public-booking/fixture/mixed-cart/checkout",{method:"POST",headers:{"content-type":"application/json",cookie:`servonas-mixed-checkout=${sessionId}`},body:JSON.stringify({...payload,identity:`${identity.slice(0,-1)}x`})});
  const staleResponse=await exports.POST(staleRequest,{params:Promise.resolve({businessSlug:"fixture"})});

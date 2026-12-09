@@ -26,7 +26,7 @@ export function tenantFixture(options:{discount?:boolean;discountCents?:number;t
  };
  const db={from(tableName:string){
   if(!(tableName in data))throw Error(`Unexpected Supabase table: ${tableName}`);
-  let result:unknown={data:data[tableName],error:null};
+ const result:unknown={data:data[tableName],error:null};
   const query:any={};
   for(const method of ["select","eq","ilike","in","limit","order","maybeSingle","single"])query[method]=()=>query;
   query.then=(resolve:(value:unknown)=>unknown)=>Promise.resolve(resolve(result));
@@ -51,7 +51,8 @@ export function tenantFixture(options:{discount?:boolean;discountCents?:number;t
   "./rentalPaymentPolicy":{rentalPaymentModeFromDepositPercent:(percent:number)=>percent===0?{kind:"invoice_later"}:percent===100?{kind:"full_payment"}:{kind:"percentage_deposit",percent}},
   "./pricing/paymentAllocation":{combinedEligibleAllocation},
  };
- const exports:{quoteMixedCheckout?:Function}={};
+ type QuoteMixedCheckout=(...args:any[])=>Promise<any>;
+ const exports:{quoteMixedCheckout?:QuoteMixedCheckout}={};
  const source=readFileSync(new URL("../lib/mixedCheckoutQuote.ts",import.meta.url),"utf8");
  runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,process:{env:{}},require:(name:string)=>{if(!(name in modules))throw Error(`Unexpected quote dependency: ${name}`);return modules[name];}});
  return {db,quote:exports.quoteMixedCheckout!};
