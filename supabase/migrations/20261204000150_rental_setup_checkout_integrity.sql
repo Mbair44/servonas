@@ -7,7 +7,7 @@ declare
  definition text:=pg_get_functiondef('public.accept_mixed_checkout_quote(uuid,uuid,jsonb,jsonb,text)'::regprocedure);
  anchor text:=' if subtotal is distinct from (select sum((x->>''quantity'')::bigint*(x->>''unitPriceCents'')::bigint) from jsonb_array_elements(p_quote->''lines'') x)';
  replacement text:=$patch$
- if p_quote#>'{snapshot,setupService}' is distinct from nullif(p_quote->'setupService','null'::jsonb)
+ if nullif(p_quote#>'{snapshot,setupService}','null'::jsonb) is distinct from nullif(p_quote->'setupService','null'::jsonb)
  or exists (
   select 1 from jsonb_array_elements(p_quote#>'{snapshot,lines}') x
   where x->>'id'='rental_setup_service'
