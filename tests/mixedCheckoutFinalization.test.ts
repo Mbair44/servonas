@@ -117,7 +117,7 @@ test("identity binds every authoritative checkout dimension while ignoring only 
   paymentAllocation:{flow:"public_rental_checkout",currency:"USD",expectedPaymentCents:4500},snapshot:{settings:{displayMode:"exclusive"},customerExempt:false,lines:[{id:"chair",amountCents:9000,taxCents:0,providerDetails:{calculationId:"volatile-a"}}]}
  }};
  const token=issueMixedCheckoutIdentity(secret,context,accepted,now);
- const volatile={...accepted,quote:{...accepted.quote,delivery:{...accepted.quote.delivery,providerDetails:{distance:99}},snapshot:{...accepted.quote.snapshot,providerDetails:{requestId:"new"},lines:[{...accepted.quote.snapshot.lines[0],providerDetails:{calculationId:"volatile-b"}}]}}};
+ const volatile={...accepted,quote:{...accepted.quote,lines:[{...accepted.quote.lines[0],name:"Renamed package",category:"Furniture",components:[{...accepted.quote.lines[0].components[0],name:"Renamed chair",category:"Furniture"}]}],delivery:{...accepted.quote.delivery,providerDetails:{distance:99}},snapshot:{...accepted.quote.snapshot,providerDetails:{requestId:"new"},lines:[{...accepted.quote.snapshot.lines[0],providerDetails:{calculationId:"volatile-b"},description:"Presentation-only"}]}}};
  assert.doesNotThrow(()=>verifyMixedCheckoutIdentity(secret,context,volatile,token,now));
  const rejects:[string,(q:any)=>any][]=[
   ["pricing",q=>({...q,totalCents:9100})],["inventory",q=>({...q,equipment:[{inventoryItemId:"table",quantity:24}]})],
