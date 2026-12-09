@@ -42,9 +42,33 @@ SQL
 "${psql[@]}" -f supabase/migrations/20261208000400_mobile_push_rpc_privilege_hardening.sql >/dev/null
 "${psql[@]}" <<'SQL'
 do $$ declare n integer; r record; begin
-  select count(*) into n from pg_proc p join pg_namespace ns on ns.oid=p.pronamespace where ns.nspname='public' and p.oid::regprocedure::text in ('public.enqueue_inbound_message_push_intents(uuid,uuid)','public.claim_inbound_message_push_outbox(integer,text)','public.reconcile_recent_inbound_message_push_intents(integer)','public.begin_inbound_message_push_submission(uuid,text,uuid)','public.complete_inbound_message_push_submission(uuid,text,uuid,text,jsonb)','public.quarantine_expired_inbound_message_push_submissions()');
+  with expected(name,args) as (values
+    ('enqueue_inbound_message_push_intents','uuid uuid'),
+    ('claim_inbound_message_push_outbox','integer text'),
+    ('reconcile_recent_inbound_message_push_intents','integer'),
+    ('begin_inbound_message_push_submission','uuid text uuid'),
+    ('complete_inbound_message_push_submission','uuid text uuid text jsonb'),
+    ('quarantine_expired_inbound_message_push_submissions',''))
+  select count(*) into n
+  from pg_proc p
+  join pg_namespace ns on ns.oid=p.pronamespace
+  join expected e on e.name=p.proname and e.args=oidvectortypes(p.proargtypes)
+  where ns.nspname='public';
   if n<>6 then raise exception 'expected six worker RPCs, found %',n; end if;
-  for r in select p.oid from pg_proc p join pg_namespace ns on ns.oid=p.pronamespace where ns.nspname='public' and p.oid::regprocedure::text in ('public.enqueue_inbound_message_push_intents(uuid,uuid)','public.claim_inbound_message_push_outbox(integer,text)','public.reconcile_recent_inbound_message_push_intents(integer)','public.begin_inbound_message_push_submission(uuid,text,uuid)','public.complete_inbound_message_push_submission(uuid,text,uuid,text,jsonb)','public.quarantine_expired_inbound_message_push_submissions()') loop
+  for r in
+    with expected(name,args) as (values
+      ('enqueue_inbound_message_push_intents','uuid uuid'),
+      ('claim_inbound_message_push_outbox','integer text'),
+      ('reconcile_recent_inbound_message_push_intents','integer'),
+      ('begin_inbound_message_push_submission','uuid text uuid'),
+      ('complete_inbound_message_push_submission','uuid text uuid text jsonb'),
+      ('quarantine_expired_inbound_message_push_submissions',''))
+    select p.oid
+    from pg_proc p
+    join pg_namespace ns on ns.oid=p.pronamespace
+    join expected e on e.name=p.proname and e.args=oidvectortypes(p.proargtypes)
+    where ns.nspname='public'
+  loop
     if exists(select 1 from aclexplode(coalesce((select proacl from pg_proc where oid=r.oid),acldefault('f',(select proowner from pg_proc where oid=r.oid)))) a where a.grantee=0 and a.privilege_type='EXECUTE') then raise exception 'PUBLIC execute remains for %',r.oid::regprocedure; end if;
     if has_function_privilege('anon',r.oid,'execute') or has_function_privilege('authenticated',r.oid,'execute') or not has_function_privilege('service_role',r.oid,'execute') then raise exception 'effective privilege mismatch for %',r.oid::regprocedure; end if;
   end loop;
