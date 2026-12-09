@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { standalonePackageCheckoutEnabled, mixedPackageCheckoutEnabled } from "../lib/mixedCheckoutGate.ts";
 import { packageCheckoutAuthorization } from "../lib/mixedCheckoutGate.ts";
+import { isStandaloneFurnitureQuote } from "../lib/standaloneFurnitureEligibility.ts";
 
 test("standalone and mixed package gates are independent and tenant scoped",()=>{
   const previous=Object.fromEntries(["STANDALONE_PACKAGE_CHECKOUT_ENABLED","STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS","MIXED_PACKAGE_CHECKOUT_ENABLED","MIXED_PACKAGE_CHECKOUT_BUSINESS_IDS"].map(key=>[key,process.env[key]]));
@@ -38,6 +39,11 @@ test("standalone checkout remains furniture-only",async()=>{
   const route=await readFile(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");
   assert.match(route,/Standalone package checkout is limited to furniture-only carts/);
   assert.match(route,/selections\.length>0&&selections\.every\(line=>line\.kind==="package"\)/);
+});
+
+test("standalone furniture classifier accepts canonical tables and chairs categories",()=>{
+  assert.equal(isStandaloneFurnitureQuote([{kind:"package",components:[{category:"Tables"},{category:"Chairs"}]}]),true);
+  assert.equal(isStandaloneFurnitureQuote([{kind:"package",components:[{category:"Inflatables"}]}]),false);
 });
 
 test("standalone gate accepts JSON-array and quoted production allow-list values",()=>{
