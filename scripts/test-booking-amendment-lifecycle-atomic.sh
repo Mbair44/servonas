@@ -45,8 +45,8 @@ create table booking_amendments(
 create or replace function has_business_role(uuid,text[]) returns boolean language sql stable as $$select false$$;
 insert into businesses values('00000000-0000-0000-0000-000000000001');
 insert into bookings values('00000000-0000-0000-0000-000000000011','00000000-0000-0000-0000-000000000001');
-insert into booking_amendments(business_id,booking_id,requested_items,status,idempotency_key,expires_at)
-values('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011','[{"x":1}]','applied','legacy',now()+interval '1 hour');
+insert into booking_amendments(business_id,booking_id,amendment_type,requested_items,status,idempotency_key,expires_at)
+values('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011','add_items','[{"x":1}]','applied','legacy',now()+interval '1 hour');
 SQL
 
 sql postgres -v ON_ERROR_STOP=1 -c "$base_schema"
