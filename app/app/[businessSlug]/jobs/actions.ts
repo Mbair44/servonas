@@ -196,12 +196,29 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   const { supabase, user, business, role } = context;
   const values = valuesFrom(formData);
   if (!canManageCustomers(role)) return { error: "You do not have permission to edit jobs.", values };
-  const { data: owned } = await supabase.from("jobs").select("id,status,starts_at,ends_at,assigned_technician_id,subtotal,tax_amount,discount_amount").eq("id", jobId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();
+  const { data: owned } = await supabase.from("jobs").select("id,status,starts_at,ends_at,assigned_technician_id,subtotal,tax_amount,discount_amount,discount_snapshot").eq("id", jobId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();
   if (!owned) return { error: "Job not found.", values };
   if(await isMixedBookingJob(supabase,business.id,jobId))return {error:mixedBookingChangeMessage,values};
   const prepared = await prepareJob(formData, context, jobId);
   if (!("payload" in prepared)) return { error: prepared.error, fieldErrors: prepared.errors, values: prepared.values, technicianIds: prepared.technicianIds };
-  const payload = prepared.payload!;
+  const payload = { ...prepared.payload! };
+  const pricingMode = text(formData, "pricingMode") || "keep_original";
+  const customPricingReason = text(formData, "customPricingReason");
+  const dateChanged = payload.starts_at !== owned.starts_at || payload.ends_at !== owned.ends_at;
+  const { data: linkedBookingForPricing } = await supabase.from("bookings").select("id").eq("business_id", business.id).eq("job_id", jobId).maybeSingle();
+  if (dateChanged && linkedBookingForPricing && !["keep_original", "new_date", "custom"].includes(pricingMode)) return { error: "Choose a valid pricing option.", values };
+  if (dateChanged && linkedBookingForPricing && pricingMode !== "keep_original") {
+    if (pricingMode === "custom" && (!(role === "owner" || role === "admin") || customPricingReason.length < 3)) return { error: "Custom pricing preview requires an owner/admin and a reason of at least 3 characters.", values };
+    return { error: "This pricing option is preview-only. Choose Keep Original Pricing to save the date change; revised financial application is not available yet.", values };
+  }
+  if (dateChanged && linkedBookingForPricing && pricingMode === "keep_original") {
+    // A date-only save must not let the generic job editor overwrite the
+    // booking's agreed financial snapshot.
+    payload.subtotal = owned.subtotal;
+    payload.tax_amount = owned.tax_amount;
+    payload.discount_amount = owned.discount_amount;
+    payload.discount_snapshot = owned.discount_snapshot;
+  }
   // Linked rental bookings retain their agreed financial snapshot during a job
   // reschedule. The database trigger owns availability, reservation movement,
   // and the immutable scheduling audit in the same transaction as this update.
