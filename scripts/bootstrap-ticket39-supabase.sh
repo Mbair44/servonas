@@ -12,9 +12,23 @@ project_id="${run_id}"
 cleanup_on_exit="${TICKET39_KEEP_LOCAL_STACK:-0}"
 command_timeout_seconds="${TICKET39_COMMAND_TIMEOUT_SECONDS:-900}"
 credentials_file="$work_root/ticket39.local.env"
+diagnostics_dir="$work_root/diagnostics"
 
 fail(){ echo "ticket39 bootstrap: $*" >&2; exit 1; }
 run_bounded(){ timeout "$command_timeout_seconds" env SUPABASE_TELEMETRY_DISABLED=1 "${cli[@]}" "$@"; }
+capture_diagnostics(){
+  mkdir -p "$diagnostics_dir"
+  docker ps -a --filter "name=$project_id" --format '{{.Names}}\t{{.Status}}\t{{.Ports}}' >"$diagnostics_dir/containers.tsv" 2>&1 || true
+  while IFS=$'\t' read -r container _; do
+    [[ -n "$container" ]] || continue
+    docker inspect --format '{{.Name}} exit={{.State.ExitCode}} status={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$container" \
+      >>"$diagnostics_dir/container-state.txt" 2>&1 || true
+    docker logs --tail 200 "$container" 2>&1 \
+      | sed -E 's/(eyJ[A-Za-z0-9_-]{20,})/[REDACTED_JWT]/g;s/(SUPABASE_SERVICE_ROLE_KEY|ANON_KEY|SERVICE_ROLE_KEY)=([^[:space:]]+)/\1=[REDACTED]/g' \
+      >"$diagnostics_dir/${container}.log" 2>&1 || true
+  done <"$diagnostics_dir/containers.tsv"
+}
+on_error(){ capture_diagnostics; }
 [[ -z "${SUPABASE_ACCESS_TOKEN:-}" ]] || fail "SUPABASE_ACCESS_TOKEN must be unset for local-only bootstrap"
 [[ -z "${SUPABASE_PROJECT_REF:-}" ]] || fail "SUPABASE_PROJECT_REF must be unset for local-only bootstrap"
 [[ -z "${SUPABASE_DB_URL:-}" ]] || fail "SUPABASE_DB_URL must be unset for local-only bootstrap"
@@ -28,6 +42,7 @@ cleanup(){
     rm -rf "$work_root"
   fi
 }
+trap on_error ERR
 trap cleanup EXIT INT TERM
 
 rm -rf "$work_root"
@@ -140,7 +155,11 @@ else
   fail "Supabase init produced no supported config file"
 fi
 
-run_bounded start --workdir "$work_root"
+# The historical migration chain can finish before ancillary containers pass
+# their health checks. Keep the stack running and use the explicit PostgREST
+# credential/API preflight below as the readiness gate instead of failing on a
+# transient aggregate health status.
+run_bounded start --ignore-health-check --workdir "$work_root" >"$work_root/start.log" 2>&1
 status_file="$work_root/status.env"
 run_bounded status --workdir "$work_root" --output env >"$status_file"
 grep -Eq '^DB_URL="postgresql://postgres:postgres@127\.0\.0\.1:[0-9]+/postgres"$' "$status_file" || fail "local database identity verification failed"
@@ -152,10 +171,15 @@ cp "$status_file" "$credentials_file"
 chmod 600 "$credentials_file"
 api_url="$(sed -n 's/^API_URL="\([^"]*\)"$/\1/p' "$credentials_file")"
 anon_key="$(sed -n 's/^ANON_KEY="\([^"]*\)"$/\1/p' "$credentials_file")"
+service_role_key="$(sed -n 's/^SERVICE_ROLE_KEY="\([^"]*\)"$/\1/p' "$credentials_file")"
 curl --fail --silent --show-error --max-time "$command_timeout_seconds" \
   -H "apikey: $anon_key" -H "Authorization: Bearer $anon_key" \
   "$api_url/rest/v1/booking_settings?select=business_id,public_slug&public_slug=eq.ticket39-copper-state&enabled=eq.true" >/dev/null \
   || fail "local public booking settings API verification failed"
+curl --fail --silent --show-error --max-time "$command_timeout_seconds" \
+  -H "apikey: $service_role_key" -H "Authorization: Bearer $service_role_key" \
+  "$api_url/rest/v1/businesses?select=id,slug&slug=eq.ticket39-copper-state" >/dev/null \
+  || fail "local service-role API verification failed"
 echo "ticket39 local Supabase bootstrap passed: $project_id"
 echo "work_root=$work_root"
 echo "credentials_file=$credentials_file"
