@@ -11,12 +11,13 @@ psql=("$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -
 
 "${psql[@]}" <<'SQL'
 create schema auth;
+create extension pgcrypto;
 create role anon nologin;
 create role authenticated nologin;
 create role service_role nologin;
 create table businesses(id uuid primary key);
 create table business_members(business_id uuid,user_id uuid,primary key(business_id,user_id));
-create table mobile_device_registrations(id uuid primary key,business_id uuid not null,user_id uuid not null,expo_push_token text not null,installation_id text,is_active boolean not null default true,updated_at timestamptz not null default now(),deactivated_at timestamptz);
+create table mobile_device_registrations(id uuid primary key default gen_random_uuid(),business_id uuid not null,user_id uuid not null,expo_push_token text not null,installation_id text,is_active boolean not null default true,updated_at timestamptz not null default now(),deactivated_at timestamptz);
 create table customer_messages(business_id uuid not null,id uuid not null,primary key(business_id,id));
 create table inbound_message_push_outbox(id uuid primary key,business_id uuid not null,message_id uuid not null,device_registration_id uuid not null,status text not null default 'pending',retry_count integer not null default 0,lease_owner text,lease_expires_at timestamptz,next_attempt_at timestamptz not null default now(),provider_outcome jsonb not null default '{}',created_at timestamptz not null default now(),updated_at timestamptz not null default now(),submission_started_at timestamptz,submission_token uuid);
 alter table mobile_device_registrations enable row level security;
