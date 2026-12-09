@@ -52,8 +52,8 @@ do $$ begin
  begin perform public.create_booking_amendment_revision('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033','00000000-0000-0000-0000-000000000011','observed:booking:1','new_date','{"rentalDate":"2035-01-03"}','idem-1'); raise exception 'conflicting retry accepted'; exception when unique_violation then null; end;
  begin perform public.transition_booking_amendment_revision('00000000-0000-0000-0000-000000000001',(select id from booking_amendment_revisions limit 1),'draft','committing'); raise exception 'committing became reachable'; exception when insufficient_privilege then null; end;
 end $$;
-select public.transition_booking_amendment_revision('00000000-0000-0000-0000-000000000001',(select id from booking_amendment_revisions order by amendment_revision limit 1),'draft','previewed');
-select public.record_booking_amendment_acceptance_evidence('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033',(select id from booking_amendment_revisions order by amendment_revision limit 1),'staff_recorded',null,'{"rentalDate":"2035-01-02"}',null,'Reviewed with customer; operational date only','{"channel":"internal_review"}');
+select public.transition_booking_amendment_revision('00000000-0000-0000-0000-000000000001',(select id from booking_amendment_revisions order by amendment_revision desc limit 1),'draft','previewed');
+select public.record_booking_amendment_acceptance_evidence('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000033',(select id from booking_amendment_revisions order by amendment_revision desc limit 1),'staff_recorded',null,'{"rentalDate":"2035-01-02"}',null,'Reviewed with customer; operational date only','{"channel":"internal_review"}');
 do $$ begin
  if exists(select 1 from booking_amendment_revisions where status in('committing','committed')) then raise exception 'financial state reachable'; end if;
  if (select count(*) from booking_amendment_acceptances)<>1 then raise exception 'acceptance evidence missing'; end if;
