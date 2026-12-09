@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+pg=""
+for prefix in "$(brew --prefix postgresql@16 2>/dev/null || true)" /opt/homebrew/opt/postgresql@16 /usr/local/opt/postgresql@16; do
+  [[ -x "$prefix/bin/psql" && -x "$prefix/bin/initdb" && -x "$prefix/bin/pg_ctl" ]] && pg="$prefix/bin" && break
+done
+[[ -n "$pg" ]] || { echo "PostgreSQL 16 is required." >&2; exit 2; }
+
+root="$(mktemp -d /private/tmp/servonas-jira48-auth.XXXXXX)"
+socket="$root/socket"
+port=$((20000 + RANDOM % 10000))
+mkdir "$socket"
+cleanup() { "$pg/pg_ctl" -D "$root/data" -m fast stop >/dev/null 2>&1 || true; rm -rf "$root"; }
+trap cleanup EXIT
+
+"$pg/initdb" -D "$root/data" -A trust -U postgres >/dev/null
+"$pg/pg_ctl" -D "$root/data" -o "-k '$socket' -p $port -c shared_buffers=16MB -c shared_memory_type=mmap -c dynamic_shared_memory_type=mmap" -w start >/dev/null
+psql=("$pg/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres)
+
+"${psql[@]}" <<'SQL'
+create extension pgcrypto;
+create schema auth;
+create role anon;
+create role authenticated;
+create role service_role;
+
+create function auth.uid() returns uuid
+language sql stable
+as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+
+create table public.employees(
+  id uuid primary key,
+  business_id uuid not null,
+  auth_user_id uuid,
+  is_active boolean not null default true,
+  unique(business_id,id)
+);
+create table public.technician_profiles(
+  id uuid primary key,
+  business_id uuid not null,
+  employee_id uuid,
+  member_user_id uuid,
+  is_active boolean not null default true,
+  is_technician boolean not null default true,
+  can_be_assigned_jobs boolean not null default true
+);
+create table public.jobs(
+  id uuid primary key,
+  business_id uuid not null,
+  assigned_technician_id uuid,
+  customer_id uuid,
+  service_location_id uuid,
+  is_deleted boolean not null default false,
+  status text not null default 'dispatched'
+);
+create table public.job_assignments(
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null,
+  job_id uuid not null,
+  technician_id uuid not null,
+  assignment_role text not null,
+  is_active boolean not null default true
+);
+create table public.customers(id uuid primary key, business_id uuid not null);
+create table public.service_locations(id uuid primary key, business_id uuid not null);
+create table public.job_status_history(id uuid primary key, business_id uuid not null, job_id uuid not null);
+create table public.job_photos(id uuid primary key, business_id uuid not null, job_id uuid not null, uploaded_by uuid);
+
+create function public.has_business_role(uuid,text[]) returns boolean
+language sql stable security definer set search_path=public
+as $$ select false $$;
+
+alter table public.jobs enable row level security;
+alter table public.customers enable row level security;
+alter table public.service_locations enable row level security;
+alter table public.job_assignments enable row level security;
+alter table public.job_status_history enable row level security;
+alter table public.job_photos enable row level security;
+
+insert into public.employees values
+ ('00000000-0000-0000-0000-000000000101','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000011',true),
+ ('00000000-0000-0000-0000-000000000102','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000012',true),
+ ('00000000-0000-0000-0000-000000000201','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000021',true);
+insert into public.technician_profiles values
+ ('00000000-0000-0000-0000-000000001001','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000101','00000000-0000-0000-0000-000000000011',true,true,true),
+ ('00000000-0000-0000-0000-000000001002','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000102','00000000-0000-0000-0000-000000000012',true,true,true),
+ ('00000000-0000-0000-0000-000000002001','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000201','00000000-0000-0000-0000-000000000021',true,true,true);
+insert into public.jobs values
+ ('00000000-0000-0000-0000-000000010001','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000001001','00000000-0000-0000-0000-000000020001','00000000-0000-0000-0000-000000030001',false,'dispatched'),
+ ('00000000-0000-0000-0000-000000010002','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000001002','00000000-0000-0000-0000-000000020002','00000000-0000-0000-0000-000000030002',false,'dispatched'),
+ ('00000000-0000-0000-0000-000000020001','00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000002001','00000000-0000-0000-0000-000000020003','00000000-0000-0000-0000-000000030003',false,'dispatched');
+insert into public.job_assignments(business_id,job_id,technician_id,assignment_role) values
+ ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000010001','00000000-0000-0000-0000-000000001001','primary'),
+ ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000010001','00000000-0000-0000-0000-000000001002','helper'),
+ ('00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000020001','00000000-0000-0000-0000-000000002001','primary');
+
+\i supabase/migrations/20261209000100_jira48_employee_deactivation_authorization.sql
+
+create policy jira48_jobs on public.jobs for select to authenticated
+using (public.is_assigned_technician(business_id,id));
+create policy jira48_customers on public.customers for select to authenticated
+using (public.technician_can_access_customer(business_id,id));
+create policy jira48_locations on public.service_locations for select to authenticated
+using (public.technician_can_access_location(business_id,id));
+create policy jira48_assignments on public.job_assignments for select to authenticated
+using (public.is_assigned_technician(business_id,job_id));
+create policy jira48_history on public.job_status_history for select to authenticated
+using (public.is_assigned_technician(business_id,job_id));
+create policy jira48_photos on public.job_photos for select to authenticated
+using (public.is_assigned_technician(business_id,job_id));
+
+grant usage on schema public to authenticated;
+grant select on public.jobs,public.customers,public.service_locations,public.job_assignments,public.job_status_history,public.job_photos to authenticated;
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000011',false);
+do $$ begin
+  if not public.is_assigned_technician('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000010001') then raise exception 'active primary denied'; end if;
+  if not public.technician_can_access_customer('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000020001') then raise exception 'active primary customer denied'; end if;
+  if not public.technician_can_access_location('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000030001') then raise exception 'active primary location denied'; end if;
+  if public.is_assigned_technician('00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000020001') then raise exception 'cross tenant allowed'; end if;
+end $$;
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000012',false);
+do $$ begin
+  if not public.is_assigned_technician('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000010001') then raise exception 'active secondary denied'; end if;
+end $$;
+
+update public.employees
+set is_active=false
+where id='00000000-0000-0000-0000-000000000102';
+do $$ begin
+  if public.is_assigned_technician('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000010001') then raise exception 'inactive secondary allowed'; end if;
+  if public.technician_can_access_customer('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000020001') then raise exception 'inactive customer access allowed'; end if;
+  if public.technician_can_access_location('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000030001') then raise exception 'inactive location access allowed'; end if;
+end $$;
+
+update public.job_assignments
+set is_active=false
+where technician_id='00000000-0000-0000-0000-000000001001';
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000011',false);
+do $$ begin
+  if public.is_assigned_technician('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000010001') then raise exception 'removed assignment allowed'; end if;
+end $$;
+
+do $$ begin
+  if has_function_privilege('public.is_assigned_technician(uuid,uuid)','public','execute') then raise exception 'PUBLIC function privilege present'; end if;
+  if not has_function_privilege('public.is_assigned_technician(uuid,uuid)','authenticated','execute') then raise exception 'authenticated function privilege missing'; end if;
+end $$;
+
+select 'jira48 authorization behavior: PASS';
+SQL
