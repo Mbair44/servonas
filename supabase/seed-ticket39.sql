@@ -3,11 +3,11 @@
 -- disposable Supabase project's seed.sql by scripts/bootstrap-ticket39-supabase.sh.
 begin;
 
-insert into public.businesses (id,name,slug,business_model,email,phone,enabled_modules)
+insert into public.businesses (id,name,slug,business_model,industry_profile,email,phone,enabled_modules)
 values
- ('39a00000-0000-4000-8000-000000000001','Ticket 39 Copper State Bounce','ticket39-copper-state','rentals','ticket39-a@example.test','602-555-0139','["booking","payments","customers","rental_setup"]'::jsonb),
- ('39b00000-0000-4000-8000-000000000002','Ticket 39 Legacy Rentals','ticket39-legacy','rentals','ticket39-b@example.test','602-555-0140','["booking","payments","customers"]'::jsonb)
-on conflict (id) do update set name=excluded.name,slug=excluded.slug,business_model=excluded.business_model,email=excluded.email,phone=excluded.phone,enabled_modules=excluded.enabled_modules;
+ ('39a00000-0000-4000-8000-000000000001','Ticket 39 Copper State Bounce','ticket39-copper-state','rentals','party_rental','ticket39-a@example.test','602-555-0139','["booking","payments","customers","rental_setup"]'::jsonb),
+ ('39b00000-0000-4000-8000-000000000002','Ticket 39 Legacy Rentals','ticket39-legacy','rentals','party_rental','ticket39-b@example.test','602-555-0140','["booking","payments","customers"]'::jsonb)
+ on conflict (id) do update set name=excluded.name,slug=excluded.slug,business_model=excluded.business_model,industry_profile=excluded.industry_profile,email=excluded.email,phone=excluded.phone,enabled_modules=excluded.enabled_modules;
 
 insert into public.booking_settings (business_id,enabled,public_slug,welcome_message,timezone,minimum_notice_hours,maximum_days_ahead,buffer_minutes,auto_confirm,collect_address)
 values
