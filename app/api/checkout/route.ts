@@ -32,7 +32,7 @@ import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
 import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRows} from "@/lib/rentalDeliveryRules";
 import {calculateSetupServiceFee,groupSetupQuantities,readAcceptedRentalSetup,RENTAL_SETUP_SERVICE_ID} from "@/lib/rentalSetupService";
 import {POST as mixedCheckoutPost} from "@/app/api/public-booking/[businessSlug]/mixed-cart/checkout/route";
-import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "@/lib/setupCheckoutGate";
+import {setupServicePerProductSelectionEnabledForBusiness} from "@/lib/setupCheckoutGate";
 import {attachSetupFinancialSnapshot} from "@/lib/financial/setupCheckoutAdapter";
 
 type RequestedItem = { inventoryItemId?: string; quantity?: number };
@@ -100,11 +100,6 @@ export async function POST(request: Request) {
     const body = (await request.json()) as CheckoutBody;
     if (body.setupSelected !== undefined && ![true,false,"true","false"].includes(body.setupSelected)) {
       return NextResponse.json({ error: "Invalid setup selection." }, { status: 400 });
-    }
-    if (body.setupSelected === true || body.setupSelected === "true") {
-      if (!setupServiceCheckoutEnabledForBusiness()) {
-        return NextResponse.json({ error: "Setup service checkout is not enabled." }, { status: 409 });
-      }
     }
     if (body.selections !== undefined) {
       if (body.agreementAccepted !== true && body.agreementAccepted !== "true")

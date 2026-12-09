@@ -1,6 +1,6 @@
 export type RentalSelection={kind:"rental"|"package"|"addon";id:string;quantity:number};
 export type CartPreviewLine=RentalSelection&{name:string;unitPriceCents:number;subtotalCents:number;savingsCents?:number};
-export type MixedRentalCartPreview={lines:CartPreviewLine[];rentalSubtotalCents:number;addonSubtotalCents:number;discountCents:number;totalCents:number;available:boolean;issues:string[];promoError?:string;eligibleAddons:import("./customerCatalogAddonUi").CustomerCatalogAddon[]};
+export type MixedRentalCartPreview={lines:CartPreviewLine[];rentalSubtotalCents:number;addonSubtotalCents:number;discountCents:number;totalCents:number;available:boolean;issues:string[];promoError?:string;eligibleAddons:import("./customerCatalogAddonUi").CustomerCatalogAddon[];equipment:{inventoryItemId:string;quantity:number}[]};
 
 const uuid=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 export function parseRentalSelections(value:unknown):RentalSelection[]{
