@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
 import {classifyExpoReceipt,fetchExpoReceipts} from "../lib/mobilePush/expoReceipts.ts";
+import {reconcileMobilePushReceipts} from "../lib/mobilePush/reconcileReceipts.ts";
 const ticket="ticket-1";
 test("receipt outcomes distinguish confirmation, permanent failure, credentials, and malformed/missing receipts",()=>{
  assert.deepEqual(classifyExpoReceipt(ticket,{data:{[ticket]:{status:"ok"}}}),{kind:"confirmed"});
@@ -16,6 +17,15 @@ test("receipt polling batches tickets and retries transport/provider throttling"
  const calls:RequestInit[]=[];const result=await fetchExpoReceipts(["a","b"],async(_url,init)=>{calls.push(init??{});return new Response(JSON.stringify({data:{a:{status:"ok"},b:{status:"error",details:{error:"MessageRateExceeded"}}}}),{status:200});});
  assert.deepEqual([...result.values()],[{kind:"confirmed"},{kind:"temporary",reason:"MessageRateExceeded"}]);assert.deepEqual(JSON.parse(String(calls[0]?.body)),{ids:["a","b"]});
  const retry=await fetchExpoReceipts([ticket],async()=>new Response("",{status:429}));assert.deepEqual(retry.get(ticket),{kind:"temporary",reason:"http_429"});
+});
+test("shared receipt processor backoffs uncertain outcomes and diagnoses exhaustion",async()=>{
+ const calls:any[]=[];const db={rpc:async(name:string,args:any)=>{calls.push({name,args});if(name.includes("claim"))return {data:[{id:"a",provider_outcome:{ticket_id:"a"},receipt_attempt_count:5},{id:"b",provider_outcome:{ticket_id:"b"},receipt_attempt_count:6}],error:null};return {data:true,error:null};}};
+ const result=await reconcileMobilePushReceipts(db,{budgetMs:2000,request:async()=>new Response(JSON.stringify({data:{a:{details:{error:"malformed"}},b:{details:{error:"malformed"}}}}),{status:200})});
+ const completions=calls.filter(call=>call.name.includes("complete"));assert.equal(result.processed,2);assert.ok(completions[0].args.p_next_attempt_at);assert.equal(completions[1].args.p_next_attempt_at,null);assert.equal(completions[1].args.p_provider_outcome.receipt_reason,"receipt_retry_exhausted");
+});
+test("shared receipt processor reports incomplete work on RPC timeout",async()=>{
+ const db={rpc:async(name:string)=>name.includes("claim")?{data:[{id:"a",provider_outcome:{ticket_id:"a"},receipt_attempt_count:1}],error:null}:await new Promise<any>(()=>{})};
+ await assert.rejects(()=>reconcileMobilePushReceipts(db,{budgetMs:50,rpcTimeoutMs:10,request:async()=>new Response(JSON.stringify({data:{a:{status:"ok"}}}),{status:200})}),/timeout/);
 });
 test("receipt route and shared processor are tenant-scoped, leased, bounded, and never resend",async()=>{
  const [route,processor,migration,vercel]=await Promise.all([readFile(new URL("../app/api/cron/mobile-inbound-push-receipts/route.ts",import.meta.url),"utf8"),readFile(new URL("../lib/mobilePush/reconcileReceipts.ts",import.meta.url),"utf8"),readFile(new URL("../supabase/migrations/20261208000300_mobile_push_receipt_reconciliation.sql",import.meta.url),"utf8"),readFile(new URL("../vercel.json",import.meta.url),"utf8")]);

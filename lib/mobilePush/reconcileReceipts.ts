@@ -3,22 +3,24 @@ import {fetchExpoReceipts} from "@/lib/mobilePush/expoReceipts";
 
 type Db={rpc:(name:string,args?:Record<string,unknown>)=>Promise<{data:any;error:any}>};
 type ReceiptRow={id:string;provider_outcome:Record<string,unknown>;receipt_attempt_count:number};
-export async function reconcileMobilePushReceipts(db:Db,options:{batch?:number;budgetMs?:number}={}){
- const batch=Math.min(100,Math.max(1,options.batch??100)),deadline=Date.now()+(options.budgetMs??8000),owner=`mobile-push-receipts:${randomUUID()}`;
- const {data:claimed,error}=await db.rpc("claim_inbound_message_push_receipts",{p_limit:batch,p_lease_owner:owner});
+async function bounded<T>(work:Promise<T>,ms:number):Promise<T>{return await Promise.race([work,new Promise<T>((_,reject)=>setTimeout(()=>reject(new Error("receipt operation timeout")),Math.max(1,ms)))])}
+export async function reconcileMobilePushReceipts(db:Db,options:{batch?:number;budgetMs?:number;rpcTimeoutMs?:number;request?:typeof fetch}={}){
+ const batch=Math.min(100,Math.max(1,options.batch??100)),deadline=Date.now()+(options.budgetMs??8000),rpcTimeout=options.rpcTimeoutMs??2000,owner=`mobile-push-receipts:${randomUUID()}`;
+ const {data:claimed,error}=await bounded(db.rpc("claim_inbound_message_push_receipts",{p_limit:batch,p_lease_owner:owner}),Math.min(rpcTimeout,Math.max(1,deadline-Date.now())));
  if(error) throw new Error(`receipt claim failed: ${error.code??"rpc_error"}`);
  const rows=(claimed??[]) as ReceiptRow[];
  if(Date.now()>deadline) return {claimed:rows.length,processed:0,incomplete:rows.length,confirmed:0,permanent:0,temporary:0,uncertain:0,completionFailures:0,timedOut:true};
- const results=await fetchExpoReceipts(rows.map(row=>String(row.provider_outcome?.ticket_id)),fetch,Math.max(1,deadline-Date.now()));
+ const results=await fetchExpoReceipts(rows.map(row=>String(row.provider_outcome?.ticket_id)),options.request??fetch,Math.max(1,deadline-Date.now()));
  let confirmed=0,permanent=0,temporary=0,uncertain=0,completionFailures=0;
  let processed=0;
  for(const row of rows){
   if(Date.now()>deadline) break;
   const ticketId=String(row.provider_outcome?.ticket_id),result=results.get(ticketId)??{kind:"uncertain",reason:"missing_receipt"};
-  const next=result.kind==="temporary"?new Date(Date.now()+Math.min(3600,(2**Math.min(Number(row.receipt_attempt_count??0),8))*60)*1000).toISOString():null;
+  const attempts=Number(row.receipt_attempt_count??0),exhausted=attempts>=6;
+  const next=!exhausted?new Date(Date.now()+Math.min(3600,(2**Math.min(attempts,8))*60)*1000).toISOString():null;
   const status=result.kind==="confirmed"?"confirmed":result.kind==="permanent_failure"?"permanent_failure":"uncertain";
   const expected=typeof row.provider_outcome?.device_registration_updated_at==="string"?row.provider_outcome.device_registration_updated_at:null;
-  const {data,error:completionError}=await db.rpc("complete_inbound_message_push_receipt",{p_id:row.id,p_lease_owner:owner,p_receipt_status:status,p_provider_outcome:{receipt_status:status,receipt_reason:result.reason??status},p_next_attempt_at:status==="uncertain"&&Number(row.receipt_attempt_count??0)<6?next:null,p_deactivate_invalid_device:status==="permanent_failure"&&result.reason==="invalid_device",p_expected_registration_updated_at:expected});
+  const {data,error:completionError}=await bounded(db.rpc("complete_inbound_message_push_receipt",{p_id:row.id,p_lease_owner:owner,p_receipt_status:status,p_provider_outcome:{receipt_status:status,receipt_reason:status==="uncertain"&&exhausted?"receipt_retry_exhausted":result.reason??status},p_next_attempt_at:status==="uncertain"?next:null,p_deactivate_invalid_device:status==="permanent_failure"&&result.reason==="invalid_device",p_expected_registration_updated_at:expected}),Math.min(rpcTimeout,Math.max(1,deadline-Date.now())));
   if(completionError||data!==true){completionFailures++;continue;}
   processed++;
   if(status==="confirmed")confirmed++;else if(status==="permanent_failure")permanent++;else if(result.kind==="temporary")temporary++;else uncertain++;
