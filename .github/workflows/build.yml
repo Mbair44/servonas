@@ -106,6 +106,12 @@ jobs:
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-booking-amendment-lifecycle-atomic.sh
 
+      - name: Booking amendment persistent lifecycle and acceptance PostgreSQL gate
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/test-booking-amendment-persistent-lifecycle.sh
+
       - name: Build
         if: always()
         run: pnpm build
