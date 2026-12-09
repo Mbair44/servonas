@@ -8,7 +8,7 @@ Investigation baseline: `origin/main` at `b816be755c91c1aa7933f6498b35a8bdfd087f
 
 **NO-GO for financial Phase 3 implementation.** The current repository has useful pricing, tax, ledger, inventory, lifecycle, and scheduled-payment components, but the interfaces are not yet a complete amendment-safe financial contract.
 
-**Conditional GO for a first limited implementation PR** after this contract is approved: a database-backed lifecycle/acceptance contract only, with no quote mutation, invoice adjustment, payment, Stripe, tax-provider, inventory replacement, or scheduled-payment mutation. That PR must be independently reviewable and must preserve staged item amendments, Smart Upsells, and #9A.
+**Conditional GO for a first limited implementation PR** after this contract is approved: a database-backed proposal/recovery-record contract only, with no financially actionable `committing` state reachable, no quote mutation, invoice adjustment, payment, Stripe, tax-provider, inventory replacement, scheduled-payment mutation, booking repricing, or financial commit. Persisted acceptance is evidence only; it is not authorization for financial commit unless a future authoritative quote, complete financial fingerprint, displayed-summary hash, and valid acceptance all exist. That PR must preserve staged item amendments, Smart Upsells, and #9A.
 
 ## 1. Verified source of truth
 
@@ -325,7 +325,126 @@ Acceptance: web/mobile parity, full regression suite, #9A, staged amendments, Sm
 
 Every PR must remain documentation/implementation scoped to its contract. No historical ledger repair, unrelated migration, customer-data mutation, charge, refund, merge, or deployment is part of this plan.
 
-## 11. Open questions and true blockers
+## 11. Limited PR 1 — exact implementation specification
+
+PR 1 is a persistence and validation foundation only. It must not make any financially actionable state reachable. It must not add or expose a `committing` transition, commit RPC, quote calculation, financial fingerprint, displayed-summary acceptance, Stripe operation, tax call, invoice adjustment, payment-ledger mutation, inventory replacement, scheduled-payment mutation, booking repricing, customer-facing UI, or financial commit.
+
+### Proposed schema
+
+The migration may add only these tenant-scoped immutable-record tables and supporting indexes/RLS. It must not alter booking totals, payment rows, invoices, inventory reservations, scheduled-payment rows, or legacy amendment statuses.
+
+```sql
+create table public.booking_amendment_revisions (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses(id) on delete cascade,
+  amendment_id uuid not null references public.booking_amendments(id) on delete cascade,
+  booking_id uuid not null,
+  amendment_revision integer not null check (amendment_revision > 0),
+  base_booking_revision text not null,
+  pricing_mode text not null check (pricing_mode in ('keep_original','new_date','custom')),
+  normalized_proposal jsonb not null check (jsonb_typeof(normalized_proposal) = 'object'),
+  proposal_fingerprint text not null,
+  status text not null check (status in ('draft','previewed','awaiting_acceptance','ready_to_commit','rejected','expired','cancelled')),
+  preview_expires_at timestamptz not null,
+  supersedes_revision_id uuid references public.booking_amendment_revisions(id),
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  rejected_at timestamptz,
+  expired_at timestamptz,
+  cancelled_at timestamptz,
+  unique (business_id, amendment_id, amendment_revision),
+  unique (business_id, amendment_id, proposal_fingerprint)
+);
+
+create table public.booking_amendment_acceptances (
+  id uuid primary key default gen_random_uuid(),
+  business_id uuid not null references public.businesses(id) on delete cascade,
+  amendment_id uuid not null references public.booking_amendments(id) on delete cascade,
+  revision_id uuid not null references public.booking_amendment_revisions(id) on delete restrict,
+  actor_user_id uuid,
+  customer_id uuid,
+  acceptance_method text not null check (acceptance_method in ('customer','staff_recorded')),
+  agreement_fingerprint text not null,
+  displayed_summary_hash text not null,
+  accepted_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  token_hash text,
+  consumed_at timestamptz,
+  invalidated_at timestamptz,
+  invalidation_reason text,
+  unique (business_id, revision_id),
+  check (actor_user_id is not null or customer_id is not null)
+);
+```
+
+The implementation must add composite tenant foreign keys, RLS, and deny client mutation privileges. These definitions are specification only and are not executable in this documentation PR.
+
+### Revision source gate
+
+PR 1 must not invent a booking revision counter. It must first identify an existing authoritative revision incremented by #9A, staged amendments, and Smart Upsells, or record only an observed compatibility value and block all financial use until that shared source exists. No new revision column is acceptable if existing writers do not increment it.
+
+### RPC signatures and boundaries
+
+```text
+public.create_booking_amendment_revision(
+  p_business_id uuid, p_amendment_id uuid, p_booking_id uuid,
+  p_base_booking_revision text, p_pricing_mode text,
+  p_normalized_proposal jsonb, p_proposal_fingerprint text,
+  p_preview_expires_at timestamptz, p_idempotency_key text
+) returns public.booking_amendment_revisions
+
+public.record_booking_amendment_acceptance_evidence(
+  p_business_id uuid, p_amendment_id uuid, p_revision_id uuid,
+  p_acceptance_method text, p_actor_user_id uuid, p_customer_id uuid,
+  p_agreement_fingerprint text, p_displayed_summary_hash text,
+  p_expires_at timestamptz, p_token_hash text
+) returns public.booking_amendment_acceptances
+
+public.record_booking_amendment_recovery_claim(
+  p_business_id uuid, p_amendment_id uuid, p_revision_id uuid,
+  p_provider text, p_provider_object_id text, p_operation_key text,
+  p_claim_reason text
+) returns public.booking_amendment_recovery_claims
+```
+
+These RPCs may record proposal, acceptance evidence, or recovery claims only. There must be no PR 1 `commit_booking_amendment` RPC, no transition to `committing`, and no financial recovery authorization. Recovery recording is separate from authority to resolve real provider/payment uncertainty.
+
+### Authorization matrix
+
+| Operation | Customer | Staff | Manager | Admin | Owner | Service role |
+|---|---:|---:|---:|---:|---:|---:|
+| Create proposal evidence for own booking | scoped only | no | no | yes | yes | controlled |
+| Record customer acceptance evidence | own identity | no | no | no | no | controlled |
+| Record staff acceptance evidence | no | no | no | yes | yes | controlled |
+| Record recovery claim | no | no | no | no | designated capability only | controlled |
+| Resolve provider/payment uncertainty | no | no | no | no | not by PR 1 | not by PR 1 |
+| Enter `committing` or commit finances | no | no | no | no | no | no |
+
+Every RPC must verify `auth.uid()`, tenant membership, booking/amendment identity, capability, and idempotency scope. Generic booking-edit permission is insufficient.
+
+### Idempotency, expiry, and recovery
+
+Proposal creation is idempotent on `(business_id, amendment_id, idempotency_key)`; a conflicting retry fails. Acceptance evidence is idempotent on `(business_id, revision_id)` and rejects a different fingerprint or displayed-summary hash. Expired proposals become `expired`; acceptance evidence becomes invalidated. Neither operation mutates booking or payment state. A recovery claim records evidence and ownership only; it does not authorize resolution or change provider/payment state.
+
+### Required PostgreSQL integration tests
+
+- PostgreSQL 17 migration application against a production-shaped schema.
+- Owner/admin access, unauthorized staff denial, cross-tenant denial, anonymous denial, RLS, and effective grants.
+- All legal/illegal transitions, including explicit rejection of `recovery_required -> cancelled`.
+- Proof that no PR 1 path reaches `committing`, `committed`, or a financial action state.
+- Fingerprint, revision, idempotency, duplicate-retry, expiry, replay, and conflicting-retry tests.
+- Acceptance binding to revision, fingerprint, displayed-summary hash, identity, expiry, and method.
+- Concurrent proposal, acceptance, and recovery-claim tests.
+- Fail-closed behavior for missing revision source, tenant mismatch, missing authorization, expiry, and stale identity.
+- Legacy status coverage for `pending_payment`, `payment_processing`, `applying`, `paid`, `applied`, `failed`, `cancelled`, `expired`, and `application_failed`.
+- Staged item-amendment, Smart Upsell, and #9A regression tests proving no financial behavior change.
+- Migration rollback/rehearsal and privilege assertions.
+
+### Migration compatibility
+
+PR 1 must be additive and independent of the Phase 2C lifecycle table. It must not rewrite historical amendments, reinterpret legacy statuses, alter financial columns, or change existing staged-amendment RPCs. It must tolerate the nine legacy statuses, existing Phase 2C records, existing idempotency constraints, and an empty lifecycle-event table.
+
+## 12. Open questions and true blockers
 
 1. Confirm the exact #8 production tax registration, jurisdiction, tax-code, exemption, and address-source records that Phase 3 may snapshot; code availability alone is not operational readiness.
 2. Confirm #117’s production scheduled-payment operation schema and webhook ownership, then add revision/fingerprint identity without breaking existing automatic-payment reconciliation.
@@ -337,6 +456,6 @@ Every PR must remain documentation/implementation scoped to its contract. No his
 
 Until these are resolved, the first financial quote/commit PR is NO-GO. The limited lifecycle/acceptance persistence PR may proceed only after independent contract approval and only with the scope restrictions stated above.
 
-## 12. Readiness handoff
+## 13. Readiness handoff
 
-Phase 2C remains accepted and production-applied. Jira #9B remains open and P1. Jira #9A and #99 remain unchanged. This document does not authorize Phase 3 implementation, production migration, deployment, payment, refund, scheduled-payment mutation, or invoice adjustment.
+Phase 2C remains accepted and production-applied. Jira #9B remains open and P1. Jira #9A and #99 remain unchanged. This document does not authorize Phase 3 implementation, production migration, deployment, payment, refund, scheduled-payment mutation, invoice adjustment, or financial recovery resolution.
