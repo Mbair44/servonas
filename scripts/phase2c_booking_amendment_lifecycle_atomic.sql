@@ -78,6 +78,10 @@ declare
   v_privilege text;
   v_has_maintain boolean;
 begin
+  if has_table_privilege('anon','public.booking_amendment_lifecycle_events','select') then
+    raise exception 'anon retains SELECT privilege';
+  end if;
+
   if not has_table_privilege('authenticated','public.booking_amendment_lifecycle_events','select') then
     raise exception 'authenticated SELECT privilege is missing';
   end if;
