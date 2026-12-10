@@ -54,6 +54,11 @@ run_bounded init --workdir "$work_root" --yes >/dev/null
 # the synthetic historical baseline migration below.
 cp "$repo_root"/supabase/migrations/*.sql "$work_root/supabase/migrations/"
 cp "$repo_root/supabase/seed-ticket39.sql" "$work_root/supabase/seed.sql"
+# The repository currently contains a local migration-timestamp collision with
+# the historical bootstrap chain. Keep production identities untouched and
+# rename only the copied disposable timekeeping migration for this rehearsal.
+mv "$work_root/supabase/migrations/20261209000100_timekeeping_employee_settings_read.sql" \
+  "$work_root/supabase/migrations/20261209000101_timekeeping_employee_settings_read.sql"
 baseline="$work_root/supabase/migrations/20260722000000_legacy_epic_4_5_baseline.sql"
 {
   for foundation in \
@@ -130,7 +135,7 @@ test "$(find "$work_root/supabase/migrations" -maxdepth 1 -type f -name '*.sql' 
 
 # Use isolated ports derived from the process id and retain the generated local
 # JWT/API values. Never read repository .env files or hosted project metadata.
-base_port=$((56000 + ($$ % 1000)))
+base_port="${TICKET39_BASE_PORT:-$((56000 + ($$ % 1000)))}"
 if [[ -f "$work_root/supabase/config.jsonc" ]]; then
   sed -i.bak \
     -e "s/\"project_id\": \"[^\"]*\"/\"project_id\": \"$project_id\"/" \
