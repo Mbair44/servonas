@@ -47,7 +47,7 @@ export default async function TechnicianHome({ searchParams }: { searchParams: P
   const isSelectedDate = (job: TechJob) => job.starts_at && dateInTimeZone(new Date(job.starts_at), businessMap.get(job.business_id)?.timezone ?? "UTC") === date;
   const selectedDateJobs = jobs.filter(isSelectedDate);
   const upcomingJobs = jobs.filter((job) => job.starts_at && dateInTimeZone(new Date(job.starts_at), businessMap.get(job.business_id)?.timezone ?? "UTC") > date);
-  const rentalOperations = (rentalAssignments ?? []).map((row: any) => ({ ...row.rental_operations, assignment_role: row.assignment_role })).filter((operation: any) => operation && !["completed","canceled"].includes(operation.status));
+  const rentalOperations = (rentalAssignments ?? []).map((row: any) => ({ ...row.rental_operations, assignment_role: row.assignment_role })).filter((operation: any) => operation && operation.status !== "canceled");
   const selectedOperations = rentalOperations.filter((operation: any) => !operation.starts_at || dateInTimeZone(new Date(operation.starts_at), businessMap.get(operation.business_id)?.timezone ?? primaryTimezone) === date);
   const currentJob = date === today ? selectedDateJobs.find((job) => ["en_route", "arrived", "in_progress"].includes(job.status)) : null;
   const hrefFor = (nextDate: string) => `/tech?date=${nextDate}`;

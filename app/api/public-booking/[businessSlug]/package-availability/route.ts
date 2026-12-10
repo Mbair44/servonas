@@ -4,6 +4,7 @@ import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {loadPublicRentalPackages} from "@/lib/publicRentalPackages";
 import {packagePreviewSchedule} from "@/lib/packageAvailability";
 import {previewMobileRentalAvailability} from "@/lib/mobileRentalPreview";
+import {summarizePackageAvailability} from "@/lib/packageAvailability";
 
 export async function GET(request:Request,{params}:{params:Promise<{businessSlug:string}>}){
  const {businessSlug}=await params;
@@ -21,9 +22,9 @@ export async function GET(request:Request,{params}:{params:Promise<{businessSlug
   if(!settings)return send({error:"Package not found."},404);
   const [pkg]=await loadPublicRentalPackages(db,settings.business_id,id);
   if(!pkg)return send({error:"Package not found."},404);
-  const preview=await previewMobileRentalAvailability(db,settings.business_id,{items:pkg.items,schedule});
-  const available=preview.available?1:0;
-  return send({available,timezone:preview.timezone,priceCents:pkg.priceForDate(schedule.eventDate)});
+  const preview=await previewMobileRentalAvailability(db,settings.business_id,{items:pkg.items,schedule},true);
+  const summary=summarizePackageAvailability(preview.packageResources??[]);
+  return send({available:summary.available,capacity:summary.capacity,limiting:summary.limiting,timezone:preview.timezone,priceCents:pkg.priceForDate(schedule.eventDate)});
  }catch(error){
   if(error instanceof Error&&error.message==="Choose times that exist in the workspace timezone.")return send({error:error.message},400);
   console.error("Public package availability request failed",{businessSlug,error});

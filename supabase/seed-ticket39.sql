@@ -63,7 +63,7 @@ on conflict (group_id,inventory_item_id) do update set quantity=excluded.quantit
 
 insert into public.rental_setup_service_settings (business_id,enabled,service_name,service_description,minimum_charge_cents,prices_by_category,product_overrides)
 values
- ('39a00000-0000-4000-8000-000000000001',true,'Setup and teardown','Synthetic setup service for browser acceptance.',1500,'{"Tables":300,"Chairs":50}'::jsonb,'{"39e00000-0000-4000-8000-000000000003":null,"39e00000-0000-4000-8000-000000000004":0}'::jsonb),
+ ('39a00000-0000-4000-8000-000000000001',true,'Setup and teardown','Synthetic setup service for browser acceptance.',1500,'{"Tables":300,"Chairs":50}'::jsonb,'{"39e00000-0000-4000-8000-000000000003":{"eligible":false},"39e00000-0000-4000-8000-000000000004":{"eligible":true,"priceCents":0}}'::jsonb),
  ('39b00000-0000-4000-8000-000000000002',false,'Setup and teardown','Disabled compatibility fixture.',1500,'{"Legacy rentals":300}'::jsonb,'{}'::jsonb)
 on conflict (business_id) do update set enabled=excluded.enabled,minimum_charge_cents=excluded.minimum_charge_cents,prices_by_category=excluded.prices_by_category,product_overrides=excluded.product_overrides;
 

@@ -1,18 +1,20 @@
 begin;
 
+-- Production bookings do not have rental_date. Rental dates are represented by
+-- rental_starts_at/rental_ends_at and booking_items.rental_date. Preserve the
+-- deployed booking insert contract; this migration intentionally performs no
+-- column rewrite.
 do $migration$
-declare
-  definition text;
-  old_insert constant text := 'insert into public.bookings(business_id,customer_id,status,event_start_time,event_end_time,rental_starts_at,rental_ends_at,delivery_address,delivery_city,delivery_state,delivery_zip,notes,subtotal_cents,tax_cents,total_cents,agreement_accepted_at) values(v_business_id,v_customer_id,''pending_payment'',p_event_start_time,p_event_end_time,v_start,v_end,trim(p_delivery_address),trim(p_delivery_city),''AZ'',trim(p_delivery_zip),nullif(trim(coalesce(p_notes,'''')),''''),v_total_cents,0,v_total_cents,now())';
-  new_insert constant text := 'insert into public.bookings(business_id,customer_id,status,rental_date,event_start_time,event_end_time,rental_starts_at,rental_ends_at,delivery_address,delivery_city,delivery_state,delivery_zip,notes,subtotal_cents,tax_cents,total_cents,agreement_accepted_at) values(v_business_id,v_customer_id,''pending_payment'',p_rental_date,p_event_start_time,p_event_end_time,v_start,v_end,trim(p_delivery_address),trim(p_delivery_city),''AZ'',trim(p_delivery_zip),nullif(trim(coalesce(p_notes,'''')),''''),v_total_cents,0,v_total_cents,now())';
+declare definition text:=pg_get_functiondef('public.allocate_timed_rental_booking(uuid,jsonb,date,date,text,text,text,text,time,time,text,text,text,text)'::regprocedure);
 begin
-  definition := pg_get_functiondef('public.allocate_timed_rental_booking(uuid,jsonb,date,date,text,text,text,text,time,time,text,text,text,text)'::regprocedure);
-  if strpos(definition, old_insert) = 0 then
-    raise exception 'Unexpected allocator booking insert definition';
-  end if;
-  execute replace(definition, old_insert, new_insert);
+ if position('rental_starts_at' in definition)=0 or position('rental_ends_at' in definition)=0
+    or position('delivery_address' in definition)=0 or position('subtotal_cents' in definition)=0
+ then raise exception 'Allocator does not expose the verified production booking contract'; end if;
+ if position('bookings(business_id,customer_id,status,rental_date' in replace(definition,' ',''))>0 then
+   raise exception 'Allocator unexpectedly references nonexistent bookings.rental_date';
+ end if;
 end
 $migration$;
 
-notify pgrst, 'reload schema';
+notify pgrst,'reload schema';
 commit;

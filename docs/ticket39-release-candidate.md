@@ -34,6 +34,29 @@ identity history. No production upgrade safety claim is made.
 The local compatibility rename is not a proposed release migration and must not
 be copied to the hosted project.
 
+The wrapper also creates `supabase_migrations.seed_files` in the disposable
+historical baseline because Supabase CLI 3.5.0 queries that bookkeeping table
+before creating it when the historical baseline is first. This is local-only
+and is not a production migration.
+
+The reusable wrapper now disables automatic seed execution and applies the
+fixture explicitly with bounded `psql -v ON_ERROR_STOP=1`, then verifies both
+synthetic tenants and Tenant A setup settings through committed database rows.
+It also disables top-level local analytics in the generated project config.
+
+The explicit-fixture implementation was not able to complete a new run in this
+increment because Docker/Postgres subsequently remained unhealthy at
+`Starting database...` before migration execution. This is a local runtime
+resource-health blocker, separate from the former seed stall. No retained
+Release 1 or Release 2 database was modified.
+
+After that correction, a fresh run executed every migration, including all ten
+Ticket #39 files, but remained at `Seeding data from supabase/seed.sql` until
+the bounded 180-second command timeout. The PostgreSQL log contained no seed
+SQL error. A separate 600-second bounded run was stopped at the same seed
+stage. Migration execution is therefore PASS; complete fresh bootstrap remains
+BLOCKED by the local seed-stage stall.
+
 ## Engineering comparison
 
 Using Node 24 and the identical command
@@ -86,11 +109,45 @@ the hosted project. Review the deployed object definitions first. These files
 replace related RPC definitions in dependency order; later files are the final
 invoice reconciliation definitions.
 
+### Production SQL package correction
+
+The current SQL package is `/private/tmp/ticket39-production-sql.zip`.
+`SQL-02-capture-function-backup.sql` inserts into
+`ticket39_rollout_backup.functions` (not the schema), revokes access to the
+backup schema and table from `public`, `anon`, and `authenticated`, clears any
+prior backup, captures exactly three current definitions with signatures,
+hashes, owners, security-definer flags, and routine grants, and fails unless
+all three were captured. It must be rerun for each rollout; stale rows are
+never reused.
+
+The ten migrations affect only these backed-up functions:
+
+- `public.accept_mixed_checkout_quote(uuid,uuid,jsonb,jsonb,text)`
+- `public.allocate_timed_rental_booking(uuid,jsonb,date,date,text,text,text,text,time,time,text,text,text,text)`
+- `public.create_mixed_booking_invoice(uuid,uuid)`
+
+`SQL-10-atomic-all-migrations.sql` performs compatibility assertions inside
+the outer transaction, after all ten replacements and before its single final
+`COMMIT`. `SQL-99-rollback.sql`
+restores the captured definitions and grants, then verifies restored hashes,
+ownership, security-definer state, and routine privileges. It uses SQL/PLpgSQL only and
+is executable in the Supabase SQL Editor.
+
+No application-wide maintenance switch was found. The repository contains no
+implemented checkout/booking/invoice/reservation pause configuration. Matthew
+must use an approved deployment or edge-control mechanism to reject new
+mutation requests while leaving webhook ingestion and reconciliation active.
+Do not disable webhooks, event persistence, or reconciliation workers. Drain
+in-flight mutations, execute the package, verify it, then resume new
+mutations and reconcile events received during the window.
+
 ## Local-only rehearsal adjustment
 
 The disposable rehearsal temporarily renamed these mainline files to avoid a
 local collision with the historical bootstrap chain:
 
+- `20261209000100_timekeeping_employee_settings_read.sql` →
+  `20261209000101_timekeeping_employee_settings_read.sql`
 - `20261208000300_mobile_push_receipt_reconciliation.sql` →
   `20261208000301_mobile_push_receipt_reconciliation.sql`
 - `20261208000400_mobile_push_rpc_privilege_hardening.sql` →
@@ -228,3 +285,13 @@ verified Copper State Bounce tax configuration. Disabling the gate does not
 alter accepted setup snapshots, invoices, or fulfillment records.
 
 Production execution remains Matthew's responsibility.
+
+## Historical tax correction
+
+Candidate `39fdeb586b7f4cfab973c4f85f62698d5dd72577` updates
+`20261210000500_fix_mixed_invoice_taxable_subtotal_fallback.sql`. When the
+accepted quote lacks `taxableSubtotalCents`, the final invoice RPC now derives
+the taxable subtotal from accepted snapshot lines, subtracting nullable
+discounts and excluding non-taxable lines. It no longer falls back to the full
+booking subtotal. Focused Jira #39 tax, setup, mixed checkout, invoice,
+reservation, and tenant tests passed 47/47; TypeScript and ESLint passed.

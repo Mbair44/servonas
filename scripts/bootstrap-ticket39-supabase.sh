@@ -13,6 +13,7 @@ cleanup_on_exit="${TICKET39_KEEP_LOCAL_STACK:-0}"
 command_timeout_seconds="${TICKET39_COMMAND_TIMEOUT_SECONDS:-900}"
 credentials_file="$work_root/ticket39.local.env"
 diagnostics_dir="$work_root/diagnostics"
+fixture_file="${TICKET39_FIXTURE_FILE:-$repo_root/supabase/seed-ticket39.sql}"
 
 fail(){ echo "ticket39 bootstrap: $*" >&2; exit 1; }
 run_bounded(){ timeout "$command_timeout_seconds" env SUPABASE_TELEMETRY_DISABLED=1 "${cli[@]}" "$@"; }
@@ -35,6 +36,8 @@ on_error(){ capture_diagnostics; }
 command -v docker >/dev/null || fail "Docker is required"
 docker info >/dev/null 2>&1 || fail "Docker daemon is unavailable"
 command -v pnpm >/dev/null || fail "pnpm is required"
+command -v psql >/dev/null || fail "psql is required for explicit fixture execution"
+[[ -f "$fixture_file" ]] || fail "fixture file does not exist: $fixture_file"
 
 cleanup(){
   if [[ "$cleanup_on_exit" != "1" && -d "$work_root/supabase" ]]; then
@@ -54,11 +57,25 @@ run_bounded init --workdir "$work_root" --yes >/dev/null
 # the synthetic historical baseline migration below.
 cp "$repo_root"/supabase/migrations/*.sql "$work_root/supabase/migrations/"
 cp "$repo_root/supabase/seed-ticket39.sql" "$work_root/supabase/seed.sql"
-# The repository currently contains a local migration-timestamp collision with
-# the historical bootstrap chain. Keep production identities untouched and
-# rename only the copied disposable timekeeping migration for this rehearsal.
-mv "$work_root/supabase/migrations/20261209000100_timekeeping_employee_settings_read.sql" \
-  "$work_root/supabase/migrations/20261209000101_timekeeping_employee_settings_read.sql"
+
+# Current main contains two independently deployed migrations with the same
+# numeric version. Preserve both repository/hosted identities, but give the
+# second copy a disposable-only version so Supabase can rehearse the complete
+# chain in a fresh local database. This mapping never changes tracked SQL or
+# hosted migration history.
+local_timekeeping_migration="$work_root/supabase/migrations/20261209000100_timekeeping_employee_settings_read.sql"
+if [[ -f "$work_root/supabase/migrations/20261209000100_booking_amendment_persistent_lifecycle.sql" && -f "$local_timekeeping_migration" ]]; then
+  mv "$local_timekeeping_migration" "$work_root/supabase/migrations/20261209000101_timekeeping_employee_settings_read.sql"
+fi
+if [[ -f "$work_root/supabase/migrations/20261208000300_booking_amendment_lifecycle_permissions.sql" && -f "$work_root/supabase/migrations/20261208000300_mobile_push_receipt_reconciliation.sql" ]]; then
+  mv "$work_root/supabase/migrations/20261208000300_mobile_push_receipt_reconciliation.sql" "$work_root/supabase/migrations/20261208000301_mobile_push_receipt_reconciliation.sql"
+fi
+if [[ -f "$work_root/supabase/migrations/20261208000400_fix_mixed_checkout_setup_null_reconciliation.sql" && -f "$work_root/supabase/migrations/20261208000400_mobile_push_rpc_privilege_hardening.sql" ]]; then
+  mv "$work_root/supabase/migrations/20261208000400_mobile_push_rpc_privilege_hardening.sql" "$work_root/supabase/migrations/20261208000401_mobile_push_rpc_privilege_hardening.sql"
+fi
+if [[ -f "$work_root/supabase/migrations/20261209000500_jira126_rental_operations.sql" && -f "$work_root/supabase/migrations/20261209000500_mobile_push_receipt_acl_and_diagnostics.sql" ]]; then
+  mv "$work_root/supabase/migrations/20261209000500_mobile_push_receipt_acl_and_diagnostics.sql" "$work_root/supabase/migrations/20261209000501_mobile_push_receipt_acl_and_diagnostics.sql"
+fi
 baseline="$work_root/supabase/migrations/20260722000000_legacy_epic_4_5_baseline.sql"
 {
   for foundation in \
@@ -131,11 +148,22 @@ on conflict (id) do nothing;
 SQL
 } > "$baseline"
 
+# Supabase CLI 3.5.0 may query seed_files before creating it when a historical
+# baseline owns the first migration. Keep this compatibility object in the
+# disposable baseline only; it is not a production migration.
+cat >> "$baseline" <<'SQL'
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.seed_files (
+  path text not null primary key,
+  hash text not null
+);
+SQL
+
 test "$(find "$work_root/supabase/migrations" -maxdepth 1 -type f -name '*.sql' -print | sort | head -1)" = "$baseline" || fail "temporary historical baseline is not first"
 
 # Use isolated ports derived from the process id and retain the generated local
 # JWT/API values. Never read repository .env files or hosted project metadata.
-base_port="${TICKET39_BASE_PORT:-$((56000 + ($$ % 1000)))}"
+base_port=$((56000 + ($$ % 1000)))
 if [[ -f "$work_root/supabase/config.jsonc" ]]; then
   sed -i.bak \
     -e "s/\"project_id\": \"[^\"]*\"/\"project_id\": \"$project_id\"/" \
@@ -160,6 +188,19 @@ else
   fail "Supabase init produced no supported config file"
 fi
 
+# Keep migration initialization independent from fixture execution. The
+# fixture is applied explicitly below through psql so a seed-stage stall cannot
+# hide whether migrations completed successfully.
+if [[ -f "$work_root/supabase/config.jsonc" ]]; then
+  sed -i.bak -e '/"seed": {/,/"sql_paths"/ s/"enabled": true/"enabled": false/' "$work_root/supabase/config.jsonc"
+  sed -i.bak -e '/^  "analytics": {/,/^  },/ s/"enabled": true/"enabled": false/' "$work_root/supabase/config.jsonc"
+  rm -f "$work_root/supabase/config.jsonc.bak"
+elif [[ -f "$work_root/supabase/config.toml" ]]; then
+  sed -i.bak -e '/^\[db.seed\]/,/^\[/ s/^enabled = true$/enabled = false/' "$work_root/supabase/config.toml"
+  sed -i.bak -e '/^\[analytics\]/,/^\[/ s/^enabled = true$/enabled = false/' "$work_root/supabase/config.toml"
+  rm -f "$work_root/supabase/config.toml.bak"
+fi
+
 # The historical migration chain can finish before ancillary containers pass
 # their health checks. Keep the stack running and use the explicit PostgREST
 # credential/API preflight below as the readiness gate instead of failing on a
@@ -174,6 +215,17 @@ grep -Eq '^SERVICE_ROLE_KEY="[^"]+"$' "$status_file" || fail "local service-role
 umask 077
 cp "$status_file" "$credentials_file"
 chmod 600 "$credentials_file"
+set -a
+source "$status_file"
+set +a
+timeout "$command_timeout_seconds" psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$fixture_file" >"$work_root/fixture.log" 2>&1 \
+  || fail "explicit disposable fixture execution failed; see $work_root/fixture.log"
+fixture_check="select count(*) from public.businesses where id in ('39a00000-0000-4000-8000-000000000001'::uuid,'39b00000-0000-4000-8000-000000000002'::uuid);"
+[[ "$(timeout "$command_timeout_seconds" psql "$DB_URL" -Atqc "$fixture_check")" == "2" ]] \
+  || fail "explicit fixture verification failed for synthetic tenants"
+setup_check="select count(*) from public.rental_setup_service_settings where business_id='39a00000-0000-4000-8000-000000000001'::uuid and enabled=true;"
+[[ "$(timeout "$command_timeout_seconds" psql "$DB_URL" -Atqc "$setup_check")" == "1" ]] \
+  || fail "explicit fixture verification failed for Tenant A setup settings"
 api_url="$(sed -n 's/^API_URL="\([^"]*\)"$/\1/p' "$credentials_file")"
 anon_key="$(sed -n 's/^ANON_KEY="\([^"]*\)"$/\1/p' "$credentials_file")"
 service_role_key="$(sed -n 's/^SERVICE_ROLE_KEY="\([^"]*\)"$/\1/p' "$credentials_file")"

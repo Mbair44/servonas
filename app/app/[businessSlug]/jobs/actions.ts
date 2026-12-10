@@ -22,6 +22,7 @@ import {jobMarketingSource} from "@/lib/jobMarketingSource";
 import { changeJobStatusWorkflow, JobStatusWorkflowError } from "@/lib/jobs/changeJobStatus";
 import {createServiceJob} from "@/lib/jobs/createServiceJob";
 import {preserveLinkedBookingFinancialSnapshot,restoreStoredPaymentStatus,validateLinkedBookingPricingMode} from "@/lib/linkedBookingFinancialProtection";
+import {saveAuthorizedRentalManifestProgress} from "@/lib/rentalEquipmentManifestServer";
 
 export type JobActionState = { error?: string; warning?: string; fieldErrors?: Record<string, string>; values?: Record<string, string>; technicianIds?: string[] };
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -297,9 +298,10 @@ export async function assignJobTechnician(slug: string, jobId: string, formData:
   if (conflict) {
     redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(conflict)}`);
   }
-  const { error } = await supabase.rpc("set_job_technicians", {
+  const { error } = await supabase.rpc("set_job_technicians_with_rental_sync_v1", {
     p_job_id: jobId,
     p_technician_ids: technicianIds,
+    p_request_id: randomUUID(),
   });
   if (error) {
     console.error("Job technician assignment failed", { code: error.code, message:error.message, businessId: business.id, jobId });
@@ -383,9 +385,9 @@ export async function assignRentalOperation(slug: string, jobId: string, operati
 }
 
 export async function removeRentalOperationAssignment(slug: string, jobId: string, assignmentId: string) {
-  const { supabase, business, role, user } = await requireWorkspaceCapability(slug, "job_management");
+  const { supabase, role } = await requireWorkspaceCapability(slug, "job_management");
   if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
-  const { error } = await supabase.from("rental_operation_assignments").update({ is_active: false, removed_at: new Date().toISOString(), removed_by: user.id }).eq("id", assignmentId).eq("business_id", business.id).eq("is_active", true);
+  const { error } = await supabase.rpc("remove_rental_operation_assignment_v1", { p_assignment_id: assignmentId, p_request_id: randomUUID() });
   if (error) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Rental operation assignment could not be removed.")}`);
   revalidatePath(`/app/${slug}/jobs/${jobId}`); revalidatePath("/tech");
   redirect(`/app/${slug}/jobs/${jobId}?success=Rental+operation+assignment+removed`);
@@ -402,6 +404,15 @@ export async function setRentalOperationSchedule(slug: string, jobId: string, op
   if (error) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Rental operation schedule could not be saved.")}`);
   revalidatePath(`/app/${slug}/jobs/${jobId}`); revalidatePath("/tech");
   redirect(`/app/${slug}/jobs/${jobId}?success=Rental+operation+schedule+saved`);
+}
+
+export async function saveRentalManifestProgress(slug: string, jobId: string, formData: FormData) {
+  const {user, business, role} = await requireWorkspaceCapability(slug, "job_management");
+  if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+  const saved=await saveAuthorizedRentalManifestProgress({businessId:business.id,jobId,userId:user.id},formData);
+  if (!saved) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("The manifest update could not be saved. Refresh and try again.")}`);
+  revalidatePath(`/app/${slug}/jobs/${jobId}`);
+  redirect(`/app/${slug}/jobs/${jobId}?success=${encodeURIComponent("Pickup manifest saved.")}`);
 }
 
 export async function saveJobAddon(slug:string,jobId:string,formData:FormData){

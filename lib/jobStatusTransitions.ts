@@ -5,7 +5,7 @@ export type JobStatus = typeof jobStatuses[number];
 const transitions: Record<JobStatus, readonly JobStatus[]> = {
   draft: ["pending", "confirmed", "scheduled", "canceled", "declined"],
   pending: ["confirmed", "scheduled", "canceled", "declined"],
-  confirmed: ["scheduled", "dispatched", "canceled"],
+  confirmed: ["dispatched", "scheduled", "canceled"],
   scheduled: ["dispatched", "canceled"],
   dispatched: ["scheduled", "en_route", "canceled"],
   en_route: ["dispatched", "arrived", "canceled"],
