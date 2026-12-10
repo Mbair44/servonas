@@ -5,7 +5,7 @@ import test from "node:test";
 const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("Jira 127 migration separates assignment from employee collection authority", async () => {
-  const migration = await read("supabase/migrations/20261209000600_jira127_financial_authorization.sql");
+  const migration = await read("supabase/migrations/20261209000700_jira127_financial_authorization.sql");
   assert.match(migration, /can_collect_cash_check boolean not null default false/);
   assert.match(migration, /can_collect_assigned_job_payment/);
   assert.match(migration, /t\.can_collect_cash_check/);
