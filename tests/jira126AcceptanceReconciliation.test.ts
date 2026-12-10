@@ -6,7 +6,7 @@ const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 
 
 test("operation detail renders schedules and activity in the business timezone", async () => {
   const page = await read("app/tech/rental-operations/[operationId]/page.tsx");
-  assert.match(page, /businesses!rental_operations_business_id_fkey\(timezone\)/);
+  assert.match(page, /from\("businesses"\)\.select\("timezone"\)/);
   assert.match(page, /timeZone:businessTimezone\?\?"UTC"/);
   assert.match(page, /timeZoneName:"short"/);
 });

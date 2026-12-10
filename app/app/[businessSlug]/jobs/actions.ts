@@ -298,9 +298,10 @@ export async function assignJobTechnician(slug: string, jobId: string, formData:
   if (conflict) {
     redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(conflict)}`);
   }
-  const { error } = await supabase.rpc("set_job_technicians", {
+  const { error } = await supabase.rpc("set_job_technicians_with_rental_sync_v1", {
     p_job_id: jobId,
     p_technician_ids: technicianIds,
+    p_request_id: randomUUID(),
   });
   if (error) {
     console.error("Job technician assignment failed", { code: error.code, message:error.message, businessId: business.id, jobId });
