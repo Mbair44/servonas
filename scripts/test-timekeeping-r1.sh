@@ -3,7 +3,8 @@ set -euo pipefail
 mode="${1:-auto}"; backend=""; root=""; name=""; pg=""; socket=""; port="55441"
 cleanup(){ [[ "$backend" == native ]] && "$pg/pg_ctl" -D "$root/data" -m immediate stop >/dev/null 2>&1 || true; [[ "$backend" == docker ]] && docker rm -f "$name" >/dev/null 2>&1 || true; [[ -n "$root" ]] && rm -rf "$root"; }
 trap cleanup EXIT
-for prefix in "$(brew --prefix postgresql@16 2>/dev/null || true)" /opt/homebrew/opt/postgresql@16 /usr/local/opt/postgresql@16; do [[ -x "$prefix/bin/psql" && -x "$prefix/bin/initdb" && -x "$prefix/bin/pg_ctl" ]] && pg="$prefix/bin" && break || true; done
+if [[ -n "${PG_BIN_DIR:-}" && -x "$PG_BIN_DIR/psql" ]]; then pg="$PG_BIN_DIR"; fi
+for prefix in "$(brew --prefix postgresql@16 2>/dev/null || true)" /opt/homebrew/opt/postgresql@16 /usr/local/opt/postgresql@16; do [[ -n "$pg" ]] && break; [[ -x "$prefix/bin/psql" && -x "$prefix/bin/initdb" && -x "$prefix/bin/pg_ctl" ]] && pg="$prefix/bin" && break || true; done
 native(){ [[ -n "$pg" ]] || return 1; backend=native; root="$(mktemp -d)"; socket="$root/socket"; mkdir "$socket"; "$pg/initdb" -D "$root/data" -A trust -U postgres >/dev/null; "$pg/pg_ctl" -D "$root/data" -o "-k $socket -p $port -c dynamic_shared_memory_type=none -c shared_buffers=1MB -c max_connections=10" -w start >/dev/null; }
 docker_mode(){ command -v docker >/dev/null && docker info >/dev/null 2>&1 || return 1; backend=docker; name="servonas-timekeeping-r1-$RANDOM"; docker run -d --name "$name" -e POSTGRES_PASSWORD=postgres postgres:16-alpine >/dev/null; for _ in $(seq 1 30); do docker exec "$name" pg_isready -U postgres >/dev/null && break; sleep 1; done; }
 case "$mode" in native) native;; docker) docker_mode;; auto) native || docker_mode || { echo 'No isolated PostgreSQL runner.' >&2; exit 2; };; *) exit 2;; esac
