@@ -7,11 +7,64 @@ approves production execution.
 ## Candidate integration
 
 - Candidate checkpoint before mainline integration: `ticket39-final-candidate-28ef0f1`
-- Integrated candidate: `e537d2d4f7bce728b6d4def2f38b032e0d9c1ba6`
+- Integrated candidate: `1fde990d370aeb52a27fe167ec2679afb851249d`
 - Integrated current `origin/main`: `3badbcdf67fb26d7b8960c5799bf9974f4f3c7d9`
 - Mobile acceptance remains outstanding because the local storefront stalled
   while loading availability after date selection; setup pricing was not
   claimed from that attempt.
+
+## Rehearsal evidence
+
+Fresh disposable bootstrap reached migration execution but stopped before the
+Ticket #39 migrations because of this pre-existing version collision:
+
+```text
+MigrationApplyError: duplicate key value violates unique constraint
+"schema_migrations_pkey"
+Key (version)=(20261209000100) already exists.
+```
+
+The conflicting files are `20261209000100_booking_amendment_persistent_lifecycle.sql`
+and local-only renamed `20261209000100_timekeeping_employee_settings_read.sql`.
+The wrapper stopped the fresh stack; no retained acceptance database or hosted
+database was changed. Fresh bootstrap therefore reached the collision, but an
+incremental upgrade rehearsal is BLOCKED until Matthew reviews migration
+identity history. No production upgrade safety claim is made.
+
+The local compatibility rename is not a proposed release migration and must not
+be copied to the hosted project.
+
+## Engineering comparison
+
+Using Node 24 and the identical command
+`pnpm exec tsx --test --test-reporter=tap tests/*.test.ts`:
+
+- Clean main `3badbcdf`: 2,329 total; 2,306 passed; 11 failed; 12 skipped; exit 1.
+- Candidate `1fde990d`: 2,373 total; 2,349 passed; 12 failed; 12 skipped; exit 1.
+- The 11 clean-main failures match by test identity.
+- The sole candidate-only failure was a stale Jira #126 assertion for the old
+  `operation_id_fkey` embed. It now asserts the verified tenant-scoped
+  relationship; focused Jira #126 and receipt tests are 12/12.
+
+The earlier 32-test inventory difference is superseded by this final identical
+run: current-main additions are present in the integrated candidate.
+
+## Required local configuration
+
+Production must initially leave all new setup gates disabled. Local acceptance
+uses the documented Tenant A-only values:
+
+```text
+SETUP_SERVICE_CHECKOUT_ENABLED=true
+SETUP_SERVICE_PER_PRODUCT_ENABLED=true
+STANDALONE_PACKAGE_CHECKOUT_ENABLED=true
+MIXED_PACKAGE_CHECKOUT_ENABLED=true
+*_BUSINESS_IDS=39a00000-0000-4000-8000-000000000001
+```
+
+Production activation requires Matthew's approval and verified Copper State
+Bounce tax configuration. Existing accepted setup snapshots and invoices remain
+valid when the feature is disabled.
 
 ## Proposed Jira #39 migration order
 
@@ -121,6 +174,49 @@ Matthew should compare the returned definitions and policies with the release
 review artifacts before manually running any proposed migration. If no
 migration ledger exists, deployed function definitions, columns, grants, RLS
 policies, and prerequisite rows are the authoritative verification surface.
+
+## Read-only post-migration verification
+
+Matthew should run these checks after each approved migration package. They do
+not modify production data:
+
+```sql
+-- No duplicate migration versions in a ledger, when available.
+select version, count(*)
+from supabase_migrations.schema_migrations
+group by version
+having count(*) > 1;
+
+-- Accepted financial snapshots and reservation counts remain stable.
+select b.id, b.total_cents, b.subtotal_cents, b.tax_cents,
+       b.amount_paid_cents, b.balance_due_cents,
+       count(distinct ir.id) as reservation_rows
+from public.bookings b
+left join public.inventory_reservations ir on ir.booking_id = b.id
+where b.business_id = '39a00000-0000-4000-8000-000000000001'
+group by b.id, b.total_cents, b.subtotal_cents, b.tax_cents,
+         b.amount_paid_cents, b.balance_due_cents
+order by b.created_at;
+
+-- Invoice idempotency surface: one invoice per completed job/booking.
+select booking_id, count(*) as invoice_count,
+       sum(total_cents) as invoice_total_cents
+from public.invoices
+where business_id = '39a00000-0000-4000-8000-000000000001'
+group by booking_id
+having count(*) <> 1;
+
+-- Setup snapshots remain immutable and attributable to accepted bookings.
+select booking_id, setup_principal_cents, setup_tax_cents,
+       minimum_adjustment_cents, accepted_at
+from public.booking_setup_selections
+where business_id = '39a00000-0000-4000-8000-000000000001'
+order by accepted_at;
+```
+
+If any named table or column differs in the deployed schema, stop and use the
+preflight object-definition queries to adapt the verification; do not infer
+equivalence or issue an ad hoc production write.
 
 ## Rollback and activation safety
 
