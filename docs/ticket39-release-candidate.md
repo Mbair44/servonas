@@ -34,6 +34,18 @@ identity history. No production upgrade safety claim is made.
 The local compatibility rename is not a proposed release migration and must not
 be copied to the hosted project.
 
+The wrapper also creates `supabase_migrations.seed_files` in the disposable
+historical baseline because Supabase CLI 3.5.0 queries that bookkeeping table
+before creating it when the historical baseline is first. This is local-only
+and is not a production migration.
+
+After that correction, a fresh run executed every migration, including all ten
+Ticket #39 files, but remained at `Seeding data from supabase/seed.sql` until
+the bounded 180-second command timeout. The PostgreSQL log contained no seed
+SQL error. A separate 600-second bounded run was stopped at the same seed
+stage. Migration execution is therefore PASS; complete fresh bootstrap remains
+BLOCKED by the local seed-stage stall.
+
 ## Engineering comparison
 
 Using Node 24 and the identical command

@@ -54,6 +54,16 @@ run_bounded init --workdir "$work_root" --yes >/dev/null
 # the synthetic historical baseline migration below.
 cp "$repo_root"/supabase/migrations/*.sql "$work_root/supabase/migrations/"
 cp "$repo_root/supabase/seed-ticket39.sql" "$work_root/supabase/seed.sql"
+
+# Current main contains two independently deployed migrations with the same
+# numeric version. Preserve both repository/hosted identities, but give the
+# second copy a disposable-only version so Supabase can rehearse the complete
+# chain in a fresh local database. This mapping never changes tracked SQL or
+# hosted migration history.
+local_timekeeping_migration="$work_root/supabase/migrations/20261209000100_timekeeping_employee_settings_read.sql"
+if [[ -f "$work_root/supabase/migrations/20261209000100_booking_amendment_persistent_lifecycle.sql" && -f "$local_timekeeping_migration" ]]; then
+  mv "$local_timekeeping_migration" "$work_root/supabase/migrations/20261209000101_timekeeping_employee_settings_read.sql"
+fi
 baseline="$work_root/supabase/migrations/20260722000000_legacy_epic_4_5_baseline.sql"
 {
   for foundation in \
@@ -125,6 +135,17 @@ values ('cb25acc0-3623-4c06-9041-89a88f4ad6ed','Copper State Bounce','copper-sta
 on conflict (id) do nothing;
 SQL
 } > "$baseline"
+
+# Supabase CLI 3.5.0 may query seed_files before creating it when a historical
+# baseline owns the first migration. Keep this compatibility object in the
+# disposable baseline only; it is not a production migration.
+cat >> "$baseline" <<'SQL'
+create schema if not exists supabase_migrations;
+create table if not exists supabase_migrations.seed_files (
+  path text not null primary key,
+  hash text not null
+);
+SQL
 
 test "$(find "$work_root/supabase/migrations" -maxdepth 1 -type f -name '*.sql' -print | sort | head -1)" = "$baseline" || fail "temporary historical baseline is not first"
 
