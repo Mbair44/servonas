@@ -16,13 +16,18 @@ export function classifyExpoReceipt(ticketId:string,body:unknown):ExpoReceiptRes
  if(result.status==="error")return {kind:"permanent_failure",reason:providerError??"expo_receipt_error"};
  return {kind:"uncertain",reason:"malformed_receipt_response"};
 }
-export async function fetchExpoReceipts(ticketIds:string[],request:FetchLike=fetch):Promise<Map<string,ExpoReceiptResult>>{
+export async function fetchExpoReceipts(ticketIds:string[],request:FetchLike=fetch,timeoutMs=30_000):Promise<Map<string,ExpoReceiptResult>>{
  if(ticketIds.length===0)return new Map();
- let response:Response;const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30_000);
- try{response=await request("https://exp.host/--/api/v2/push/getReceipts",{method:"POST",headers:{"content-type":"application/json",accept:"application/json"},body:JSON.stringify({ids:ticketIds}),signal:controller.signal});}catch{return new Map(ticketIds.map(id=>[id,{kind:"uncertain",reason:"request_failed"}]));}finally{clearTimeout(timeout);}
- if(response.status===429)return new Map(ticketIds.map(id=>[id,{kind:"temporary",reason:"http_429"}]));
- if(response.status>=500)return new Map(ticketIds.map(id=>[id,{kind:"uncertain",reason:`http_${response.status}`}]));
- if(!response.ok)return new Map(ticketIds.map(id=>[id,{kind:"uncertain",reason:`http_${response.status}`}]));
- const body=await response.json().catch(()=>null);
- return new Map(ticketIds.map(id=>[id,classifyExpoReceipt(id,body)]));
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),Math.max(1,timeoutMs));
+ try{
+  const response=await request("https://exp.host/--/api/v2/push/getReceipts",{method:"POST",headers:{"content-type":"application/json",accept:"application/json"},body:JSON.stringify({ids:ticketIds}),signal:controller.signal});
+  if(response.status===429)return new Map(ticketIds.map(id=>[id,{kind:"temporary",reason:"http_429"}]));
+  if(response.status>=500)return new Map(ticketIds.map(id=>[id,{kind:"uncertain",reason:`http_${response.status}`}]));
+  if(!response.ok)return new Map(ticketIds.map(id=>[id,{kind:"uncertain",reason:`http_${response.status}`}]));
+  let body:unknown=null;let bodyTimer:ReturnType<typeof setTimeout>|undefined;let bodyRejectTimer:ReturnType<typeof setTimeout>|undefined;
+  try{bodyTimer=setTimeout(()=>controller.abort(),Math.max(1,timeoutMs));body=await Promise.race([response.json(),new Promise<never>((_,reject)=>{bodyRejectTimer=setTimeout(()=>reject(new Error("receipt response body timeout")),Math.max(1,timeoutMs));})]).catch(()=>null);}finally{if(bodyTimer)clearTimeout(bodyTimer);if(bodyRejectTimer)clearTimeout(bodyRejectTimer);}
+  return new Map(ticketIds.map(id=>[id,classifyExpoReceipt(id,body)]));
+ }catch{return new Map(ticketIds.map(id=>[id,{kind:"uncertain",reason:"request_failed"}]));}
+ finally{clearTimeout(timeout);}
 }
