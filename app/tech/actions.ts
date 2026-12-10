@@ -4,7 +4,6 @@ import { saveAuthorizedRentalManifestProgress } from "@/lib/rentalEquipmentManif
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
-import { generatePublicDocumentToken,publicDocumentTokenHash } from "@/lib/publicDocumentToken";
 import { parseCurrencyToCents } from "@/lib/financial/priceBook";
 import { sendInvoiceFinancialEmail } from "@/lib/communications/invoiceEmailService";
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
@@ -202,28 +201,18 @@ export async function removeTechnicianPhoto(jobId: string, formData: FormData) {
 }
 
 export async function generateTechnicianInvoice(jobId:string){
-  const {supabase}=await technicianJob(jobId);
-  const {error}=await supabase.rpc("technician_generate_job_invoice",{p_job_id:jobId});
-  if(error){console.error("Technician invoice generation failed",{code:error.code,jobId});redirect(`/tech/jobs/${jobId}?error=Draft+invoice+could+not+be+generated`);}
-  revalidatePath(`/tech/jobs/${jobId}`);redirect(`/tech/jobs/${jobId}?success=Draft+invoice+ready`);
+  await technicianJob(jobId);
+  redirect(`/tech/jobs/${jobId}?error=Invoice+creation+and+pricing+require+office+authorization`);
 }
 
 export async function addTechnicianInvoiceItem(jobId:string,data:FormData){
-  const {supabase}=await technicianJob(jobId);
-  const quantity=Number(text(data,"quantity"));
-  const {error}=await supabase.rpc("technician_add_invoice_item",{p_job_id:jobId,p_item_id:text(data,"itemId"),p_quantity:quantity});
-  if(error){console.error("Technician invoice item failed",{code:error.code,jobId});redirect(`/tech/jobs/${jobId}?error=Approved+item+could+not+be+added`);}
-  revalidatePath(`/tech/jobs/${jobId}`);redirect(`/tech/jobs/${jobId}?success=Invoice+item+added`);
+  await technicianJob(jobId);
+  redirect(`/tech/jobs/${jobId}?error=Invoice+pricing+requires+office+authorization`);
 }
 
 export async function presentTechnicianInvoice(jobId:string){
-  const {supabase}=await technicianJob(jobId);
-  const token=generatePublicDocumentToken(),hash=await publicDocumentTokenHash(token);
-  const {data:invoiceId,error}=await supabase.rpc("technician_present_job_invoice",{p_job_id:jobId,p_token_hash:hash,p_expires_at:new Date(Date.now()+365*86400000).toISOString()});
-  if(error){console.error("Technician invoice presentation failed",{code:error.code,jobId});redirect(`/tech/jobs/${jobId}?error=Invoice+must+contain+approved+pricing+before+it+can+be+presented`);}
-  const origin=(process.env.NEXT_PUBLIC_SITE_URL||"http://localhost:3000").replace(/\/$/,"");
-  if(invoiceId)await sendInvoiceFinancialEmail(String(invoiceId),"payment_link_sent",{publicUrl:`${origin}/invoice/${token}`});
-  revalidatePath(`/tech/jobs/${jobId}`);redirect(`/tech/jobs/${jobId}?success=Payment+link+ready&paymentLink=${encodeURIComponent(`${origin}/invoice/${token}`)}`);
+  await technicianJob(jobId);
+  redirect(`/tech/jobs/${jobId}?error=Invoice+presentation+requires+office+authorization`);
 }
 
 export async function recordTechnicianPayment(jobId:string,data:FormData){
@@ -232,7 +221,13 @@ export async function recordTechnicianPayment(jobId:string,data:FormData){
   if(amount===null||amount<=0||!["cash","check"].includes(method))redirect(`/tech/jobs/${jobId}?error=Enter+a+valid+cash+or+check+payment`);
   const {data:paymentId,error}=await supabase.rpc("technician_record_job_payment",{p_job_id:jobId,p_amount:amount,p_method:method,p_received_at:new Date().toISOString(),p_reference:text(data,"reference"),p_key:key});
   if(error){console.error("Technician payment failed",{code:error.code,jobId});redirect(`/tech/jobs/${jobId}?error=Payment+could+not+be+recorded`);}
-  const {data:invoice}=await supabase.from("invoices").select("id,status").eq("job_id",jobId).maybeSingle();
-  if(invoice&&paymentId){await sendInvoiceFinancialEmail(invoice.id,invoice.status==="paid"?"invoice_paid":"partial_payment",{paymentId:String(paymentId)});await sendInvoiceFinancialEmail(invoice.id,"receipt_sent",{paymentId:String(paymentId)});}
+  if(paymentId){
+    const {data:receiptContext}=await supabase.rpc("technician_collection_receipt_context",{p_payment_id:paymentId});
+    const receipt=Array.isArray(receiptContext)?receiptContext[0]:receiptContext;
+    if(receipt?.invoice_id){
+      await sendInvoiceFinancialEmail(receipt.invoice_id,receipt.invoice_status==="paid"?"invoice_paid":"partial_payment",{paymentId:String(paymentId)});
+      await sendInvoiceFinancialEmail(receipt.invoice_id,"receipt_sent",{paymentId:String(paymentId)});
+    }
+  }
   revalidatePath(`/tech/jobs/${jobId}`);redirect(`/tech/jobs/${jobId}?success=Payment+recorded`);
 }

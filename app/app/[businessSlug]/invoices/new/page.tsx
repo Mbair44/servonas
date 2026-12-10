@@ -4,7 +4,7 @@ import {mixedBookingBalance,resolveMixedBookingPresentation} from "@/lib/rentalB
 import {publicMoney} from "@/lib/publicBookingNumbers";
 import Link from "next/link";
 import EstimateForm from "@/components/EstimateForm";
-import { canManageCustomers } from "@/lib/access";
+import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { stripePaymentsReady } from "@/lib/stripeConnect";
 import { requireWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../WorkspaceNav";

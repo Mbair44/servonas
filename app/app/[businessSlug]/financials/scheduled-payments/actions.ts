@@ -1,7 +1,7 @@
 "use server";
 
 import {redirect} from "next/navigation";
-import {canManageCustomers} from "@/lib/access";
+import {canManageFinancials as canManageCustomers} from "@/lib/access";
 import {requireWorkspace} from "@/lib/workspace";
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
 

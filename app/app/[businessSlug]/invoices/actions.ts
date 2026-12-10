@@ -7,7 +7,7 @@ import {isMixedBookingJob} from "@/lib/rentalBookingPresentation";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
-import { canManageCustomers } from "@/lib/access";
+import { canManageFinancials } from "@/lib/access";
 import {validateRentalPromo,type DiscountSnapshot} from "@/lib/discounts";
 import {calculateFinancialDocument} from "@/lib/financial/calculations";
 import type { Discount } from "@/lib/financial/calculations";
@@ -547,7 +547,7 @@ async function replaceChildren(context:Awaited<ReturnType<typeof requireWorkspac
 
 export async function createMixedBookingInvoice(slug:string,jobId:string){
  const context=await requireWorkspaceCapability(slug,"invoices");
- if(!canManageCustomers(context.role))throw Error("You do not have permission to create invoices.");
+ if(!canManageFinancials(context.role))throw Error("You do not have permission to create invoices.");
  const db=getSupabaseAdmin();
  if(!db)throw Error("Invoice service is unavailable.");
  const {data,error}=await db.rpc("create_mixed_booking_invoice",{p_business:context.business.id,p_job:jobId});
@@ -557,7 +557,7 @@ export async function createMixedBookingInvoice(slug:string,jobId:string){
 
 export async function createIndividualSetupInvoice(slug:string,jobId:string){
  const context=await requireWorkspaceCapability(slug,"invoices");
- if(!canManageCustomers(context.role))throw Error("You do not have permission to create invoices.");
+ if(!canManageFinancials(context.role))throw Error("You do not have permission to create invoices.");
  const {supabase,business}=context;
  const [{data:booking},{data:job}]=await Promise.all([
   supabase.from("bookings").select("tax_snapshot").eq("business_id",business.id).eq("job_id",jobId).maybeSingle(),
@@ -573,7 +573,7 @@ export async function createIndividualSetupInvoice(slug:string,jobId:string){
 
 export async function createInvoice(slug:string,_state:InvoiceActionState,data:FormData):Promise<InvoiceActionState>{
   const context=await requireWorkspaceCapability(slug,"invoices"),values=valuesFrom(data);
-  if(!canManageCustomers(context.role))return {error:"You do not have permission to create invoices.",values};
+  if(!canManageFinancials(context.role))return {error:"You do not have permission to create invoices.",values};
   const requestKey=text(data,"requestKey");
   const submissionMode=text(data,"submissionMode");
   if(!/^[0-9a-f-]{36}$/i.test(requestKey))return {error:"Refresh the page before submitting.",values};
@@ -625,7 +625,7 @@ export async function createInvoice(slug:string,_state:InvoiceActionState,data:F
 
 export async function updateInvoice(slug:string,invoiceId:string,_state:InvoiceActionState,data:FormData):Promise<InvoiceActionState>{
   const context=await requireWorkspaceCapability(slug,"invoices");
-  if(!canManageCustomers(context.role))return {error:"You do not have permission to edit invoices."};
+  if(!canManageFinancials(context.role))return {error:"You do not have permission to edit invoices."};
   const {data:current}=await context.supabase.from("invoices").select("status,job_id,subtotal_cents,discount_total_cents,discount_snapshot").eq("id",invoiceId).eq("business_id",context.business.id).eq("is_deleted",false).maybeSingle();
   if(!current)return {error:"Invoice not found."};
   if(current.status!=="draft")return {error:"Only draft invoices can be edited. Paid invoices are immutable."};
@@ -644,7 +644,7 @@ export async function updateInvoice(slug:string,invoiceId:string,_state:InvoiceA
 export async function sendInvoice(slug:string,invoiceId:string){
   const context=await requireWorkspaceCapability(slug,"invoices");
   const {role}=context;
-  if(!canManageCustomers(role))redirect(path(slug,invoiceId,"error","Permission denied"));
+  if(!canManageFinancials(role))redirect(path(slug,invoiceId,"error","Permission denied"));
   const sent=await finalizeAndSendInvoice(context,invoiceId);
   if(!sent.ok)redirect(path(slug,invoiceId,"error",sent.error));
   redirect(`/app/${slug}/invoices/${invoiceId}?success=${encodeURIComponent("Invoice marked sent")}&publicLink=${encodeURIComponent(sent.publicUrl)}`);
@@ -653,7 +653,7 @@ export async function sendInvoice(slug:string,invoiceId:string){
 export async function resendInvoice(slug:string,invoiceId:string){
   const context=await requireWorkspaceCapability(slug,"invoices");
   const {supabase,business,user,role}=context;
-  if(!canManageCustomers(role))redirect(path(slug,invoiceId,"error","Permission denied"));
+  if(!canManageFinancials(role))redirect(path(slug,invoiceId,"error","Permission denied"));
   const {data:invoice}=await supabase.from("invoices").select("status").eq("id",invoiceId).eq("business_id",business.id).maybeSingle();
   if(!invoice||!["sent","viewed","partially_paid","overdue"].includes(invoice.status))redirect(path(slug,invoiceId,"error","This invoice cannot be resent"));
   const token=generatePublicDocumentToken(),tokenHash=await publicDocumentTokenHash(token);
@@ -670,7 +670,7 @@ export async function resendInvoice(slug:string,invoiceId:string){
 
 export async function duplicateInvoice(slug:string,invoiceId:string){
   const {supabase,business,user,role}=await requireWorkspaceCapability(slug,"invoices");
-  if(!canManageCustomers(role))redirect(path(slug,invoiceId,"error","Permission denied"));
+  if(!canManageFinancials(role))redirect(path(slug,invoiceId,"error","Permission denied"));
   const [{data:source},{data:lines},{data:fees}]=await Promise.all([
     supabase.from("invoices").select("*").eq("id",invoiceId).eq("business_id",business.id).maybeSingle(),
     supabase.from("invoice_line_items").select("*").eq("invoice_id",invoiceId).eq("business_id",business.id).order("sort_order"),
@@ -701,7 +701,7 @@ export async function duplicateInvoice(slug:string,invoiceId:string){
 
 export async function voidInvoice(slug:string,invoiceId:string,data:FormData){
   const {supabase,business,user,role}=await requireWorkspaceCapability(slug,"invoices");
-  if(!canManageCustomers(role))redirect(path(slug,invoiceId,"error","Permission denied"));
+  if(!canManageFinancials(role))redirect(path(slug,invoiceId,"error","Permission denied"));
   const reason=text(data,"reason");
   if(!reason)redirect(path(slug,invoiceId,"error","Enter a reason before voiding the invoice"));
   const {error}=await supabase.from("invoices").update({status:"void",voided_at:new Date().toISOString(),voided_by:user.id,void_reason:reason,public_token_revoked_at:new Date().toISOString(),updated_by:user.id})
@@ -713,7 +713,7 @@ export async function voidInvoice(slug:string,invoiceId:string,data:FormData){
 
 export async function recordOfflinePayment(slug:string,invoiceId:string,data:FormData){
   const {supabase,business,role}=await requireWorkspaceCapability(slug,"invoices");
-  if(!canManageCustomers(role))redirect(path(slug,invoiceId,"error","Permission denied"));
+  if(!canManageFinancials(role))redirect(path(slug,invoiceId,"error","Permission denied"));
   const amount=parseCurrencyToCents(text(data,"amount")),requestKey=text(data,"requestKey");
   if(amount===null||amount<=0)redirect(path(slug,invoiceId,"error","Enter a valid payment amount"));
   if(!/^[0-9a-f-]{36}$/i.test(requestKey))redirect(path(slug,invoiceId,"error","Refresh before recording the payment"));
@@ -735,7 +735,7 @@ export async function recordOfflinePayment(slug:string,invoiceId:string,data:For
 
 export async function voidOfflinePayment(slug:string,invoiceId:string,paymentId:string,data:FormData){
   const {supabase,business,role}=await requireWorkspaceCapability(slug,"invoices");
-  if(!canManageCustomers(role))redirect(path(slug,invoiceId,"error","Permission denied"));
+  if(!canManageFinancials(role))redirect(path(slug,invoiceId,"error","Permission denied"));
   const reason=text(data,"reason");
   if(reason.length<3)redirect(path(slug,invoiceId,"error","Enter a payment void reason"));
   const {error}=await supabase.rpc("void_invoice_offline_payment",{
@@ -751,7 +751,7 @@ export async function voidOfflinePayment(slug:string,invoiceId:string,paymentId:
 
 export async function refundInvoicePayment(slug:string,invoiceId:string,paymentId:string,data:FormData){
   const {supabase,business,role}=await requireWorkspaceCapability(slug,"invoices");
-  if(!canManageCustomers(role))redirect(path(slug,invoiceId,"error","Permission denied"));
+  if(!canManageFinancials(role))redirect(path(slug,invoiceId,"error","Permission denied"));
   const amount=parseCurrencyToCents(text(data,"amount")),reason=text(data,"reason");
   const method=text(data,"refundMethod"),requestKey=text(data,"requestKey");
   if(amount===null||amount<=0)redirect(path(slug,invoiceId,"error","Enter a valid refund amount"));

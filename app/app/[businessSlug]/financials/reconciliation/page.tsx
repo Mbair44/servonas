@@ -1,4 +1,4 @@
-import {canManageCustomers} from "@/lib/access";
+import {canManageFinancials as canManageCustomers} from "@/lib/access";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {isMixedBookingSnapshot} from "@/lib/rentalBookingPresentation";
 import Link from "next/link";
