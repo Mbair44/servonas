@@ -41,7 +41,7 @@ export async function transitionRentalOperation(operationId: string, formData: F
     const billing = await processCompletedJobBilling(operation.job_id);
     if (!billing.ok || billing.action === "payment_failed") {
       revalidatePath(`/tech/rental-operations/${operationId}`);
-      redirect(`/tech/rental-operations/${operationId}?success=Delivery+completed&error=Billing+requires+office+attention`);
+      redirect(`/tech/rental-operations/${operationId}?success=Delivery+completed`);
     }
   }
   revalidatePath("/tech"); revalidatePath(`/tech/rental-operations/${operationId}`);
