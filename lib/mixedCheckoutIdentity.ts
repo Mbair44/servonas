@@ -62,7 +62,7 @@ function normalizedAcceptance(accepted:Acceptance){
   settings:record(snapshot.settings),customerExempt:snapshot.customerExempt,
   setupService:snapshot.setupService===null?null:record(snapshot.setupService),lines:Array.isArray(snapshot.lines)?(ordered(snapshot.lines,"id") as unknown[]).map((line:unknown)=>{
    const value=record(line);
-   return {id:value.id,amountCents:value.amountCents,taxable:value.taxable,taxCode:value.taxCode,taxCents:value.taxCents,discountEligible:value.discountEligible};
+   return {id:value.id,amountCents:value.amountCents,taxable:value.taxable,taxCode:value.taxCode,taxCents:value.taxCents,discountCents:value.discountCents,discountEligible:value.discountEligible};
   }):snapshot.lines,
  };
  const quote={

@@ -64,6 +64,7 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discou
   "@/lib/setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>true},
   "@/lib/standaloneFurnitureEligibility":{isStandaloneFurnitureQuote:()=>true},
   "@/lib/tenantCheckoutOrigin":{resolveTenantCheckoutReturnOrigin:()=>({origin:"https://fixture.test",usesTenantDomain:false})},
+  "@/lib/checkoutObservability":{checkoutAttemptId:()=>"fixture-attempt",logCheckoutStage:()=>undefined},
  };
  const exports:any={};const source=readFileSync(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");
  runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,{exports,require:(name:string)=>name==="node:crypto"?nodeRequire("node:crypto"):(name in modules?modules[name]:(()=>{throw Error(`Unexpected route dependency: ${name}`)})()),process:{env:{MIXED_CHECKOUT_IDENTITY_SECRET:secret,STRIPE_SECRET_KEY:"test",NEXT_PUBLIC_SITE_URL:"https://fixture.test"}},URL,Request,Response,console});

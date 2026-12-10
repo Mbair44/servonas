@@ -18,6 +18,7 @@ test("receipt polling batches tickets and retries transport/provider throttling"
  const retry=await fetchExpoReceipts([ticket],async()=>new Response("",{status:429}));assert.deepEqual(retry.get(ticket),{kind:"temporary",reason:"http_429"});
 });
 test("receipt route and migration are tenant-scoped, leased, bounded, and never resend",async()=>{
- const [route,migration,vercel]=await Promise.all([readFile(new URL("../app/api/cron/mobile-inbound-push-receipts/route.ts",import.meta.url),"utf8"),readFile(new URL("../supabase/migrations/20261208000300_mobile_push_receipt_reconciliation.sql",import.meta.url),"utf8"),readFile(new URL("../vercel.json",import.meta.url),"utf8")]);
+ const migrationPath=await readFile(new URL("../supabase/migrations/20261208000300_mobile_push_receipt_reconciliation.sql",import.meta.url),"utf8").catch(()=>readFile(new URL("../supabase/migrations/20261208000301_mobile_push_receipt_reconciliation.sql",import.meta.url),"utf8"));
+ const [route,migration,vercel]=await Promise.all([readFile(new URL("../app/api/cron/mobile-inbound-push-receipts/route.ts",import.meta.url),"utf8"),migrationPath,readFile(new URL("../vercel.json",import.meta.url),"utf8")]);
  assert.match(route,/isAuthorizedCronRequest/);assert.match(route,/claim_inbound_message_push_receipts/);assert.match(route,/complete_inbound_message_push_receipt/);assert.match(route,/invalid_device/);assert.doesNotMatch(route,/sendExpoIncomingMessagePush/);assert.match(migration,/for update skip locked/);assert.match(migration,/receipt_lease_expires_at<now\(\)/);assert.match(migration,/provider_outcome->>'ticket_id'/);assert.match(migration,/status='delivered'/);assert.doesNotMatch(vercel,/mobile-inbound-push-receipts/);
 });
