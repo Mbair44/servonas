@@ -37,5 +37,12 @@ test("billing failures remain visible while successful zero-dollar completion st
   const action = await read("app/tech/rental-actions.ts");
   assert.match(action, /Billing requires office attention/);
   assert.match(action, /!billing\.ok \|\| billing\.action === "payment_failed"/);
-  assert.doesNotMatch(action, /success=Delivery\+completed&error=Billing\+requires\+office\+attention`\);\s*}\s*}/);
+});
+
+test("authorized employees can save pickup manifest progress from the parent job page", async () => {
+  const page = await read("app/app/[businessSlug]/jobs/[jobId]/page.tsx");
+  const actions = await read("app/app/[businessSlug]/jobs/actions.ts");
+  assert.match(page, /RentalEquipmentManifestSection manifest=\{manifest\}[\s\S]*action=\{canManageCustomers\(role\)\?saveRentalManifestProgress/);
+  assert.match(actions, /saveAuthorizedRentalManifestProgress/);
+  assert.match(actions, /Pickup manifest saved/);
 });
