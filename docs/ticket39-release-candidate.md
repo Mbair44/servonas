@@ -127,7 +127,8 @@ The ten migrations affect only these backed-up functions:
 - `public.create_mixed_booking_invoice(uuid,uuid)`
 
 `SQL-10-atomic-all-migrations.sql` performs compatibility assertions inside
-the outer transaction before its single final `COMMIT`. `SQL-99-rollback.sql`
+the outer transaction, after all ten replacements and before its single final
+`COMMIT`. `SQL-99-rollback.sql`
 restores the captured definitions and grants, then verifies restored hashes,
 ownership, security-definer state, and routine privileges. It uses SQL/PLpgSQL only and
 is executable in the Supabase SQL Editor.
