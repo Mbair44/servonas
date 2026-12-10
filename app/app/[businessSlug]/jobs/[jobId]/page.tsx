@@ -10,7 +10,7 @@ import { notFound } from "next/navigation";
 import { WorkspaceNav } from "../../WorkspaceNav";
 import { requireWorkspace } from "@/lib/workspace";
 import { canManageCustomers } from "@/lib/access";
-import { addJobNote, addJobPhoto, archiveJob, assignJobTechnician, assignRentalOperation, removeRentalOperationAssignment, setRentalOperationSchedule, cancelJob, changeJobStatus, chargeCompletedJobCardOnFile, editJobNote, overrideBookingDeliveryFee, removeJobPhoto, saveJobAddon, removeJobAddon, saveJobAddonCatalog, updateJobMarketingSource, updateRentalJobSmsPreferences, resendJobReceipt } from "../actions";
+import { addJobNote, addJobPhoto, archiveJob, assignJobTechnician, assignRentalOperation, removeRentalOperationAssignment, setRentalOperationSchedule, saveRentalManifestProgress, cancelJob, changeJobStatus, chargeCompletedJobCardOnFile, editJobNote, overrideBookingDeliveryFee, removeJobPhoto, saveJobAddon, removeJobAddon, saveJobAddonCatalog, updateJobMarketingSource, updateRentalJobSmsPreferences, resendJobReceipt } from "../actions";
 import { availableJobTransitions, type JobStatus } from "@/lib/jobStatusTransitions";
 import {MissedCallTranscript} from "@/components/MissedCallTranscript";
 import {CustomerActionIcon} from "@/components/CustomerActionIcon";
@@ -92,7 +92,7 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
     {deliveryBooking&&<AdminRentalSetupSection taxSnapshot={deliveryBooking.tax_snapshot} bookingItems={deliveryBooking.booking_items} role={role}/>}
     <div className="customer-record-columns"><div className="customer-record-main job-record-main">
      <div className="crm-detail-grid job-record-overview">
-      <RentalEquipmentManifestSection manifest={manifest} timeZone={business.timezone} showSetup={!deliveryBooking}/>
+      <RentalEquipmentManifestSection manifest={manifest} timeZone={business.timezone} action={canManageCustomers(role)?saveRentalManifestProgress.bind(null,businessSlug,jobId):undefined} showSetup={!deliveryBooking}/>
       <section className="workspace-panel job-summary"><div className="panel-title"><h2>Customer &amp; location</h2>{customer&&<Link href={`/app/${businessSlug}/customers/${customer.id}`}>View customer</Link>}</div><dl>
         <div><dt>Customer</dt><dd>{customer ? <Link href={`/app/${businessSlug}/customers/${customer.id}`}>{customer.company_name || `${customer.first_name} ${customer.last_name}`}</Link> : "Not assigned"}</dd></div>
         <div><dt>Phone</dt><dd>{customer?.phone ? <a href={`tel:${customer.phone}`}>{customer.phone}</a> : "Not set"}</dd></div><div><dt>Email</dt><dd>{customer?.email ? <a href={`mailto:${customer.email}`}>{customer.email}</a> : "Not set"}</dd></div>

@@ -22,6 +22,7 @@ import {jobMarketingSource} from "@/lib/jobMarketingSource";
 import { changeJobStatusWorkflow, JobStatusWorkflowError } from "@/lib/jobs/changeJobStatus";
 import {createServiceJob} from "@/lib/jobs/createServiceJob";
 import {preserveLinkedBookingFinancialSnapshot,restoreStoredPaymentStatus,validateLinkedBookingPricingMode} from "@/lib/linkedBookingFinancialProtection";
+import {saveAuthorizedRentalManifestProgress} from "@/lib/rentalEquipmentManifestServer";
 
 export type JobActionState = { error?: string; warning?: string; fieldErrors?: Record<string, string>; values?: Record<string, string>; technicianIds?: string[] };
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -402,6 +403,15 @@ export async function setRentalOperationSchedule(slug: string, jobId: string, op
   if (error) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Rental operation schedule could not be saved.")}`);
   revalidatePath(`/app/${slug}/jobs/${jobId}`); revalidatePath("/tech");
   redirect(`/app/${slug}/jobs/${jobId}?success=Rental+operation+schedule+saved`);
+}
+
+export async function saveRentalManifestProgress(slug: string, jobId: string, formData: FormData) {
+  const {user, business, role} = await requireWorkspaceCapability(slug, "job_management");
+  if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+  const saved=await saveAuthorizedRentalManifestProgress({businessId:business.id,jobId,userId:user.id},formData);
+  if (!saved) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("The manifest update could not be saved. Refresh and try again.")}`);
+  revalidatePath(`/app/${slug}/jobs/${jobId}`);
+  redirect(`/app/${slug}/jobs/${jobId}?success=${encodeURIComponent("Pickup manifest saved.")}`);
 }
 
 export async function saveJobAddon(slug:string,jobId:string,formData:FormData){
