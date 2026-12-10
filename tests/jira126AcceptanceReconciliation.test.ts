@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile } from "node:fs/promises";
+
+const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+
+test("operation detail renders schedules and activity in the business timezone", async () => {
+  const page = await read("app/tech/rental-operations/[operationId]/page.tsx");
+  assert.match(page, /businesses!rental_operations_business_id_fkey\(timezone\)/);
+  assert.match(page, /timeZone:businessTimezone\?\?"UTC"/);
+  assert.match(page, /timeZoneName:"short"/);
+});
+
+test("parent completion is guarded by both operations and pickup checklist", async () => {
+  const migration = await read("supabase/migrations/20261210000100_jira126_operation_reconciliation.sql");
+  assert.match(migration, /rental_job_completion_ready/);
+  assert.match(migration, /status<>'completed'/);
+  assert.match(migration, /phase='pickup'/);
+  assert.match(migration, /guard_rental_job_completion/);
+  assert.match(migration, /reconcile_rental_parent_after_operation_v1/);
+});
+
+test("operation activity is employee-attributed and deduplicated into the parent feed", async () => {
+  const migration = await read("supabase/migrations/20261210000100_jira126_operation_reconciliation.sql");
+  assert.match(migration, /actor_employee_id/);
+  assert.match(migration, /rental_operation_event:'\|\|new\.id::text/);
+  assert.match(migration, /on conflict \(job_id,source_key\) do nothing/);
+});
+
+test("parent assignment backfill only inherits exact parent matches", async () => {
+  const migration = await read("supabase/migrations/20261210000100_jira126_operation_reconciliation.sql");
+  assert.match(migration, /a\.technician_id=ja\.technician_id/);
+  assert.match(migration, /a\.assignment_source='explicit'/);
+});
+
+test("billing failures remain visible while successful zero-dollar completion stays quiet", async () => {
+  const action = await read("app/tech/rental-actions.ts");
+  assert.match(action, /Billing requires office attention/);
+  assert.match(action, /!billing\.ok \|\| billing\.action === "payment_failed"/);
+});
+
+test("authorized employees can save pickup manifest progress from the parent job page", async () => {
+  const page = await read("app/app/[businessSlug]/jobs/[jobId]/page.tsx");
+  const actions = await read("app/app/[businessSlug]/jobs/actions.ts");
+  assert.match(page, /RentalEquipmentManifestSection manifest=\{manifest\}[\s\S]*action=\{canManageCustomers\(role\)\?saveRentalManifestProgress/);
+  assert.match(actions, /saveAuthorizedRentalManifestProgress/);
+  assert.match(actions, /Pickup manifest saved/);
+});
