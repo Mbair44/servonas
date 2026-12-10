@@ -109,6 +109,36 @@ the hosted project. Review the deployed object definitions first. These files
 replace related RPC definitions in dependency order; later files are the final
 invoice reconciliation definitions.
 
+### Production SQL package correction
+
+The current SQL package is `/private/tmp/ticket39-production-sql.zip`.
+`SQL-02-capture-function-backup.sql` inserts into
+`ticket39_rollout_backup.functions` (not the schema), revokes access to the
+backup schema and table from `public`, `anon`, and `authenticated`, clears any
+prior backup, captures exactly three current definitions with signatures,
+hashes, owners, and security-definer flags, and fails unless all three were
+captured. It must be rerun for each rollout; stale rows are never reused.
+
+The ten migrations affect only these backed-up functions:
+
+- `public.accept_mixed_checkout_quote(uuid,uuid,jsonb,jsonb,text)`
+- `public.allocate_timed_rental_booking(uuid,jsonb,date,date,text,text,text,text,time,time,text,text,text,text)`
+- `public.create_mixed_booking_invoice(uuid,uuid)`
+
+`SQL-10-atomic-all-migrations.sql` performs compatibility assertions inside
+the outer transaction before its single final `COMMIT`. `SQL-99-rollback.sql`
+restores the captured definitions and reports restored hashes, ownership,
+security-definer state, and routine privileges. It uses SQL/PLpgSQL only and
+is executable in the Supabase SQL Editor.
+
+No application-wide maintenance switch was found. The repository contains no
+implemented checkout/booking/invoice/reservation pause configuration. Matthew
+must use an approved deployment or edge-control mechanism to reject new
+mutation requests while leaving webhook ingestion and reconciliation active.
+Do not disable webhooks, event persistence, or reconciliation workers. Drain
+in-flight mutations, execute the package, verify it, then resume new
+mutations and reconcile events received during the window.
+
 ## Local-only rehearsal adjustment
 
 The disposable rehearsal temporarily renamed these mainline files to avoid a
