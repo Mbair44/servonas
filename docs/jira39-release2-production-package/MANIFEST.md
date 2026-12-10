@@ -5,7 +5,13 @@ This package contains only Release 2 Phase 5 migrations `20261210000800` through
 migrations. Matthew must confirm that prerequisite evidence migrations
 `20261210000600` and `20261210000700` are already present before execution.
 
-Execution order:
+Preferred execution is `combined.sql`, which wraps the six unapplied Release 2
+migration bodies in one transaction and prevents production traffic from seeing
+the temporary 01100 function definitions. Use the individual files only if
+Supabase SQL Editor cannot execute the combined transaction, and only after a
+reviewed maintenance window.
+
+Individual execution order:
 
 1. `20261210000800_ticket39_atomic_setup_amendment_commit.sql`
 2. `20261210000900_ticket39_amendment_inventory_revalidation.sql`

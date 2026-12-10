@@ -69,16 +69,23 @@ for each row execute function public.apply_ticket39_committed_fulfillment_revisi
 
 create or replace function public.apply_ticket39_inventory_delta()
 returns trigger language plpgsql security definer set search_path=public as $$
-declare entry jsonb; resource_id uuid; v_booking_item_id uuid; requested_quantity integer; reservation_id uuid;
+declare entry jsonb; resource_id uuid; v_booking_item_id uuid; listing_id uuid; requested_quantity integer; reservation_id uuid; starts_at timestamptz; ends_at timestamptz; allocation numeric;
 begin
  for entry in select value from jsonb_array_elements(coalesce(new.adjustment_snapshot->'inventoryDelta','[]'::jsonb)) loop
    resource_id:=(entry->>'resourceInventoryItemId')::uuid;
    v_booking_item_id:=nullif(entry->>'bookingItemId','')::uuid;
+   listing_id:=coalesce(nullif(entry->>'listingInventoryItemId','')::uuid,resource_id);
    requested_quantity:=(entry->>'quantity')::integer;
+   starts_at:=coalesce(nullif(entry->>'rentalStartsAt','')::timestamptz,(select rental_starts_at from public.bookings where id=new.booking_id and business_id=new.business_id));
+   ends_at:=coalesce(nullif(entry->>'rentalEndsAt','')::timestamptz,(select rental_ends_at from public.bookings where id=new.booking_id and business_id=new.business_id));
+   allocation:=coalesce(nullif(entry->>'revenueAllocationWeight','')::numeric,1);
    if resource_id is null or v_booking_item_id is null or requested_quantity<0 then raise exception 'Inventory amendment evidence is incomplete' using errcode='22023'; end if;
+   if not exists(select 1 from public.inventory_items where id=listing_id and business_id=new.business_id) or not exists(select 1 from public.inventory_items where id=resource_id and business_id=new.business_id) then raise exception 'Inventory amendment resource is outside the tenant' using errcode='42501'; end if;
    select r.id into reservation_id from public.booking_inventory_reservations r where r.business_id=new.business_id and r.booking_id=new.booking_id and r.booking_item_id=v_booking_item_id and r.resource_inventory_item_id=resource_id for update;
-   if not found and requested_quantity>0 then raise exception 'Inventory amendment requires an existing supported reservation' using errcode='0A000'; end if;
-   if requested_quantity=0 then delete from public.booking_inventory_reservations where business_id=new.business_id and booking_id=new.booking_id and booking_item_id=v_booking_item_id and resource_inventory_item_id=resource_id;
+   if not found and requested_quantity>0 then
+     if starts_at is null or ends_at is null or ends_at<=starts_at or allocation<=0 then raise exception 'Inventory amendment reservation evidence is incomplete' using errcode='22023'; end if;
+     insert into public.booking_inventory_reservations(business_id,booking_id,booking_item_id,listing_inventory_item_id,resource_inventory_item_id,quantity,revenue_allocation_weight,rental_starts_at,rental_ends_at) values(new.business_id,new.booking_id,v_booking_item_id,listing_id,resource_id,requested_quantity,allocation,starts_at,ends_at);
+   elsif requested_quantity=0 then delete from public.booking_inventory_reservations where business_id=new.business_id and booking_id=new.booking_id and booking_item_id=v_booking_item_id and resource_inventory_item_id=resource_id;
    else update public.booking_inventory_reservations set quantity=requested_quantity where id=reservation_id; end if;
  end loop;
  return new;
@@ -92,7 +99,7 @@ create or replace function public.commit_booking_amendment_setup_derived(
 ) returns jsonb language plpgsql security definer set search_path=public as $$
 declare r public.booking_amendment_revisions; s public.booking_amendment_financial_snapshots; a public.booking_amendment_acceptances; proposed jsonb; value text; fingerprint text;
  subtotal bigint; discount bigint; tax bigint; total bigint; balance bigint; setup bigint; minimum bigint; due bigint; overpayment bigint; tax_snapshot jsonb; adjustment jsonb; fulfillment jsonb;
- collected bigint; eligible bigint; payment_count integer; refund_payment uuid; refund_provider text;
+ collected bigint; pending_claims bigint; net_collected bigint; revised_outstanding bigint; existing_outstanding bigint; payment_count integer; refund_payment uuid; refund_provider text;
 begin
  if auth.role()<>'service_role' then raise exception 'Trusted backend is required' using errcode='42501'; end if;
  perform public.lock_booking_financial_operations(p_business_id,p_booking_id);
@@ -112,18 +119,27 @@ begin
  value:=proposed->>'balance_due_cents'; if value is null then raise exception 'Accepted balance evidence is incomplete' using errcode='23514'; end if; balance:=value::bigint;
  value:=coalesce(proposed->>'setup_principal_cents',proposed->>'setup_principal_adjustment_cents'); if value is null then raise exception 'Accepted setup evidence is incomplete' using errcode='23514'; end if; setup:=value::bigint;
  value:=coalesce(proposed->>'minimum_adjustment_cents',proposed->>'minimum_charge_adjustment_cents'); if value is null then raise exception 'Accepted minimum evidence is incomplete' using errcode='23514'; end if; minimum:=value::bigint;
- select coalesce(sum(p.amount_cents),0)::bigint into collected from public.payments p join public.bookings b on b.id=p_booking_id and b.business_id=p_business_id where p.business_id=p_business_id and p.job_id=b.job_id and p.status in ('succeeded','partially_refunded','refunded');
- due:=greatest(0,total-collected); overpayment:=greatest(0,collected-total);
- value:=coalesce(proposed->>'additional_amount_due_cents','0'); if value::bigint<>due then raise exception 'Accepted amount due is inconsistent with current collected payments' using errcode='40001'; end if;
- select count(*),min(p.id),min(p.provider) into payment_count,refund_payment,refund_provider from public.payments p join public.bookings b on b.id=p_booking_id and b.business_id=p_business_id where p.business_id=p_business_id and p.job_id=b.job_id and p.status in ('succeeded','partially_refunded','refunded') and greatest(0,p.amount_cents-coalesce(p.refunded_amount_cents,0))>0;
+ select coalesce(sum(greatest(p.amount_cents-coalesce(p.refunded_amount_cents,0),0)),0)::bigint into net_collected from public.payments p join public.bookings b on b.id=p_booking_id and b.business_id=p_business_id where p.business_id=p_business_id and p.job_id=b.job_id and p.status in ('succeeded','partially_refunded','refunded');
+ select coalesce(sum(pr.amount_cents),0)::bigint into pending_claims from public.payment_refunds pr join public.payments p on p.id=pr.payment_id and p.business_id=p_business_id join public.bookings b on b.id=p_booking_id and b.business_id=p_business_id where pr.business_id=p_business_id and p.job_id=b.job_id and pr.status in ('pending','processing','requires_action');
+ collected:=greatest(0,net_collected-pending_claims);
+ select balance_due_cents into existing_outstanding from public.bookings where id=p_booking_id and business_id=p_business_id for update;
+ revised_outstanding:=greatest(0,total-collected);
+ due:=greatest(0,revised_outstanding-existing_outstanding);
+ overpayment:=greatest(0,collected-total);
+ if balance<>revised_outstanding then raise exception 'Accepted revised outstanding balance is inconsistent with current obligations and collected payments' using errcode='40001'; end if;
+ value:=coalesce(proposed->>'additional_amount_due_cents','0'); if value::bigint<>due then raise exception 'Accepted incremental amount due is inconsistent with current obligations and collected payments' using errcode='40001'; end if;
+ select count(*) into payment_count from public.payments p join public.bookings b on b.id=p_booking_id and b.business_id=p_business_id where p.business_id=p_business_id and p.job_id=b.job_id and p.status in ('succeeded','partially_refunded','refunded') and greatest(p.amount_cents-coalesce(p.refunded_amount_cents,0),0)>0;
+ select p.id,p.provider into refund_payment,refund_provider from public.payments p join public.bookings b on b.id=p_booking_id and b.business_id=p_business_id where p.business_id=p_business_id and p.job_id=b.job_id and p.status in ('succeeded','partially_refunded','refunded') and greatest(p.amount_cents-coalesce(p.refunded_amount_cents,0),0)>0 order by coalesce(p.paid_at,p.received_at,p.created_at),p.id limit 1;
  if overpayment>0 then
    if payment_count<>1 or refund_payment is null or nullif(trim(refund_provider),'') is null then raise exception 'Refund allocation requires manual review' using errcode='55000'; end if;
+   select greatest(p.amount_cents-coalesce(p.refunded_amount_cents,0)-coalesce((select sum(pr.amount_cents) from public.payment_refunds pr where pr.business_id=p_business_id and pr.payment_id=p.id and pr.status in ('pending','processing','requires_action')),0),0) into eligible from public.payments p where p.id=refund_payment and p.business_id=p_business_id for update;
+   if eligible<overpayment then raise exception 'Refund allocation requires manual review' using errcode='55000'; end if;
  end if;
  tax_snapshot:=s.tax_snapshot; if jsonb_typeof(tax_snapshot)<>'object' then raise exception 'Accepted tax evidence is invalid' using errcode='23514'; end if;
- adjustment:=jsonb_build_object('subtotal_delta_cents',subtotal-(s.original_financial_snapshot->>'subtotal_cents')::bigint,'discount_delta_cents',discount-(s.original_financial_snapshot->>'discount_cents')::bigint,'tax_delta_cents',tax-(s.original_financial_snapshot->>'tax_cents')::bigint,'total_delta_cents',total-(s.original_financial_snapshot->>'total_cents')::bigint,'setup_principal_adjustment_cents',setup,'minimum_adjustment_cents',minimum,'inventoryDelta',coalesce(s.proposed_setup_snapshot->'inventoryDelta','[]'::jsonb));
+ adjustment:=jsonb_build_object('subtotal_delta_cents',subtotal-(s.original_financial_snapshot->>'subtotal_cents')::bigint,'discount_delta_cents',discount-(s.original_financial_snapshot->>'discount_cents')::bigint,'tax_delta_cents',tax-(s.original_financial_snapshot->>'tax_cents')::bigint,'total_delta_cents',total-(s.original_financial_snapshot->>'total_cents')::bigint,'setup_principal_adjustment_cents',setup,'minimum_adjustment_cents',minimum,'outstanding_adjustment_cents',revised_outstanding-existing_outstanding,'inventoryDelta',coalesce(s.proposed_setup_snapshot->'inventoryDelta','[]'::jsonb));
  fulfillment:=coalesce((select fulfillment_snapshot from public.booking_amendment_fulfillment_revisions where business_id=p_business_id and revision_id=r.id),'{}'::jsonb);
  perform set_config('servonas.amendment_commit_derived','true',true);
- return public.commit_booking_amendment_setup(p_business_id,p_amendment_id,p_revision_id,p_booking_id,subtotal,discount,tax,total,balance,tax_snapshot,s.financial_fingerprint,adjustment,fulfillment,setup,minimum,0,tax-(s.original_financial_snapshot->>'tax_cents')::bigint,due,overpayment,'verified',refund_provider,refund_payment);
+ return public.commit_booking_amendment_setup(p_business_id,p_amendment_id,p_revision_id,p_booking_id,subtotal,discount,tax,total,balance,tax_snapshot,s.financial_fingerprint,adjustment,fulfillment,setup,minimum,0,tax-(s.original_financial_snapshot->>'tax_cents')::bigint,revised_outstanding-existing_outstanding,due,overpayment,'verified',refund_provider,refund_payment);
 end $$;
 
 create or replace function public.commit_booking_amendment_setup(

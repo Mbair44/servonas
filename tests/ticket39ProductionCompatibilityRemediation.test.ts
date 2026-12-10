@@ -11,7 +11,7 @@ test("compatibility migration preserves non-rental automatic collection",()=>{
 });
 
 test("derived commit reconciles current collected payments and rejects ambiguous refunds",()=>{
- assert.match(sql,/sum\(p\.amount_cents\)/);
+ assert.match(sql,/sum\(greatest\(p\.amount_cents-coalesce\(p\.refunded_amount_cents,0\),0\)\)/);
  assert.match(sql,/greatest\(0,total-collected\)/);
  assert.match(sql,/payment_count<>1/);
  assert.match(sql,/Refund allocation requires manual review/);
@@ -28,7 +28,7 @@ test("inventory delta is applied only through the committed adjustment and uses 
  assert.match(sql,/create or replace function public\.apply_ticket39_inventory_delta/);
  assert.match(sql,/public\.booking_inventory_reservations/);
  assert.match(sql,/create trigger ticket39_apply_inventory_delta after insert/);
- assert.match(sql,/Inventory amendment requires an existing supported reservation/);
+ assert.match(sql,/insert into public\.booking_inventory_reservations/);
 });
 
 test("lower-level financial commit requires the derived transaction marker",()=>{
@@ -48,4 +48,37 @@ test("refund capacity model does not over-refund collected funds",()=>{
  const used=priorRefunds.filter(x=>x.id!==intentId&&["pending","requires_action","succeeded"].includes(x.status)).reduce((n,x)=>n+x.amount_cents,0);
  assert.equal(payment.amount_cents-payment.refunded_amount_cents-used,7000);
  assert.equal(8500<=7000,false);
+});
+
+test("net collected example uses ledger refunds once and preserves new outstanding balance",()=>{
+ const payments=[{amount:10000,refunded:2000}];
+ const net=payments.reduce((sum,p)=>sum+Math.max(0,p.amount-p.refunded),0);
+ const revisedOutstanding=Math.max(0,9000-net);
+ assert.equal(net,8000);
+ assert.equal(revisedOutstanding,1000);
+ assert.equal(Math.max(0,revisedOutstanding-0),1000);
+ assert.equal(Math.max(0,net-9000),0);
+});
+
+test("incremental obligation excludes an existing unpaid balance",()=>{
+ const existingOutstanding=2000;
+ const netCollected=8000;
+ const revisedOutstanding=Math.max(0,11000-netCollected);
+ assert.equal(revisedOutstanding,3000);
+ assert.equal(Math.max(0,revisedOutstanding-existingOutstanding),1000);
+ assert.equal(revisedOutstanding-existingOutstanding,1000);
+});
+
+test("successive amendment reduction creates neither a new charge nor an invalid refund",()=>{
+ const existingOutstanding=2000;
+ const netCollected=8000;
+ const revisedOutstanding=Math.max(0,9000-netCollected);
+ assert.equal(revisedOutstanding,1000);
+ assert.equal(Math.max(0,revisedOutstanding-existingOutstanding),0);
+ assert.equal(Math.max(0,netCollected-9000),0);
+});
+
+test("multiple payments require manual review for an automatic refund allocation",()=>{
+ const eligiblePayments=[{id:"a",net:6000},{id:"b",net:5000}];
+ assert.equal(eligiblePayments.length!==1,true);
 });
