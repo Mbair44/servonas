@@ -202,6 +202,7 @@ jobs:
           node scripts/normalize-ci-migrations.mjs "$ci_project_dir/supabase/migrations" "$ci_project_dir/normalized-migrations" "$ci_project_dir/jira126-migration-map.json"
           rm -rf "$ci_project_dir/supabase/migrations"
           mv "$ci_project_dir/normalized-migrations" "$ci_project_dir/supabase/migrations"
+          cp "$ci_project_dir/jira126-migration-map.json" jira126-migration-map.json
           pushd "$ci_project_dir" >/dev/null
           pnpm dlx supabase@3.5.0 db start
           pnpm dlx supabase@3.5.0 db reset --local
