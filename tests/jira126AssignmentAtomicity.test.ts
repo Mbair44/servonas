@@ -11,6 +11,9 @@ test("parent assignment uses one transactional rental synchronization RPC", () =
   assert.match(migration, /perform public\.sync_rental_parent_assignment_v1\(p_job_id,v_technician_id,p_request_id\)/);
   assert.match(actions, /supabase\.rpc\("set_job_technicians_with_rental_sync_v1"/);
   assert.doesNotMatch(actions, /supabase\.rpc\("sync_rental_parent_assignment_v1"/);
+  const assignAction = actions.slice(actions.indexOf("export async function assignJobTechnician"));
+  assert.match(assignAction, /supabase\.rpc\("set_job_technicians_with_rental_sync_v1"/);
+  assert.doesNotMatch(assignAction, /supabase\.rpc\("set_job_technicians"/);
 });
 
 test("rental assignment reconciliation is explicitly read-only", () => {
