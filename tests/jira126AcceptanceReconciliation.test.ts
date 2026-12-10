@@ -46,3 +46,12 @@ test("authorized employees can save pickup manifest progress from the parent job
   assert.match(actions, /saveAuthorizedRentalManifestProgress/);
   assert.match(actions, /Pickup manifest saved/);
 });
+
+test("the executable PostgreSQL gate asserts pickup reconciliation across all authoritative records", async () => {
+  const sql = await read("scripts/jira126_postgres_behavioral.sql");
+  assert.match(sql, /reconcile_rental_parent_after_operation_v1\(v_pickup\)/);
+  assert.match(sql, /where id=v_job and status='completed'/);
+  assert.match(sql, /where id=v_booking and status='completed'/);
+  assert.match(sql, /Completed booking still consumes inventory availability/);
+  assert.match(sql, /No second tenant fixture available for authorization rejection/);
+});

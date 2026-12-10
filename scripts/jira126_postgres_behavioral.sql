@@ -27,7 +27,7 @@ declare
 begin
   select b.business_id,b.id,b.job_id into v_business,v_booking,v_job
   from public.bookings b join public.jobs j on j.id=b.job_id and j.business_id=b.business_id
-  where not j.is_deleted limit 1;
+  where not j.is_deleted and b.status in ('paid','confirmed') and j.status<>'completed' limit 1;
   if v_job is null then raise exception 'No disposable booking/job fixture available'; end if;
   select bm.user_id into v_user from public.business_members bm
     where bm.business_id=v_business and bm.role in ('owner','admin','manager') limit 1;
@@ -94,17 +94,34 @@ begin
   exception when check_violation then null;
   end;
 
+  -- Completing every returned unit permits the parent reconciliation RPC to
+  -- complete both authoritative records and release inventory availability.
+  insert into public.rental_manifest_progress(business_id,job_id,booking_id,equipment_key,equipment_quantity,phase,quantity,updated_by)
+  select v_business,v_job,v_booking,coalesce(resource_name_snapshot,resource_inventory_item_id::text),sum(quantity)::bigint,'pickup',sum(quantity)::bigint,v_user
+  from public.booking_inventory_reservations
+  where booking_id=v_booking
+  group by coalesce(resource_name_snapshot,resource_inventory_item_id::text)
+  on conflict (business_id,job_id,booking_id,phase,equipment_key) do update
+    set equipment_quantity=excluded.equipment_quantity,quantity=excluded.quantity,updated_by=excluded.updated_by,updated_at=now();
+  select public.reconcile_rental_parent_after_operation_v1(v_pickup) into v_result;
+  if (v_result->>'reconciled')::boolean is distinct from true then raise exception 'Parent reconciliation did not complete'; end if;
+  if not exists(select 1 from public.jobs where id=v_job and status='completed') then raise exception 'Parent job was not completed'; end if;
+  if not exists(select 1 from public.bookings where id=v_booking and status='completed') then raise exception 'Parent booking was not completed'; end if;
+  if exists(
+    select 1 from public.booking_inventory_reservations r join public.bookings b on b.id=r.booking_id
+    where r.booking_id=v_booking and b.status in ('pending_payment','paid','confirmed')
+  ) then raise exception 'Completed booking still consumes inventory availability'; end if;
+
   -- Tenant isolation is enforced by the operation's tenant-scoped assignment check.
   select bm.user_id into v_other_user from public.business_members bm where bm.business_id<>v_business limit 1;
-  if v_other_user is not null then
-    perform set_config('request.jwt.claim.sub',v_other_user::text,true);
-    begin
-      perform public.set_rental_operation_assignment_v1(v_pickup,v_tech,'primary',gen_random_uuid());
-      raise exception 'Cross-tenant operation assignment was accepted';
-    exception when insufficient_privilege then null;
-      when others then raise;
-    end;
-  end if;
+  if v_other_user is null then raise exception 'No second tenant fixture available for authorization rejection'; end if;
+  perform set_config('request.jwt.claim.sub',v_other_user::text,true);
+  begin
+    perform public.set_rental_operation_assignment_v1(v_pickup,v_tech,'primary',gen_random_uuid());
+    raise exception 'Cross-tenant operation assignment was accepted';
+  exception when insufficient_privilege then null;
+    when others then raise;
+  end;
 
   -- The unsupported event type must remain rejected by the production check.
   begin
