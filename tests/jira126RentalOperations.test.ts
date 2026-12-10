@@ -34,5 +34,6 @@ test("Jira 126 Field App separates operation completion from pickup billing", as
   assert.match(action, /operation\.operation_type === "pickup" \? "pickup_en_route"/);
   assert.match(action, /operation\.operation_type === "delivery" && operation\.job_id/);
   assert.match(home, /rental_operation_assignments/);
+  assert.match(home, /rental_operations!rental_operation_assignments_tenant_fk!inner/);
   assert.match(home, /operation_type === "delivery" \? "Delivery" : "Pickup"/);
 });
