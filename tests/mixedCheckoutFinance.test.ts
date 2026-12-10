@@ -67,6 +67,11 @@ test("fully discounted zero-tax quote and invalid amounts fail safely",async()=>
  await assert.rejects(calculateMixedCheckoutFinance({...input,depositPercent:NaN},unused),/reconciled/);
 });
 
+test("setup principal and attributable tax are excluded from a percentage deposit",async()=>{
+ const quote=await calculateMixedCheckoutFinance({lines:[{id:"rental",amountCents:1000,taxable:false},{id:"rental_setup_service",amountCents:1500,taxable:false}],delivery:{id:"delivery",amountCents:0,taxable:false},discountCents:0,discountIncludesDelivery:false,settings:{...manual,taxEnabled:false},exempt:false,depositPercent:50,depositExcludedLineIds:new Set(["rental_setup_service"])},unused);
+ assert.equal(quote.totalCents,2500);assert.equal(quote.depositCents,500);assert.equal(quote.remainingBalanceCents,2000);
+});
+
 test("server quote resolves tenant packages and eligible accessories and rejects unsupported input",async()=>{
  const tenant="business",id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
  const packageId=id(1),house=id(2),equipmentId=id(3),accessory=id(4);
@@ -137,8 +142,8 @@ test("server quote resolves tenant packages and eligible accessories and rejects
  assert.deepEqual(purchased.setupService.quantities,{Tables:4,Chairs:24});
  assert.equal(purchased.setupService.feeCents,2400);
  assert.equal(purchased.totalCents,13900);
- assert.equal(purchased.depositCents,6950);
- assert.equal(purchased.remainingBalanceCents,6950);
+ assert.equal(purchased.depositCents,5750);
+ assert.equal(purchased.remainingBalanceCents,8150);
  const declined=await exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:false});
  assert.equal(declined.setupService.selected,false);
  assert.equal(declined.setupService.feeCents,0);
