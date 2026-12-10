@@ -20,8 +20,9 @@ test("derived commit reconciles current collected payments and rejects ambiguous
 
 test("refund claim excludes its own ledger row and recovers abandoned claims",()=>{
  assert.match(sql,/i\.status='processing' and i\.updated_at>now\(\)-interval '5 minutes'/);
- assert.match(sql,/id<>i\.id and status in \('pending','requires_action','succeeded'\)/);
+ assert.match(sql,/id<>i\.id and status='pending'/);
  assert.match(sql,/i\.status in \('succeeded','failed','manual_review','unknown'\)/);
+ assert.match(sql,/Abandoned provider operation requires reconciliation before retry/);
 });
 
 test("inventory delta is applied only through the committed adjustment and uses production reservation table",()=>{
@@ -32,7 +33,7 @@ test("inventory delta is applied only through the committed adjustment and uses 
 });
 
 test("lower-level financial commit requires the derived transaction marker",()=>{
- assert.match(sql,/current_setting\('servonas\.amendment_commit_derived',true\)<>'true'/);
+ assert.match(sql,/coalesce\(current_setting\('servonas\.amendment_commit_derived',true\),''\)<>'true'/);
  assert.match(sql,/set_config\('servonas\.amendment_commit_derived','true',true\)/);
 });
 
@@ -81,4 +82,16 @@ test("successive amendment reduction creates neither a new charge nor an invalid
 test("multiple payments require manual review for an automatic refund allocation",()=>{
  const eligiblePayments=[{id:"a",net:6000},{id:"b",net:5000}];
  assert.equal(eligiblePayments.length!==1,true);
+});
+
+test("atomic production bundle contains every individual migration body",()=>{
+ const combined=readFileSync(new URL("../docs/jira39-release2-production-package/combined.sql",import.meta.url),"utf8");
+ const files=["20261210000800_ticket39_atomic_setup_amendment_commit.sql","20261210000900_ticket39_amendment_inventory_revalidation.sql","20261210001000_ticket39_shared_financial_lock.sql","20261210001100_ticket39_refund_claim_and_payment_lock.sql","20261210001200_ticket39_server_derived_amendment_commit.sql","20261210001300_ticket39_production_compatibility_remediation.sql"];
+ const normalize=(value:string)=>value.split("\n").map(line=>line.trim()).filter(line=>line&&!line.startsWith("--")&&!['begin;','commit;','notify pgrst,\'reload schema\';'].includes(line)).join("\n");
+ for(const file of files){
+   const source=readFileSync(new URL(`../supabase/migrations/${file}`,import.meta.url),"utf8");
+   assert.match(combined,new RegExp(`-- SOURCE: supabase/migrations/${file.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}`));
+   const body=combined.split(`-- SOURCE: supabase/migrations/${file}\n`)[1]?.split("\n-- SOURCE: ")[0]??"";
+   assert.equal(normalize(body),normalize(source),file);
+ }
 });

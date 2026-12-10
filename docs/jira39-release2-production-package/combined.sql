@@ -304,14 +304,20 @@ begin
  if not found then raise exception 'Refund intent not found' using errcode='P0002'; end if;
  if i.status in ('succeeded','failed','manual_review','unknown') then return query select i.id,i.payment_id,i.allocation_cents,i.provider,i.provider_idempotency_key,i.status,i.status in ('failed','manual_review','unknown'); return; end if;
  if i.status='processing' and i.updated_at>now()-interval '5 minutes' then return query select i.id,i.payment_id,i.allocation_cents,i.provider,i.provider_idempotency_key,i.status,false; return; end if;
- if i.status='processing' then update public.booking_amendment_refund_intents set status='pending',updated_at=now(),failure_reason='Recovered abandoned processing claim' where id=i.id; i.status:='pending'; end if;
+ if i.status='processing' then
+   if exists(select 1 from public.payment_refunds where business_id=p_business_id and id=i.id and status='pending') then
+     update public.booking_amendment_refund_intents set status='unknown',updated_at=now(),failure_reason='Abandoned provider operation requires reconciliation before retry' where id=i.id;
+     return query select i.id,i.payment_id,i.allocation_cents,i.provider,i.provider_idempotency_key,'unknown'::text,true; return;
+   end if;
+   update public.booking_amendment_refund_intents set status='pending',updated_at=now(),failure_reason='Recovered abandoned processing claim' where id=i.id; i.status:='pending';
+ end if;
  perform public.lock_booking_financial_operations(p_business_id,i.booking_id);
  select * into p from public.payments where id=i.payment_id and business_id=p_business_id for update;
  if not found or p.status not in ('succeeded','partially_refunded','refunded') then
   update public.booking_amendment_refund_intents set status='manual_review',failure_reason='Collected payment is unavailable',updated_at=now() where id=i.id;
   return query select i.id,i.payment_id,i.allocation_cents,i.provider,i.provider_idempotency_key,'manual_review'::text,true; return;
  end if;
- select coalesce(sum(amount_cents),0)::bigint into used from public.payment_refunds where business_id=p_business_id and payment_id=p.id and id<>i.id and status in ('pending','requires_action','succeeded');
+ select coalesce(sum(amount_cents),0)::bigint into used from public.payment_refunds where business_id=p_business_id and payment_id=p.id and id<>i.id and status='pending';
  available:=greatest(0,p.amount_cents-coalesce(p.refunded_amount_cents,0)-used);
  if i.allocation_cents>available then
   update public.booking_amendment_refund_intents set status='manual_review',failure_reason='Refund allocation exceeds collected refundable payment capacity',updated_at=now() where id=i.id;
@@ -388,7 +394,7 @@ begin
  value:=coalesce(proposed->>'setup_principal_cents',proposed->>'setup_principal_adjustment_cents'); if value is null then raise exception 'Accepted setup evidence is incomplete' using errcode='23514'; end if; setup:=value::bigint;
  value:=coalesce(proposed->>'minimum_adjustment_cents',proposed->>'minimum_charge_adjustment_cents'); if value is null then raise exception 'Accepted minimum evidence is incomplete' using errcode='23514'; end if; minimum:=value::bigint;
  select coalesce(sum(greatest(p.amount_cents-coalesce(p.refunded_amount_cents,0),0)),0)::bigint into net_collected from public.payments p join public.bookings b on b.id=p_booking_id and b.business_id=p_business_id where p.business_id=p_business_id and p.job_id=b.job_id and p.status in ('succeeded','partially_refunded','refunded');
- select coalesce(sum(pr.amount_cents),0)::bigint into pending_claims from public.payment_refunds pr join public.payments p on p.id=pr.payment_id and p.business_id=p_business_id join public.bookings b on b.id=p_booking_id and b.business_id=p_business_id where pr.business_id=p_business_id and p.job_id=b.job_id and pr.status in ('pending','processing','requires_action');
+ select coalesce(sum(pr.amount_cents),0)::bigint into pending_claims from public.payment_refunds pr join public.payments p on p.id=pr.payment_id and p.business_id=p_business_id join public.bookings b on b.id=p_booking_id and b.business_id=p_business_id where pr.business_id=p_business_id and p.job_id=b.job_id and pr.status='pending';
  collected:=greatest(0,net_collected-pending_claims);
  select balance_due_cents into existing_outstanding from public.bookings where id=p_booking_id and business_id=p_business_id for update;
  revised_outstanding:=greatest(0,total-collected);
@@ -400,7 +406,7 @@ begin
  select p.id,p.provider into refund_payment,refund_provider from public.payments p join public.bookings b on b.id=p_booking_id and b.business_id=p_business_id where p.business_id=p_business_id and p.job_id=b.job_id and p.status in ('succeeded','partially_refunded','refunded') and greatest(p.amount_cents-coalesce(p.refunded_amount_cents,0),0)>0 order by coalesce(p.paid_at,p.received_at,p.created_at),p.id limit 1;
  if overpayment>0 then
    if payment_count<>1 or refund_payment is null or nullif(trim(refund_provider),'') is null then raise exception 'Refund allocation requires manual review' using errcode='55000'; end if;
-   select greatest(p.amount_cents-coalesce(p.refunded_amount_cents,0)-coalesce((select sum(pr.amount_cents) from public.payment_refunds pr where pr.business_id=p_business_id and pr.payment_id=p.id and pr.status in ('pending','processing','requires_action')),0),0) into eligible from public.payments p where p.id=refund_payment and p.business_id=p_business_id for update;
+   select greatest(p.amount_cents-coalesce(p.refunded_amount_cents,0)-coalesce((select sum(pr.amount_cents) from public.payment_refunds pr where pr.business_id=p_business_id and pr.payment_id=p.id and pr.status='pending'),0),0) into eligible from public.payments p where p.id=refund_payment and p.business_id=p_business_id for update;
    if eligible<overpayment then raise exception 'Refund allocation requires manual review' using errcode='55000'; end if;
  end if;
  tax_snapshot:=s.tax_snapshot; if jsonb_typeof(tax_snapshot)<>'object' then raise exception 'Accepted tax evidence is invalid' using errcode='23514'; end if;
@@ -423,7 +429,7 @@ create or replace function public.commit_booking_amendment_setup(
 ) returns jsonb language plpgsql security definer set search_path=public as $$
 declare r public.booking_amendment_revisions; b public.bookings; a public.booking_amendment_financial_adjustments; f public.booking_amendment_fulfillment_revisions; ri public.booking_amendment_refund_intents; v_actor uuid:=auth.uid(); v_result jsonb;
 begin
- if auth.role()<>'service_role' or current_setting('servonas.amendment_commit_derived',true)<>'true' then raise exception 'Server-derived amendment commit is required' using errcode='42501'; end if;
+ if auth.role()<>'service_role' or coalesce(current_setting('servonas.amendment_commit_derived',true),'')<>'true' then raise exception 'Server-derived amendment commit is required' using errcode='42501'; end if;
  if p_tax_reconciliation_status<>'verified' then raise exception 'Authoritative tax reconciliation is required' using errcode='23514'; end if;
  if p_new_subtotal_cents<0 or p_new_discount_cents<0 or p_new_tax_cents<0 or p_new_total_cents<0 or p_new_balance_due_cents<0 or p_additional_amount_due_cents<0 or p_collected_overpayment_cents<0 then raise exception 'Financial amounts are invalid' using errcode='22023'; end if;
  if jsonb_typeof(p_new_tax_snapshot)<>'object' or jsonb_typeof(p_adjustment_snapshot)<>'object' or jsonb_typeof(p_fulfillment_snapshot)<>'object' then raise exception 'Amendment snapshots must be objects' using errcode='22023'; end if;
