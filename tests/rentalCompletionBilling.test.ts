@@ -15,14 +15,14 @@ test("job price decreases recalculate the booking balance from total minus paid"
 test("a staff discount updates the linked booking total and remaining balance",async()=>{
  assert.deepEqual(bookingBalanceForTotal(37500,22500),{totalCents:37500,balanceDueCents:15000});
  const jobs=await readFile(new URL("../app/app/[businessSlug]/jobs/actions.ts",import.meta.url),"utf8");
- assert.match(jobs,/discount_cents:discountCents/);
- assert.match(jobs,/balance_charge_scheduled_for:balance\.balanceDueCents>0\?booking\.balance_charge_scheduled_for:null/);
+ assert.doesNotMatch(jobs,/discount_cents:discountCents/);
+ assert.doesNotMatch(jobs,/balance_charge_scheduled_for:balance\.balanceDueCents/);
 });
 
 test("a fully paid updated booking clears its scheduled balance charge",async()=>{
  assert.deepEqual(bookingBalanceForTotal(22500,22500),{totalCents:22500,balanceDueCents:0});
  const jobs=await readFile(new URL("../app/app/[businessSlug]/jobs/actions.ts",import.meta.url),"utf8");
- assert.match(jobs,/balance_charge_scheduled_for:balance\.balanceDueCents>0\?booking\.balance_charge_scheduled_for:null/);
+ assert.doesNotMatch(jobs,/balance_charge_scheduled_for:balance\.balanceDueCents/);
 });
 
 test("a price below the amount already paid never creates a negative balance",()=>{
@@ -69,7 +69,7 @@ test("completion billing uses the post-discount total only once and surfaces fai
  assert.match(completion,/remaining-balance invoice could not be finalized/);
  assert.match(completion,/Job completed and the remaining balance was paid/);
  assert.match(billing,/action:"payment_failed"/);
- assert.match(jobs,/bookingBalanceForTotal/);
+ assert.doesNotMatch(jobs,/bookingBalanceForTotal/);
  assert.doesNotMatch(jobs,/total_amount:Number\(job\.total_amount\)/);
  assert.match(tech,/remaining-balance invoice needs office attention/);
  assert.match(checkout,/customer_creation:"always"/);

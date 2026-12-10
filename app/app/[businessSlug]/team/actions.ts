@@ -404,3 +404,20 @@ export async function disableTechnician(businessSlug: string, formData: FormData
   revalidatePath(`/app/${businessSlug}/team`);
   redirect(`/app/${businessSlug}/team?success=${encodeURIComponent("Technician access disabled.")}`);
 }
+
+export async function setEmployeeCollectionPermission(businessSlug: string, formData: FormData) {
+  const { supabase, business } = await teamContext(businessSlug, "team_management");
+  const employeeId = value(formData, "employeeId");
+  const enabled = formData.has("collectionPermission") ? formData.has("collectionPermission") : value(formData, "enabled") === "true";
+  if (!employeeId) redirect(`/app/${businessSlug}/team?error=${encodeURIComponent("Employee not found.")}`);
+  const { error } = await supabase.rpc("set_employee_collection_permission", {
+    p_business_id: business.id, p_employee_id: employeeId, p_enabled: enabled,
+  });
+  if (error) {
+    console.error("Employee collection permission update failed", { code: error.code, businessId: business.id, employeeId });
+    redirect(`/app/${businessSlug}/team/${employeeId}?error=${encodeURIComponent("Collection permission could not be changed.")}`);
+  }
+  revalidatePath(`/app/${businessSlug}/team/${employeeId}`);
+  revalidatePath(`/app/${businessSlug}/team`);
+  redirect(`/app/${businessSlug}/team/${employeeId}?success=${encodeURIComponent(enabled ? "Cash/check collection permission enabled." : "Cash/check collection permission disabled.")}`);
+}
