@@ -60,6 +60,8 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
  const {data:rentalBooking}=await db.from("bookings").select("id,discount_snapshot,subtotal_cents,tax_cents,total_cents,discount_cents,amount_paid_cents,refunded_cents,balance_due_cents,delivery_fee_cents,final_payment_authorized_at,stripe_customer_id,stripe_payment_method_id").eq("business_id",invoice.business_id).eq("job_id",jobId).maybeSingle();
  let latestEffective:{collectableBalanceCents:number}|null=null;
  if(rentalBooking){
+  const {error:lockError}=await db.rpc("lock_booking_financial_operations",{p_business_id:invoice.business_id,p_booking_id:rentalBooking.id});
+  if(lockError)return{ok:true,invoiceId,action:"payment_failed",error:"financial_operation_locked"};
   const {data:effectiveAdjustments}=await db.from("booking_amendment_financial_adjustments").select("adjustment_snapshot").eq("business_id",invoice.business_id).eq("booking_id",rentalBooking.id);
   const rentalBalance=effectiveBookingObligation({base:{subtotalCents:Number(rentalBooking.subtotal_cents??0),discountCents:Number(rentalBooking.discount_cents??0),taxCents:Number(rentalBooking.tax_cents??0),totalCents:Number(rentalBooking.total_cents??0),amountPaidCents:Number(rentalBooking.amount_paid_cents??0),refundedCents:Number(rentalBooking.refunded_cents??0)},adjustments:(effectiveAdjustments??[]).map((row:any)=>({status:"committed",...((row.adjustment_snapshot??{}) as Record<string,number>)}))});
   const {error:rentalInvoiceError}=await db.from("invoices").update({

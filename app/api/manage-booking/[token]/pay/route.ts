@@ -16,6 +16,8 @@ export async function POST(request:Request,{params}:{params:Promise<{token:strin
  const body=await request.json().catch(()=>null),authorizeFutureBalance=body?.authorizeFutureBalance===true;
  const {data:b,error}=await db.from("bookings").select("id,business_id,booking_number,balance_due_cents,deposit_cents,amount_paid_cents,total_cents,payment_request_expires_at,payment_request_never_expires,status").eq("id",access.booking_id).eq("business_id",access.business_id).maybeSingle();
  if(error||!b)return NextResponse.json({error:"This booking cannot accept payments."},{status:404});
+ const {error:lockError}=await db.rpc("lock_booking_financial_operations",{p_business_id:b.business_id,p_booking_id:b.id});
+ if(lockError)return NextResponse.json({error:"This booking is being updated. Please retry."},{status:409});
  const {data:adjustments}=await db.from("booking_amendment_financial_adjustments").select("adjustment_snapshot").eq("business_id",b.business_id).eq("booking_id",b.id);
  const effective=effectiveBookingObligation({base:{subtotalCents:0,discountCents:0,taxCents:0,totalCents:Number(b.total_cents??0),amountPaidCents:Number(b.amount_paid_cents??0)},adjustments:(adjustments??[]).map((row:any)=>({status:"committed",...((row.adjustment_snapshot??{}) as Record<string,number>)}))});
  const requestDeposit=b.status==="pending_payment"&&(b.payment_request_expires_at!=null||b.payment_request_never_expires===true);

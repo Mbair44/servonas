@@ -20,6 +20,7 @@ begin
   where id=new.booking_id and business_id=new.business_id
   for update;
   if not found then raise exception 'Amendment booking is unavailable' using errcode='23503'; end if;
+  perform public.lock_booking_financial_operations(new.business_id,new.booking_id);
 
   -- Every amendment commit participates in the same resource lock domain as
   -- checkout reservation writers. This makes setup-only commits safe without
