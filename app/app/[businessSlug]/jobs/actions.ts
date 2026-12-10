@@ -20,7 +20,7 @@ import {applyAssistedBookingAttribution} from "@/lib/assistedBookingAttribution"
 import {jobMarketingSource} from "@/lib/jobMarketingSource";
 import { changeJobStatusWorkflow, JobStatusWorkflowError } from "@/lib/jobs/changeJobStatus";
 import {createServiceJob} from "@/lib/jobs/createServiceJob";
-import {preserveLinkedBookingFinancialSnapshot,validateLinkedBookingPricingMode} from "@/lib/linkedBookingFinancialProtection";
+import {preserveLinkedBookingFinancialSnapshot,restoreStoredPaymentStatus,validateLinkedBookingPricingMode} from "@/lib/linkedBookingFinancialProtection";
 
 export type JobActionState = { error?: string; warning?: string; fieldErrors?: Record<string, string>; values?: Record<string, string>; technicianIds?: string[] };
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -200,16 +200,17 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   const { data: owned } = await supabase.from("jobs").select("id,status,starts_at,ends_at,assigned_technician_id,subtotal,tax_amount,discount_amount,discount_snapshot,payment_status").eq("id", jobId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();
   if (!owned) return { error: "Job not found.", values };
   if(await isMixedBookingJob(supabase,business.id,jobId))return {error:mixedBookingChangeMessage,values};
-  const prepared = await prepareJob(formData, context, jobId);
-  if (!("payload" in prepared)) return { error: prepared.error, fieldErrors: prepared.errors, values: prepared.values, technicianIds: prepared.technicianIds };
-  let payload = { ...prepared.payload! };
-  const pricingMode = text(formData, "pricingMode") || "keep_original";
-  const customPricingReason = text(formData, "customPricingReason");
   const { data: linkedBookingForPricing, error: linkedBookingLookupError } = await supabase.from("bookings").select("id,total_cents,discount_cents,amount_paid_cents,balance_due_cents,balance_charge_scheduled_for").eq("business_id", business.id).eq("job_id", jobId).maybeSingle();
   if (linkedBookingLookupError) {
     console.error("Linked booking lookup failed", { code: linkedBookingLookupError.code, businessId: business.id, jobId });
     return { error: "The booking could not be verified. No job or financial changes were applied.", values };
   }
+  const prepareFormData = linkedBookingForPricing ? restoreStoredPaymentStatus(formData, owned.payment_status) : formData;
+  const prepared = await prepareJob(prepareFormData, context, jobId);
+  if (!("payload" in prepared)) return { error: prepared.error, fieldErrors: prepared.errors, values: prepared.values, technicianIds: prepared.technicianIds };
+  let payload = { ...prepared.payload! };
+  const pricingMode = text(formData, "pricingMode") || "keep_original";
+  const customPricingReason = text(formData, "customPricingReason");
   const pricingModeError = validateLinkedBookingPricingMode({ hasLinkedBooking: Boolean(linkedBookingForPricing), pricingMode, role, reason: customPricingReason });
   if (pricingModeError) return { error: pricingModeError, values };
   if (linkedBookingForPricing) payload = preserveLinkedBookingFinancialSnapshot(payload, owned);
