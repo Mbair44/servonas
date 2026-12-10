@@ -26,12 +26,12 @@ function JobSectionIcon({name}:{name:"details"|"schedule"|"billing"|"notes"}){
 }
 
 export default function JobForm({
-  id, action, customers, locations, services, technicians, priorJobs=[], rentalBookingItems=[], rentalInventory=[], job, submitLabel, defaultCustomerId = "", defaultStartAt="", source="dashboard", onCancel, rentalDatePricing,
+  id, action, customers, locations, services, technicians, priorJobs=[], rentalBookingItems=[], rentalInventory=[], job, submitLabel, defaultCustomerId = "", defaultStartAt="", source="dashboard", onCancel, rentalDatePricing, linkedRentalBooking=false,
 }: {
   id?:string;
   action: (state: JobActionState, formData: FormData) => Promise<JobActionState>;
   customers: Customer[]; locations: Location[]; services: Service[]; technicians: Technician[];priorJobs?:PriorJob[];rentalBookingItems?:RentalBookingItem[];rentalInventory?:RentalInventoryItem[];
-  job?: Job; submitLabel: string; defaultCustomerId?: string; defaultStartAt?:string;source?:string; onCancel?:()=>void; rentalDatePricing?:{slug:string;bookingId:string};
+  job?: Job; submitLabel: string; defaultCustomerId?: string; defaultStartAt?:string;source?:string; onCancel?:()=>void; rentalDatePricing?:{slug:string;bookingId:string}; linkedRentalBooking?:boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   const initialValues = useMemo(()=>({
@@ -162,10 +162,11 @@ export default function JobForm({
     setArrivalStart(format(from));setArrivalEnd(format(to));
   },[arrivalPreset,customArrivalEnd,customArrivalStart,isCreate,startsAt]);
   const total=Math.max(0,(Number(subtotal)||0)+(Number(tax)||0)-(Number(discount)||0));
+  const billingLocked=Boolean(linkedRentalBooking);
   // Keep existing pricing (selected) is the safe default for date-only rescheduling.
   // This save will not change financial records.
   const pricingChangeBlocked=Boolean(rentalDatePricing&&proposedDateKey!==initialDateKey&&pricingMode!=="keep_original");
-  return <form id={id} action={formAction} className={`job-form${onCancel?" job-drawer-form":""}`}>
+  return <><style jsx global>{`.job-schedule-section .workspace-notice.warning{display:block;align-items:initial;justify-content:initial;overflow:visible;min-width:0;width:100%;box-sizing:border-box}.job-schedule-section .job-pricing-mode{display:grid;gap:10px;margin:14px 0;padding:0;border:0}.job-schedule-section .job-pricing-mode label{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:8px;align-items:start;min-width:0}.job-schedule-section .job-pricing-mode label input{grid-row:1 / span 2;width:16px;min-height:16px;margin-top:2px}.job-schedule-section .job-pricing-mode label small{grid-column:2;line-height:1.35;white-space:normal;overflow-wrap:anywhere}.job-schedule-section .job-pricing-mode legend{margin:0 0 6px;font-size:.76rem;font-weight:850}.job-schedule-section .workspace-notice.warning textarea{width:100%;min-width:0;box-sizing:border-box}.job-billing-locked{display:grid;gap:4px;align-items:start!important;justify-content:start!important}.job-billing-locked span{font-weight:600;line-height:1.4}.job-billing-locked-field{display:grid;align-content:center;gap:3px;min-height:43px;padding:9px 12px;border:1px solid #c8d3e2;border-radius:9px;background:#f4f6f9;color:#344054}.job-billing-locked-field span,.job-billing-locked-field small{font-size:.68rem;color:#667085}.job-billing-locked-field strong{font-size:.74rem}@media(max-width:760px){.job-schedule-section .job-pricing-mode{gap:12px}}`}</style><form id={id} action={formAction} className={`job-form${onCancel?" job-drawer-form":""}`}>
     {state.error && <div className="workspace-notice error wide" role="alert">{state.error}</div>}
     {state.warning&&<div className="workspace-notice warning wide" role="alert"><strong>Scheduling notice</strong><p>{state.warning}</p><p>You can create this job anyway or cancel and return to the previous screen.</p><div className="job-warning-actions"><button className="sv-button" name="overrideMinimumNotice" value="true" disabled={pending}>{pending?"Creating…":"Create job anyway"}</button><button type="button" className="sv-button sv-secondary" onClick={onCancel??(()=>window.history.back())}>Cancel</button></div></div>}
     {!job && <input type="hidden" name="requestKey" value={requestKey.current}/>} 
@@ -193,12 +194,13 @@ export default function JobForm({
     </div></fieldset>
     <fieldset className="job-form-section job-billing-section"><legend><i><JobSectionIcon name="billing"/></i><span><strong>Billing</strong><small>Set the job value and payment status.</small></span></legend><div className="job-form-grid job-billing-grid">
       {rentalBookingItems.length>0&&<><label>Booked rental<select name="bookingItemId" value={bookingItemId} onChange={event=>{const nextId=event.target.value,nextItem=rentalBookingItems.find(item=>item.id===nextId);setBookingItemId(nextId);setReplacementInventoryItemId(nextItem?.inventory_item_id??"");}}>{rentalBookingItems.map(item=><option key={item.id} value={item.id}>{item.name}{item.quantity>1?` × ${item.quantity}`:""}</option>)}</select></label><label>Replacement rental<select name="rentalInventoryItemId" value={replacementInventoryItemId} onChange={event=>setReplacementInventoryItemId(event.target.value)}>{rentalInventory.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select><small>The replacement must be available for this booking&apos;s existing rental period.</small>{error("rentalInventoryItemId")}</label></>}
-      <label>Subtotal<input name="subtotal" type="number" min="0" step="0.01" value={subtotal} onChange={event=>setSubtotal(event.target.value)}/></label>
-      <label>Tax<input name="taxAmount" type="number" min="0" step="0.01" value={tax} onChange={event=>setTax(event.target.value)}/></label>
-      <AdminPromotionField subtotalCents={Math.round(Number(subtotal)*100)} customerId={customerId} initialSnapshot={(job as unknown as {discount_snapshot?:DiscountSnapshot})?.discount_snapshot} onDiscount={cents=>setDiscount(String(cents/100))}/>
-      <label>Discount<input name="discountAmount" type="number" min="0" step="0.01" value={discount} onChange={event=>setDiscount(event.target.value)}/>{error("money")}</label>
+      {billingLocked&&<div className="workspace-notice warning wide job-billing-locked" role="note"><strong>Pricing is locked to the original booking.</strong><span>Financial changes are not available through this editor. Update the date, notes, assignment, or other nonfinancial job details here.</span></div>}
+      <label>Subtotal<input name="subtotal" type="number" min="0" step="0.01" value={subtotal} readOnly={billingLocked} onChange={event=>setSubtotal(event.target.value)}/></label>
+      <label>Tax<input name="taxAmount" type="number" min="0" step="0.01" value={tax} readOnly={billingLocked} onChange={event=>setTax(event.target.value)}/></label>
+      {billingLocked?<div className="job-billing-locked-field"><span>Promotion</span><strong>{(job as unknown as {discount_snapshot?:DiscountSnapshot})?.discount_snapshot?.name??"Original booking promotion"}</strong><small>Saved on the original booking.</small></div>:<AdminPromotionField subtotalCents={Math.round(Number(subtotal)*100)} customerId={customerId} initialSnapshot={(job as unknown as {discount_snapshot?:DiscountSnapshot})?.discount_snapshot} onDiscount={cents=>setDiscount(String(cents/100))}/>}
+      <label>Discount<input name="discountAmount" type="number" min="0" step="0.01" value={discount} readOnly={billingLocked} onChange={event=>setDiscount(event.target.value)}/>{error("money")}</label>
       <div className="job-calculated-total"><span>Total</span><strong>{new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(total)}</strong></div>
-      <label>Payment status<select name="paymentStatus" value={value("paymentStatus", String(job?.payment_status ?? "unpaid"))} onChange={event=>updateValue("paymentStatus",event.target.value)}>{paymentStatuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}</select></label>
+      <label>Payment status<select name="paymentStatus" disabled={billingLocked} value={value("paymentStatus", String(job?.payment_status ?? "unpaid"))} onChange={event=>updateValue("paymentStatus",event.target.value)}>{paymentStatuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}</select></label>
     </div></fieldset>
     <fieldset className="job-form-section job-notes-section"><legend><i><JobSectionIcon name="notes"/></i><span><strong>Notes</strong><small>Record the scope and choose what the customer can see.</small></span></legend><div className="job-form-grid job-notes-grid">
       <label>Description<textarea name="description" rows={3} value={value("description", String(job?.description ?? ""))} onChange={event=>updateValue("description",event.target.value)} placeholder="What work will be done?"/></label>
@@ -206,5 +208,5 @@ export default function JobForm({
       <label>Internal notes<textarea name="internalNotes" rows={3} value={value("internalNotes", String(job?.internal_notes ?? ""))} onChange={event=>updateValue("internalNotes",event.target.value)} placeholder="Only your team will see"/></label>
     </div></fieldset>
     {!state.warning&&(!isCreate||!onCancel)&&<footer className="job-form-footer">{onCancel&&<button type="button" className="sv-button sv-secondary" onClick={onCancel}>Cancel</button>}<button className="sv-button" disabled={pending||pricingChangeBlocked}>{pending ? "Saving…" : pricingChangeBlocked ? "Preview only — choose Keep Original Pricing" : submitLabel}</button></footer>}
-  </form>;
+  </form></>;
 }
