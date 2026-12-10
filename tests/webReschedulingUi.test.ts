@@ -1,6 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
+import {restoreStoredPaymentStatus} from "../lib/linkedBookingFinancialProtection.ts";
+
+test("linked rental FormData restores omitted disabled payment status from stored server data",()=>{
+ const submitted=new FormData();
+ submitted.set("title","Reschedule rental");
+ submitted.set("startsAt","2035-12-15T10:00");
+ assert.equal(submitted.has("paymentStatus"),false);
+ const normalized=restoreStoredPaymentStatus(submitted,"partial");
+ assert.equal(normalized.get("paymentStatus"),"partial");
+ assert.equal(normalized.get("title"),"Reschedule rental");
+});
 
 test("linked rental edit UI locks billing controls while preserving authoritative values",async()=>{
  const [form,page]=await Promise.all([
