@@ -14,7 +14,7 @@ export function mixedPackageTaxLines(id:string,priceCents:number,components:Mixe
 
 export async function calculateMixedCheckoutFinance(input:{
  lines:BookingTaxLine[];delivery:BookingTaxLine;discountCents:number;discountIncludesDelivery:boolean;
- settings:BusinessTaxSettings;exempt:boolean;depositPercent:number;
+ settings:BusinessTaxSettings;exempt:boolean;depositPercent:number;depositExcludedLineIds?:Set<string>;
 },provider:BookingTaxProvider){
  const amounts=[...input.lines.map(line=>line.amountCents),input.delivery.amountCents,input.discountCents];
  if(amounts.some(amount=>!Number.isSafeInteger(amount)||amount<0||amount>2147483647)||
