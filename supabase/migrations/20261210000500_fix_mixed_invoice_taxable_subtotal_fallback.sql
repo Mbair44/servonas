@@ -11,7 +11,17 @@ declare
 begin
   definition:=replace(definition,
     '(payment.accepted_quote->>''taxableSubtotalCents'')::bigint',
-    'coalesce((payment.accepted_quote->>''taxableSubtotalCents'')::bigint,(select sum(greatest(0,(line->>''amountCents'')::bigint-coalesce((line->>''discountCents'')::bigint,0))) from jsonb_array_elements(snapshot->''lines'') line where coalesce((line->>''taxable'')::boolean,false)))');
+    $$case
+      when payment.accepted_quote ? 'taxableSubtotalCents'
+       and jsonb_typeof(payment.accepted_quote->'taxableSubtotalCents')='number'
+        then (payment.accepted_quote->>'taxableSubtotalCents')::bigint
+      when exists(select 1 from jsonb_array_elements(snapshot->'lines') line
+                  where coalesce((line->>'taxable')::boolean,false))
+        then (select sum(greatest(0,(line->>'amountCents')::bigint-coalesce((line->>'discountCents')::bigint,0)))
+              from jsonb_array_elements(snapshot->'lines') line
+              where coalesce((line->>'taxable')::boolean,false))
+      else null
+    end$$);
   if definition=pg_get_functiondef('public.create_mixed_booking_invoice(uuid,uuid)'::regprocedure) then
     raise exception 'Mixed invoice taxable subtotal correction did not match deployed function';
   end if;
