@@ -38,9 +38,20 @@ grant select on public.business_timekeeping_settings,time_shifts,time_breaks,tim
 SQL
 as_employee="set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-000000000012';"
 eq "$(sql -Atqc "$as_employee select count(*) from public.employees where id='10000000-0000-0000-0000-000000000001'")" "1" "active employee self-read"
-eq "$(sql -Atqc "$as_employee select count(*) from public.business_timekeeping_settings where business_id='00000000-0000-0000-0000-000000000001'")" "1" "member settings read"
+eq "$(sql -Atqc "$as_employee select count(*) from public.business_timekeeping_settings where business_id='00000000-0000-0000-0000-000000000001'")" "0" "direct settings row denied"
+eq "$(sql -Atqc "$as_employee select count(*) from public.timekeeping_settings_for_employee('00000000-0000-0000-0000-000000000001')")" "1" "member settings RPC read"
 eq "$(sql -Atqc "$as_employee select count(*) from public.business_timekeeping_settings where business_id='00000000-0000-0000-0000-000000000002'")" "0" "cross-tenant settings denied"
 eq "$(sql -Atqc "set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-000000000013'; select count(*) from public.business_timekeeping_settings where business_id='00000000-0000-0000-0000-000000000001'")" "0" "wrong-tenant settings denied"
+eq "$(sql -Atqc "set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-000000000011'; select count(*) from public.business_timekeeping_settings where business_id='00000000-0000-0000-0000-000000000001'")" "1" "owner direct settings access preserved"
+sql -c "
+update public.employees set is_active=false
+where business_id='00000000-0000-0000-0000-000000000002'
+  and auth_user_id='00000000-0000-0000-0000-000000000013';
+"
+eq "$(sql -Atqc "set role authenticated; set request.jwt.claim.sub='00000000-0000-0000-0000-000000000013'; select count(*) from public.timekeeping_settings_for_employee('00000000-0000-0000-0000-000000000002')")" "0" "deactivated employee RPC denied"
+sql -c "delete from public.business_members where business_id='00000000-0000-0000-0000-000000000001' and user_id='00000000-0000-0000-0000-000000000012';"
+eq "$(sql -Atqc "$as_employee select count(*) from public.timekeeping_settings_for_employee('00000000-0000-0000-0000-000000000001')")" "0" "revoked membership RPC denied"
+sql -c "insert into public.business_members values ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000012','employee');"
 if sql -c "$as_employee update public.business_timekeeping_settings set enabled=false where business_id='00000000-0000-0000-0000-000000000001'" >/dev/null 2>&1; then echo 'employee settings update was accepted' >&2; exit 1; fi
 clock_in(){ sql -Atqc "set role authenticated; set request.jwt.claim.sub='$1'; select public.timekeeping_clock_in('$2',now(),'$3','web')"; }
 clock_out(){ sql -Atqc "set role authenticated; set request.jwt.claim.sub='$1'; select public.timekeeping_clock_out('$2',now(),'$3','web')"; }

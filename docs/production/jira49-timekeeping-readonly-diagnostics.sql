@@ -57,14 +57,14 @@ select n.nspname as schema_name, p.proname,
 from pg_proc p
 join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public'
-  and p.proname in ('timekeeping_employee', 'timekeeping_clock_in',
+  and p.proname in ('timekeeping_settings_for_employee', 'timekeeping_employee', 'timekeeping_clock_in',
                     'timekeeping_clock_out', 'timekeeping_break')
 order by p.proname;
 
 select routine_schema, routine_name, privilege_type, grantee
 from information_schema.routine_privileges
 where routine_schema = 'public'
-  and routine_name in ('timekeeping_employee', 'timekeeping_clock_in',
+  and routine_name in ('timekeeping_settings_for_employee', 'timekeeping_employee', 'timekeeping_clock_in',
                        'timekeeping_clock_out', 'timekeeping_break')
 order by routine_name, grantee, privilege_type;
 
@@ -85,8 +85,8 @@ where business_id = 'cb25acc0-3623-4c06-9041-89a88f4ad6ed'
   and auth_user_id = auth.uid()
   and is_active = true;
 
-select business_id, enabled, time_zone, workweek_start_day,
-       workweek_start_time, weekly_overtime_threshold_minutes
-from public.business_timekeeping_settings
-where business_id = 'cb25acc0-3623-4c06-9041-89a88f4ad6ed';
+select *
+from public.timekeeping_settings_for_employee(
+  'cb25acc0-3623-4c06-9041-89a88f4ad6ed'
+);
 rollback;
