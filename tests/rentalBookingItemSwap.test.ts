@@ -26,7 +26,8 @@ test("rental swap rejects overlapping unavailable resources before deleting the 
 test("rental swap preserves payments and lets the existing financial sync recalculate balance",async()=>{
  const [migration,actions]=await Promise.all([read("supabase/migrations/20260915000300_swap_booked_rental_item.sql"),read("app/app/[businessSlug]/jobs/actions.ts")]);
  assert.doesNotMatch(migration,/amount_paid_cents\s*=/);
- assert.match(actions,/bookingBalanceForTotal\(updatedTotalCents,booking\.amount_paid_cents\)/);
+ assert.doesNotMatch(actions,/bookingBalanceForTotal\(updatedTotalCents,booking\.amount_paid_cents\)/);
+ assert.doesNotMatch(actions,/balance_charge_scheduled_for:balance\.balanceDueCents/);
  assert.match(actions,/swap_booking_rental_item/);
  assert.deepEqual(bookingBalanceForTotal(15000,5000),{totalCents:15000,balanceDueCents:10000});
 });
