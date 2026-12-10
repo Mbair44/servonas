@@ -19,5 +19,5 @@ test("checkout exposes setup pricing and server-derived quote totals", () => {
 
 test("individual checkout rejects setup selections while the release gate is disabled", () => {
   assert.match(checkout, /SETUP_SERVICE_CHECKOUT_ENABLED/);
-  assert.match(checkout, /Setup service checkout is not enabled/);
+  assert.match(checkout, /Per-product setup selection is unavailable/);
 });

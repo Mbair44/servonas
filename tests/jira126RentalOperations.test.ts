@@ -19,7 +19,7 @@ test("Jira 126 uses independent non-financial delivery and pickup operations", a
 test("Jira 126 disambiguates operation assignment embeddings for employee and owner views", async () => {
   const home = await read("app/tech/page.tsx");
   const owner = await read("app/app/[businessSlug]/jobs/[jobId]/page.tsx");
-  assert.match(home, /rental_operations!rental_operation_assignments_operation_id_fkey!inner\(/);
+  assert.match(home, /rental_operations!rental_operation_assignments_tenant_fk!inner\(/);
   assert.match(owner, /rental_operation_assignments!rental_operation_assignments_operation_id_fkey\(/);
   assert.doesNotMatch(home, /rental_operations!inner\(/);
   assert.doesNotMatch(owner, /rental_operation_assignments\(/);
@@ -43,5 +43,6 @@ test("Jira 126 Field App separates operation completion from pickup billing", as
   assert.match(action, /operation\.operation_type === "pickup" \? "pickup_en_route"/);
   assert.match(action, /operation\.operation_type === "delivery" && operation\.job_id/);
   assert.match(home, /rental_operation_assignments/);
+  assert.match(home, /rental_operations!rental_operation_assignments_tenant_fk!inner/);
   assert.match(home, /operation_type === "delivery" \? "Delivery" : "Pickup"/);
 });

@@ -14,11 +14,14 @@ import type {BookingTaxProvider,BookingTaxLine} from "./bookingTax";
 import {calculateMixedCheckoutFinance,mixedCheckoutPaymentAllocation,mixedPackageTaxLines} from "./mixedCheckoutFinance";
 import {resolveRentalStripeTaxCode} from "./stripeTaxCodes";
 import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRow} from "./rentalDeliveryRules";
-import {setupServiceCheckoutEnabledForBusiness} from "./setupCheckoutGate";
+import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "./setupCheckoutGate";
+import {attachSetupFinancialSnapshot} from "./financial/setupCheckoutAdapter";
+import {rentalPaymentModeFromDepositPercent} from "./rentalPaymentPolicy";
 
 type QuoteRequest={
  selections:unknown;start:string;end:string;promoCode?:string;email:string;
  setupSelected?:boolean;
+ setupProductIds?:string[];
  options?:unknown[];operators?:unknown[];themedBanners?:unknown[];themedBannerSelections?:unknown;additionalHours?:number;overnight?:boolean;offer?:string;
 };
 
@@ -27,12 +30,13 @@ type QuoteRequest={
 export async function quoteMixedCheckout(db:SupabaseClient,context:{
  businessId:string;destination:VerifiedGoogleAddress;onlinePaymentsReady:boolean;connectedAccountId?:string;taxProvider?:BookingTaxProvider;
 },request:QuoteRequest){
- if(Object.keys(request).some(key=>!["selections","start","end","promoCode","email","setupSelected","options","operators","themedBanners","themedBannerSelections","additionalHours","overnight","offer"].includes(key)))
+ if(Object.keys(request).some(key=>!["selections","start","end","promoCode","email","setupSelected","setupProductIds","options","operators","themedBanners","themedBannerSelections","additionalHours","overnight","offer"].includes(key)))
   throw Error("The mixed checkout request contains unsupported fields.");
  if([request.options,request.operators,request.themedBanners].some(value=>value!==undefined&&(!Array.isArray(value)||value.length>0))||request.themedBannerSelections||
   request.additionalHours||request.overnight||request.offer)
   throw Error("Product options, operators, themed banners, extended-hours selections and special event offers are unavailable in mixed checkout.");
  if(request.setupSelected!==undefined&&typeof request.setupSelected!=="boolean")throw Error("Invalid setup selection.");
+ if(request.setupProductIds!==undefined&&(!setupServicePerProductSelectionEnabledForBusiness(context.businessId)||!Array.isArray(request.setupProductIds)||request.setupProductIds.some(id=>typeof id!=="string")))throw Error("Per-product setup selection is unavailable.");
  if(request.setupSelected&&!setupServiceCheckoutEnabledForBusiness(context.businessId))throw Error("Setup service checkout is not enabled.");
  const selections=parseRentalSelections(request.selections),schedule=packagePreviewSchedule(request.start,request.end);
  const {businessId,destination}=context;
@@ -108,18 +112,31 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   :{data:null,error:null};
  if(setupError)throw Error("Setup pricing could not be verified.");
  const setupRule=setupSettings?{enabled:Boolean(setupSettings.enabled),name:String(setupSettings.service_name),description:setupSettings.service_description??null,minimumChargeCents:Number(setupSettings.minimum_charge_cents??0),pricesByCategory:setupSettings.prices_by_category??{},productOverrides:setupSettings.product_overrides??{}}:undefined;
- const setupQuantities=setupModule.groupSetupQuantities(equipment.map(item=>({
+ const setupEquipment=request.setupProductIds===undefined?equipment:equipment.filter(item=>request.setupProductIds!.includes(item.inventoryItemId));
+ const setupQuantities=setupModule.groupSetupQuantities(setupEquipment.map(item=>({
   id:item.inventoryItemId,category:String(rentals.get(item.inventoryItemId)?.item.category??""),quantity:item.quantity,
  })),setupRule?.productOverrides);
  const setupFee=setupModule.calculateSetupServiceFee(setupRule,setupQuantities);
  if(request.setupSelected&&!setupFee.eligible)throw Error("Setup and teardown is unavailable for the selected rentals.");
+ const perProductGateEnabled = typeof setupServicePerProductSelectionEnabledForBusiness === "function" && setupServicePerProductSelectionEnabledForBusiness(context.businessId);
+ const perProductSetup = request.setupSelected && perProductGateEnabled
+  ? setupModule.quoteSetupServiceSelection(setupRule,{
+    selectedProductIds:request.setupProductIds ?? setupEquipment.map(item=>item.inventoryItemId),
+    equipment:setupEquipment.map(item=>({inventoryItemId:item.inventoryItemId,category:String(rentals.get(item.inventoryItemId)?.item.category??""),quantity:item.quantity})),
+    packageRevision:selections.filter(line=>line.kind==="package").map(line=>packages.get(line.id)?.revision).filter(Boolean).join(",")||null,
+    packageComposition:selections.filter(line=>line.kind==="package").map(line=>({id:line.id,quantity:line.quantity,revision:packages.get(line.id)?.revision,components:packages.get(line.id)?.items})),
+   }) : null;
 
  const taxLines=lines.flatMap((line):BookingTaxLine[]=>{
   const amountCents=line.unitPriceCents*line.quantity,discountEligible=line.kind!=="addon"&&(!eligible||eligible.has(line.id));
   if(line.kind==="addon")return [{id:`addon:${line.id}`,amountCents,taxable:Boolean(addons.find((row:{id:string})=>row.id===line.id)?.is_taxable),discountEligible:false}];
   if(line.components)return mixedPackageTaxLines(line.id,amountCents,line.components.map(part=>({...part,...taxPart(part.inventoryItemId)})),discountEligible);
   return [{id:line.id,amountCents,...taxPart(line.id),discountEligible}];
- });if(request.setupSelected&&setupFee.eligible)taxLines.push({id:setupModule.RENTAL_SETUP_SERVICE_ID,amountCents:setupFee.feeCents,taxable:taxableDefault,discountEligible:false});
+ });
+ if(perProductSetup?.selected) {
+  for(const product of perProductSetup.selectedProducts) taxLines.push({id:`rental_setup_service:product:${product.inventoryItemId}`,amountCents:product.quantity*product.unitRateCents,taxable:taxableDefault,discountEligible:Boolean(orderPromo)});
+  if(perProductSetup.minimumChargeAdjustmentCents>0) taxLines.push({id:"rental_setup_service:minimum",amountCents:perProductSetup.minimumChargeAdjustmentCents,taxable:taxableDefault,discountEligible:Boolean(orderPromo)});
+ } else if(request.setupSelected&&setupFee.eligible) taxLines.push({id:setupModule.RENTAL_SETUP_SERVICE_ID,amountCents:setupFee.feeCents,taxable:taxableDefault,discountEligible:false});
  const settings={taxEnabled:Boolean(billing.data?.tax_enabled),calculationMethod:billing.data?.tax_calculation_method==="automatic"?"automatic" as const:"manual" as const,
   displayMode:billing.data?.tax_display_mode==="inclusive"?"inclusive" as const:"exclusive" as const,manualTaxRateBasisPoints:Number(billing.data?.default_tax_rate_basis_points??0),defaultInvoiceItemTaxable:taxableDefault};
  const depositPercent=Math.max(0,Math.min(100,Number(bookingSettings.data.rental_deposit_percent??25)));
@@ -128,8 +145,23 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   discountIncludesDelivery:Boolean(orderPromo),delivery:{id:"delivery",amountCents:deliveryFee,taxable:deliverySettings.data?.delivery_taxable??false},
   settings,exempt:Boolean(customer.data?.tax_exempt),depositPercent
  },context.taxProvider??bookingTaxProvider(context.connectedAccountId,{line1:destination.streetAddress,city:destination.city,state:destination.state,postal_code:destination.postalCode,country:destination.country},settings.displayMode));
- const setupSnapshot=setupRule&&setupFee.eligible&&typeof request.setupSelected==="boolean"?setupModule.setupServiceSnapshot(setupRule,setupQuantities,setupFee.feeCents,request.setupSelected):null;if(setupSnapshot)Object.assign(tax.snapshot,{setupService:setupSnapshot});
- return {businessId,currency:"USD" as const,schedule,lines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...tax,
+ let paymentQuote=tax;
+ if(perProductSetup?.selected) {
+  const setupLines=tax.snapshot.lines.filter(line=>line.id.startsWith("rental_setup_service:product:")||line.id==="rental_setup_service:minimum");
+  const setupPrincipalCents=setupLines.reduce((sum,line)=>sum+line.amountCents,0);
+  const setupTaxCents=setupLines.reduce((sum,line)=>sum+line.taxCents,0);
+  const paymentMode=rentalPaymentModeFromDepositPercent(depositPercent);
+  const eligibleDepositBasis=Math.max(0,tax.totalCents-setupPrincipalCents-setupTaxCents);
+  const correctedDepositCents=paymentMode.kind==="full_payment"?tax.totalCents:paymentMode.kind==="invoice_later"?0:Math.min(tax.totalCents,Math.round(eligibleDepositBasis*paymentMode.percent/100));
+  paymentQuote={...tax,depositCents:correctedDepositCents,remainingBalanceCents:tax.totalCents-correctedDepositCents};
+ }
+ let setupSnapshot=perProductSetup?setupModule.setupServiceSelectionSnapshot(setupRule!,perProductSetup):setupRule&&setupFee.eligible&&typeof request.setupSelected==="boolean"?setupModule.setupServiceSnapshot(setupRule,setupQuantities,setupFee.feeCents,request.setupSelected):null;
+ if(perProductSetup&&setupRule) {
+  const enriched=attachSetupFinancialSnapshot({checkout:{totalCents:paymentQuote.totalCents,depositCents:paymentQuote.depositCents,remainingBalanceCents:paymentQuote.remainingBalanceCents,snapshot:{}},setupRule,setupQuote:perProductSetup,acceptedLines:tax.snapshot.lines});
+  setupSnapshot=(enriched as {setupService?:typeof setupSnapshot}).setupService??setupSnapshot;
+ }
+ if(setupSnapshot)Object.assign(tax.snapshot,{setupService:setupSnapshot});
+ return {businessId,currency:"USD" as const,schedule,lines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...paymentQuote,
   rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
-  paymentAllocation:mixedCheckoutPaymentAllocation(tax)};
+  paymentAllocation:mixedCheckoutPaymentAllocation(paymentQuote)};
 }

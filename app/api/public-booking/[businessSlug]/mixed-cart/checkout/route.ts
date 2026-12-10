@@ -58,8 +58,12 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
   try {
     const placeId=typeof body.googlePlaceId==="string"?body.googlePlaceId.trim():"";
     const verified=placeId&&process.env.GOOGLE_MAPS_API_KEY?await verifyGooglePlace(placeId)??entered:entered;
-    const {selections,start,end,promoCode,email,setupSelected,options,operators,themedBanners,themedBannerSelections,additionalHours,overnight,offer}=body;
-    const quoteRequest={selections,start,end,promoCode,email,setupSelected,options,operators,themedBanners,themedBannerSelections,additionalHours,overnight,offer};
+    const {selections,start,end,promoCode,email,setupSelected,setupProductIds,options,operators,themedBanners,themedBannerSelections,additionalHours,overnight,offer}=body;
+    let normalizedSetupProductIds=setupProductIds;
+    if(typeof normalizedSetupProductIds==="string"){
+      try{normalizedSetupProductIds=JSON.parse(normalizedSetupProductIds);}catch{throw Error("Per-product setup selection is unavailable.");}
+    }
+    const quoteRequest={selections,start,end,promoCode,email,setupSelected,setupProductIds:normalizedSetupProductIds,options,operators,themedBanners,themedBannerSelections,additionalHours,overnight,offer};
     const {data:account,error:accountError}=await db.from("business_payment_accounts")
       .select("provider_account_id,charges_enabled,payouts_enabled,onboarding_status").eq("business_id",settings.business_id).eq("provider","stripe").maybeSingle();
     if(accountError)throw Error("The payment account could not be verified.");

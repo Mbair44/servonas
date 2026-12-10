@@ -11,6 +11,7 @@ import * as finance from "../lib/mixedCheckoutFinance.ts";
 import * as cart from "../lib/mixedRentalCart.ts";
 import * as schedule from "../lib/packageAvailability.ts";
 import {combinedEligibleAllocation} from "../lib/pricing/paymentAllocation.ts";
+import * as setupAdapter from "../lib/financial/setupCheckoutAdapter.ts";
 
 const manual={taxEnabled:true,calculationMethod:"manual" as const,displayMode:"exclusive" as const,manualTaxRateBasisPoints:1000,defaultInvoiceItemTaxable:true};
 const unused:BookingTaxProvider=async()=>{throw Error("Unexpected automatic-tax call");};
@@ -97,9 +98,11 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./bookingTaxProvider":{},"./mixedCheckoutFinance":finance,
   "./stripeTaxCodes":{resolveRentalStripeTaxCode:()=>({taxCode:null})},
   "./rentalSetupService":setupService,
+  "./rentalPaymentPolicy":{rentalPaymentModeFromDepositPercent:(percent:number)=>percent===0?{kind:"invoice_later"}:percent===100?{kind:"full_payment"}:{kind:"percentage_deposit",percent}},
   "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>env.SETUP_SERVICE_CHECKOUT_ENABLED==="true"},
   "./rentalDeliveryRules":deliveryRules,
   "./pricing/paymentAllocation":{combinedEligibleAllocation},
+  "./financial/setupCheckoutAdapter":setupAdapter,
  };
  const exports:{quoteMixedCheckout?: (...args: any[]) => any}={};
  const source=readFileSync(new URL("../lib/mixedCheckoutQuote.ts",import.meta.url),"utf8");
