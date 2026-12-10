@@ -57,3 +57,25 @@ Tenant A's disposable `booking_settings.rental_deposit_percent` must be
 explicitly `0` for invoice-later acceptance. This is a local fixture setting;
 it does not change the production default. Tenant B must not be added to any
 allow-list.
+
+## Local authenticated owner fixture
+
+For local staff-only acceptance, create a synthetic Auth user through the
+local `/auth/v1/admin/users` endpoint with the service-role credential, then
+create exactly one Tenant A row in `public.business_members` with role
+`owner` through the local REST API. Keep the generated email and password in a
+0600 file outside the repository. Sign in through
+`/auth/v1/token?grant_type=password` with the anonymous key and use the access
+token for owner-only checks. Never add the user to Tenant B.
+
+If the membership request stalls while PostgreSQL logs show long `_analytics`
+inserts or multi-minute checkpoints, stop only the retained stack's ancillary
+analytics container and retry:
+
+```bash
+docker stop supabase_analytics_<ticket39-project>
+```
+
+Do not stop PostgreSQL, Auth, PostgREST, Kong, or remove the database volume.
+Verify one Tenant A membership, an authenticated Tenant A booking read, and an
+empty Tenant B booking result before proceeding.
