@@ -226,6 +226,12 @@ jobs:
         run: |
           psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres \
             --set=ON_ERROR_STOP=1 --file=scripts/jira126_postgres_behavioral.sql
+      - name: Jira #126 concurrent assignment and idempotency gate
+        env:
+          PGPASSWORD: postgres
+          PG_BIN_DIR: /usr/lib/postgresql/16
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+        run: bash scripts/jira126_postgres_concurrent.sh
       - name: Jira #127 executable PostgreSQL behavioral authorization
         env:
           PGPASSWORD: postgres

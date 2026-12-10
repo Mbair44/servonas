@@ -23,7 +23,7 @@ do $$
 declare
   v_business uuid; v_booking uuid; v_job uuid; v_user uuid; v_tech uuid;
   v_delivery uuid; v_pickup uuid; v_request uuid := gen_random_uuid();
-  v_result jsonb; v_count integer;
+  v_result jsonb; v_count integer; v_status text; v_other_user uuid;
 begin
   select b.business_id,b.id,b.job_id into v_business,v_booking,v_job
   from public.bookings b join public.jobs j on j.id=b.job_id and j.business_id=b.business_id
@@ -72,6 +72,38 @@ begin
   end if;
   if not exists(select 1 from public.job_timeline_events where job_id=v_job and event_type='rental_operation_status' and actor_employee_id is not null) then
     raise exception 'Delivery Activity projection failed';
+  end if;
+
+  -- Complete the independent pickup lifecycle through the production RPC.
+  perform set_config('request.jwt.claim.sub',v_user::text,true);
+  select public.set_rental_operation_assignment_v1(v_pickup,v_tech,'primary',gen_random_uuid()) into v_result;
+  select public.set_rental_operation_schedule_v1(v_pickup,now(),now()+interval '2 hours',gen_random_uuid()) into v_result;
+  perform set_config('request.jwt.claim.sub',(select tp.member_user_id::text from public.technician_profiles tp where tp.id=v_tech),true);
+  for v_status in select unnest(array['dispatched','en_route','arrived','in_progress','completed']::text[]) loop
+    select public.transition_assigned_rental_operation_v1(v_pickup,v_status,gen_random_uuid()) into v_result;
+  end loop;
+  if not exists(select 1 from public.rental_operation_events where operation_id=v_pickup and to_status='completed') then raise exception 'Pickup lifecycle did not complete'; end if;
+
+  -- The production completion guard rejects incomplete and excessive checklist observations.
+  if exists(select 1 from public.booking_inventory_reservations where booking_id=v_booking)
+     and public.rental_job_completion_ready(v_job) then raise exception 'Incomplete pickup was incorrectly ready'; end if;
+  begin
+    insert into public.rental_manifest_progress(business_id,job_id,booking_id,equipment_key,equipment_quantity,phase,quantity,updated_by)
+    values(v_business,v_job,v_booking,'jira126-overflow',2,'pickup',3,v_user);
+    raise exception 'Excessive pickup quantity was accepted';
+  exception when check_violation then null;
+  end;
+
+  -- Tenant isolation is enforced by the operation's tenant-scoped assignment check.
+  select bm.user_id into v_other_user from public.business_members bm where bm.business_id<>v_business limit 1;
+  if v_other_user is not null then
+    perform set_config('request.jwt.claim.sub',v_other_user::text,true);
+    begin
+      perform public.set_rental_operation_assignment_v1(v_pickup,v_tech,'primary',gen_random_uuid());
+      raise exception 'Cross-tenant operation assignment was accepted';
+    exception when insufficient_privilege then null;
+      when others then raise;
+    end;
   end if;
 
   -- The unsupported event type must remain rejected by the production check.
