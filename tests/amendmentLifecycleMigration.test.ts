@@ -44,3 +44,11 @@ test("atomic setup commit locks identities and keeps provider work outside SQL",
  assert.doesNotMatch(migration,/stripe\.refunds/);
  assert.doesNotMatch(migration,/http/i);
 });
+test("phase 5 preflight is read-only and preserves historical evidence",async()=>{
+ const sql=await read("docs/jira39-phase5-production-preflight.sql");
+ assert.match(sql,/READ ONLY/);
+ assert.match(sql,/booking_amendment_financial_adjustments/);
+ assert.match(sql,/commit_booking_amendment_setup/);
+ assert.match(sql,/Never delete accepted snapshots/);
+ assert.doesNotMatch(sql.split("\n").filter(line=>!line.trim().startsWith("--")).join("\n"),/^\s*(insert|update|delete|alter|drop|truncate)\s+/im);
+});
