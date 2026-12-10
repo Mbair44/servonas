@@ -18,3 +18,10 @@ export function validateLinkedBookingPricingMode(input: { hasLinkedBooking: bool
   if (input.pricingMode !== "keep_original") return "This pricing option is preview-only. Choose Keep Original Pricing to save the date change; revised financial application is not available yet.";
   return null;
 }
+
+export function restoreStoredPaymentStatus(formData: FormData, storedPaymentStatus: unknown): FormData {
+  const normalized = new FormData();
+  for (const [key, value] of formData.entries()) normalized.append(key, value);
+  normalized.set("paymentStatus", String(storedPaymentStatus ?? "unpaid"));
+  return normalized;
+}
