@@ -17,7 +17,10 @@ async function loadAuthorizedRentalManifest(scope: AuthorizedJob) {
   if (error) return { manifest: unavailable };
   if (!booking) return { manifest: null };
 
-  const [allocations, banners, generators, progress] = await Promise.all([
+  const [{ data: pickupOperation }, allocations, banners, generators, progress] = await Promise.all([
+    db.from("rental_operations").select("starts_at,ends_at,schedule_confirmed")
+      .eq("business_id", scope.businessId).eq("job_id", scope.jobId).eq("booking_id", booking.id)
+      .eq("operation_type", "pickup").maybeSingle(),
     db.from("booking_inventory_reservations").select("booking_item_id,listing_inventory_item_id,resource_inventory_item_id,quantity,resource_name_snapshot")
       .eq("business_id", scope.businessId).eq("booking_id", booking.id),
     db.from("booking_themed_banner_reservations").select("banner_id,catalog_id,quantity,name_snapshot")
@@ -62,7 +65,8 @@ async function loadAuthorizedRentalManifest(scope: AuthorizedJob) {
     ],
     photos, catalogNames: new Map((inventory.data ?? []).map(row => [row.id,row.name])), progress: (progress.data ?? []).flatMap(row => row.phase === "loading" || row.phase === "pickup"
       ? [{ ...row, phase: row.phase }] : []),
-    taxSnapshot: booking.tax_snapshot, pickupAt: booking.rental_ends_at,
+    taxSnapshot: booking.tax_snapshot,
+    pickupAt: pickupOperation?.schedule_confirmed && pickupOperation.ends_at ? pickupOperation.ends_at : booking.rental_ends_at,
     editable: ["confirmed", "paid", "completed"].includes(booking.status),
   });
   return { manifest, bookingId: booking.id, db };

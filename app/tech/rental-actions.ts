@@ -10,6 +10,9 @@ import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms"
 const allowed = new Set(["scheduled","dispatched","en_route","arrived","in_progress","completed"]);
 
 async function authorizedOperation(operationId: string) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operationId)) {
+    redirect("/tech?error=Rental+operation+not+found");
+  }
   const supabase = await createSupabaseServerClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/tech/rental-operations/${operationId}`)}`);
@@ -17,10 +20,14 @@ async function authorizedOperation(operationId: string) {
     .select("id,business_id,booking_id,job_id,operation_type,status")
     .eq("id", operationId).maybeSingle();
   if (!operation) redirect("/tech?error=Rental+operation+not+found");
+  const { data: technician } = await supabase.from("technician_profiles").select("id")
+    .eq("business_id", operation.business_id).eq("member_user_id", user.id).eq("is_active", true)
+    .eq("is_technician", true).eq("can_be_assigned_jobs", true).maybeSingle();
+  if (!technician?.id) redirect(`/tech/rental-operations/${operationId}?error=Your+technician+profile+is+not+active+or+eligible`);
   const { data: assignment } = await supabase.from("rental_operation_assignments")
     .select("id,assignment_role").eq("business_id", operation.business_id)
     .eq("operation_id", operationId).eq("is_active", true)
-    .eq("technician_id", (await supabase.from("technician_profiles").select("id").eq("business_id", operation.business_id).eq("member_user_id", user.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).maybeSingle()).data?.id ?? "")
+    .eq("technician_id", technician.id)
     .maybeSingle();
   if (!assignment) redirect(`/tech/rental-operations/${operationId}?error=This+operation+is+no+longer+assigned+to+your+technician+account`);
   return { supabase, user, operation };
