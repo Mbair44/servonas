@@ -219,6 +219,12 @@ jobs:
         run: |
           psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres \
             --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_authorization_assertions.sql
+      - name: Jira #126 rental operations PostgreSQL behavioral gate
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres \
+            --set=ON_ERROR_STOP=1 --file=scripts/jira126_postgres_behavioral.sql
       - name: Jira #127 executable PostgreSQL behavioral authorization
         env:
           PGPASSWORD: postgres
