@@ -1,4 +1,5 @@
 "use server";
+import { randomUUID } from "node:crypto";
 import {isMixedBookingJob,mixedBookingChangeMessage} from "@/lib/rentalBookingPresentation";
 import {jobAssignmentErrorMessage} from "@/lib/jobAssignmentErrors";
 import {validateRentalPromo,type DiscountSnapshot} from "@/lib/discounts";
@@ -238,7 +239,11 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
       return{error:unavailable?"The replacement rental is not available for this booking’s date and time. The original rental remains reserved.":"The job price was saved, but the rental item could not be changed. The original rental remains reserved.",fieldErrors:{rentalInventoryItemId:unavailable?"Choose another available rental.":"The rental could not be changed."},values};
     }
   }
-  const { error: assignmentError } = await supabase.rpc("set_job_technicians", { p_job_id: jobId, p_technician_ids: prepared.technicianIds });
+  const { error: assignmentError } = await supabase.rpc("set_job_technicians_with_rental_sync_v1", {
+    p_job_id: jobId,
+    p_technician_ids: prepared.technicianIds,
+    p_request_id: randomUUID(),
+  });
   if (assignmentError) {
     console.error("Job team update failed", {code:assignmentError.code,message:assignmentError.message,businessId:business.id,jobId});
     revalidatePath(`/app/${slug}/jobs`); revalidatePath(`/app/${slug}/jobs/${jobId}`);
@@ -365,15 +370,12 @@ export async function changeJobStatus(slug: string, jobId: string, formData: For
 }
 
 export async function assignRentalOperation(slug: string, jobId: string, operationId: string, formData: FormData) {
-  const { supabase, business, role, user } = await requireWorkspaceCapability(slug, "job_management");
+  const { supabase, role } = await requireWorkspaceCapability(slug, "job_management");
   if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
   const technicianId = text(formData, "technicianId");
   if (!technicianId) redirect(`/app/${slug}/jobs/${jobId}?error=Choose+a+technician`);
   const assignmentRole = formData.get("assignmentRole") === "secondary" ? "secondary" : "primary";
-  const { data: existing } = await supabase.from("rental_operation_assignments").select("id").eq("business_id", business.id).eq("operation_id", operationId).eq("technician_id", technicianId).eq("is_active", true).maybeSingle();
-  const { error } = existing
-    ? await supabase.from("rental_operation_assignments").update({ assignment_role: assignmentRole, assigned_by: user.id }).eq("id", existing.id).eq("business_id", business.id)
-    : await supabase.from("rental_operation_assignments").insert({ business_id: business.id, operation_id: operationId, technician_id: technicianId, assignment_role: assignmentRole, assigned_by: user.id });
+  const { error } = await supabase.rpc("set_rental_operation_assignment_v1", { p_operation_id: operationId, p_technician_id: technicianId, p_assignment_role: assignmentRole, p_request_id: randomUUID() });
   if (error) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Rental operation assignment could not be saved.")}`);
   revalidatePath(`/app/${slug}/jobs/${jobId}`); revalidatePath("/tech");
   redirect(`/app/${slug}/jobs/${jobId}?success=Rental+operation+assignment+saved`);
@@ -386,6 +388,19 @@ export async function removeRentalOperationAssignment(slug: string, jobId: strin
   if (error) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Rental operation assignment could not be removed.")}`);
   revalidatePath(`/app/${slug}/jobs/${jobId}`); revalidatePath("/tech");
   redirect(`/app/${slug}/jobs/${jobId}?success=Rental+operation+assignment+removed`);
+}
+
+export async function setRentalOperationSchedule(slug: string, jobId: string, operationId: string, formData: FormData) {
+  const { supabase, business, role } = await requireWorkspaceCapability(slug, "job_management");
+  if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+  const date = text(formData, "operationDate"), start = text(formData, "operationStart"), end = text(formData, "operationEnd");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) redirect(`/app/${slug}/jobs/${jobId}?error=Enter+a+valid+operation+window`);
+  const startsAt = zonedDateTimeToUtc(date, start, business.timezone), endsAt = zonedDateTimeToUtc(date, end, business.timezone);
+  if (endsAt <= startsAt) redirect(`/app/${slug}/jobs/${jobId}?error=The+operation+end+must+be+after+the+start`);
+  const { error } = await supabase.rpc("set_rental_operation_schedule_v1", { p_operation_id: operationId, p_starts_at: startsAt.toISOString(), p_ends_at: endsAt.toISOString(), p_request_id: randomUUID() });
+  if (error) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Rental operation schedule could not be saved.")}`);
+  revalidatePath(`/app/${slug}/jobs/${jobId}`); revalidatePath("/tech");
+  redirect(`/app/${slug}/jobs/${jobId}?success=Rental+operation+schedule+saved`);
 }
 
 export async function saveJobAddon(slug:string,jobId:string,formData:FormData){
