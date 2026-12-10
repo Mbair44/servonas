@@ -253,3 +253,13 @@ verified Copper State Bounce tax configuration. Disabling the gate does not
 alter accepted setup snapshots, invoices, or fulfillment records.
 
 Production execution remains Matthew's responsibility.
+
+## Historical tax correction
+
+Candidate `39fdeb586b7f4cfab973c4f85f62698d5dd72577` updates
+`20261210000500_fix_mixed_invoice_taxable_subtotal_fallback.sql`. When the
+accepted quote lacks `taxableSubtotalCents`, the final invoice RPC now derives
+the taxable subtotal from accepted snapshot lines, subtracting nullable
+discounts and excluding non-taxable lines. It no longer falls back to the full
+booking subtotal. Focused Jira #39 tax, setup, mixed checkout, invoice,
+reservation, and tenant tests passed 47/47; TypeScript and ESLint passed.
