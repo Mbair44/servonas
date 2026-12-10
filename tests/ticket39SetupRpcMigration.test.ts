@@ -14,10 +14,13 @@ test("ticket39 taxable subtotal fallback derives taxable accepted lines",()=>{
  assert.match(source,/jsonb_array_elements\(snapshot->'lines'\)/);
  assert.match(source,/coalesce\(\(line->>'discountCents'\)::bigint,0\)/);
  assert.match(source,/Ambiguous accepted taxable evidence/);
- assert.match(source,/jsonb_typeof\(line->'taxable'\)<>'boolean'/);
+ assert.match(source,/snapshot:=payment\.accepted_quote->'snapshot'/);
+ assert.match(source,/Ambiguous accepted taxable evidence/);
+ assert.doesNotMatch(source,/where coalesce\(\(line->>'taxable'\)::boolean,false\)/);
  assert.doesNotMatch(source,/coalesce\(\(payment\.accepted_quote->>''taxableSubtotalCents''\)::bigint,b\.subtotal_cents\)/);
  const taxableSubtotal=(lines:Array<{amountCents:number;taxable?:boolean}>,explicit?:number)=>{
   if(explicit!==undefined)return explicit;
+  if(!lines.length)throw new Error("Ambiguous accepted taxable evidence");
   if(lines.some(line=>typeof line.amountCents!=="number"||typeof line.taxable!=="boolean"))throw new Error("Ambiguous accepted taxable evidence");
   return lines.reduce((sum,line)=>sum+(line.taxable?line.amountCents:0),0);
  };
