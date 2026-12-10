@@ -103,6 +103,8 @@ invoice reconciliation definitions.
 The disposable rehearsal temporarily renamed these mainline files to avoid a
 local collision with the historical bootstrap chain:
 
+- `20261209000100_timekeeping_employee_settings_read.sql` →
+  `20261209000101_timekeeping_employee_settings_read.sql`
 - `20261208000300_mobile_push_receipt_reconciliation.sql` →
   `20261208000301_mobile_push_receipt_reconciliation.sql`
 - `20261208000400_mobile_push_rpc_privilege_hardening.sql` →

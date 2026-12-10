@@ -64,6 +64,15 @@ local_timekeeping_migration="$work_root/supabase/migrations/20261209000100_timek
 if [[ -f "$work_root/supabase/migrations/20261209000100_booking_amendment_persistent_lifecycle.sql" && -f "$local_timekeeping_migration" ]]; then
   mv "$local_timekeeping_migration" "$work_root/supabase/migrations/20261209000101_timekeeping_employee_settings_read.sql"
 fi
+if [[ -f "$work_root/supabase/migrations/20261208000300_booking_amendment_lifecycle_permissions.sql" && -f "$work_root/supabase/migrations/20261208000300_mobile_push_receipt_reconciliation.sql" ]]; then
+  mv "$work_root/supabase/migrations/20261208000300_mobile_push_receipt_reconciliation.sql" "$work_root/supabase/migrations/20261208000301_mobile_push_receipt_reconciliation.sql"
+fi
+if [[ -f "$work_root/supabase/migrations/20261208000400_fix_mixed_checkout_setup_null_reconciliation.sql" && -f "$work_root/supabase/migrations/20261208000400_mobile_push_rpc_privilege_hardening.sql" ]]; then
+  mv "$work_root/supabase/migrations/20261208000400_mobile_push_rpc_privilege_hardening.sql" "$work_root/supabase/migrations/20261208000401_mobile_push_rpc_privilege_hardening.sql"
+fi
+if [[ -f "$work_root/supabase/migrations/20261209000500_jira126_rental_operations.sql" && -f "$work_root/supabase/migrations/20261209000500_mobile_push_receipt_acl_and_diagnostics.sql" ]]; then
+  mv "$work_root/supabase/migrations/20261209000500_mobile_push_receipt_acl_and_diagnostics.sql" "$work_root/supabase/migrations/20261209000501_mobile_push_receipt_acl_and_diagnostics.sql"
+fi
 baseline="$work_root/supabase/migrations/20260722000000_legacy_epic_4_5_baseline.sql"
 {
   for foundation in \
