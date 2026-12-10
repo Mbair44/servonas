@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { canManageCustomers } from "@/lib/access";
@@ -268,12 +269,16 @@ export async function assignDispatchJob(slug: string, jobId: string, formData: F
     } : null;
   };
   const before = new Map(await Promise.all(affectedTechnicianIds.map(async (id) => [id, await routeMetrics(id)] as const)));
-  const { error } = routePlanId && planVersion
+  let assignmentResult = routePlanId && planVersion
     ? await supabase.rpc("reassign_dispatch_job_versioned", {
       p_business_id: business.id, p_route_plan_id: routePlanId, p_job_id: jobId,
       p_technician_id: technicianId, p_expected_plan_version: planVersion,
     })
-    : await supabase.rpc("set_job_primary_technician", { p_job_id: jobId, p_technician_id: technicianId });
+    : await supabase.rpc("set_job_technicians_with_rental_sync_v1", { p_job_id: jobId, p_technician_ids: technicianId ? [technicianId] : [], p_request_id: randomUUID() });
+  if (!assignmentResult.error && routePlanId && planVersion) {
+    assignmentResult = await supabase.rpc("set_job_technicians_with_rental_sync_v1", { p_job_id: jobId, p_technician_ids: technicianId ? [technicianId] : [], p_request_id: randomUUID() });
+  }
+  const { error } = assignmentResult;
   if (error) {
     console.error("Dispatch assignment failed", { code: error.code, message: error.message, businessId: business.id, jobId });
     redirect(dispatchPath(slug, date, "error", isRouteEditConflict(error) ? ROUTE_EDIT_CONFLICT_MESSAGE : "Assignment could not be updated."));

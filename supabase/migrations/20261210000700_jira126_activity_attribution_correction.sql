@@ -9,7 +9,8 @@ begin
   select coalesce(new.actor_employee_id,e.id), coalesce(nullif(e.preferred_name,''),new.actor_name)
     into v_employee_id,v_actor_name
   from public.employees e
-  where e.id=new.actor_employee_id or e.auth_user_id=new.actor_id
+  where e.business_id=new.business_id
+    and (e.id=new.actor_employee_id or e.auth_user_id=new.actor_id)
   order by (e.id=new.actor_employee_id) desc
   limit 1;
   insert into public.job_timeline_events(business_id,job_id,event_type,summary,actor_id,actor_employee_id,actor_name,source_key,metadata)
@@ -27,9 +28,11 @@ create or replace function public.log_rental_operation_assignment_activity()
 returns trigger language plpgsql security definer set search_path=public as $$
 declare v_job_id uuid; v_employee_id uuid; v_actor_name text;
 begin
-  select o.job_id into v_job_id from public.rental_operations o where o.id=new.operation_id;
+  select o.job_id into v_job_id from public.rental_operations o
+  where o.id=new.operation_id and o.business_id=new.business_id;
+  if v_job_id is null then return new; end if;
   select e.id,coalesce(nullif(e.preferred_name,''),'Team member') into v_employee_id,v_actor_name
-  from public.employees e where e.auth_user_id=new.actor_id limit 1;
+  from public.employees e where e.business_id=new.business_id and e.auth_user_id=new.actor_id limit 1;
   insert into public.job_timeline_events(business_id,job_id,event_type,summary,actor_id,actor_employee_id,actor_name,source_key,metadata)
   values(new.business_id,v_job_id,'rental_operation_assignment',
     initcap(new.action)||' '||coalesce(new.assignment_role,'operation')||' operation assignment',
