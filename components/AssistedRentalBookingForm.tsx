@@ -57,11 +57,11 @@ export function AssistedRentalBookingForm({slug,items,customers,addons,setupServ
   <fieldset className="wide assisted-rental-items"><legend>Rental items</legend>
    {rows.map((row,index)=>{const item=items.find(item=>item.id===row.id);let lineTotal='—';try{if(Number.isSafeInteger(Number(row.quantity))&&Number(row.quantity)>0)lineTotal=money(assistedMoneyCents(row.price)*Number(row.quantity));}catch{/* Keep incomplete input unformatted. */}
     return <div className="assisted-rental-line" key={row.key}>
-     <label>Rental {index+1}<select required value={row.id} onChange={e=>{const selected=items.find(item=>item.id===e.target.value);update(row.key,{id:e.target.value,price:selected?(selected.daily_price_cents/100).toFixed(2):'0.00',quantity:'1'});}}><option value="">Choose rental</option>{items.map(item=><option key={item.id} value={item.id} disabled={item.stock_quantity<1||rows.some(other=>other.key!==row.key&&other.id===item.id)}>{item.name}</option>)}</select></label>
+     <label>Rental {index+1}<select required value={row.id} onChange={e=>{const selected=items.find(item=>item.id===e.target.value);setSetupProductIds(current=>current.filter(id=>id!==row.id));update(row.key,{id:e.target.value,price:selected?(selected.daily_price_cents/100).toFixed(2):'0.00',quantity:'1'});}}><option value="">Choose rental</option>{items.map(item=><option key={item.id} value={item.id} disabled={item.stock_quantity<1||rows.some(other=>other.key!==row.key&&other.id===item.id)}>{item.name}</option>)}</select></label>
      <label>Unit price<input aria-label={`Unit price for rental ${index+1}`} required type="number" min="0" step="0.01" value={row.price} onChange={e=>update(row.key,{price:e.target.value})}/></label>
      <label>Quantity<input aria-label={`Quantity for rental ${index+1}`} required type="number" min="1" step="1" max={item?.allow_quantity?item.stock_quantity:1} value={row.quantity} onChange={e=>update(row.key,{quantity:e.target.value})}/></label>
      <div><small>Line total</small><p>{lineTotal}</p></div>
-     <button type="button" className="text-button" aria-label={`Remove rental ${index+1}`} onClick={()=>{setQuote(undefined);setRows(current=>current.filter(other=>other.key!==row.key));}}>Remove</button>
+     <button type="button" className="text-button" aria-label={`Remove rental ${index+1}`} onClick={()=>{setQuote(undefined);setSetupProductIds(current=>current.filter(id=>id!==row.id));setRows(current=>current.filter(other=>other.key!==row.key));}}>Remove</button>
     </div>;
    })}
    <button type="button" className="button secondary" onClick={()=>{setQuote(undefined);setRows(current=>[...current,{key:nextKey.current++,id:'',quantity:'1',price:'0.00'}]);}}>+ Add another rental</button>
