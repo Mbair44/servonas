@@ -44,6 +44,9 @@ begin
   update public.booking_amendment_refund_intents set status='manual_review',failure_reason='Refund allocation exceeds collected refundable payment capacity',updated_at=now() where id=i.id;
   return query select i.id,i.payment_id,i.allocation_cents,i.provider,i.provider_idempotency_key,'manual_review'::text,true; return;
  end if;
+ insert into public.payment_refunds(id,business_id,payment_id,idempotency_key,amount_cents,status,refund_method,reason,internal_notes)
+ values(i.id,p_business_id,p.id,i.provider_idempotency_key,i.allocation_cents,'pending','provider','Automatic setup amendment refund','Linked to booking amendment refund intent')
+ on conflict (id) do nothing;
  if i.status in ('succeeded','processing') then return query select i.id,i.payment_id,i.allocation_cents,i.provider,i.provider_idempotency_key,i.status,false; return; end if;
  update public.booking_amendment_refund_intents set status='processing',updated_at=now() where id=i.id;
  return query select i.id,i.payment_id,i.allocation_cents,i.provider,i.provider_idempotency_key,'processing'::text,false;

@@ -20,7 +20,7 @@ export async function processAmendmentRefundIntent(deps:AmendmentRefundWorkerDep
   return{status:"manual_review" as const,reason:"provider_not_ready"};
  }
  try{
-  const provider=deps.providerFactory(account.provider_account_id),refund=await provider.refunds.create({payment_intent:payment.provider_payment_intent_id,amount:Number(intent.allocation_cents),metadata:{servonas_refund_intent_id:intent.id,business_id:input.businessId}}, {idempotencyKey:intent.provider_idempotency_key});
+  const provider=deps.providerFactory(account.provider_account_id),refund=await provider.refunds.create({payment_intent:payment.provider_payment_intent_id,amount:Number(intent.allocation_cents),metadata:{servonas_kind:"invoice_refund",refund_id:intent.id,servonas_refund_intent_id:intent.id,business_id:input.businessId}}, {idempotencyKey:intent.provider_idempotency_key});
   if(refund.status&&refund.status!=="succeeded"){
    await deps.db.rpc("reconcile_invoice_refund",{p_business_id:input.businessId,p_refund_id:intent.id,p_status:"requires_action",p_provider_refund_id:refund.id,p_failure_message:`Provider refund status: ${refund.status}`,p_completed_at:null});
    return{status:"manual_review" as const,reason:"provider_requires_action"};
