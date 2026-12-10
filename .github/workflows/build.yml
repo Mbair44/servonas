@@ -77,7 +77,7 @@ jobs:
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-jira48-employee-deactivation-authorization.sh
 
-      - name: Jira #49 web timekeeping PostgreSQL integration
+      - name: 'Jira #49 web timekeeping PostgreSQL integration'
         env:
           PG_BIN_DIR: /usr/lib/postgresql/16/bin
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
