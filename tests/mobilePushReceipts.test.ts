@@ -3,6 +3,7 @@ import test from "node:test";
 import {readFile} from "node:fs/promises";
 import {classifyExpoReceipt,fetchExpoReceipts} from "../lib/mobilePush/expoReceipts.ts";
 import {reconcileMobilePushReceipts} from "../lib/mobilePush/reconcileReceipts.ts";
+import {runCombinedMobilePushWorker} from "../lib/mobilePush/runCombinedWorker.ts";
 const ticket="ticket-1";
 test("receipt outcomes distinguish confirmation, permanent failure, credentials, and malformed/missing receipts",()=>{
  assert.deepEqual(classifyExpoReceipt(ticket,{data:{[ticket]:{status:"ok"}}}),{kind:"confirmed"});
@@ -30,6 +31,14 @@ test("shared receipt processor backoffs uncertain outcomes and diagnoses exhaust
 test("shared receipt processor reports incomplete work on RPC timeout",async()=>{
  const db={rpc:async(name:string)=>name.includes("claim")?{data:[{id:"a",provider_outcome:{ticket_id:"a"},receipt_attempt_count:1}],error:null}:await new Promise<any>(()=>{})};
  await assert.rejects(()=>reconcileMobilePushReceipts(db,{budgetMs:50,rpcTimeoutMs:10,request:async()=>new Response(JSON.stringify({data:{a:{status:"ok"}}}),{status:200})}),/timeout/);
+});
+test("combined worker isolates receipt failure from submission",async()=>{
+ const result=await runCombinedMobilePushWorker(async()=>{throw new Error("receipt failed")},async()=>({submitted:2}));
+ assert.equal(result.ok,false);assert.equal((result as any).submitted,2);assert.equal((result as any).receipt.failed,true);
+});
+test("combined worker isolates submission failure from successful receipts",async()=>{
+ const result=await runCombinedMobilePushWorker(async()=>({processed:1,incomplete:0,completionFailures:0}),async()=>{throw new Error("submission failed")});
+ assert.equal(result.ok,false);assert.equal((result as any).receipt.processed,1);assert.equal((result as any).error,"Push worker failed");
 });
 test("receipt route and shared processor are tenant-scoped, leased, bounded, and never resend",async()=>{
  const [route,processor,migration,vercel]=await Promise.all([readFile(new URL("../app/api/cron/mobile-inbound-push-receipts/route.ts",import.meta.url),"utf8"),readFile(new URL("../lib/mobilePush/reconcileReceipts.ts",import.meta.url),"utf8"),readFile(new URL("../supabase/migrations/20261208000300_mobile_push_receipt_reconciliation.sql",import.meta.url),"utf8"),readFile(new URL("../vercel.json",import.meta.url),"utf8")]);
