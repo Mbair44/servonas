@@ -39,6 +39,17 @@ historical baseline because Supabase CLI 3.5.0 queries that bookkeeping table
 before creating it when the historical baseline is first. This is local-only
 and is not a production migration.
 
+The reusable wrapper now disables automatic seed execution and applies the
+fixture explicitly with bounded `psql -v ON_ERROR_STOP=1`, then verifies both
+synthetic tenants and Tenant A setup settings through committed database rows.
+It also disables top-level local analytics in the generated project config.
+
+The explicit-fixture implementation was not able to complete a new run in this
+increment because Docker/Postgres subsequently remained unhealthy at
+`Starting database...` before migration execution. This is a local runtime
+resource-health blocker, separate from the former seed stall. No retained
+Release 1 or Release 2 database was modified.
+
 After that correction, a fresh run executed every migration, including all ten
 Ticket #39 files, but remained at `Seeding data from supabase/seed.sql` until
 the bounded 180-second command timeout. The PostgreSQL log contained no seed
