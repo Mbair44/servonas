@@ -15,6 +15,7 @@ import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
 import {isStandaloneFurnitureQuote} from "@/lib/standaloneFurnitureEligibility";
 import {resolveTenantCheckoutReturnOrigin} from "@/lib/tenantCheckoutOrigin";
 import {checkoutAttemptId,logCheckoutStage} from "@/lib/checkoutObservability";
+import {deliveryQuoteMessage} from "@/lib/deliveryQuote";
 
 /**
  * Browser entry point for the mixed checkout contract.  The release gate is
@@ -123,7 +124,7 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     logCheckoutStage("response_sent",{attemptId,businessId:settings.business_id,bookingId:acceptedResult.bookingId,outcome:payment.kind});
     return NextResponse.json({status:payment.kind,...(payment.kind==="checkout"?{url:payment.url}:{}),bookingId:acceptedResult.bookingId},{headers:{"Cache-Control":"no-store"}});
   } catch(error) {
-    const message=error instanceof Error?error.message:"Checkout could not be completed.";
+    const message=deliveryQuoteMessage(error);
     logCheckoutStage("failed",{attemptId,outcome:"rejected",durationMs:Date.now()-startedAt,errorCode:error instanceof Error?error.name:"unknown"});
     return NextResponse.json({error:message,code:"MIXED_CHECKOUT_REJECTED"},{status:409,headers:{"Cache-Control":"no-store"}});
   }
