@@ -95,3 +95,13 @@ test("atomic production bundle contains every individual migration body",()=>{
    assert.equal(normalize(body),normalize(source),file);
  }
 });
+
+test("preflight is one-row catalog inspection with exact OIDs and safe ACL calls",()=>{
+ const preflight=readFileSync(new URL("../docs/jira39-release2-production-package/preflight.sql",import.meta.url),"utf8");
+ assert.match(preflight,/checks\(category,object_name,status,detail\) as/);
+ assert.match(preflight,/to_regprocedure\('public\.persist_booking_amendment_financial_snapshot/);
+ assert.match(preflight,/has_function_privilege\('anon',f\.oid,'EXECUTE'\)/);
+ assert.match(preflight,/candidate','008a864921b12e8fb9d849eb54d4aba68418da1a'/);
+ assert.match(preflight,/jsonb_build_object\(/);
+ assert.doesNotMatch(preflight,/from public\.booking_amendment_financial_adjustments/);
+});

@@ -1,10 +1,19 @@
--- READ ONLY backup preparation. Matthew should export these result sets before execution.
-select pg_get_functiondef(p.oid) as function_definition
-from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-where n.nspname='public' and p.proname in ('commit_booking_amendment_setup',
-'claim_completed_job_payment_operation','lock_booking_financial_operations',
-'claim_booking_amendment_refund_intent','commit_booking_amendment_setup_derived');
-
-select * from public.booking_amendment_financial_adjustments where false;
-select * from public.booking_amendment_refund_intents where false;
-select * from public.booking_amendment_fulfillment_revisions where false;
+-- READ ONLY. Export this single result before applying combined.sql.
+with expected(signature) as (values
+ ('public.claim_completed_job_payment_operation(uuid,uuid,uuid,text,text,uuid,uuid,bigint,text)'),
+ ('public.claim_booking_amendment_refund_intent(uuid,uuid)'),
+ ('public.commit_booking_amendment_setup(uuid,uuid,uuid,uuid,bigint,bigint,bigint,bigint,bigint,jsonb,text,jsonb,jsonb,bigint,bigint,bigint,bigint,bigint,bigint,bigint,text,text,uuid)'),
+ ('public.commit_booking_amendment_setup_derived(uuid,uuid,uuid,uuid)'),
+ ('public.lock_booking_financial_operations(uuid,uuid)'))
+select e.signature,
+       p.oid,
+       pg_get_function_identity_arguments(p.oid) as identity_arguments,
+       r.rolname as owner,
+       p.prosecdef as security_definer,
+       coalesce(p.proacl::text,'PUBLIC_DEFAULT') as acl,
+       md5(pg_get_functiondef(p.oid)) as definition_md5,
+       pg_get_functiondef(p.oid) as exact_definition
+from expected e
+left join lateral (select to_regprocedure(e.signature) as oid) q on true
+left join pg_proc p on p.oid=q.oid
+left join pg_roles r on r.oid=p.proowner;
