@@ -34,3 +34,26 @@ output is kept in the temporary work root so credentials are never printed.
 Use the emitted
 `credentials_file` path for the local Next.js process; do not reconstruct or
 sign JWTs manually.
+
+## Integrated package checkout acceptance
+
+The local Next.js process must also receive a non-committed signing secret for
+the mixed-cart signed quote contract. Generate it per local process; never
+commit or print it:
+
+```bash
+export MIXED_CHECKOUT_IDENTITY_SECRET="$(openssl rand -hex 32)"
+export SETUP_SERVICE_CHECKOUT_ENABLED=true
+export SETUP_SERVICE_CHECKOUT_BUSINESS_IDS=39a00000-0000-4000-8000-000000000001
+export SETUP_SERVICE_PER_PRODUCT_ENABLED=true
+export SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=39a00000-0000-4000-8000-000000000001
+export STANDALONE_PACKAGE_CHECKOUT_ENABLED=true
+export STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS=39a00000-0000-4000-8000-000000000001
+export MIXED_PACKAGE_CHECKOUT_ENABLED=true
+export MIXED_PACKAGE_CHECKOUT_BUSINESS_IDS=39a00000-0000-4000-8000-000000000001
+```
+
+Tenant A's disposable `booking_settings.rental_deposit_percent` must be
+explicitly `0` for invoice-later acceptance. This is a local fixture setting;
+it does not change the production default. Tenant B must not be added to any
+allow-list.
