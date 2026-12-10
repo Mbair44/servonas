@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+
+test("Jira 127 migration separates assignment from employee collection authority", async () => {
+  const migration = await read("supabase/migrations/20261209000700_jira127_financial_authorization.sql");
+  assert.match(migration, /can_collect_cash_check boolean not null default false/);
+  assert.match(migration, /can_collect_assigned_job_payment/);
+  assert.match(migration, /t\.can_collect_cash_check/);
+  assert.match(migration, /p_method not in\('cash','check'\)/);
+  assert.match(migration, /p_amount>v_invoice\.balance_due_cents/);
+  assert.match(migration, /authorized_amount_cents/);
+  assert.doesNotMatch(migration, /grand_total_cents.*balance_due_cents/);
+  assert.match(migration, /technician_collection_receipt_context/);
+  assert.match(migration, /allow_partial_payments/);
+  assert.match(migration, /idempotency_key/);
+  assert.match(migration, /drop policy if exists "assigned technicians read job invoices"/);
+  assert.match(migration, /drop policy if exists "assigned technicians read job payments"/);
+  assert.match(migration, /revoke all on function public\.technician_generate_job_invoice/);
+});
+
+test("collection permission is owner/admin-only, audited, and present in the existing employee profile workflow", async () => {
+  const migration = await read("supabase/migrations/20261209000800_jira127_collection_permission_workflow.sql");
+  const actions = await read("app/app/[businessSlug]/team/actions.ts");
+  const page = await read("app/app/[businessSlug]/team/[employeeId]/page.tsx");
+  const form = await read("components/EmployeeForm.tsx");
+  assert.match(migration, /set_employee_collection_permission/);
+  assert.match(migration, /has_business_role\(p_business_id,array\['owner','admin'\]\)/);
+  assert.match(migration, /guard_collection_permission_change/);
+  assert.match(migration, /business_activity/);
+  assert.match(actions, /set_employee_collection_permission/);
+  assert.match(page, /collectionPermission/);
+  assert.match(form, /Allow cash\/check collection/);
+  assert.match(form, /Does not grant access to business financials, pricing, refunds or card processing/);
+});
+
+test("financial routes use owner/admin financial authorization", async () => {
+  const invoicePage = await read("app/app/[businessSlug]/invoices/page.tsx");
+  const invoiceActions = await read("app/app/[businessSlug]/invoices/actions.ts");
+  const customerPage = await read("app/app/[businessSlug]/customers/[customerId]/page.tsx");
+  assert.match(invoicePage, /canManageFinancials/);
+  assert.match(invoiceActions, /canManageFinancials/);
+  assert.match(customerPage, /financialReader=canManageFinancials/);
+  assert.match(customerPage, /financialReader\?supabase\.from\("invoices"/);
+  assert.match(customerPage, /financialReader\?"id,job_number,title/);
+  assert.doesNotMatch(customerPage, /supabase\.from\("customers"\)\.select\("\*"\)/);
+});
+
+test("technician invoice creation and pricing are no longer application actions", async () => {
+  const actions = await read("app/tech/actions.ts");
+  assert.match(actions, /Invoice\+creation\+and\+pricing\+require\+office\+authorization/);
+  assert.match(actions, /Invoice\+pricing\+requires\+office\+authorization/);
+  assert.match(actions, /Invoice\+presentation\+requires\+office\+authorization/);
+  const technicianPage = await read("app/tech/jobs/[jobId]/page.tsx");
+  assert.doesNotMatch(technicianPage, /generateTechnicianInvoice|addTechnicianInvoiceItem|presentTechnicianInvoice/);
+  assert.match(technicianPage, /authorized_amount_cents/);
+});

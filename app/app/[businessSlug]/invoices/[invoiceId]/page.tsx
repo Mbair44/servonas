@@ -7,14 +7,15 @@ import PrintButton from "@/components/PrintButton";
 import CopyLinkButton from "@/components/CopyLinkButton";
 import { CustomerActionIcon } from "@/components/CustomerActionIcon";
 import { MapLocationLink } from "@/components/MapLocationLink";
-import { canManageCustomers } from "@/lib/access";
+import { canManageFinancials } from "@/lib/access";
 import { formatCents } from "@/lib/financial/priceBook";
 import { requireWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../WorkspaceNav";
 import { duplicateInvoice,recordOfflinePayment,refundInvoicePayment,resendInvoice,sendInvoice,voidInvoice,voidOfflinePayment } from "../actions";
 
 export default async function InvoiceDetail({params,searchParams}:{params:Promise<{businessSlug:string;invoiceId:string}>;searchParams:Promise<{success?:string;error?:string;publicLink?:string}>}){
-  const {businessSlug,invoiceId}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug);
+ const {businessSlug,invoiceId}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug);
+ if(!canManageFinancials(role))return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name}/><section className="epic3-content"><div className="workspace-notice error">Financial access is restricted to authorized administrators.</div></section></main>;
   const [{data:invoice},{data:lines},{data:fees},{data:payments},{data:events}]=await Promise.all([
     supabase.from("invoices").select("*,customers!invoices_customer_fk(id,first_name,last_name,company_name,email,tax_exempt,tax_exemption_reference),service_locations!invoices_location_fk(location_name,street_address,city,state,postal_code),jobs!invoices_job_fk(id,job_number,title),estimates!invoices_estimate_fk(id,estimate_number)").eq("id",invoiceId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle(),
     supabase.from("invoice_line_items").select("*").eq("invoice_id",invoiceId).eq("business_id",business.id).order("sort_order"),
@@ -37,7 +38,7 @@ export default async function InvoiceDetail({params,searchParams}:{params:Promis
   const location=Array.isArray(invoice.service_locations)?invoice.service_locations[0]:invoice.service_locations;
   const job=Array.isArray(invoice.jobs)?invoice.jobs[0]:invoice.jobs;
   const estimate=Array.isArray(invoice.estimates)?invoice.estimates[0]:invoice.estimates;
-  const canEdit=canManageCustomers(role),canPay=canEdit&&invoice.balance_due_cents>0&&!["draft","void","refunded"].includes(invoice.status);
+  const canEdit=canManageFinancials(role),canPay=canEdit&&invoice.balance_due_cents>0&&!["draft","void","refunded"].includes(invoice.status);
   const customerName=customer?.company_name||`${customer?.first_name??""} ${customer?.last_name??""}`.trim()||"No customer";
   const netPaid=Number(invoice.amount_paid_cents)-Number(invoice.amount_refunded_cents);
   const formatDate=(value:string|null)=>value?new Intl.DateTimeFormat("en-US",{dateStyle:"medium",timeZone:"UTC"}).format(new Date(`${value}T00:00:00Z`)):"—";

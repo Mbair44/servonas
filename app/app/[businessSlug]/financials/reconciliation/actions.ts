@@ -7,7 +7,7 @@ import {stripeClient} from "@/lib/stripeConnect";
 import type {MixedPaymentState} from "@/lib/mixedCheckoutPaymentRecovery";
 import {reconcileMixedStripeSession,releaseMixedCheckout,verifyMixedRefundResolution} from "@/lib/mixedCheckoutFinalization";
 import {revalidatePath} from "next/cache";
-import {canManageCustomers} from "@/lib/access";
+import {canManageFinancials as canManageCustomers} from "@/lib/access";
 import {requireWorkspaceCapability} from "@/lib/workspace";
 import {isCancellationReason} from "@/lib/financial/reconciliationResolution";
 import {verifyBookingStripePayment} from "@/lib/financial/stripeReconciliation";
