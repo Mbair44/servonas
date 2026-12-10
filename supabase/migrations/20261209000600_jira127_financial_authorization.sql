@@ -23,9 +23,10 @@ grant execute on function public.can_collect_assigned_job_payment(uuid,uuid) to 
 create or replace function public.technician_collection_summary(p_job_id uuid)
 returns jsonb language sql stable security definer set search_path=public as $$
   select jsonb_build_object(
-    'invoice_number',i.invoice_number,'status',i.status,'currency',i.currency,
-    'grand_total_cents',i.grand_total_cents,'balance_due_cents',i.balance_due_cents,
-    'collection_required',i.balance_due_cents>0,'permitted_methods',jsonb_build_array('cash','check')
+    'collection_required',i.balance_due_cents>0,
+    'authorized_amount_cents',greatest(0,i.balance_due_cents),
+    'collection_state',case when i.balance_due_cents=0 then 'confirmed' else 'collection_required' end,
+    'permitted_methods',jsonb_build_array('cash','check')
   )
   from public.invoices i
   join public.jobs j on j.business_id=i.business_id and j.id=i.job_id and not j.is_deleted
@@ -36,6 +37,19 @@ returns jsonb language sql stable security definer set search_path=public as $$
 $$;
 revoke all on function public.technician_collection_summary(uuid) from public,anon;
 grant execute on function public.technician_collection_summary(uuid) to authenticated;
+
+create or replace function public.technician_collection_receipt_context(p_payment_id uuid)
+returns table(invoice_id uuid, invoice_status text) language sql stable security definer set search_path=public as $$
+  select p.invoice_id,i.status
+  from public.payments p
+  join public.invoices i on i.id=p.invoice_id and i.business_id=p.business_id
+  join public.jobs j on j.id=p.job_id and j.business_id=p.business_id and not j.is_deleted
+  where p.id=p_payment_id and p.provider='offline'
+    and public.can_collect_assigned_job_payment(p.business_id,p.job_id)
+  limit 1;
+$$;
+revoke all on function public.technician_collection_receipt_context(uuid) from public,anon;
+grant execute on function public.technician_collection_receipt_context(uuid) to authenticated;
 
 create or replace function public.technician_record_job_payment(p_job_id uuid,p_amount bigint,p_method text,p_received_at timestamptz,p_reference text,p_key text)
 returns uuid language plpgsql security definer set search_path=public as $$
@@ -49,6 +63,8 @@ begin
   if v_payment is not null then return v_payment; end if;
   select * into v_invoice from public.invoices where business_id=v_job.business_id and job_id=p_job_id and status in('sent','viewed','partially_paid','overdue') and not is_deleted for update;
   if not found or p_amount>v_invoice.balance_due_cents then raise exception 'Payment exceeds the current payable balance' using errcode='23514'; end if;
+  if not coalesce(v_invoice.allow_partial_payments,false) and p_amount<>v_invoice.balance_due_cents then raise exception 'Partial employee collection is not enabled for this obligation' using errcode='23514'; end if;
+  if coalesce(v_invoice.allow_partial_payments,false) and p_amount<coalesce(v_invoice.minimum_partial_payment_cents,1) then raise exception 'Employee collection is below the permitted minimum' using errcode='23514'; end if;
   insert into public.payments(business_id,customer_id,invoice_id,job_id,provider,amount_cents,status,idempotency_key,payment_method_type,currency,net_amount_cents,paid_at,received_at,offline_reference,recorded_by)
   values(v_job.business_id,v_invoice.customer_id,v_invoice.id,p_job_id,'offline',p_amount,'succeeded',p_key,p_method,v_invoice.currency,p_amount,coalesce(p_received_at,now()),coalesce(p_received_at,now()),nullif(trim(p_reference),''),auth.uid()) returning id into v_payment;
   v_balance:=v_invoice.balance_due_cents-p_amount;

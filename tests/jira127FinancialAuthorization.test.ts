@@ -11,6 +11,10 @@ test("Jira 127 migration separates assignment from employee collection authority
   assert.match(migration, /t\.can_collect_cash_check/);
   assert.match(migration, /p_method not in\('cash','check'\)/);
   assert.match(migration, /p_amount>v_invoice\.balance_due_cents/);
+  assert.match(migration, /authorized_amount_cents/);
+  assert.doesNotMatch(migration, /grand_total_cents.*balance_due_cents/);
+  assert.match(migration, /technician_collection_receipt_context/);
+  assert.match(migration, /allow_partial_payments/);
   assert.match(migration, /idempotency_key/);
   assert.match(migration, /drop policy if exists "assigned technicians read job invoices"/);
   assert.match(migration, /drop policy if exists "assigned technicians read job payments"/);
@@ -25,6 +29,8 @@ test("financial routes use owner/admin financial authorization", async () => {
   assert.match(invoiceActions, /canManageFinancials/);
   assert.match(customerPage, /financialReader=canManageFinancials/);
   assert.match(customerPage, /financialReader\?supabase\.from\("invoices"/);
+  assert.match(customerPage, /financialReader\?"id,job_number,title/);
+  assert.doesNotMatch(customerPage, /supabase\.from\("customers"\)\.select\("\*"\)/);
 });
 
 test("technician invoice creation and pricing are no longer application actions", async () => {
@@ -32,4 +38,7 @@ test("technician invoice creation and pricing are no longer application actions"
   assert.match(actions, /Invoice\+creation\+and\+pricing\+require\+office\+authorization/);
   assert.match(actions, /Invoice\+pricing\+requires\+office\+authorization/);
   assert.match(actions, /Invoice\+presentation\+requires\+office\+authorization/);
+  const technicianPage = await read("app/tech/jobs/[jobId]/page.tsx");
+  assert.doesNotMatch(technicianPage, /generateTechnicianInvoice|addTechnicianInvoiceItem|presentTechnicianInvoice/);
+  assert.match(technicianPage, /authorized_amount_cents/);
 });

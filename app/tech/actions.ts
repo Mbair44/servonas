@@ -221,7 +221,13 @@ export async function recordTechnicianPayment(jobId:string,data:FormData){
   if(amount===null||amount<=0||!["cash","check"].includes(method))redirect(`/tech/jobs/${jobId}?error=Enter+a+valid+cash+or+check+payment`);
   const {data:paymentId,error}=await supabase.rpc("technician_record_job_payment",{p_job_id:jobId,p_amount:amount,p_method:method,p_received_at:new Date().toISOString(),p_reference:text(data,"reference"),p_key:key});
   if(error){console.error("Technician payment failed",{code:error.code,jobId});redirect(`/tech/jobs/${jobId}?error=Payment+could+not+be+recorded`);}
-  const {data:invoice}=await supabase.from("invoices").select("id,status").eq("job_id",jobId).maybeSingle();
-  if(invoice&&paymentId){await sendInvoiceFinancialEmail(invoice.id,invoice.status==="paid"?"invoice_paid":"partial_payment",{paymentId:String(paymentId)});await sendInvoiceFinancialEmail(invoice.id,"receipt_sent",{paymentId:String(paymentId)});}
+  if(paymentId){
+    const {data:receiptContext}=await supabase.rpc("technician_collection_receipt_context",{p_payment_id:paymentId});
+    const receipt=Array.isArray(receiptContext)?receiptContext[0]:receiptContext;
+    if(receipt?.invoice_id){
+      await sendInvoiceFinancialEmail(receipt.invoice_id,receipt.invoice_status==="paid"?"invoice_paid":"partial_payment",{paymentId:String(paymentId)});
+      await sendInvoiceFinancialEmail(receipt.invoice_id,"receipt_sent",{paymentId:String(paymentId)});
+    }
+  }
   revalidatePath(`/tech/jobs/${jobId}`);redirect(`/tech/jobs/${jobId}?success=Payment+recorded`);
 }
