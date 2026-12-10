@@ -11,12 +11,18 @@ test("ticket39 setup RPC aggregates only per-product setup lines",()=>{
 
 test("ticket39 taxable subtotal fallback derives taxable accepted lines",()=>{
  const source=readFileSync(new URL("../supabase/migrations/20261210000500_fix_mixed_invoice_taxable_subtotal_fallback.sql",import.meta.url),"utf8");
- assert.match(source,/jsonb_array_elements\(snapshot->''lines''\)/);
- assert.match(source,/coalesce\(\(line->>''discountCents''\)::bigint,0\)/);
- assert.match(source,/coalesce\(\(line->>''taxable''\)::boolean,false\)/);
+ assert.match(source,/jsonb_array_elements\(snapshot->'lines'\)/);
+ assert.match(source,/coalesce\(\(line->>'discountCents'\)::bigint,0\)/);
+ assert.match(source,/Ambiguous accepted taxable evidence/);
+ assert.match(source,/jsonb_typeof\(line->'taxable'\)<>'boolean'/);
  assert.doesNotMatch(source,/coalesce\(\(payment\.accepted_quote->>''taxableSubtotalCents''\)::bigint,b\.subtotal_cents\)/);
- const taxableSubtotal=(lines:Array<{amountCents:number;taxable:boolean;discountCents?:number}>)=>lines.filter(line=>line.taxable).reduce((sum,line)=>sum+Math.max(0,line.amountCents-(line.discountCents??0)),0);
- assert.equal(taxableSubtotal([{amountCents:0,taxable:false},{amountCents:5400,taxable:true},{amountCents:3600,taxable:true}]),9000);
- assert.equal(taxableSubtotal([{amountCents:12500,taxable:false},{amountCents:5400,taxable:true},{amountCents:3600,taxable:true}]),9000);
- assert.equal(taxableSubtotal([{amountCents:0,taxable:false},{amountCents:5400,taxable:true},{amountCents:3600,taxable:true}]),9000);
+ const taxableSubtotal=(lines:Array<{amountCents:number;taxable?:boolean}>,explicit?:number)=>{
+  if(explicit!==undefined)return explicit;
+  if(lines.some(line=>typeof line.amountCents!=="number"||typeof line.taxable!=="boolean"))throw new Error("Ambiguous accepted taxable evidence");
+  return lines.reduce((sum,line)=>sum+(line.taxable?line.amountCents:0),0);
+ };
+ assert.equal(taxableSubtotal([{amountCents:1200,taxable:false}],0),0);
+ assert.equal(taxableSubtotal([{amountCents:1200,taxable:false}]),0);
+ assert.equal(taxableSubtotal([{amountCents:1200,taxable:true},{amountCents:800,taxable:false}]),1200);
+ assert.throws(()=>taxableSubtotal([{amountCents:1200}]),/Ambiguous/);
 });
