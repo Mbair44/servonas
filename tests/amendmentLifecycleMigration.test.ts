@@ -34,3 +34,13 @@ test("setup evidence write paths are trusted, idempotent, and non-committing",as
  assert.doesNotMatch(migration,/update public\.bookings/);
  assert.doesNotMatch(migration,/create or replace function public\.commit_booking_amendment/);
 });
+test("atomic setup commit locks identities and keeps provider work outside SQL",async()=>{
+ const migration=await read("supabase/migrations/20261210000800_ticket39_atomic_setup_amendment_commit.sql");
+ assert.match(migration,/create or replace function public\.commit_booking_amendment_setup/);
+ assert.match(migration,/pg_advisory_xact_lock/);
+ assert.match(migration,/Valid customer acceptance is required/);
+ assert.match(migration,/status='committed'/);
+ assert.match(migration,/booking_change_audit/);
+ assert.doesNotMatch(migration,/stripe\.refunds/);
+ assert.doesNotMatch(migration,/http/i);
+});
