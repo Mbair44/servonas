@@ -67,6 +67,34 @@ from public.bookings b where b.assisted_request_key='39aa0000-0000-4000-8000-000
 select bi.booking_id,bi.inventory_item_id,bi.quantity,bi.unit_price_cents
 from public.booking_items bi join public.bookings b on b.id=bi.booking_id
 where b.assisted_request_key='39aa0000-0000-4000-8000-000000000101';
+
+-- 11. READ-ONLY: Phase 5 amendment evidence schema and current records
+select table_name
+from information_schema.tables
+where table_schema='public' and table_name in (
+ 'booking_amendment_revisions','booking_amendment_acceptances',
+ 'booking_amendment_financial_snapshots','booking_amendment_refund_intents',
+ 'booking_amendment_fulfillment_revisions'
+)
+order by table_name;
+select revision_id,amendment_id,booking_id,financial_fingerprint,created_at
+from public.booking_amendment_financial_snapshots
+where business_id='39a00000-0000-4000-8000-000000000001';
+select revision_id,booking_id,status,allocation_cents,provider,provider_idempotency_key
+from public.booking_amendment_refund_intents
+where business_id='39a00000-0000-4000-8000-000000000001';
+select revision_id,booking_id,status,fulfillment_snapshot
+from public.booking_amendment_fulfillment_revisions
+where business_id='39a00000-0000-4000-8000-000000000001';
+
+-- 12. READ-ONLY: verify setup amendment evidence cannot rewrite accepted history
+select r.id,r.amendment_revision,r.status,r.proposal_fingerprint,r.preview_expires_at,
+       f.original_setup_snapshot,f.proposed_setup_snapshot,f.tax_snapshot
+from public.booking_amendment_revisions r
+left join public.booking_amendment_financial_snapshots f
+  on f.business_id=r.business_id and f.revision_id=r.id
+where r.business_id='39a00000-0000-4000-8000-000000000001'
+order by r.created_at desc;
 select r.booking_id,r.resource_inventory_item_id,r.quantity,r.rental_starts_at,r.rental_ends_at
 from public.booking_inventory_reservations r join public.bookings b on b.id=r.booking_id
 where b.assisted_request_key='39aa0000-0000-4000-8000-000000000101';
