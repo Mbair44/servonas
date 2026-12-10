@@ -10,6 +10,7 @@ case "$mode" in native) native;; docker) docker_mode;; auto) native || docker_mo
 sql(){ if [[ "$backend" == native ]]; then "$pg/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres "$@"; else docker exec -i "$name" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres "$@"; fi; }
 q(){ sql -Atqc "$1"; }
 eq(){ [[ "$1" == "$2" ]] || { echo "assertion failed: $3 ($1 != $2)" >&2; exit 1; }; }
+apply_migration(){ if [[ "$backend" == native ]]; then sql -f "$1"; else local target="/$(basename "$1")"; docker cp "$1" "$name:$target" >/dev/null; docker exec "$name" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -f "$target"; fi; }
 sql <<'SQL'
 create extension pgcrypto;
 create role authenticated;
@@ -23,8 +24,8 @@ create function public.has_business_role(p_business_id uuid,p_roles text[]) retu
 grant usage on schema public,auth to authenticated;
 grant select on public.businesses,public.business_members,public.employees to authenticated;
 SQL
-sql -f supabase/migrations/20261128000400_workforce_timekeeping_foundation.sql
-sql -f supabase/migrations/20261209000100_timekeeping_employee_settings_read.sql
+apply_migration supabase/migrations/20261128000400_workforce_timekeeping_foundation.sql
+apply_migration supabase/migrations/20261209000100_timekeeping_employee_settings_read.sql
 sql <<'SQL'
 create policy "employees read own fixture identity" on public.employees for select to authenticated using(auth_user_id=auth.uid());
 grant execute on function auth.uid() to authenticated;
