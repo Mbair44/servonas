@@ -206,6 +206,21 @@ jobs:
         run: |
           psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres \
             --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_authorization_assertions.sql
+      - name: Jira #127 executable PostgreSQL behavioral authorization
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_behavioral.sql
+      - name: Jira #127 overlapping collection transactions
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -o pipefail
+          (psql --application-name=j127-a --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_concurrent.sql) & p1=$!
+          (psql --application-name=j127-b --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_concurrent.sql) & p2=$!
+          wait $p1
+          wait $p2
+          test "$(psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --tuples-only --no-align -c "select count(*) from public.payments where idempotency_key like 'j127-concurrent-%'")" = 1
       - name: Phase 2A reservation 117 audit fixture
         env:
           PGPASSWORD: postgres

@@ -21,6 +21,21 @@ test("Jira 127 migration separates assignment from employee collection authority
   assert.match(migration, /revoke all on function public\.technician_generate_job_invoice/);
 });
 
+test("collection permission is owner/admin-only, audited, and present in the existing employee profile workflow", async () => {
+  const migration = await read("supabase/migrations/20261209000800_jira127_collection_permission_workflow.sql");
+  const actions = await read("app/app/[businessSlug]/team/actions.ts");
+  const page = await read("app/app/[businessSlug]/team/[employeeId]/page.tsx");
+  const form = await read("components/EmployeeForm.tsx");
+  assert.match(migration, /set_employee_collection_permission/);
+  assert.match(migration, /has_business_role\(p_business_id,array\['owner','admin'\]\)/);
+  assert.match(migration, /guard_collection_permission_change/);
+  assert.match(migration, /business_activity/);
+  assert.match(actions, /set_employee_collection_permission/);
+  assert.match(page, /collectionPermission/);
+  assert.match(form, /Allow cash\/check collection/);
+  assert.match(form, /Does not grant access to business financials, pricing, refunds or card processing/);
+});
+
 test("financial routes use owner/admin financial authorization", async () => {
   const invoicePage = await read("app/app/[businessSlug]/invoices/page.tsx");
   const invoiceActions = await read("app/app/[businessSlug]/invoices/actions.ts");
