@@ -13,4 +13,7 @@ test("recovery consumer is authenticated and uses the existing orchestrator",()=
  assert.match(source,/TICKET39_REFUND_RECOVERY_TOKEN/);
  assert.match(source,/recoverAmendmentRefundIntents/);
  assert.match(source,/TICKET39_REFUND_EXECUTION_ENABLED/);
+const scheduled=readFileSync(new URL("../lib/platformFeeReconciliationRun.ts",import.meta.url),"utf8");
+assert.match(scheduled,/recoverAllAmendmentRefundIntents/);
+assert.match(scheduled,/TICKET39_REFUND_EXECUTION_ENABLED/);
 });

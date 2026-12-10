@@ -8,3 +8,12 @@ export async function recoverAmendmentRefundIntents(deps:AmendmentRefundWorkerDe
  for(const intent of data??[]){try{const result=await processAmendmentRefundIntent(deps,{businessId:input.businessId,intentId:intent.id});processed++;if(result.status==="manual_review")manualReview++;if(result.status==="failed")failed++;}catch{failed++;}}
  return {processed,manualReview,failed};
 }
+
+export async function recoverAllAmendmentRefundIntents(deps:AmendmentRefundWorkerDeps,input:{limitPerBusiness?:number;now?:Date}){
+ const {data,error}=await deps.db.from("booking_amendment_refund_intents").select("business_id").in("status",["pending","processing"]);
+ if(error)throw new Error("Refund recovery queue unavailable.");
+ const businessIds:string[]=Array.from(new Set<string>((data??[]).map((row:any)=>row.business_id).filter((id:any):id is string=>typeof id==="string")));
+ const results=[] as Array<Record<string,unknown>>;
+ for(const businessId of businessIds)results.push({businessId,...await recoverAmendmentRefundIntents(deps,{businessId,limit:input.limitPerBusiness,now:input.now})});
+ return {businesses:results.length,results};
+}
