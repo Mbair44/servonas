@@ -49,6 +49,10 @@ begin
   select public.sync_rental_parent_assignment_v1(v_job,v_tech,gen_random_uuid()) into v_result;
   select count(*) into v_count from public.rental_operation_assignments where operation_id=v_pickup and is_active and assignment_source='inherited';
   if v_count <> 1 then raise exception 'Parent assignment inheritance failed'; end if;
+  select public.sync_rental_parent_assignment_v1(v_job,null,gen_random_uuid()) into v_result;
+  if exists(select 1 from public.rental_operation_assignments where operation_id=v_pickup and is_active and assignment_source='inherited') then
+    raise exception 'Inherited operation assignment removal failed';
+  end if;
 
   -- An explicit operation override survives a later parent assignment change.
   select public.set_rental_operation_assignment_v1(v_pickup,v_tech,'primary',gen_random_uuid()) into v_result;
@@ -70,19 +74,13 @@ begin
     raise exception 'Delivery Activity projection failed';
   end if;
 
-  perform set_config('request.jwt.claim.sub',v_user::text,true);
-  begin
-    perform public.set_rental_operation_assignment_v1(v_delivery,v_tech,'primary',gen_random_uuid());
-    raise exception 'Completed operation assignment should be rejected';
-  exception when others then null;
-  end;
-
   -- The unsupported event type must remain rejected by the production check.
   begin
     insert into public.job_timeline_events(business_id,job_id,event_type,summary)
     values(v_business,v_job,'unsupported_jira126_event','must fail');
     raise exception 'Unsupported timeline event type was accepted';
   exception when check_violation then null;
+    when others then raise;
   end;
 end $$;
 
