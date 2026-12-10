@@ -10,7 +10,6 @@ import { resolveRentalItemPrice } from "./rentalDatePricing.ts";
 import { resolveRentalStripeTaxCode } from "./stripeTaxCodes.ts";
 import { createHash } from "node:crypto";
 import { validateRentalSchedule } from "@servonas/shared";
-import { quoteSetupServiceSelection } from "./rentalSetupService.ts";
 
 type Selection = { inventoryItemId: string; quantity: number };
 type Schedule = { eventDate: string; eventStartTime: string; pickupDate: string; pickupTime: string; deliveryDate?: string; deliveryTime?: string };
