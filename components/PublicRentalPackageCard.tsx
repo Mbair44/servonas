@@ -5,7 +5,7 @@ import {storageImageThumbUrl} from "@/lib/storageImageVariants";
 import {rentalBundleUsesWeekendPrice} from "@/lib/rentalBundleResolver";
 
 const money=(cents:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(cents/100);
-type Availability={available:number;timezone:string;priceCents:number};
+type Availability={available:number;capacity:number;limiting:string[];timezone:string;priceCents:number};
 
 export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQuantityChange,cartPrice,cartSavings,changing,bookingHref}:{pkg:PublicRentalPackage;slug?:string|null;start:string;end:string;selectedQuantity?:number;onQuantityChange?:(quantity:number)=>void|Promise<boolean>;cartPrice?:number;cartSavings?:number;changing?:boolean;bookingHref?:string|null}){
  const [result,setResult]=useState<Availability>();
@@ -13,7 +13,7 @@ export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQ
  const [pending,setPending]=useState(false);
  const [confirmation,setConfirmation]=useState("");
  const [confirmationQuantity,setConfirmationQuantity]=useState<number>();
- const busy=useRef(false);
+ const busy=useRef(false),requestVersion=useRef(0),requestController=useRef<AbortController|null>(null);
  const datesSelected=Boolean(start&&end);
  const fixedPrice=pkg.weekdayCents===pkg.weekendCents;
  const price=cartPrice??result?.priceCents??(datesSelected?(rentalBundleUsesWeekendPrice(start.slice(0,10))?pkg.weekendCents:pkg.weekdayCents):fixedPrice?pkg.weekdayCents:null);
@@ -21,16 +21,20 @@ export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQ
  async function check(){
   if(!slug||!datesSelected||busy.current)return;
   busy.current=true;
+  const version=++requestVersion.current;
+  requestController.current?.abort();
+  const controller=new AbortController();
+  requestController.current=controller;
   setPending(true);
   setResult(undefined);
   setError("");
   try{
    const query=new URLSearchParams({id:pkg.id,start,end});
-   const response=await fetch(`/api/public-booking/${encodeURIComponent(slug)}/package-availability?${query}`);
+   const response=await fetch(`/api/public-booking/${encodeURIComponent(slug)}/package-availability?${query}`,{signal:controller.signal});
    const body=await response.json();
    if(!response.ok)throw Error(body.error||"Availability could not be checked.");
-   setResult(body);
-  }catch(cause){setError(cause instanceof Error?cause.message:"Availability could not be checked.");}
+   if(version===requestVersion.current)setResult(body);
+  }catch(cause){if(version===requestVersion.current&&cause instanceof Error&&cause.name!=="AbortError")setError(cause.message||"Availability could not be checked.");}
   finally{busy.current=false;setPending(false);}
  }
  async function changeQuantity(quantity:number){
@@ -59,7 +63,7 @@ export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQ
    {onQuantityChange?<div className="package-card-actions">
     <div className={`package-quantity-picker${selectedQuantity?" has-selection":""}`} aria-label={`Quantity for ${pkg.name}`}>
      {!!selectedQuantity&&<><button type="button" aria-label={`Remove one ${pkg.name}`} disabled={pending||changing} onClick={()=>void changeQuantity(selectedQuantity-1)}>−</button><strong aria-live="polite">{selectedQuantity}</strong></>}
-     <button type="button" className="package-add-button" disabled={!datesSelected||changing||pending||(selectedQuantity??0)>=10000} onClick={()=>void changeQuantity((selectedQuantity??0)+1)}>{pending?"Adding…":selectedQuantity?"Add one":"Add to cart"}</button>
+     <button type="button" className="package-add-button" disabled={!datesSelected||changing||pending||(selectedQuantity??0)>=10000||(result!==undefined&&(selectedQuantity??0)>=result.available)} onClick={()=>void changeQuantity((selectedQuantity??0)+1)}>{pending?"Adding…":selectedQuantity?"Add one":"Add to cart"}</button>
     </div>
     {!datesSelected&&<small className="package-date-hint">Choose an event date to check availability.</small>}
     {confirmation&&confirmationQuantity===selectedQuantity&&<p className="package-cart-confirmation" role="status" aria-live="polite">✓ {confirmation} <a href="#mixed-cart-title">View booking</a></p>}
