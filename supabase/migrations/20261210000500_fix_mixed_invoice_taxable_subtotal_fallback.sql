@@ -12,10 +12,14 @@ begin
   if strpos(definition,'snapshot:=payment.accepted_quote->''snapshot'';')=0 then
     raise exception 'Mixed invoice snapshot initialization anchor missing';
   end if;
+  if length(definition)-length(replace(definition,'(payment.accepted_quote->>''taxableSubtotalCents'')::bigint',''))
+     <> length('(payment.accepted_quote->>''taxableSubtotalCents'')::bigint') then
+    raise exception 'Expected exactly one taxable subtotal replacement anchor';
+  end if;
   definition:=replace(definition,
     'snapshot:=payment.accepted_quote->''snapshot'';',
     $guard$snapshot:=payment.accepted_quote->'snapshot';
-  if jsonb_typeof(snapshot->'lines')<>'array' or jsonb_array_length(snapshot->'lines')=0
+  if jsonb_typeof(snapshot->'lines') is distinct from 'array' or jsonb_array_length(snapshot->'lines')=0
      or (payment.accepted_quote ? 'taxableSubtotalCents' and jsonb_typeof(payment.accepted_quote->'taxableSubtotalCents')<>'number')
      or exists(select 1 from jsonb_array_elements(snapshot->'lines') line
                where not (line ? 'amountCents')

@@ -16,11 +16,14 @@ test("ticket39 taxable subtotal fallback derives taxable accepted lines",()=>{
  assert.match(source,/Ambiguous accepted taxable evidence/);
  assert.match(source,/snapshot:=payment\.accepted_quote->'snapshot'/);
  assert.match(source,/Ambiguous accepted taxable evidence/);
+ assert.match(source,/jsonb_typeof\(snapshot->'lines'\) is distinct from 'array'/);
+ assert.match(source,/jsonb_array_length\(snapshot->'lines'\)=0/);
+ assert.match(source,/replace\(definition/);
  assert.doesNotMatch(source,/where coalesce\(\(line->>'taxable'\)::boolean,false\)/);
  assert.doesNotMatch(source,/coalesce\(\(payment\.accepted_quote->>''taxableSubtotalCents''\)::bigint,b\.subtotal_cents\)/);
  const taxableSubtotal=(lines:Array<{amountCents:number;taxable?:boolean}>,explicit?:number)=>{
   if(explicit!==undefined)return explicit;
-  if(!lines.length)throw new Error("Ambiguous accepted taxable evidence");
+  if(!Array.isArray(lines)||!lines.length)throw new Error("Ambiguous accepted taxable evidence");
   if(lines.some(line=>typeof line.amountCents!=="number"||typeof line.taxable!=="boolean"))throw new Error("Ambiguous accepted taxable evidence");
   return lines.reduce((sum,line)=>sum+(line.taxable?line.amountCents:0),0);
  };
@@ -28,4 +31,6 @@ test("ticket39 taxable subtotal fallback derives taxable accepted lines",()=>{
  assert.equal(taxableSubtotal([{amountCents:1200,taxable:false}]),0);
  assert.equal(taxableSubtotal([{amountCents:1200,taxable:true},{amountCents:800,taxable:false}]),1200);
  assert.throws(()=>taxableSubtotal([{amountCents:1200}]),/Ambiguous/);
+ assert.throws(()=>taxableSubtotal([]),/Ambiguous/);
+ assert.throws(()=>taxableSubtotal(undefined as never),/Ambiguous/);
 });
