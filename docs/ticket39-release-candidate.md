@@ -116,8 +116,9 @@ The current SQL package is `/private/tmp/ticket39-production-sql.zip`.
 `ticket39_rollout_backup.functions` (not the schema), revokes access to the
 backup schema and table from `public`, `anon`, and `authenticated`, clears any
 prior backup, captures exactly three current definitions with signatures,
-hashes, owners, and security-definer flags, and fails unless all three were
-captured. It must be rerun for each rollout; stale rows are never reused.
+hashes, owners, security-definer flags, and routine grants, and fails unless
+all three were captured. It must be rerun for each rollout; stale rows are
+never reused.
 
 The ten migrations affect only these backed-up functions:
 
@@ -127,8 +128,8 @@ The ten migrations affect only these backed-up functions:
 
 `SQL-10-atomic-all-migrations.sql` performs compatibility assertions inside
 the outer transaction before its single final `COMMIT`. `SQL-99-rollback.sql`
-restores the captured definitions and reports restored hashes, ownership,
-security-definer state, and routine privileges. It uses SQL/PLpgSQL only and
+restores the captured definitions and grants, then verifies restored hashes,
+ownership, security-definer state, and routine privileges. It uses SQL/PLpgSQL only and
 is executable in the Supabase SQL Editor.
 
 No application-wide maintenance switch was found. The repository contains no
