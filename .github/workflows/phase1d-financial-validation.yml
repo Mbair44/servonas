@@ -41,7 +41,7 @@ jobs:
       - name: TypeScript
         run: pnpm exec tsc --noEmit
       - name: Shared migration normalization fail-closed checks
-        run: node --test tests/ciMigrationNormalization.test.mjs
+        run: node --test tests/ciMigrationNormalization.test.mjs tests/jira126PostgresHarness.test.mjs
       - name: Focused payment and Phase 1D tests
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/automaticPaymentReconciliationPhase1B.test.ts tests/completedJobPaymentOperation.test.ts tests/customerBalancePaymentFulfillment.test.ts tests/paymentSurfaceConsistency.test.ts
       - name: PostgreSQL transaction harness and critical gate
@@ -212,12 +212,14 @@ jobs:
           pnpm dlx supabase@3.5.0 db lint
           popd >/dev/null
       - name: Jira #128/#129/#130 employee onboarding identity behavioral gate
+        if: ${{ always() && steps.migration_rehearsal.outcome == 'success' }}
         env:
           PGPASSWORD: postgres
         run: |
           psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres \
             --set=ON_ERROR_STOP=1 --file=scripts/employee_onboarding_identity_behavioral.sql
       - name: Jira #127 financial authorization assertions
+        if: ${{ always() && steps.migration_rehearsal.outcome == 'success' }}
         env:
           PGPASSWORD: postgres
         run: |
@@ -238,11 +240,13 @@ jobs:
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/jira126_postgres_concurrent.sh
       - name: Jira #127 executable PostgreSQL behavioral authorization
+        if: ${{ always() && steps.migration_rehearsal.outcome == 'success' }}
         env:
           PGPASSWORD: postgres
         run: |
           psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_behavioral.sql
       - name: Jira #127 overlapping collection transactions
+        if: ${{ always() && steps.migration_rehearsal.outcome == 'success' }}
         env:
           PGPASSWORD: postgres
         run: |
@@ -253,6 +257,8 @@ jobs:
           wait $p2
           test "$(psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --tuples-only --no-align -c "select count(*) from public.payments where idempotency_key like 'j127-concurrent-%'")" = 1
       - name: Phase 2A reservation 117 audit fixture
+        id: phase2a_reservation_fixture
+        if: ${{ always() && steps.migration_rehearsal.outcome == 'success' }}
         env:
           PGPASSWORD: postgres
         run: |
@@ -272,6 +278,7 @@ jobs:
             | tee phase2a-reconciliation-rpc-results.txt
           grep -q 'PASS' phase2a-reconciliation-rpc-results.txt
       - name: Payment replay correction regression
+        if: ${{ always() && steps.migration_rehearsal.outcome == 'success' && steps.phase2a_reservation_fixture.outcome == 'success' }}
         env:
           PGPASSWORD: postgres
         run: |
@@ -291,6 +298,7 @@ jobs:
             phase2a-reservation-117-audit.sql
             phase2a-reservation-117-results.txt
       - name: Phase 2A reconciliation transaction fixture
+        if: ${{ always() && steps.migration_rehearsal.outcome == 'success' && steps.phase2a_reservation_fixture.outcome == 'success' }}
         env:
           PGPASSWORD: postgres
         run: |

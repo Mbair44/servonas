@@ -81,7 +81,7 @@ begin
   -- Employee deletion cascades the employee-bound invitation instead of
   -- leaving a detached token that could grant membership.
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,expires_at)
-  values('12800000-0000-0000-0000-000000000037',v_business,'invitee-128@example.test','staff','12800000-0000-0000-0000-000000000037',v_owner,v_other_employee,now()+interval '7 days');
+  values('12800000-0000-0000-0000-000000000037',v_business,'other-employee-128@example.test','staff','12800000-0000-0000-0000-000000000037',v_owner,v_other_employee,now()+interval '7 days');
   delete from public.employees as employee where employee.id=v_other_employee and employee.business_id=v_business;
   if exists(select 1 from public.business_invitations as invitation where invitation.id='12800000-0000-0000-0000-000000000037') then
     raise exception 'employee deletion left a usable invitation';

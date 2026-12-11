@@ -2,6 +2,7 @@
 -- after the complete migration chain has been applied.
 \set ON_ERROR_STOP on
 begin;
+\ir jira126_postgres_fixture.sql
 
 do $$
 declare
@@ -21,24 +22,20 @@ end $$;
 
 do $$
 declare
-  v_business uuid; v_booking uuid; v_job uuid; v_user uuid; v_tech uuid;
+  v_business uuid := '12600000-0000-0000-0000-000000000001';
+  v_booking uuid := '12600000-0000-0000-0000-000000000071';
+  v_job uuid := '12600000-0000-0000-0000-000000000051';
+  v_user uuid := '12600000-0000-0000-0000-000000000011';
+  v_tech uuid := '12600000-0000-0000-0000-000000000031';
+  v_other_user uuid := '12600000-0000-0000-0000-000000000013';
   v_delivery uuid; v_pickup uuid; v_request uuid := gen_random_uuid();
-  v_result jsonb; v_count integer; v_status text; v_other_user uuid;
+  v_result jsonb; v_count integer; v_status text;
 begin
-  select b.business_id,b.id,b.job_id into v_business,v_booking,v_job
-  from public.bookings b join public.jobs j on j.id=b.job_id and j.business_id=b.business_id
-  where not j.is_deleted and b.status in ('paid','confirmed') and j.status<>'completed' limit 1;
-  if v_job is null then raise exception 'No disposable booking/job fixture available'; end if;
-  select bm.user_id into v_user from public.business_members bm
-    where bm.business_id=v_business and bm.role in ('owner','admin','manager') limit 1;
-  select tp.id into v_tech from public.technician_profiles tp
-    where tp.business_id=v_business and tp.is_active and tp.is_technician and tp.can_be_assigned_jobs limit 1;
-  if v_user is null or v_tech is null then raise exception 'No disposable owner/technician fixture available'; end if;
-
-  insert into public.rental_operations(business_id,booking_id,job_id,operation_type,status)
-  values(v_business,v_booking,v_job,'delivery','scheduled') returning id into v_delivery;
-  insert into public.rental_operations(business_id,booking_id,job_id,operation_type,status)
-  values(v_business,v_booking,v_job,'pickup','scheduled') returning id into v_pickup;
+  select id into v_delivery from public.rental_operations
+  where business_id=v_business and booking_id=v_booking and operation_type='delivery';
+  select id into v_pickup from public.rental_operations
+  where business_id=v_business and booking_id=v_booking and operation_type='pickup';
+  if v_delivery is null or v_pickup is null then raise exception 'Deterministic rental operation fixtures are missing'; end if;
 
   perform set_config('request.jwt.claim.sub',v_user::text,true);
   select public.set_rental_operation_assignment_v1(v_delivery,v_tech,'primary',v_request) into v_result;
@@ -113,8 +110,6 @@ begin
   ) then raise exception 'Completed booking still consumes inventory availability'; end if;
 
   -- Tenant isolation is enforced by the operation's tenant-scoped assignment check.
-  select bm.user_id into v_other_user from public.business_members bm where bm.business_id<>v_business limit 1;
-  if v_other_user is null then raise exception 'No second tenant fixture available for authorization rejection'; end if;
   perform set_config('request.jwt.claim.sub',v_other_user::text,true);
   begin
     perform public.set_rental_operation_assignment_v1(v_pickup,v_tech,'primary',gen_random_uuid());

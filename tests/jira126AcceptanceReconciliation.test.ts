@@ -53,5 +53,7 @@ test("the executable PostgreSQL gate asserts pickup reconciliation across all au
   assert.match(sql, /where id=v_job and status='completed'/);
   assert.match(sql, /where id=v_booking and status='completed'/);
   assert.match(sql, /Completed booking still consumes inventory availability/);
-  assert.match(sql, /No second tenant fixture available for authorization rejection/);
+  assert.match(sql, /v_other_user uuid := '12600000-0000-0000-0000-000000000013'/);
+  assert.match(sql, /\\ir jira126_postgres_fixture\.sql/);
+  assert.match(sql, /Deterministic rental operation fixtures are missing/);
 });
