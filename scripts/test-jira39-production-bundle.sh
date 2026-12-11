@@ -27,6 +27,7 @@ source "$work_root/ticket39.local.env"
 set +a
 
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/docs/jira39-release2-production-package/combined.sql" >/dev/null
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/docs/jira39-release2-production-package/post-migration.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 do $$
 begin

@@ -239,18 +239,14 @@ elif [[ -f "$work_root/supabase/config.toml" ]]; then
 fi
 
 # The historical migration chain can finish before ancillary containers pass
-# their health checks. Keep the stack running and use the explicit PostgREST
-# credential/API preflight below as the readiness gate instead of failing on a
-# transient aggregate health status.
+# their health checks. This rehearsal is SQL-only, so PostgreSQL readiness is
+# the only required service; no PostgREST/API credential is required.
 run_bounded start --ignore-health-check "${supabase_exclude[@]}" --workdir "$work_root" >"$work_root/start.log" 2>&1
 status_file="$work_root/status.env"
 run_bounded status --workdir "$work_root" --output env >"$status_file"
 grep -Eq '^DB_URL="postgresql://postgres:postgres@127\.0\.0\.1:[0-9]+/postgres"$' "$status_file" || fail "local database identity verification failed"
-grep -Eq '^API_URL="http://127\.0\.0\.1:[0-9]+"$' "$status_file" || fail "local API identity verification failed"
-grep -Eq '^ANON_KEY="[^"]+"$' "$status_file" || fail "local anonymous API credential was not returned by Supabase CLI"
-grep -Eq '^SERVICE_ROLE_KEY="[^"]+"$' "$status_file" || fail "local service-role API credential was not returned by Supabase CLI"
 umask 077
-cp "$status_file" "$credentials_file"
+sed -n '/^DB_URL=/p' "$status_file" >"$credentials_file"
 chmod 600 "$credentials_file"
 set -a
 source "$status_file"
@@ -263,19 +259,6 @@ fixture_check="select count(*) from public.businesses where id in ('39a00000-000
 setup_check="select count(*) from public.rental_setup_service_settings where business_id='39a00000-0000-4000-8000-000000000001'::uuid and enabled=true;"
 [[ "$(timeout "$command_timeout_seconds" psql "$DB_URL" -Atqc "$setup_check")" == "1" ]] \
   || fail "explicit fixture verification failed for Tenant A setup settings"
-api_url="$(sed -n 's/^API_URL="\([^"]*\)"$/\1/p' "$credentials_file")"
-anon_key="$(sed -n 's/^ANON_KEY="\([^"]*\)"$/\1/p' "$credentials_file")"
-service_role_key="$(sed -n 's/^SERVICE_ROLE_KEY="\([^"]*\)"$/\1/p' "$credentials_file")"
-curl --fail --silent --show-error --max-time "$command_timeout_seconds" \
-  -H "apikey: $anon_key" -H "Authorization: Bearer $anon_key" \
-  "$api_url/rest/v1/booking_settings?select=business_id,public_slug&public_slug=eq.ticket39-copper-state&enabled=eq.true" >/dev/null \
-  || fail "local public booking settings API verification failed"
-curl --fail --silent --show-error --max-time "$command_timeout_seconds" \
-  -H "apikey: $service_role_key" -H "Authorization: Bearer $service_role_key" \
-  "$api_url/rest/v1/businesses?select=id,slug&slug=eq.ticket39-copper-state" >/dev/null \
-  || fail "local service-role API verification failed"
 echo "ticket39 local Supabase bootstrap passed: $project_id"
 echo "work_root=$work_root"
 echo "credentials_file=$credentials_file"
-echo "api_url=$api_url"
-echo "local API credentials retrieved and verified (values withheld)"
