@@ -17,7 +17,7 @@ export default async function TeamPage({params,searchParams}:{params:Promise<{bu
  const [{data:employees,error},{data:roles},{data:invitations},{data:numbering},{data:memberships},{data:technicians}]=await Promise.all([
   supabase.from("employees").select("id,preferred_name,first_name,last_name,legal_name,email,phone,employee_number,job_title,profile_photo_url,profile_photo_path,hire_date,notes,is_active,auth_user_id,created_at,employee_role_assignments!employee_roles_employee_tenant_fk(is_active,workforce_roles!employee_roles_role_tenant_fk(id,name))").eq("business_id",business.id).order("preferred_name"),
   supabase.from("workforce_roles").select("id,name").eq("business_id",business.id).eq("is_active",true).order("name"),
-  canEdit?supabase.from("business_invitations").select("id,email,role,token,accepted_at,expires_at,created_at").eq("business_id",business.id).order("created_at",{ascending:false}):Promise.resolve({data:[]}),
+  canEdit?supabase.from("business_invitations").select("id,email,role,token,technician_access_requested,accepted_at,expires_at,created_at").eq("business_id",business.id).order("created_at",{ascending:false}):Promise.resolve({data:[]}),
   supabase.from("employee_numbering_settings").select("auto_assign_enabled,prefix,starting_number,next_number,minimum_digits,allow_manual_override").eq("business_id",business.id).maybeSingle(),
   canEdit?supabase.from("business_members").select("user_id,role").eq("business_id",business.id):Promise.resolve({data:[]}),
   supabase.from("technician_directory").select("member_user_id,is_active,is_technician,can_be_assigned_jobs").eq("business_id",business.id),
@@ -43,7 +43,7 @@ export default async function TeamPage({params,searchParams}:{params:Promise<{bu
   <EmployeeManagementConsole businessSlug={businessSlug} employees={directory} roles={roles??[]} canEdit={canEdit}
    numbering={numbering?{autoAssignEnabled:numbering.auto_assign_enabled,prefix:numbering.prefix,startingNumber:Number(numbering.starting_number),nextNumber:Number(numbering.next_number),minimumDigits:Number(numbering.minimum_digits),allowManualOverride:numbering.allow_manual_override}:defaultEmployeeNumbering}
    createAction={createEmployeeAction.bind(null,businessSlug)} inviteAction={inviteTeamMember.bind(null,businessSlug)}
-   deactivateAction={setEmployeeActive.bind(null,businessSlug)} pendingInvitations={pendingInvitations.map(invitation=>({id:invitation.id,email:invitation.email,role:invitation.role,expiresAt:invitation.expires_at,link:`${origin}/invite/accept?token=${invitation.token}`}))}
+   deactivateAction={setEmployeeActive.bind(null,businessSlug)} pendingInvitations={pendingInvitations.map(invitation=>({id:invitation.id,email:invitation.email,role:invitation.role,technicianAccessRequested:invitation.technician_access_requested,expiresAt:invitation.expires_at,link:`${origin}/invite/accept?token=${invitation.token}`}))}
    resendInvitationAction={resendInvitation.bind(null,businessSlug)} revokeInvitationAction={revokeInvitation.bind(null,businessSlug)}/>
  </section></main>;
 }
