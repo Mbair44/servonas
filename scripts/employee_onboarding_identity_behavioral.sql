@@ -40,13 +40,10 @@ begin
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,technician_access_requested,expires_at)
   values(v_invitation,v_business,'invitee-128@example.test','staff',v_invitation,v_owner,v_employee,true,now()+interval '7 days'),
         (v_conflict_invitation,v_business,'conflict-128@example.test','staff',v_conflict_invitation,v_owner,v_conflict_employee,true,now()+interval '7 days');
-  insert into public.business_invitations(id,business_id,email,role,token,invited_by,expires_at)
-  values(v_email_invitation,v_business,'wrong-128@example.test','staff',v_email_invitation,v_owner,now()+interval '7 days'),
-        (v_expired_invitation,v_business,'invitee-128@example.test','staff',v_expired_invitation,v_owner,now()-interval '1 minute'),
-        (v_revoked_invitation,v_business,'invitee-128@example.test','staff',v_revoked_invitation,v_owner,now()+interval '7 days');
-  -- The existing invitation UI revokes by deleting the row. It must therefore
-  -- be rejected as unavailable, not represented by a new revoked_at contract.
-  delete from public.business_invitations as invitation where invitation.id=v_revoked_invitation;
+  insert into public.business_invitations(id,business_id,email,role,token,invited_by,expires_at,revoked_at)
+  values(v_email_invitation,v_business,'wrong-128@example.test','staff',v_email_invitation,v_owner,now()+interval '7 days',null),
+        (v_expired_invitation,v_business,'expired-128@example.test','staff',v_expired_invitation,v_owner,now()-interval '1 minute',null),
+        (v_revoked_invitation,v_business,'revoked-128@example.test','staff',v_revoked_invitation,v_owner,now()+interval '7 days',now());
 
   -- Invitation identity, expiry, and explicit revocation are rejected before
   -- any membership or employee state can be changed.
