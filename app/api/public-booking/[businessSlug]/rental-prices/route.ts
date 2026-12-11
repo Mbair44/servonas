@@ -1,3 +1,4 @@
+import {publicRentalPriceFailureMessage} from "@/lib/publicRentalPriceError";
 import {NextResponse} from "next/server";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {resolveRentalItemPrice} from "@/lib/rentalDatePricing";
@@ -17,7 +18,7 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   }));
   const prices=results.map((result,index)=>result.status==="fulfilled"
    ?result.value
-   :{rentalItemId:ids[index],error:"Price unavailable for these dates."});
+   :{rentalItemId:ids[index],error:publicRentalPriceFailureMessage(result.reason)});
   return NextResponse.json({prices},{headers:{"Cache-Control":"no-store"}});
  }catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Pricing could not be resolved. Please retry."},{status:400});}
 }

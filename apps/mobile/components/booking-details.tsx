@@ -51,6 +51,7 @@ const money = (cents: number) =>
   );
 const availabilityInputKey = (d: BookingDraft) =>
   JSON.stringify({
+    bundleId:d.bundleId,
     items: [...d.rentalLines].sort((a, b) =>
       a.inventoryItemId.localeCompare(b.inventoryItemId),
     ),
@@ -286,7 +287,7 @@ export function BookingDetails({
         ? draft.setupProductIds
         : draft.setupProductIds.filter((productId) => productId !== id);
     invalidateAvailability();
-    setDraft({ rentalLines, setupProductIds, rentalQuote: null });
+    setDraft({ rentalLines, bundleId:null, setupProductIds, rentalQuote: null });
   };
   const toggleSetup = (id: string) => {
     const selected = draft.setupProductIds.includes(id);
@@ -343,6 +344,7 @@ export function BookingDetails({
       if (kind === "availability") {
         const result = await mobileRentalAvailabilityPreview(businessId, {
           items: draft.rentalLines,
+          bundleId:draft.bundleId??undefined,
           schedule,
         });
         if (token !== latest.current) return;
@@ -376,6 +378,7 @@ export function BookingDetails({
           : undefined;
         const result = await mobileRentalQuotePreview(businessId, {
           items: draft.rentalLines,
+          bundleId:draft.bundleId??undefined,
           setupProductIds: draft.setupProductIds,
           addons: draft.addonLines,
           // addons:draft.addonLines
@@ -458,6 +461,7 @@ export function BookingDetails({
             zip: draft.delivery.postalCode,
           },
           items: draft.rentalLines,
+          bundleId:draft.bundleId??undefined,
           schedule: {
             eventDate: draft.eventDate,
             eventStartTime: draft.eventStartTime,
@@ -623,6 +627,16 @@ export function BookingDetails({
                 </Pressable>
               ))}
             </View>
+            {(catalog.data?.packages??[]).map((pkg)=>{
+              const selected=draft.bundleId===pkg.id;
+              return <Pressable key={pkg.id} accessibilityRole="button" accessibilityState={{selected}} style={[styles.card,selected&&styles.selected]} onPress={()=>{
+                const rentalLines=selected?[]:pkg.items;
+                setDraft({bundleId:selected?null:pkg.id,rentalLines,setupProductIds:[],rentalQuote:null});
+                invalidateAvailability();
+              }}>
+                <View style={styles.grow}><Text style={styles.title}>{pkg.name} · {money(pkg.weekdayPriceCents)} weekday / {money(pkg.weekendPriceCents)} weekend</Text>{pkg.description?<Text style={styles.detail}>{pkg.description}</Text>:null}<Text style={styles.detail}>{pkg.items.map(line=>`${line.quantity} × ${catalog.data?.rentals.find(item=>item.id===line.inventoryItemId)?.name??"Rental"}`).join(" · ")}</Text><Text style={styles.detail}>{selected?"Selected package · included equipment is locked together":"Select package"}</Text></View>
+              </Pressable>;
+            })}
             {rentals.map((item) => {
               const quantity =
                 draft.rentalLines.find((x) => x.inventoryItemId === item.id)
@@ -682,6 +696,7 @@ export function BookingDetails({
                       accessibilityRole="button"
                       accessibilityLabel={`Remove one ${item.name}`}
                       onPress={() => updateLine(item.id, -1)}
+                      disabled={!!draft.bundleId}
                       style={styles.qtyButton}
                     >
                       <Text>−</Text>
@@ -691,6 +706,7 @@ export function BookingDetails({
                       accessibilityRole="button"
                       accessibilityLabel={`Add one ${item.name}`}
                       onPress={() => updateLine(item.id, 1)}
+                      disabled={!!draft.bundleId}
                       style={styles.qtyButton}
                     >
                       <Text>+</Text>

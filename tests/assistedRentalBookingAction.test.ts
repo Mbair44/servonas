@@ -57,3 +57,9 @@ test('shared job builder includes all rental name snapshots and quantities',asyn
  const exports:any={};runInNewContext(ts.transpileModule(readFileSync(new URL('../lib/rentalBookingJob.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,process:{env:{}},require:(id:string)=>id.includes('rentalBookingPresentation')?{resolveMixedBookingPresentation:()=>null}:{zonedDateTimeToUtc:(date:string,time:string)=>new Date(`${date}T${time}:00Z`)}});
  await exports.ensureRentalBookingJob(db,'booking');assert.equal(writes.length,1);assert.match(writes[0].description,/Monsoon × 1/);assert.match(writes[0].description,/Castle × 1/);assert.doesNotMatch(writes[0].description,/Renamed item/);
 });
+
+test('web assisted package booking uses one tenant-scoped atomic reservation and financial snapshot RPC',()=>{
+ assert.match(source,/loadPublicRentalPackages/);assert.match(source,/allocateBundleRevenue/);assert.match(source,/create_assisted_bundle_booking_v1/);
+ assert.match(source,/p_bundle_snapshot/);assert.match(source,/p_selection_snapshot/);assert.match(source,/p_details:details/);
+ assert.ok(source.indexOf('const {data,error}=selectedPackage?')<source.indexOf('await ensureRentalBookingJob'));
+});
