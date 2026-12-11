@@ -15,7 +15,12 @@ cleanup(){
 }
 trap cleanup EXIT
 
-TICKET39_KEEP_LOCAL_STACK=1 TICKET39_SUPABASE_ROOT="$work_root" bash "$repo_root/scripts/bootstrap-ticket39-supabase.sh"
+if ! TICKET39_KEEP_LOCAL_STACK=1 TICKET39_SUPABASE_ROOT="$work_root" bash "$repo_root/scripts/bootstrap-ticket39-supabase.sh"; then
+  echo "disposable Supabase bootstrap failed" >&2
+  [[ -f "$work_root/start.log" ]] && sed -n '1,240p' "$work_root/start.log" >&2
+  [[ -d "$work_root/diagnostics" ]] && find "$work_root/diagnostics" -type f -maxdepth 1 -print -exec sed -n '1,120p' {} \; >&2
+  exit 1
+fi
 [[ -f "$work_root/ticket39.local.env" ]] || { echo "bootstrap did not create $work_root/ticket39.local.env" >&2; find "$work_root" -maxdepth 2 -type f -print >&2; exit 1; }
 set -a
 source "$work_root/ticket39.local.env"
