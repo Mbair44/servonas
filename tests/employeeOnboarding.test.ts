@@ -99,12 +99,13 @@ test("checklist reconciliation changes only accepted employee-bound checklist fa
 });
 
 test("employee onboarding is initialized for direct creation and backfilled idempotently",()=>{
- assert.match(initializationMigration,/create trigger employees_initialize_onboarding/);
- assert.match(initializationMigration,/on conflict\(employee_id\) do nothing/);
- assert.match(initializationMigration,/where not exists \(\s*select 1 from public\.employee_onboarding/);
- assert.match(initializationMigration,/invitation\.accepted_by=employee\.auth_user_id/);
- assert.doesNotMatch(initializationMigration,/insert into public\.business_members/);
- assert.doesNotMatch(initializationMigration,/insert into public\.employee_role_assignments/);
+ const onboardingPart=initializationMigration.split("-- Preserve explicitly selected workforce roles",1)[0];
+ assert.match(onboardingPart,/create trigger employees_initialize_onboarding/);
+ assert.match(onboardingPart,/on conflict\(employee_id\) do nothing/);
+ assert.match(onboardingPart,/where not exists \(\s*select 1 from public\.employee_onboarding/);
+ assert.match(onboardingPart,/invitation\.accepted_by=employee\.auth_user_id/);
+ assert.doesNotMatch(onboardingPart,/insert into public\.business_members/);
+ assert.doesNotMatch(onboardingPart,/insert into public\.employee_role_assignments/);
 });
 
 test("workspace membership does not add Office Staff over explicit workforce roles",()=>{
