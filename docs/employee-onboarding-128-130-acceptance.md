@@ -37,7 +37,7 @@ where n.nspname='public' and c.relname in ('business_members','business_invitati
 
 ## Migration order and recovery
 
-Apply `20261211000100_employee_invitation_identity_and_technician_intent.sql`
+Apply `20261211013000_employee_invitation_identity_and_technician_intent.sql`
 after the current main migrations and after the workforce-domain migration that
 adds `technician_profiles.employee_id`. It is additive and does not repair
 existing incomplete employees. If deployment verification fails, stop before

@@ -7,7 +7,7 @@ const form=readFileSync("components/EmployeeForm.tsx","utf8");
 const console=readFileSync("components/EmployeeManagementConsole.tsx","utf8");
 const invitation=readFileSync("app/app/[businessSlug]/team/actions.ts","utf8");
 const workforce=readFileSync("app/app/[businessSlug]/team/workforceActions.ts","utf8");
-const migration=readFileSync("supabase/migrations/20261211000100_employee_invitation_identity_and_technician_intent.sql","utf8");
+const migration=readFileSync("supabase/migrations/20261211013000_employee_invitation_identity_and_technician_intent.sql","utf8");
 
 test("employee profile requires first and last names server-side",()=>{
  assert.equal(validateEmployeeProfile({preferredName:"Taylor",firstName:"",lastName:"Rivera",email:null,profilePhotoUrl:null,hireDate:null,terminationDate:null,isActive:true}),"First name is required.");
@@ -63,6 +63,9 @@ test("invitation acceptance preserves authorization, idempotency, and tenant-saf
   assert.match(migration,/on delete set null \(employee_id\)/);
   assert.match(migration,/accepted_at is not null/);
   assert.match(migration,/accepted_by is distinct from v_user/);
+ assert.match(migration,/revoked_at is null/);
+ assert.match(migration,/profile\.employee_id is null or profile\.employee_id=excluded\.employee_id/);
+ assert.match(migration,/select \* into v_profile from public\.technician_profiles as profile/);
  assert.match(migration,/revoke all on function public\.accept_business_invitation\(uuid\) from public,anon/);
 });
 
