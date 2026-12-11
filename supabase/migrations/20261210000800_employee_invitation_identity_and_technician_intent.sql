@@ -11,7 +11,7 @@ alter table public.business_invitations
   add constraint business_invitations_employee_fk
   foreign key (business_id, employee_id)
   references public.employees(business_id, id)
-  on delete restrict;
+  on delete set null (employee_id);
 
 create index if not exists business_invitations_employee_idx
   on public.business_invitations(business_id, employee_id)
@@ -34,11 +34,18 @@ begin
   select lower(nullif(trim(u.email),'')) into v_email from auth.users u where u.id=v_user;
   select inv.* into v_inv
   from public.business_invitations inv
-  where inv.token=p_token and inv.accepted_at is null and inv.expires_at>now()
+  where inv.token=p_token and inv.expires_at>now()
   for update;
   if v_inv.id is null then raise exception 'Invitation is invalid or expired'; end if;
   if v_email is null or v_inv.email is null or lower(trim(v_inv.email)) is distinct from v_email then
     raise exception 'Sign in with the invited email address';
+  end if;
+  if v_inv.accepted_at is not null then
+    if v_inv.accepted_by is distinct from v_user then
+      raise exception 'Invitation has already been accepted by another account';
+    end if;
+    return query select b.id,b.slug from public.businesses b where b.id=v_inv.business_id;
+    return;
   end if;
 
   if v_inv.employee_id is not null then
@@ -51,6 +58,9 @@ begin
       raise exception 'The invited employee is already linked to another account';
     end if;
     if v_inv.technician_access_requested then
+      if v_employee.employee_type is distinct from 'technician' then
+        raise exception 'Technician access is not enabled for this employee role';
+      end if;
       select * into v_profile from public.technician_profiles
       where business_id=v_inv.business_id and member_user_id=v_user
       for update;
