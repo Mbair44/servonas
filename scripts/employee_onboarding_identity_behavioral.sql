@@ -8,6 +8,8 @@ declare
   v_business uuid := '12800000-0000-0000-0000-000000000001';
   v_owner uuid := '12800000-0000-0000-0000-000000000011';
   v_invited uuid := '12800000-0000-0000-0000-000000000012';
+  v_expired_user uuid := '12800000-0000-0000-0000-000000000015';
+  v_revoked_user uuid := '12800000-0000-0000-0000-000000000016';
   v_other uuid := '12800000-0000-0000-0000-000000000013';
   v_conflict_user uuid := '12800000-0000-0000-0000-000000000014';
   v_employee uuid := '12800000-0000-0000-0000-000000000021';
@@ -26,6 +28,8 @@ begin
   values
     (v_owner,'authenticated','authenticated','owner-128@example.test','x','{}','{}',now(),now()),
     (v_invited,'authenticated','authenticated','invitee-128@example.test','x','{}','{}',now(),now()),
+    (v_expired_user,'authenticated','authenticated','expired-128@example.test','x','{}','{}',now(),now()),
+    (v_revoked_user,'authenticated','authenticated','revoked-128@example.test','x','{}','{}',now(),now()),
     (v_other,'authenticated','authenticated','other-128@example.test','x','{}','{}',now(),now()),
     (v_conflict_user,'authenticated','authenticated','conflict-128@example.test','x','{}','{}',now(),now());
   insert into public.businesses(id,name,slug,business_model,owner_user_id)
@@ -55,12 +59,14 @@ begin
     if position('invited email address' in sqlerrm)=0 then raise; end if;
   end;
   begin
+    perform set_config('request.jwt.claim.sub',v_expired_user::text,true);
     perform public.accept_business_invitation(v_expired_invitation);
     raise exception 'expired invitation was accepted';
   exception when others then
     if position('invalid or expired' in sqlerrm)=0 then raise; end if;
   end;
   begin
+    perform set_config('request.jwt.claim.sub',v_revoked_user::text,true);
     perform public.accept_business_invitation(v_revoked_invitation);
     raise exception 'revoked invitation was accepted';
   exception when others then
