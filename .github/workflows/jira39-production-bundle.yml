@@ -9,6 +9,9 @@ on:
       - 'docs/jira39-release2-production-package/**'
       - 'scripts/bootstrap-ticket39-supabase.sh'
       - 'scripts/test-jira39-production-bundle.sh'
+      - 'scripts/normalize-ci-migrations.mjs'
+      - 'scripts/assert-jira39-final-schema.sql'
+      - 'tests/ciMigrationNormalization.test.mjs'
       - '.github/workflows/jira39-production-bundle.yml'
       - 'supabase/migrations/**'
       - 'supabase/seed-ticket39.sql'
@@ -40,6 +43,9 @@ jobs:
 
       - name: Install Supabase CLI runtime
         run: corepack enable
+
+      - name: Shared migration normalization and package order assertions
+        run: node --test tests/ciMigrationNormalization.test.mjs
 
       - name: Apply exact Jira #39 production bundle and post checks
         env:
