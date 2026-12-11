@@ -11,6 +11,7 @@ work_root="${TICKET39_SUPABASE_ROOT:-${TMPDIR:-/tmp}/${run_id}}"
 project_id="${run_id}"
 cleanup_on_exit="${TICKET39_KEEP_LOCAL_STACK:-0}"
 command_timeout_seconds="${TICKET39_COMMAND_TIMEOUT_SECONDS:-900}"
+supabase_exclude="${TICKET39_SUPABASE_EXCLUDE:-gotrue,realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor}"
 credentials_file="$work_root/ticket39.local.env"
 diagnostics_dir="$work_root/diagnostics"
 fixture_file="${TICKET39_FIXTURE_FILE:-$repo_root/supabase/seed-ticket39.sql}"
@@ -205,7 +206,7 @@ fi
 # their health checks. Keep the stack running and use the explicit PostgREST
 # credential/API preflight below as the readiness gate instead of failing on a
 # transient aggregate health status.
-run_bounded start --ignore-health-check --workdir "$work_root" >"$work_root/start.log" 2>&1
+run_bounded start --ignore-health-check --exclude "$supabase_exclude" --workdir "$work_root" >"$work_root/start.log" 2>&1
 status_file="$work_root/status.env"
 run_bounded status --workdir "$work_root" --output env >"$status_file"
 grep -Eq '^DB_URL="postgresql://postgres:postgres@127\.0\.0\.1:[0-9]+/postgres"$' "$status_file" || fail "local database identity verification failed"
