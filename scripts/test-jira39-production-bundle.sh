@@ -6,21 +6,21 @@ set -Eeuo pipefail
 # never pointed at a hosted or production database.
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 bootstrap_log="$(mktemp "${TMPDIR:-/tmp}/jira39-bundle-bootstrap.XXXXXX")"
-work_root=""
+work_root="$(mktemp -d "${TMPDIR:-/tmp}/jira39-bundle-stack.XXXXXX")"
 cleanup(){
   if [[ -n "$work_root" && -d "$work_root/supabase" ]]; then
     pnpm dlx supabase@3.5.0 stop --workdir "$work_root" >/dev/null 2>&1 || true
     rm -rf "$work_root"
   fi
   rm -f "$bootstrap_log"
+  rmdir "$work_root" 2>/dev/null || true
 }
 trap cleanup EXIT
 
-if ! TICKET39_KEEP_LOCAL_STACK=1 bash "$repo_root/scripts/bootstrap-ticket39-supabase.sh" >"$bootstrap_log" 2>&1; then
+if ! TICKET39_KEEP_LOCAL_STACK=1 TICKET39_SUPABASE_ROOT="$work_root" bash "$repo_root/scripts/bootstrap-ticket39-supabase.sh" >"$bootstrap_log" 2>&1; then
   cat "$bootstrap_log" >&2
   exit 1
 fi
-work_root="$(sed -n 's/^work_root=//p' "$bootstrap_log" | tail -1)"
 [[ -n "$work_root" && -f "$work_root/ticket39.local.env" ]] || { cat "$bootstrap_log" >&2; exit 1; }
 set -a
 source "$work_root/ticket39.local.env"
