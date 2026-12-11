@@ -75,7 +75,7 @@ test("checkout prices before promotions and deposits",async()=>{
 test("reservation summary itemizes the first period and every additional day",async()=>{
  const source=await readFile(new URL("../components/PartyRentalBookingClient.tsx",import.meta.url),"utf8");
  assert.match(source,/Day 1 · standard rental period/);
- assert.match(source,/Day \{index\+2\} · \{additionalLabel\}/);
+ assert.match(source,/Day \$\{index\+2\}.*additionalLabel/);
  assert.match(source,/additionalDayDiscountPercent/);
  assert.match(source,/additionalDayUnitPriceCents\*quantity/);
 });
