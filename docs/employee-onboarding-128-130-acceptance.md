@@ -11,6 +11,10 @@ read-only verification after release.
 | 129-A–K | Explicit technician intent, post-acceptance activation, assignment eligibility, capability denial, elevated-role denial, persistence, and cross-tenant checks | Unverified: PostgreSQL/browser harness required |
 | 130-A–J | Required-name errors, preservation, successful save, refresh persistence, idempotent submit, authorization, and responsive browser checks | Partial: server validation/build verified; browser harness required |
 
+The executable PostgreSQL identity/technician regression harness is
+`scripts/employee_onboarding_identity_behavioral.sql` and runs in the
+`phase1d-financial-validation.yml` workflow after the migration rehearsal.
+
 ## Read-only production preflight
 
 ```sql
@@ -33,7 +37,7 @@ where n.nspname='public' and c.relname in ('business_members','business_invitati
 
 ## Migration order and recovery
 
-Apply `20261210000100_employee_invitation_identity_and_technician_intent.sql`
+Apply `20261211000100_employee_invitation_identity_and_technician_intent.sql`
 after the current main migrations and after the workforce-domain migration that
 adds `technician_profiles.employee_id`. It is additive and does not repair
 existing incomplete employees. If deployment verification fails, stop before
