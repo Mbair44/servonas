@@ -7,6 +7,7 @@ const form=readFileSync("components/EmployeeForm.tsx","utf8");
 const console=readFileSync("components/EmployeeManagementConsole.tsx","utf8");
 const invitation=readFileSync("app/app/[businessSlug]/team/actions.ts","utf8");
 const workforce=readFileSync("app/app/[businessSlug]/team/workforceActions.ts","utf8");
+const migration=readFileSync("supabase/migrations/20261210000800_employee_invitation_identity_and_technician_intent.sql","utf8");
 
 test("employee profile requires first and last names server-side",()=>{
  assert.equal(validateEmployeeProfile({preferredName:"Taylor",firstName:"",lastName:"Rivera",email:null,profilePhotoUrl:null,hireDate:null,terminationDate:null,isActive:true}),"First name is required.");
@@ -44,4 +45,20 @@ test("quick-add exposes structured action-state handling for validation and pers
 test("collection permission remains a separate form action",()=>{
  assert.match(form,/button formAction=\{collectionAction\}/);
  assert.match(form,/name="collectionPermission"/);
+});
+
+test("invitation acceptance rejects account and technician association conflicts",()=>{
+ assert.match(migration,/already linked to another account/);
+ assert.match(migration,/Technician access is linked to a different employee/);
+ assert.match(migration,/employee already has technician access for another account/);
+ assert.match(migration,/is distinct from v_email/);
+});
+
+test("invitation acceptance preserves authorization, idempotency, and tenant-safe deletion",()=>{
+ assert.match(migration,/accepted_at is null and inv\.expires_at>now\(\)/);
+ assert.match(migration,/for update/);
+ assert.match(migration,/when member\.role='owner' then 'owner'/);
+ assert.match(migration,/foreign key \(business_id, employee_id\)/);
+ assert.match(migration,/on delete restrict/);
+ assert.match(migration,/revoke all on function public\.accept_business_invitation\(uuid\) from public,anon/);
 });
