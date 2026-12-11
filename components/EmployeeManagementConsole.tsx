@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
-import {useCallback,useMemo,useState} from "react";
+import {useActionState,useCallback,useMemo,useState,type ReactNode} from "react";
+import type {EmployeeActionState} from "@/app/app/[businessSlug]/team/workforceActions";
+import {useFormStatus} from "react-dom";
 import {ManagementDrawer} from "./ManagementDrawer";
 import {formatEmployeeNumber,type EmployeeNumbering} from "@/lib/employeeNumbering";
 import CopyInvitationLink from "./CopyInvitationLink";
@@ -16,10 +18,11 @@ type Employee={
 type DrawerMode={kind:"add"}|{kind:"invite"}|{kind:"details";employeeId:string}|null;
 type EmployeeSort="employee"|"roles"|"status"|"contact"|"added";
 const initials=(name:string)=>name.split(/\s+/).map(part=>part[0]).join("").slice(0,2).toUpperCase();
+function SubmitButton({children}:{children:ReactNode}){const {pending}=useFormStatus();return <button className="sv-button" disabled={pending} aria-disabled={pending}>{pending?"Saving…":children}</button>}
 
 export function EmployeeManagementConsole({businessSlug,employees,roles,numbering,canEdit,createAction,inviteAction,deactivateAction,pendingInvitations,resendInvitationAction,revokeInvitationAction}:{
  businessSlug:string;employees:Employee[];roles:Role[];numbering:EmployeeNumbering;canEdit:boolean;
- createAction:(formData:FormData)=>void|Promise<void>;inviteAction:(formData:FormData)=>void|Promise<void>;
+ createAction:(state:EmployeeActionState,formData:FormData)=>Promise<EmployeeActionState>;inviteAction:(formData:FormData)=>void|Promise<void>;
  deactivateAction:(employeeId:string,formData:FormData)=>void|Promise<void>;
  pendingInvitations:{id:string;email:string;role:string;expiresAt:string;link:string}[];
  resendInvitationAction:(formData:FormData)=>void|Promise<void>;revokeInvitationAction:(formData:FormData)=>void|Promise<void>;
@@ -27,6 +30,7 @@ export function EmployeeManagementConsole({businessSlug,employees,roles,numberin
  const [drawer,setDrawer]=useState<DrawerMode>(null),[dirty,setDirty]=useState(false),[search,setSearch]=useState(""),[status,setStatus]=useState("all"),[role,setRole]=useState("");
  const [sort,setSort]=useState<EmployeeSort>("employee"),[direction,setDirection]=useState<"asc"|"desc">("asc");
  const [inviteNow,setInviteNow]=useState(false);
+ const [createState,createFormAction,createPending]=useActionState(createAction,{} as EmployeeActionState);
  const close=useCallback(()=>{setDrawer(null);setDirty(false);setInviteNow(false);},[]);
  const requestClose=useCallback(()=>{if(!dirty||window.confirm("Discard your unsaved changes?"))close();},[close,dirty]);
  const open=(next:DrawerMode)=>{setDirty(false);setInviteNow(false);setDrawer(next);};
@@ -78,18 +82,18 @@ export function EmployeeManagementConsole({businessSlug,employees,roles,numberin
    </div>
   </section>
 
-  <ManagementDrawer open={drawer?.kind==="add"} title="Add employee" onDirty={()=>setDirty(true)} onClose={requestClose}>
-   <form action={createAction} className="quick-employee-form">
+      <ManagementDrawer open={drawer?.kind==="add"} title="Add employee" onDirty={()=>setDirty(true)} onClose={requestClose}>
+   <form action={createFormAction} className="quick-employee-form">{createState.error&&<div className="workspace-notice error" role="alert">{createState.error}</div>}{createState.success&&<div className="workspace-notice success" role="status">{createState.success}</div>}
     <fieldset><legend>Basic information</legend><div className="quick-form-grid"><label>First name<input required maxLength={100} name="firstName" autoComplete="given-name"/></label><label>Last name<input required maxLength={100} name="lastName" autoComplete="family-name"/></label><label>Email <small>Optional</small><input type="email" name="email" autoComplete="email"/></label><label>Phone <small>Optional</small><input name="phone" autoComplete="tel"/></label><label className="wide">Profile photo <small>Optional · JPG, PNG, or WebP up to 5MB</small><input type="file" name="profilePhoto" accept="image/jpeg,image/png,image/webp"/></label></div></fieldset>
     <fieldset><legend>Workforce role</legend><div className="drawer-role-list">{roles.map(item=><label key={item.id}><input type="checkbox" name="roleIds" value={item.id}/>{item.name}</label>)}</div></fieldset>
-    <fieldset><legend>Workspace access <small>Optional</small></legend><label className="drawer-check"><input type="checkbox" name="inviteNow" checked={inviteNow} onChange={event=>setInviteNow(event.target.checked)}/>Invite this employee to the workspace</label>{inviteNow&&<><label>Workspace role<select name="accessRole" defaultValue="staff"><option value="staff">Staff</option><option value="manager">Manager</option><option value="admin">Administrator</option></select></label><label className="drawer-check"><input type="checkbox" name="confirmElevatedAccess"/>Confirm manager or administrator access when selected</label></>}</fieldset>
+    <fieldset><legend>Workspace access <small>Optional</small></legend><label className="drawer-check"><input type="checkbox" name="inviteNow" checked={inviteNow} onChange={event=>setInviteNow(event.target.checked)}/>Invite this employee to the workspace</label>{inviteNow&&<><label className="drawer-check"><input type="checkbox" name="technicianAccess"/>Configure technician access after acceptance</label><label>Workspace role<select name="accessRole" defaultValue="staff"><option value="staff">Staff</option><option value="manager">Manager</option><option value="admin">Administrator</option></select></label><label className="drawer-check"><input type="checkbox" name="confirmElevatedAccess"/>Confirm manager or administrator access when selected</label></>}</fieldset>
     <details><summary>Advanced details</summary><div className="numbering-create-preview"><span>Employee number</span><strong>{numbering.autoAssignEnabled?formatEmployeeNumber(numbering.prefix,numbering.nextNumber,numbering.minimumDigits):"Not automatically assigned"}</strong><small>The final number is assigned when the employee is saved.</small>{numbering.allowManualOverride&&<label>Custom employee number <small>Optional</small><input name="employeeNumber" maxLength={64} pattern="[A-Za-z0-9_-]+"/></label>}</div><div className="quick-form-grid"><label>Preferred name<input name="preferredName" maxLength={200}/></label><label>Legal name<input name="legalName" maxLength={200}/></label><label>Job title<input name="jobTitle" maxLength={120}/></label><label>Employee type<select name="employeeType" defaultValue="other"><option value="technician">Technician</option><option value="dispatcher">Dispatcher</option><option value="office_staff">Office staff</option><option value="sales">Sales</option><option value="manager">Manager</option><option value="owner">Owner</option><option value="other">Other</option></select></label><label>Manager<select name="managerEmployeeId" defaultValue=""><option value="">No manager assigned</option>{employees.filter(item=>item.active).map(item=><option key={item.id} value={item.id}>{item.preferredName}</option>)}</select></label><label>Hire date<input type="date" name="hireDate"/></label><label>Termination date<input type="date" name="terminationDate"/></label><label>Employment status<select name="employmentStatus" defaultValue="active"><option value="active">Active</option><option value="inactive">Inactive</option><option value="leave">On leave</option><option value="terminated">Terminated</option></select></label><label>Profile photo URL<input type="url" name="profilePhotoUrl" placeholder="https://…"/></label><label className="wide">Notes<textarea name="notes" rows={3} maxLength={5000}/></label></div></details>
-    <footer><button type="button" className="sv-button sv-secondary" onClick={requestClose}>Cancel</button><button className="sv-button">Add employee</button></footer>
+    <footer><button type="button" className="sv-button sv-secondary" onClick={requestClose}>Cancel</button><button className="sv-button" disabled={createPending}>{createPending?"Saving…":"Add employee"}</button></footer>
    </form>
   </ManagementDrawer>
 
   <ManagementDrawer open={drawer?.kind==="invite"} title="Invite employee" onDirty={()=>setDirty(true)} onClose={requestClose} size="compact">
-   <form action={inviteAction} className="quick-employee-form compact"><label>Email address<input required type="email" name="email" autoComplete="email" autoFocus/></label><label>Workspace role<select name="role" defaultValue="staff"><option value="staff">Staff</option><option value="manager">Manager</option><option value="admin">Administrator</option></select></label><footer><button type="button" className="sv-button sv-secondary" onClick={requestClose}>Cancel</button><button className="sv-button">Invite</button></footer></form>
+   <form action={inviteAction} className="quick-employee-form compact"><label>Email address <span aria-hidden="true">*</span><input required type="email" name="email" autoComplete="email" autoFocus aria-required="true"/></label><label>Workspace role<select name="role" defaultValue="staff"><option value="staff">Staff</option><option value="manager">Manager</option><option value="admin">Administrator</option></select></label><footer><button type="button" className="sv-button sv-secondary" onClick={requestClose}>Cancel</button><SubmitButton>Invite</SubmitButton></footer></form>
   </ManagementDrawer>
 
   <ManagementDrawer open={Boolean(selected)} title={selected?.preferredName??"Employee details"} onDirty={()=>{}} onClose={close}>

@@ -23,6 +23,9 @@ const employeePhoto=(formData:FormData)=>{
  return {file:value,error:null};
 };
 const photoExtension=(type:string)=>type==="image/png"?"png":type==="image/webp"?"webp":"jpg";
+export type EmployeeActionState={status?:"error"|"success";fieldErrors?:Record<string,string>;error?:string;success?:string;values?:Record<string,string>};
+const submittedValues=(formData:FormData)=>Object.fromEntries(Array.from(formData.entries()).filter(([key,value])=>key!=="profilePhoto"&&typeof value==="string").map(([key,value])=>[key,String(value)]));
+const validationState=(formData:FormData,message:string,field?:string):EmployeeActionState=>({status:"error",error:message,fieldErrors:field?{[field]:message}:undefined,values:submittedValues(formData)});
 const employeePayload=(formData:FormData,userId:string)=>{
  const firstName=String(formData.get("firstName")??"").trim(),lastName=String(formData.get("lastName")??"").trim();
  const preferredName=String(formData.get("preferredName")??"").trim()||firstName;
@@ -65,13 +68,28 @@ export async function createEmployee(slug:string,formData:FormData){
  }
  try{await replaceRoles(supabase,business.id,employee.id,values(formData,"roleIds"),user.id);}catch(roleError){await supabase.from("employees").delete().eq("business_id",business.id).eq("id",employee.id);console.error("Employee role initialization failed",{businessId:business.id,errorName:roleError instanceof Error?roleError.name:"unknown"});redirect(path(slug,"error","Employee roles could not be saved."));}
  if(inviteNow){
-  const invitation=await createAndDeliverEmployeeInvitation(slug,payload.email!,accessRole);
+  const invitation=await createAndDeliverEmployeeInvitation(slug,payload.email!,accessRole,employee.id,formData.get("technicianAccess")==="on");
   revalidatePath(`/app/${slug}/team`);
   if(invitation.error)redirect(path(slug,"success",`Employee added. ${invitation.error}`));
   const outcome=invitation.outcome==="sent"?"Invitation email sent.":invitation.outcome==="not_configured"?"Invitation saved, but email delivery is not configured.":"Invitation saved, but email delivery failed.";
   redirect(path(slug,"success",`Employee added. ${outcome}`));
  }
  revalidatePath(`/app/${slug}/team`);redirect(path(slug,"success","Employee added without login access."));
+}
+
+export async function createEmployeeAction(slug:string,_previous:EmployeeActionState,formData:FormData):Promise<EmployeeActionState>{
+ const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"team_management");
+ if(!canManageBusiness(role))return validationState(formData,"Only owners and administrators can add employees.");
+ const {payload,error}=employeePayload(formData,user.id);if(error){const field=error.startsWith("First")?"firstName":error.startsWith("Last")?"lastName":error.includes("email")?"email":undefined;return validationState(formData,error,field);}
+ const inviteNow=formData.get("inviteNow")==="on",accessRole=String(formData.get("accessRole")??"staff");
+ if(inviteNow&&!payload.email)return validationState(formData,"An email address is required when inviting an employee.","email");
+ if(inviteNow&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email??""))return validationState(formData,"Enter a valid email address.","email");
+ if(inviteNow&&["manager","admin"].includes(accessRole)&&formData.get("confirmElevatedAccess")!=="on")return validationState(formData,"Confirm elevated workspace access before inviting this employee.","confirmElevatedAccess");
+ const {data:employee,error:insertError}=await supabase.from("employees").insert({...payload,business_id:business.id,created_by:user.id}).select("id").single();
+ if(insertError||!employee)return validationState(formData,insertError?.code==="23505"?"That employee email or employee number is already in use.":"Employee could not be created. Please try again.");
+ try{await replaceRoles(supabase,business.id,employee.id,values(formData,"roleIds"),user.id);}catch{return {status:"error",error:"Employee was created, but workforce roles could not be saved. Review the employee before continuing.",values:submittedValues(formData)};}
+ if(inviteNow){const invitation=await createAndDeliverEmployeeInvitation(slug,payload.email!,accessRole,employee.id,formData.get("technicianAccess")==="on");if(invitation.error)return {status:"error",error:`Employee was saved, but the invitation could not be created: ${invitation.error}`,values:submittedValues(formData)};}
+ revalidatePath(`/app/${slug}/team`);return {status:"success",success:"Employee profile saved successfully.",values:submittedValues(formData)};
 }
 
 export async function updateEmployee(slug:string,employeeId:string,formData:FormData){
@@ -89,12 +107,28 @@ export async function updateEmployee(slug:string,employeeId:string,formData:Form
   const {error:uploadError}=await supabase.storage.from("employee-profile-photos").upload(nextPhotoPath,photo.file,{contentType:photo.file.type,upsert:false});
   if(uploadError){console.error("Employee photo upload failed",{businessId:business.id,employeeId,code:uploadError.name,message:uploadError.message});redirect(`/app/${slug}/team/${employeeId}?error=${encodeURIComponent("The profile photo could not be uploaded.")}`);}
  }
- const {error:updateError}=await supabase.from("employees").update({...payload,...(nextPhotoPath?{profile_photo_path:nextPhotoPath,profile_photo_url:null}:{})}).eq("business_id",business.id).eq("id",employeeId);
+ const {data:updatedEmployee,error:updateError}=await supabase.from("employees").update({...payload,...(nextPhotoPath?{profile_photo_path:nextPhotoPath,profile_photo_url:null}:{})}).eq("business_id",business.id).eq("id",employeeId).select("id").maybeSingle();
  if(updateError&&nextPhotoPath)await supabase.storage.from("employee-profile-photos").remove([nextPhotoPath]);
+ if(!updateError&&!updatedEmployee)redirect(`/app/${slug}/team/${employeeId}?error=${encodeURIComponent("Employee could not be found or updated.")}`);
  if(updateError){console.error("Employee update failed",{businessId:business.id,employeeId,code:updateError.code,message:updateError.message});const message=updateError.code==="23505"?"That employee email or employee number is already in use.":updateError.code==="22023"?updateError.message:"Employee could not be updated.";redirect(`/app/${slug}/team/${employeeId}?error=${encodeURIComponent(message)}`);}
  if(nextPhotoPath&&previousPhotoPath&&previousPhotoPath!==nextPhotoPath){const {error:removeError}=await supabase.storage.from("employee-profile-photos").remove([previousPhotoPath]);if(removeError)console.warn("Previous employee photo cleanup failed",{businessId:business.id,employeeId,code:removeError.name});}
  try{await replaceRoles(supabase,business.id,employeeId,values(formData,"roleIds"),user.id);}catch(roleError){console.error("Employee role update failed",{businessId:business.id,employeeId,errorName:roleError instanceof Error?roleError.name:"unknown"});redirect(`/app/${slug}/team/${employeeId}?error=${encodeURIComponent("Employee saved, but roles could not be updated.")}`);}
  revalidatePath(`/app/${slug}/team`);revalidatePath(`/app/${slug}/team/${employeeId}`);redirect(`/app/${slug}/team/${employeeId}?success=${encodeURIComponent("Employee profile saved.")}`);
+}
+
+/** Action-state variant used by the interactive employee editor. The legacy
+ * redirecting action above remains available to existing callers. */
+export async function updateEmployeeAction(slug:string,employeeId:string,_previous:EmployeeActionState,formData:FormData):Promise<EmployeeActionState>{
+ const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"team_management");
+ if(!canManageBusiness(role))return validationState(formData,"Only owners and administrators can edit employees.");
+ const photo=employeePhoto(formData);if(photo.error)return validationState(formData,photo.error,"profilePhoto");
+ const {payload,error}=employeePayload(formData,user.id);if(error){const field=error.startsWith("First")?"firstName":error.startsWith("Last")?"lastName":error.includes("email")?"email":undefined;return validationState(formData,error,field);}
+ if(payload.manager_employee_id===employeeId)return validationState(formData,"An employee cannot manage themselves.","managerEmployeeId");
+ if(payload.manager_employee_id){const {data:manager}=await supabase.from("employees").select("id").eq("business_id",business.id).eq("id",payload.manager_employee_id).eq("is_active",true).maybeSingle();if(!manager)return validationState(formData,"Choose an active manager from this business.","managerEmployeeId");}
+ const {data:updated,error:updateError}=await supabase.from("employees").update(payload).eq("business_id",business.id).eq("id",employeeId).select("id").maybeSingle();
+ if(updateError||!updated)return validationState(formData,updateError?.code==="23505"?"That employee email or employee number is already in use.":"This employee could not be saved. Please try again.");
+ try{await replaceRoles(supabase,business.id,employeeId,values(formData,"roleIds"),user.id);}catch{ return {status:"error",error:"Employee profile was saved, but workforce roles could not be updated. Review the employee and try again.",values:submittedValues(formData)}; }
+ revalidatePath(`/app/${slug}/team/${employeeId}`);return {status:"success",success:"Employee profile saved successfully.",values:submittedValues(formData)};
 }
 
 export async function setEmployeeActive(slug:string,employeeId:string,formData:FormData){

@@ -200,6 +200,12 @@ jobs:
           pnpm dlx supabase@3.5.0 db start
           pnpm dlx supabase@3.5.0 db reset --local
           pnpm dlx supabase@3.5.0 db lint
+      - name: Jira #128/#129/#130 employee onboarding identity behavioral gate
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres \
+            --set=ON_ERROR_STOP=1 --file=scripts/employee_onboarding_identity_behavioral.sql
       - name: Jira #127 financial authorization assertions
         env:
           PGPASSWORD: postgres

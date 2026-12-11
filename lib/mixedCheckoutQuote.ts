@@ -143,11 +143,20 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  if(depositPercent>0&&!context.onlinePaymentsReady)throw Error("Online payment is temporarily unavailable for this rental business.");
  const tax=await calculateMixedCheckoutFinance({lines:taxLines,discountCents:promo?.ok?promo.discountCents:0,
   discountIncludesDelivery:Boolean(orderPromo),delivery:{id:"delivery",amountCents:deliveryFee,taxable:deliverySettings.data?.delivery_taxable??false},
-  settings,exempt:Boolean(customer.data?.tax_exempt),depositPercent
+  settings,exempt:Boolean(customer.data?.tax_exempt),depositPercent,
+  depositExcludedLineIds:request.setupSelected&&setupFee.eligible?new Set([setupModule.RENTAL_SETUP_SERVICE_ID,...taxLines.filter(line=>line.id.startsWith(`${setupModule.RENTAL_SETUP_SERVICE_ID}:`)).map(line=>line.id)]):undefined
  },context.taxProvider??bookingTaxProvider(context.connectedAccountId,{line1:destination.streetAddress,city:destination.city,state:destination.state,postal_code:destination.postalCode,country:destination.country},settings.displayMode));
  let paymentQuote=tax;
  if(perProductSetup?.selected) {
   const setupLines=tax.snapshot.lines.filter(line=>line.id.startsWith("rental_setup_service:product:")||line.id==="rental_setup_service:minimum");
+  const setupPrincipalCents=setupLines.reduce((sum,line)=>sum+line.amountCents,0);
+  const setupTaxCents=setupLines.reduce((sum,line)=>sum+line.taxCents,0);
+  const paymentMode=rentalPaymentModeFromDepositPercent(depositPercent);
+  const eligibleDepositBasis=Math.max(0,tax.totalCents-setupPrincipalCents-setupTaxCents);
+  const correctedDepositCents=paymentMode.kind==="full_payment"?tax.totalCents:paymentMode.kind==="invoice_later"?0:Math.min(tax.totalCents,Math.round(eligibleDepositBasis*paymentMode.percent/100));
+  paymentQuote={...tax,depositCents:correctedDepositCents,remainingBalanceCents:tax.totalCents-correctedDepositCents};
+ } else if(request.setupSelected&&setupFee.eligible) {
+  const setupLines=tax.snapshot.lines.filter(line=>line.id===setupModule.RENTAL_SETUP_SERVICE_ID||line.id.startsWith(`${setupModule.RENTAL_SETUP_SERVICE_ID}:`));
   const setupPrincipalCents=setupLines.reduce((sum,line)=>sum+line.amountCents,0);
   const setupTaxCents=setupLines.reduce((sum,line)=>sum+line.taxCents,0);
   const paymentMode=rentalPaymentModeFromDepositPercent(depositPercent);
