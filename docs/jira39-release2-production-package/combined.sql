@@ -1,6 +1,148 @@
 -- Jira #39 Release 2 atomic unapplied migration bundle.
--- Execute only after preflight passes. This bundle is transaction-wrapped to avoid intermediate RPC exposure.
+-- Execute only after preflight passes. This bundle is transaction-wrapped.
 begin;
+set local lock_timeout='5s';
+set local statement_timeout='60s';
+
+-- SOURCE: supabase/migrations/20261211000100_ticket39_setup_amendment_evidence.sql
+-- Jira #39 Phase 5A: immutable setup-amendment evidence only.
+-- This migration intentionally does not mutate bookings, invoices, payments,
+-- reservations, fulfillment projections, or provider state.
+
+create table if not exists public.booking_amendment_financial_snapshots(
+ id uuid primary key default gen_random_uuid(),
+ business_id uuid not null,
+ amendment_id uuid not null,
+ revision_id uuid not null,
+ booking_id uuid not null,
+ original_setup_snapshot jsonb not null default '{}'::jsonb check(jsonb_typeof(original_setup_snapshot)='object'),
+ proposed_setup_snapshot jsonb not null default '{}'::jsonb check(jsonb_typeof(proposed_setup_snapshot)='object'),
+ original_financial_snapshot jsonb not null default '{}'::jsonb check(jsonb_typeof(original_financial_snapshot)='object'),
+ proposed_financial_snapshot jsonb not null default '{}'::jsonb check(jsonb_typeof(proposed_financial_snapshot)='object'),
+ tax_snapshot jsonb not null default '{}'::jsonb check(jsonb_typeof(tax_snapshot)='object'),
+ financial_fingerprint text not null check(financial_fingerprint ~ '^[0-9a-f]{64}$'),
+ created_at timestamptz not null default now(),
+ unique(business_id,id), unique(business_id,revision_id),
+ foreign key(business_id,amendment_id,revision_id,booking_id) references public.booking_amendment_revisions(business_id,amendment_id,id,booking_id) on delete restrict
+);
+
+create table if not exists public.booking_amendment_refund_intents(
+ id uuid primary key default gen_random_uuid(),
+ business_id uuid not null,
+ amendment_id uuid not null,
+ revision_id uuid not null,
+ booking_id uuid not null,
+ payment_id uuid,
+ allocation_cents bigint not null check(allocation_cents>0),
+ provider text not null check(length(trim(provider)) between 1 and 80),
+ provider_idempotency_key text not null,
+ status text not null default 'pending' check(status in ('pending','processing','succeeded','failed','manual_review','unknown')),
+ provider_refund_id text,
+ failure_reason text,
+ created_at timestamptz not null default now(),
+ updated_at timestamptz not null default now(),
+ unique(business_id,id), unique(business_id,revision_id,payment_id), unique(business_id,provider_idempotency_key),
+ foreign key(business_id,amendment_id,revision_id,booking_id) references public.booking_amendment_revisions(business_id,amendment_id,id,booking_id) on delete restrict
+);
+
+create table if not exists public.booking_amendment_fulfillment_revisions(
+ id uuid primary key default gen_random_uuid(),
+ business_id uuid not null,
+ amendment_id uuid not null,
+ revision_id uuid not null,
+ booking_id uuid not null,
+ fulfillment_snapshot jsonb not null check(jsonb_typeof(fulfillment_snapshot)='object'),
+ status text not null default 'pending' check(status in ('pending','applied','failed','manual_review')),
+ applied_at timestamptz,
+ failure_reason text,
+ created_at timestamptz not null default now(),
+ unique(business_id,id), unique(business_id,revision_id),
+ foreign key(business_id,amendment_id,revision_id,booking_id) references public.booking_amendment_revisions(business_id,amendment_id,id,booking_id) on delete restrict
+);
+
+alter table public.booking_amendment_financial_snapshots enable row level security;
+alter table public.booking_amendment_refund_intents enable row level security;
+alter table public.booking_amendment_fulfillment_revisions enable row level security;
+create policy "amendment financial evidence staff read" on public.booking_amendment_financial_snapshots for select to authenticated using(public.has_business_role(business_id,array['owner','admin','manager']));
+create policy "amendment refund evidence staff read" on public.booking_amendment_refund_intents for select to authenticated using(public.has_business_role(business_id,array['owner','admin','manager']));
+create policy "amendment fulfillment evidence staff read" on public.booking_amendment_fulfillment_revisions for select to authenticated using(public.has_business_role(business_id,array['owner','admin','manager']));
+revoke all on public.booking_amendment_financial_snapshots,public.booking_amendment_refund_intents,public.booking_amendment_fulfillment_revisions from public,anon,authenticated,service_role;
+grant select on public.booking_amendment_financial_snapshots,public.booking_amendment_refund_intents,public.booking_amendment_fulfillment_revisions to authenticated,service_role;
+
+
+-- SOURCE: supabase/migrations/20261211000200_ticket39_amendment_evidence_write_paths.sql
+-- Jira #39 Phase 5: guarded evidence write paths.
+-- These functions persist evidence only. They do not commit booking changes,
+-- alter invoices/payments/reservations, or call external providers.
+
+create or replace function public.persist_booking_amendment_financial_snapshot(
+ p_business_id uuid,p_amendment_id uuid,p_revision_id uuid,p_booking_id uuid,
+ p_original_setup_snapshot jsonb,p_proposed_setup_snapshot jsonb,
+ p_original_financial_snapshot jsonb,p_proposed_financial_snapshot jsonb,
+ p_tax_snapshot jsonb,p_financial_fingerprint text
+) returns public.booking_amendment_financial_snapshots
+language plpgsql security definer set search_path=public as $$
+declare v public.booking_amendment_financial_snapshots; r public.booking_amendment_revisions;
+begin
+ if auth.role()<>'service_role' then raise exception 'Financial amendment evidence requires trusted backend' using errcode='42501'; end if;
+ if p_financial_fingerprint is null or p_financial_fingerprint !~ '^[0-9a-f]{64}$' then raise exception 'Financial fingerprint is invalid' using errcode='22023'; end if;
+ if jsonb_typeof(p_original_setup_snapshot)<>'object' or jsonb_typeof(p_proposed_setup_snapshot)<>'object' or jsonb_typeof(p_original_financial_snapshot)<>'object' or jsonb_typeof(p_proposed_financial_snapshot)<>'object' or jsonb_typeof(p_tax_snapshot)<>'object' then raise exception 'Financial evidence snapshots must be objects' using errcode='22023'; end if;
+ select * into r from public.booking_amendment_revisions where business_id=p_business_id and id=p_revision_id and amendment_id=p_amendment_id and booking_id=p_booking_id for update;
+ if not found or r.status not in ('draft','previewed','awaiting_acceptance','ready_to_commit') then raise exception 'Amendment revision is unavailable for financial evidence' using errcode='23514'; end if;
+ select * into v from public.booking_amendment_financial_snapshots where business_id=p_business_id and revision_id=p_revision_id for update;
+ if found then
+  if v.financial_fingerprint<>p_financial_fingerprint then raise exception 'Conflicting financial evidence retry' using errcode='23505'; end if;
+  return v;
+ end if;
+ insert into public.booking_amendment_financial_snapshots(business_id,amendment_id,revision_id,booking_id,original_setup_snapshot,proposed_setup_snapshot,original_financial_snapshot,proposed_financial_snapshot,tax_snapshot,financial_fingerprint)
+ values(p_business_id,p_amendment_id,p_revision_id,p_booking_id,p_original_setup_snapshot,p_proposed_setup_snapshot,p_original_financial_snapshot,p_proposed_financial_snapshot,p_tax_snapshot,p_financial_fingerprint) returning * into v;
+ return v;
+end $$;
+
+create or replace function public.create_booking_amendment_refund_intent(
+ p_business_id uuid,p_amendment_id uuid,p_revision_id uuid,p_booking_id uuid,
+ p_payment_id uuid,p_allocation_cents bigint,p_provider text,p_provider_idempotency_key text
+) returns public.booking_amendment_refund_intents
+language plpgsql security definer set search_path=public as $$
+declare v public.booking_amendment_refund_intents; r public.booking_amendment_revisions;
+begin
+ if auth.role()<>'service_role' then raise exception 'Refund intent creation requires trusted backend' using errcode='42501'; end if;
+ if p_allocation_cents<=0 or length(trim(coalesce(p_provider,'')))=0 or length(trim(coalesce(p_provider_idempotency_key,'')))=0 then raise exception 'Refund intent is invalid' using errcode='22023'; end if;
+ select * into r from public.booking_amendment_revisions where business_id=p_business_id and id=p_revision_id and amendment_id=p_amendment_id and booking_id=p_booking_id for update;
+ if not found or r.status not in ('ready_to_commit','committing','committed') then raise exception 'Amendment revision is not refund eligible' using errcode='23514'; end if;
+ if not exists(select 1 from public.booking_amendment_financial_snapshots where business_id=p_business_id and revision_id=p_revision_id) then raise exception 'Financial evidence is required before refund intent creation' using errcode='23514'; end if;
+ select * into v from public.booking_amendment_refund_intents where business_id=p_business_id and provider_idempotency_key=p_provider_idempotency_key for update;
+ if found then
+  if v.revision_id<>p_revision_id or v.allocation_cents<>p_allocation_cents or v.payment_id is distinct from p_payment_id then raise exception 'Conflicting refund intent retry' using errcode='23505'; end if;
+  return v;
+ end if;
+ insert into public.booking_amendment_refund_intents(business_id,amendment_id,revision_id,booking_id,payment_id,allocation_cents,provider,provider_idempotency_key)
+ values(p_business_id,p_amendment_id,p_revision_id,p_booking_id,p_payment_id,p_allocation_cents,trim(p_provider),trim(p_provider_idempotency_key)) returning * into v;
+ return v;
+end $$;
+
+create or replace function public.persist_booking_amendment_fulfillment_revision(
+ p_business_id uuid,p_amendment_id uuid,p_revision_id uuid,p_booking_id uuid,p_fulfillment_snapshot jsonb
+) returns public.booking_amendment_fulfillment_revisions
+language plpgsql security definer set search_path=public as $$
+declare v public.booking_amendment_fulfillment_revisions; r public.booking_amendment_revisions;
+begin
+ if auth.role()<>'service_role' then raise exception 'Fulfillment evidence requires trusted backend' using errcode='42501'; end if;
+ if jsonb_typeof(p_fulfillment_snapshot)<>'object' then raise exception 'Fulfillment snapshot must be an object' using errcode='22023'; end if;
+ select * into r from public.booking_amendment_revisions where business_id=p_business_id and id=p_revision_id and amendment_id=p_amendment_id and booking_id=p_booking_id for update;
+ if not found or r.status not in ('ready_to_commit','committing','committed') then raise exception 'Amendment revision is not fulfillment eligible' using errcode='23514'; end if;
+ select * into v from public.booking_amendment_fulfillment_revisions where business_id=p_business_id and revision_id=p_revision_id for update;
+ if found then return v; end if;
+ insert into public.booking_amendment_fulfillment_revisions(business_id,amendment_id,revision_id,booking_id,fulfillment_snapshot) values(p_business_id,p_amendment_id,p_revision_id,p_booking_id,p_fulfillment_snapshot) returning * into v;
+ return v;
+end $$;
+
+revoke all on function public.persist_booking_amendment_financial_snapshot(uuid,uuid,uuid,uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text) from public,anon,authenticated;
+revoke all on function public.create_booking_amendment_refund_intent(uuid,uuid,uuid,uuid,uuid,bigint,text,text) from public,anon,authenticated;
+revoke all on function public.persist_booking_amendment_fulfillment_revision(uuid,uuid,uuid,uuid,jsonb) from public,anon,authenticated;
+grant execute on function public.persist_booking_amendment_financial_snapshot(uuid,uuid,uuid,uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text) to service_role;
+grant execute on function public.create_booking_amendment_refund_intent(uuid,uuid,uuid,uuid,uuid,bigint,text,text) to service_role;
+grant execute on function public.persist_booking_amendment_fulfillment_revision(uuid,uuid,uuid,uuid,jsonb) to service_role;
 
 -- SOURCE: supabase/migrations/20261210000800_ticket39_atomic_setup_amendment_commit.sql
 -- Jira #39 Phase 5: atomic setup-amendment commit.
@@ -455,4 +597,5 @@ end $$;
 revoke all on function public.claim_completed_job_payment_operation(uuid,uuid,uuid,text,text,uuid,uuid,bigint,text),public.claim_booking_amendment_refund_intent(uuid,uuid),public.commit_booking_amendment_setup_derived(uuid,uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.claim_completed_job_payment_operation(uuid,uuid,uuid,text,text,uuid,uuid,bigint,text),public.claim_booking_amendment_refund_intent(uuid,uuid),public.commit_booking_amendment_setup_derived(uuid,uuid,uuid,uuid) to service_role;
 
+notify pgrst,'reload schema';
 commit;

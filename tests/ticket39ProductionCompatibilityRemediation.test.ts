@@ -86,7 +86,7 @@ test("multiple payments require manual review for an automatic refund allocation
 
 test("atomic production bundle contains every individual migration body",()=>{
  const combined=readFileSync(new URL("../docs/jira39-release2-production-package/combined.sql",import.meta.url),"utf8");
- const files=["20261210000800_ticket39_atomic_setup_amendment_commit.sql","20261210000900_ticket39_amendment_inventory_revalidation.sql","20261210001000_ticket39_shared_financial_lock.sql","20261210001100_ticket39_refund_claim_and_payment_lock.sql","20261210001200_ticket39_server_derived_amendment_commit.sql","20261210001300_ticket39_production_compatibility_remediation.sql"];
+ const files=["20261211000100_ticket39_setup_amendment_evidence.sql","20261211000200_ticket39_amendment_evidence_write_paths.sql","20261210000800_ticket39_atomic_setup_amendment_commit.sql","20261210000900_ticket39_amendment_inventory_revalidation.sql","20261210001000_ticket39_shared_financial_lock.sql","20261210001100_ticket39_refund_claim_and_payment_lock.sql","20261210001200_ticket39_server_derived_amendment_commit.sql","20261210001300_ticket39_production_compatibility_remediation.sql"];
  const normalize=(value:string)=>value.split("\n").map(line=>line.trim()).filter(line=>line&&!line.startsWith("--")&&!['begin;','commit;','notify pgrst,\'reload schema\';'].includes(line)).join("\n");
  for(const file of files){
    const source=readFileSync(new URL(`../supabase/migrations/${file}`,import.meta.url),"utf8");
