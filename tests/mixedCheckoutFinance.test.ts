@@ -72,6 +72,22 @@ test("setup principal and attributable tax are excluded from a percentage deposi
  assert.equal(quote.totalCents,2500);assert.equal(quote.depositCents,500);assert.equal(quote.remainingBalanceCents,2000);
 });
 
+test("Seating for 24 package setup selections preserve the approved financial matrix",async()=>{
+ const scenarios=[
+  {name:"neither",rental:9000,setup:0,total:9000},
+  {name:"tables only",rental:9000,setup:1500,total:10500},
+  {name:"chairs only",rental:9000,setup:1500,total:10500},
+  {name:"both",rental:9000,setup:2400,total:11400},
+ ];
+ for(const scenario of scenarios){
+  const lines=[{id:"package",amountCents:scenario.rental,taxable:false},...(scenario.setup?[{id:"rental_setup_service",amountCents:scenario.setup,taxable:false}]:[])];
+  const quote=await calculateMixedCheckoutFinance({lines,delivery:{id:"delivery",amountCents:0,taxable:false},discountCents:0,discountIncludesDelivery:false,settings:{...manual,taxEnabled:false},exempt:false,depositPercent:50,depositExcludedLineIds:scenario.setup?new Set(["rental_setup_service"]):undefined},unused);
+  assert.equal(quote.totalCents,scenario.total,scenario.name);
+  assert.equal(quote.depositCents,4500,scenario.name);
+  assert.equal(quote.remainingBalanceCents,scenario.total-4500,scenario.name);
+ }
+});
+
 test("server quote resolves tenant packages and eligible accessories and rejects unsupported input",async()=>{
  const tenant="business",id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
  const packageId=id(1),house=id(2),equipmentId=id(3),accessory=id(4);
