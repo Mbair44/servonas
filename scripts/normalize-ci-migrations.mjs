@@ -52,9 +52,10 @@ export async function normalizeMigrations(source, destination, mappingFile) {
   return mapping;
 }
 
-if (process.argv[1] === new URL(import.meta.url).pathname) {
+if (process.env.NORMALIZE_CI_MIGRATIONS_CLI === "1") {
   const [source, destination, mappingFile] = process.argv.slice(2);
   if (!source || !destination || !mappingFile) throw new Error("usage: normalize-ci-migrations.mjs SOURCE DESTINATION MAPPING_JSON");
-  const mapping = await normalizeMigrations(source, destination, mappingFile);
-  console.log(`Normalized ${mapping.length} migrations into ${destination}`);
+  normalizeMigrations(source, destination, mappingFile)
+    .then(mapping => console.log(`Normalized ${mapping.length} migrations into ${destination}`))
+    .catch(error => { console.error(error); process.exitCode = 1; });
 }

@@ -199,7 +199,7 @@ jobs:
           test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -print | sort | head -1)" = "$legacy_baseline"
           ci_project_dir="$(mktemp -d)"
           cp -R supabase "$ci_project_dir/supabase"
-          node scripts/normalize-ci-migrations.mjs "$ci_project_dir/supabase/migrations" "$ci_project_dir/normalized-migrations" "$ci_project_dir/jira126-migration-map.json"
+          NORMALIZE_CI_MIGRATIONS_CLI=1 node scripts/normalize-ci-migrations.mjs "$ci_project_dir/supabase/migrations" "$ci_project_dir/normalized-migrations" "$ci_project_dir/jira126-migration-map.json"
           rm -rf "$ci_project_dir/supabase/migrations"
           mv "$ci_project_dir/normalized-migrations" "$ci_project_dir/supabase/migrations"
           cp "$ci_project_dir/jira126-migration-map.json" jira126-migration-map.json
