@@ -107,6 +107,13 @@ test("employee onboarding is initialized for direct creation and backfilled idem
  assert.doesNotMatch(initializationMigration,/insert into public\.employee_role_assignments/);
 });
 
+test("workspace membership does not add Office Staff over explicit workforce roles",()=>{
+ assert.match(initializationMigration,/v_has_explicit_workforce_role/);
+ assert.match(initializationMigration,/workforce_role\.role_key not in \('owner','manager','office_staff'\)/);
+ assert.match(initializationMigration,/if not coalesce\(v_has_explicit_workforce_role,false\) then/);
+ assert.doesNotMatch(initializationMigration,/delete from public\.employee_role_assignments/);
+});
+
 test("technician intent is presented separately from pending workspace role",()=>{
  const team=readFileSync("app/app/[businessSlug]/team/page.tsx","utf8");
  const console=readFileSync("components/EmployeeManagementConsole.tsx","utf8");

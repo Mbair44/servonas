@@ -1,11 +1,15 @@
 name: Servonas #99 Phase 1D financial validation
 
 on:
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
   push:
     branches:
       - codex/issue-99-phase1-ledger-correction
       - codex/issue-99-payment-replay-correction-v2
+      - codex/jira-128-129-130-employee-onboarding
 
 jobs:
   financial-validation:
