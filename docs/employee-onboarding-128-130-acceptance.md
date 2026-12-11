@@ -14,7 +14,6 @@ read-only verification after release.
 The executable PostgreSQL identity/technician regression harness is
 `scripts/employee_onboarding_identity_behavioral.sql` and runs in the
 `phase1d-financial-validation.yml` workflow after the migration rehearsal.
-
 ## Read-only production preflight
 
 ```sql
