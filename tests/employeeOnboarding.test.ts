@@ -46,7 +46,6 @@ test("collection permission remains a separate form action",()=>{
  assert.match(form,/button formAction=\{collectionAction\}/);
  assert.match(form,/name="collectionPermission"/);
 });
-
 test("invitation acceptance rejects account and technician association conflicts",()=>{
  assert.match(migration,/already linked to another account/);
  assert.match(migration,/Technician access is linked to a different employee/);
