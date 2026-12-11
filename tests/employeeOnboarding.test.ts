@@ -90,6 +90,7 @@ test("checklist reconciliation changes only accepted employee-bound checklist fa
  const migration=readFileSync("supabase/migrations/20261211160000_sync_employee_onboarding_acceptance_state.sql","utf8");
  const reconciliation=migration.split("create or replace function",1)[0];
  assert.match(reconciliation,/invitation\.accepted_at is not null/);
+ assert.match(reconciliation,/invitation\.accepted_by=employee\.auth_user_id/);
  assert.match(reconciliation,/invitation\.revoked_at is null/);
  assert.match(reconciliation,/join public\.business_members member/);
  assert.doesNotMatch(reconciliation,/insert into public\.business_members/);
