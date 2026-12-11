@@ -7,7 +7,8 @@ const form=readFileSync("components/EmployeeForm.tsx","utf8");
 const console=readFileSync("components/EmployeeManagementConsole.tsx","utf8");
 const invitation=readFileSync("app/app/[businessSlug]/team/actions.ts","utf8");
 const workforce=readFileSync("app/app/[businessSlug]/team/workforceActions.ts","utf8");
-const migration=readFileSync("supabase/migrations/20261211013000_employee_invitation_identity_and_technician_intent.sql","utf8");
+const migration=readFileSync("supabase/migrations/20261211160000_sync_employee_onboarding_acceptance_state.sql","utf8");
+const appliedMigration=readFileSync("supabase/migrations/20261211013000_employee_invitation_identity_and_technician_intent.sql","utf8");
 
 test("employee profile requires first and last names server-side",()=>{
  assert.equal(validateEmployeeProfile({preferredName:"Taylor",firstName:"",lastName:"Rivera",email:null,profilePhotoUrl:null,hireDate:null,terminationDate:null,isActive:true}),"First name is required.");
@@ -59,13 +60,13 @@ test("invitation acceptance preserves authorization, idempotency, and tenant-saf
   assert.match(migration,/inv\.expires_at>now\(\)/);
  assert.match(migration,/for update/);
  assert.match(migration,/when member\.role='owner' then 'owner'/);
- assert.match(migration,/foreign key \(business_id, employee_id\)/);
-  assert.match(migration,/on delete set null \(employee_id\)/);
+ assert.match(appliedMigration,/foreign key \(business_id, employee_id\)/);
+ assert.match(appliedMigration,/on delete set null \(employee_id\)/);
   assert.match(migration,/accepted_at is not null/);
   assert.match(migration,/accepted_by is distinct from v_user/);
- assert.match(migration,/revoked_at is null/);
+ assert.match(migration,/on conflict on constraint technician_profiles_business_member_unique/);
  assert.match(migration,/profile\.employee_id is null or profile\.employee_id=excluded\.employee_id/);
- assert.match(migration,/select \* into v_profile from public\.technician_profiles as profile/);
+ assert.match(migration,/select \* into v_profile from public\.technician_profiles p/);
  assert.match(migration,/revoke all on function public\.accept_business_invitation\(uuid\) from public,anon/);
 });
 
@@ -76,4 +77,22 @@ test("database behavioral harness covers rollback, idempotency, and tenant-safe 
  assert.match(behavioral,/on conflict/);
  assert.match(behavioral,/employee_type='technician'/);
  assert.match(behavioral,/rollback/);
+});
+
+test("acceptance synchronizes workspace checklist state without changing selected workforce roles",()=>{
+ const migration=readFileSync("supabase/migrations/20261211160000_sync_employee_onboarding_acceptance_state.sql","utf8");
+ assert.match(migration,/workspace_role_assigned=true/);
+ assert.match(migration,/invitation_accepted=true/);
+ assert.doesNotMatch(migration,/insert into public\.employee_role_assignments|update public\.employee_role_assignments/);
+});
+
+test("checklist reconciliation changes only accepted employee-bound checklist facts",()=>{
+ const migration=readFileSync("supabase/migrations/20261211160000_sync_employee_onboarding_acceptance_state.sql","utf8");
+ const reconciliation=migration.split("create or replace function",1)[0];
+ assert.match(reconciliation,/invitation\.accepted_at is not null/);
+ assert.match(reconciliation,/invitation\.accepted_by=employee\.auth_user_id/);
+ assert.match(reconciliation,/invitation\.revoked_at is null/);
+ assert.match(reconciliation,/join public\.business_members member/);
+ assert.doesNotMatch(reconciliation,/insert into public\.business_members/);
+ assert.doesNotMatch(reconciliation,/employee_role_assignments/);
 });
