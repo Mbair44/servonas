@@ -254,18 +254,20 @@ export async function updateTeamMemberRole(businessSlug: string, formData: FormD
 }
 
 export async function inviteTeamMember(businessSlug: string, formData: FormData) {
-  const result=await createAndDeliverEmployeeInvitation(businessSlug,value(formData,"email"),value(formData,"role"));
+  const result=await createAndDeliverEmployeeInvitation(businessSlug,value(formData,"email"),value(formData,"role"),value(formData,"employeeId")||undefined,formData.get("technicianAccess")==="on");
   if(result.error)redirect(`/app/${businessSlug}/team?error=${encodeURIComponent(result.error)}`);
   revalidatePath(`/app/${businessSlug}/team`);
   redirect(`/app/${businessSlug}/team?success=${encodeURIComponent(invitationDeliveryMessage(result.outcome!))}&inviteLink=${encodeURIComponent(result.invitationLink!)}`);
 }
 
-export async function createAndDeliverEmployeeInvitation(businessSlug:string,emailInput:string,roleInput:string) {
+export async function createAndDeliverEmployeeInvitation(businessSlug:string,emailInput:string,roleInput:string,employeeId?:string,technicianAccess=false) {
   const { supabase, user, business } = await teamContext(businessSlug, "employee_invitations");
   const email=emailInput.trim().toLowerCase(),role=roleInput.trim();
   if (!email.includes("@") || !["admin", "manager", "staff"].includes(role)) {
     return {error:"Enter a valid email and role."};
   }
+  const {data:employee,error:employeeError}=await supabase.from("employees").select("id,first_name,last_name,email").eq("business_id",business.id).eq(employeeId?"id":"email",employeeId??email).maybeSingle();
+  if(employeeError||!employee||!employee.first_name?.trim()||!employee.last_name?.trim()||employee.email?.toLowerCase()!==email) return {error:"Select or create an employee with a first name, last name, and matching email before inviting."};
   const userId = await existingUserId(email);
   if (userId) {
     const admin = getSupabaseAdmin();
@@ -281,7 +283,7 @@ export async function createAndDeliverEmployeeInvitation(businessSlug:string,ema
   }
   const { data: invitation, error } = await supabase.from("business_invitations").upsert({
     business_id: business.id, email, role, invited_by: user.id,
-    accepted_at: null, accepted_by: null,
+    accepted_at: null, accepted_by: null, employee_id: employee.id, technician_access_requested: technicianAccess,
     expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString(),
   }, { onConflict: "business_id,email" }).select("id,token").single();
   if (error || !invitation) {
