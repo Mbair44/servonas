@@ -21,7 +21,6 @@ user="${PGUSER:-postgres}"
 password="${PGPASSWORD:-postgres}"
 common=(-X -v ON_ERROR_STOP=1 -h "$host" -p "$port" -U "$user" -d "$database")
 request="12600000-0000-0000-0000-000000000091"
-operation="12600000-0000-0000-0000-000000000071"
 business="12600000-0000-0000-0000-000000000001"
 technician="12600000-0000-0000-0000-000000000031"
 actor="12600000-0000-0000-0000-000000000011"
@@ -44,6 +43,7 @@ trap cleanup EXIT
 # independent server backends observe the same deterministic operation.
 PGPASSWORD="$password" "$psql_bin" "${common[@]}" -f scripts/jira126_postgres_concurrent_setup.sql
 fixture_committed=true
+operation="$(PGPASSWORD="$password" "$psql_bin" "${common[@]}" -qAtc "select id from public.rental_operations where booking_id='12600000-0000-0000-0000-000000000071' and business_id='$business' and operation_type='delivery' and status='scheduled' order by id limit 1")"
 visible="$(PGPASSWORD="$password" "$psql_bin" "${common[@]}" -qAtc "select count(*) from public.rental_operations where id='$operation' and business_id='$business' and status='scheduled'")"
 [[ "$visible" == 1 ]] || { echo "Committed Jira #126 operation fixture is not visible" >&2; exit 1; }
 

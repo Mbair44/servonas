@@ -57,3 +57,10 @@ test("the executable PostgreSQL gate asserts pickup reconciliation across all au
   assert.match(sql, /\\ir jira126_postgres_fixture\.sql/);
   assert.match(sql, /Deterministic rental operation fixtures are missing/);
 });
+
+test("completed rental bookings are an additive terminal status in the migrated contract", async () => {
+  const migration = await read("supabase/migrations/20261211170000_allow_completed_rental_booking_status.sql");
+  assert.match(migration, /drop constraint if exists bookings_status_check/);
+  assert.match(migration, /status in \('pending_payment','paid','confirmed','completed','cancelled','expired','refunded'\)/);
+  assert.match(migration, /active inventory queries intentionally exclude it/);
+});

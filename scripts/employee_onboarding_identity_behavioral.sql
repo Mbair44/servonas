@@ -37,6 +37,8 @@ begin
   insert into public.businesses(id,name,slug,business_model,owner_user_id)
   values(v_other_business,'Jira 128 Other Tenant','jira128-other-tenant','services',v_owner);
   insert into public.business_members(business_id,user_id,role) values(v_business,v_owner,'owner');
+  insert into public.business_members(business_id,user_id,role)
+  values(v_business,v_conflict_user,'staff');
   insert into public.employees(id,business_id,auth_user_id,preferred_name,first_name,last_name,email,employee_type,created_by)
   values(v_employee,v_business,v_other,'Invitee 128','Invitee','One','invitee-128@example.test','technician',v_owner),
         (v_other_employee,v_business,null,'Other 128','Other','Employee','other-employee-128@example.test','technician',v_owner),
