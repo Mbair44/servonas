@@ -128,3 +128,45 @@ from public.employees employee
 where onboarding.business_id=employee.business_id and onboarding.employee_id=employee.id;
 
 revoke all on function public.initialize_employee_onboarding() from public,anon;
+
+-- Preserve explicitly selected workforce roles. Staff workspace membership
+-- remains authoritative for access, while the default Office Staff workforce
+-- role is added only when no explicit workforce role exists.
+create or replace function public.sync_business_member_employee()
+returns trigger language plpgsql security definer set search_path=public as $$
+declare
+  v_employee_id uuid; v_role_id uuid; v_name text; v_email text;
+  v_has_explicit_workforce_role boolean;
+begin
+  perform public.seed_default_workforce_roles(new.business_id);
+  select nullif(trim(full_name),''),nullif(lower(trim(email)),'') into v_name,v_email
+  from public.profiles where id=new.user_id;
+  insert into public.employees(business_id,auth_user_id,preferred_name,legal_name,email,created_by)
+  values(new.business_id,new.user_id,coalesce(v_name,v_email,'Team member'),v_name,v_email,new.user_id)
+  on conflict(business_id,auth_user_id) where auth_user_id is not null
+  do update set email=coalesce(excluded.email,employees.email),updated_at=now()
+  returning id into v_employee_id;
+  select exists(
+    select 1
+    from public.employee_role_assignments assignment
+    join public.workforce_roles workforce_role on workforce_role.business_id=assignment.business_id and workforce_role.id=assignment.workforce_role_id
+    where assignment.business_id=new.business_id
+      and assignment.employee_id=v_employee_id
+      and assignment.is_active
+      and workforce_role.role_key not in ('owner','manager','office_staff')
+  ) into v_has_explicit_workforce_role;
+  if not coalesce(v_has_explicit_workforce_role,false) then
+    select id into v_role_id from public.workforce_roles
+    where business_id=new.business_id
+      and role_key=case new.role when 'owner' then 'owner' when 'manager' then 'manager' else 'office_staff' end;
+    update public.employee_role_assignments assignment
+    set is_active=false,effective_through=current_date,ended_at=now(),ended_by=new.user_id
+    from public.workforce_roles workforce_role
+    where assignment.business_id=new.business_id and assignment.employee_id=v_employee_id and assignment.is_active
+      and workforce_role.business_id=assignment.business_id and workforce_role.id=assignment.workforce_role_id
+      and workforce_role.role_key in ('owner','manager','office_staff') and workforce_role.id<>v_role_id;
+    insert into public.employee_role_assignments(business_id,employee_id,workforce_role_id,assigned_by)
+    values(new.business_id,v_employee_id,v_role_id,new.user_id) on conflict do nothing;
+  end if;
+  return new;
+end $$;
