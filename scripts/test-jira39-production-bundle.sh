@@ -5,23 +5,18 @@ set -Eeuo pipefail
 # Supabase database produced by the repository bootstrap. This is intentionally
 # never pointed at a hosted or production database.
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-bootstrap_log="$(mktemp "${TMPDIR:-/tmp}/jira39-bundle-bootstrap.XXXXXX")"
 work_root="$(mktemp -d "${TMPDIR:-/tmp}/jira39-bundle-stack.XXXXXX")"
 cleanup(){
   if [[ -n "$work_root" && -d "$work_root/supabase" ]]; then
     pnpm dlx supabase@3.5.0 stop --workdir "$work_root" >/dev/null 2>&1 || true
     rm -rf "$work_root"
   fi
-  rm -f "$bootstrap_log"
   rmdir "$work_root" 2>/dev/null || true
 }
 trap cleanup EXIT
 
-if ! TICKET39_KEEP_LOCAL_STACK=1 TICKET39_SUPABASE_ROOT="$work_root" bash "$repo_root/scripts/bootstrap-ticket39-supabase.sh" >"$bootstrap_log" 2>&1; then
-  cat "$bootstrap_log" >&2
-  exit 1
-fi
-[[ -n "$work_root" && -f "$work_root/ticket39.local.env" ]] || { cat "$bootstrap_log" >&2; exit 1; }
+TICKET39_KEEP_LOCAL_STACK=1 TICKET39_SUPABASE_ROOT="$work_root" bash "$repo_root/scripts/bootstrap-ticket39-supabase.sh"
+[[ -f "$work_root/ticket39.local.env" ]] || { echo "bootstrap did not create $work_root/ticket39.local.env" >&2; find "$work_root" -maxdepth 2 -type f -print >&2; exit 1; }
 set -a
 source "$work_root/ticket39.local.env"
 set +a
