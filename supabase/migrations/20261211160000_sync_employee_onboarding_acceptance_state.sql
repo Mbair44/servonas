@@ -1,5 +1,22 @@
 -- Jira #128/#130 hotfix: make the onboarding checklist reflect authoritative
 -- membership and invitation acceptance after employee-bound acceptance.
+-- Reconcile only checklist facts for already accepted, employee-bound
+-- invitations. This does not create memberships, grant access, or alter roles.
+update public.employee_onboarding onboarding
+set invitation_accepted=true,
+    workspace_role_assigned=true,
+    status=case when onboarding.status in ('not_started','invited') then 'account_accepted' else onboarding.status end,
+    updated_at=now()
+where exists (
+  select 1 from public.business_invitations invitation
+  join public.employees employee on employee.business_id=invitation.business_id and employee.id=invitation.employee_id
+  join public.business_members member on member.business_id=employee.business_id and member.user_id=employee.auth_user_id
+  where invitation.business_id=onboarding.business_id
+    and invitation.employee_id=onboarding.employee_id
+    and invitation.accepted_at is not null
+    and invitation.revoked_at is null
+);
+
 create or replace function public.accept_business_invitation(p_token uuid)
 returns table(business_id uuid, business_slug text)
 language plpgsql security definer set search_path=public as $$
