@@ -8,6 +8,9 @@ const duplicateOrder = new Map([
   ["20261209000100", ["20261209000100_booking_amendment_persistent_lifecycle.sql", "20261209000100_timekeeping_employee_settings_read.sql"]],
   ["20261209000500", ["20261209000500_jira126_rental_operations.sql", "20261209000500_mobile_push_receipt_acl_and_diagnostics.sql"]],
   ["20261210000100", ["20261210000100_jira126_operation_reconciliation.sql", "20261210000100_fix_mixed_invoice_setup_quote_handoff.sql"]],
+  ["20261210000600", ["20261210000600_jira126_assignment_reconciliation_consolidation.sql", "20261210000600_ticket39_setup_amendment_evidence.sql"]],
+  ["20261210000700", ["20261210000700_jira126_activity_attribution_correction.sql", "20261210000700_ticket39_amendment_evidence_write_paths.sql"]],
+  ["20261210000800", ["20261210000800_jira126_timeline_event_types.sql", "20261210000800_ticket39_atomic_setup_amendment_commit.sql"]],
 ]);
 
 const digest = async file => createHash("sha256").update(await readFile(file)).digest("hex");
