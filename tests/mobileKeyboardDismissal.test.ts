@@ -18,8 +18,8 @@ test("customer and booking forms expose completion actions without losing draft 
  assert.match(customer,/returnKeyType=\{key==="phone"\?"done":"next"\}/);
  assert.match(customer,/onSubmitEditing=\{key==="phone"\?Keyboard\.dismiss:undefined\}/);
  assert.match(customer,/behavior=\{Platform\.OS==="ios"\?"padding":"height"\}/);
- assert.match(details,/returnKeyType=\{keyboard\?"done":undefined\}/);
- assert.match(details,/onSubmitEditing=\{keyboard\?Keyboard\.dismiss:undefined\}/);
+ assert.match(details,/returnKeyType=\{keyboard\s*\?\s*"done"\s*:\s*undefined\}/);
+ assert.match(details,/onSubmitEditing=\{keyboard\s*\?\s*Keyboard\.dismiss\s*:\s*undefined\}/);
 });
 
 test("job notes are keyboard-aware and messaging keeps #91 scroll behavior",async()=>{

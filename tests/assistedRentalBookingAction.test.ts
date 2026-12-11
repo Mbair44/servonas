@@ -25,6 +25,7 @@ function fixture(fail=false){
   '@/lib/smsConsent':{STAFF_BOOKING_SMS_CONSENT_VERSION:'version',webBookingSmsConsentDisclosure:()=> 'disclosure'},
   '@/lib/assistedRentalItems':pricing,
   '@/lib/pricing/manualBookings':{claimManualBookingAllowance:async()=>({allowed:true,usageId:null,remaining:null}),finalizeManualBookingAllowance:async()=>undefined},
+  '@/lib/rentalSetupService':{quoteSetupServiceSelection:()=>({selected:null,selectedProducts:[],rawServiceSubtotalCents:0,minimumChargeAdjustmentCents:0}),setupServiceSelectionSnapshot:()=>null},
  };
  const exports:any={};runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:(id:string)=>id==='node:crypto'?{createHash}:modules[id]});
  const form=new FormData();for(const [k,v] of Object.entries({rentalItems:JSON.stringify([{inventoryItemId:'a',quantity:1,unitPriceCents:22500},{inventoryItemId:'b',quantity:1,unitPriceCents:18500}]),discount:'50',delivery:'50',tax:'0',deposit:'205',rentalDate:'2035-01-01',requestKey:'request',firstName:'Test',lastName:'Customer',email:'test@example.com',phone:'555',address:'123 Main',city:'Mesa',zip:'85201',smsConsent:'true'}))form.set(k,v);

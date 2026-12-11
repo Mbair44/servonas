@@ -148,7 +148,7 @@ test("authorized persistence reads tenant-scoped observations and writes only ch
   const data: Record<string, Record<string,unknown>[]> = {
     bookings:[{id:"booking",business_id:"tenant",job_id:"job",status:"confirmed",tax_snapshot:null,
       booking_items:[item("tables",4,"Tables")],rental_ends_at:null,booking_bundle_selections:[]}],
-    booking_inventory_reservations:[], booking_themed_banner_reservations:[], job_addons:[],
+    rental_operations:[], booking_inventory_reservations:[], booking_themed_banner_reservations:[], job_addons:[],
     rental_manifest_progress:[],inventory_items:[],
   };
   const db={from(table:string){

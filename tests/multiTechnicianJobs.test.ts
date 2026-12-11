@@ -29,7 +29,7 @@ test("create and edit job submit a technician list and validate every schedule",
   assert.match(form, /first selected technician is primary/i);
   assert.match(actions, /formData\.getAll\("technicianIds"\)/);
   assert.match(actions, /Promise\.all\(technicianIds\.map/);
-  assert.match(actions, /rpc\("set_job_technicians"/);
+  assert.match(actions, /rpc\("set_job_technicians_with_rental_sync_v1"/);
 });
 
 test("all schedule views and technician portal use active assignments without duplicating jobs", async () => {

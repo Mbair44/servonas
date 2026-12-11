@@ -11,7 +11,7 @@ test("cron returns platform-fee results when mixed recovery fails",async()=>{
   reconcileMixed:async()=>{throw Error("provider unavailable");},
  });
  assert.equal(feesCalled,true);
- assert.deepEqual(result,{fees:1,mixedCheckout:{error:"Mixed checkout recovery was unavailable."}});
+ assert.deepEqual(result,{fees:1,mixedCheckout:{error:"Mixed checkout recovery was unavailable."},amendmentRefunds:{disabled:true}});
 });
 
 test("cron starts mixed recovery even when platform-fee processing fails",async()=>{

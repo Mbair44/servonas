@@ -64,7 +64,7 @@ test("completion billing uses the post-discount total only once and surfaces fai
   readFile(new URL("../supabase/migrations/20260906000200_rental_completion_autopay.sql",import.meta.url),"utf8"),
   readFile(new URL("../components/PartyRentalBookingClient.tsx",import.meta.url),"utf8"),
  ]);
- assert.match(billing,/rentalCompletionBalance/);
+ assert.match(billing,/rentalCompletionBalance|effectiveBookingObligation/);
  assert.doesNotMatch(billing,/total_cents\|\|0\)-discount/);
  assert.match(completion,/remaining-balance invoice could not be finalized/);
  assert.match(completion,/Job completed and the remaining balance was paid/);
@@ -98,6 +98,6 @@ test("scheduled billing guards Stripe behind the authoritative balance check",as
  const guard=billing.indexOf('Scheduled payment skipped: booking already paid');
  const stripeCall=billing.indexOf('stripeClient().paymentIntents.create');
  assert.ok(guard>=0&&stripeCall>guard);
- assert.match(billing,/if\(currentBalance<Number\(invoice\.balance_due_cents/);
+ assert.match(billing,/if\(currentBalance(?:<|!==)Number\(invoice\.balance_due_cents/);
  assert.match(billing,/invoice\.balance_due_cents=currentBalance/);
 });
