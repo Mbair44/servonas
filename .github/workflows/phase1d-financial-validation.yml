@@ -15,7 +15,7 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_PASSWORD: postgres
-        ports: [5432:5432]
+        ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 10s --health-timeout 5s --health-retries 10
@@ -197,9 +197,16 @@ jobs:
           on conflict (id) do nothing;
           SQL
           test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -print | sort | head -1)" = "$legacy_baseline"
+          ci_project_dir="$(mktemp -d)"
+          cp -R supabase "$ci_project_dir/supabase"
+          node scripts/normalize-ci-migrations.mjs "$ci_project_dir/supabase/migrations" "$ci_project_dir/normalized-migrations" "$ci_project_dir/jira126-migration-map.json"
+          rm -rf "$ci_project_dir/supabase/migrations"
+          mv "$ci_project_dir/normalized-migrations" "$ci_project_dir/supabase/migrations"
+          pushd "$ci_project_dir" >/dev/null
           pnpm dlx supabase@3.5.0 db start
           pnpm dlx supabase@3.5.0 db reset --local
           pnpm dlx supabase@3.5.0 db lint
+          popd >/dev/null
       - name: Jira #128/#129/#130 employee onboarding identity behavioral gate
         env:
           PGPASSWORD: postgres
