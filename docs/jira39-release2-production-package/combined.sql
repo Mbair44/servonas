@@ -515,7 +515,7 @@ create or replace function public.commit_booking_amendment_setup_derived(
 ) returns jsonb language plpgsql security definer set search_path=public as $$
 declare r public.booking_amendment_revisions; s public.booking_amendment_financial_snapshots; a public.booking_amendment_acceptances; proposed jsonb; value text; fingerprint text;
  subtotal bigint; discount bigint; tax bigint; total bigint; balance bigint; setup bigint; minimum bigint; due bigint; overpayment bigint; tax_snapshot jsonb; adjustment jsonb; fulfillment jsonb;
- collected bigint; pending_claims bigint; net_collected bigint; revised_outstanding bigint; existing_outstanding bigint; payment_count integer; refund_payment uuid; refund_provider text;
+ collected bigint; pending_claims bigint; net_collected bigint; revised_outstanding bigint; existing_outstanding bigint; payment_count integer; refund_payment uuid; refund_provider text; eligible bigint;
 begin
  if auth.role()<>'service_role' then raise exception 'Trusted backend is required' using errcode='42501'; end if;
  perform public.lock_booking_financial_operations(p_business_id,p_booking_id);

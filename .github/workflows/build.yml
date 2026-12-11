@@ -95,6 +95,10 @@ jobs:
           # Assertion failures are evaluated by the comparator. Infrastructure
           # failures remain blocking through the incomplete-results check.
           if [ "$comparator_status" -ne 0 ]; then exit 1; fi
+
+      - name: Jira #39 exact production bundle PostgreSQL rehearsal
+        run: bash scripts/test-jira39-production-bundle.sh
+
       - name: Publish complete test results
         if: always()
         uses: actions/upload-artifact@v4
