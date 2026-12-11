@@ -40,6 +40,8 @@ jobs:
           sudo apt-get install --no-install-recommends -y postgresql-16
       - name: TypeScript
         run: pnpm exec tsc --noEmit
+      - name: Shared migration normalization fail-closed checks
+        run: node --test tests/ciMigrationNormalization.test.mjs
       - name: Focused payment and Phase 1D tests
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/automaticPaymentReconciliationPhase1B.test.ts tests/completedJobPaymentOperation.test.ts tests/customerBalancePaymentFulfillment.test.ts tests/paymentSurfaceConsistency.test.ts
       - name: PostgreSQL transaction harness and critical gate
