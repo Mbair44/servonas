@@ -14,6 +14,8 @@ test("package mutations expose a non-redirecting canonical save path",()=>{
  assert.match(source,/canManageBusiness\(role\)/);
  assert.match(source,/p_business:context.business.id/);
  assert.match(migration,/business_id=p_business for update/);
+ assert.match(source,/Rental package mutation failed/);
+ assert.match(source,/requestId/);
 });
 
 test("legacy form save remains a compatibility redirect wrapper",()=>{

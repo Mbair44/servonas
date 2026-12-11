@@ -31,10 +31,12 @@ async function transact(context:Context,id:string|null,operation:string,input:ob
   p_operation:operation,p_request:requestId,p_input:input,
  });
  if(error||!data){
+  console.error("Rental package mutation failed",{businessId:context.business.id,actorId:context.user.id,packageId:id,operation,requestId,code:error?.code??null,message:error?.message??null,details:error?.details??null,hint:error?.hint??null});
   if(error?.code==="40001"||error?.code==="22023")return {ok:false,error:error.message};
   if(error?.code==="23505")return {ok:false,error:"A package or component with these details already exists."};
   return {ok:false,error:"Package changes could not be saved. Check the details or retry."};
  }
+ console.info("Rental package mutation succeeded",{businessId:context.business.id,packageId:data.id,operation,requestId});
  return {ok:true,bundleId:data.id,bundle:data,message};
 }
 
