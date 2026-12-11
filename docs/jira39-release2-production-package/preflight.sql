@@ -119,7 +119,7 @@ checks(category,object_name,status,detail) as (
 
   union all
   select 'post-migration','function ACL/definition capture',
-    case when count(f.oid)=5 then 'PASS' else 'MISMATCH' end,
+    case when count(q.oid)=5 then 'PASS' else 'MISMATCH' end,
     'Five replaced/introduced financial functions must return owner, security_definer, ACL and definition_md5'
   from (values
     ('public.claim_completed_job_payment_operation(uuid,uuid,uuid,text,text,uuid,uuid,bigint,text)'),
