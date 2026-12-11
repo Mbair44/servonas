@@ -62,6 +62,21 @@ run_bounded init --workdir "$work_root" --yes >/dev/null
 cp "$repo_root"/supabase/migrations/*.sql "$work_root/supabase/migrations/"
 cp "$repo_root/supabase/seed-ticket39.sql" "$work_root/supabase/seed.sql"
 
+# The reviewed eight-migration production package is applied explicitly by the
+# exact-bundle rehearsal below. Remove those same bodies from the disposable
+# automatic chain to avoid applying them twice (the hosted chain is untouched).
+for production_migration in \
+  20261210000800_ticket39_atomic_setup_amendment_commit.sql \
+  20261210000900_ticket39_amendment_inventory_revalidation.sql \
+  20261210001000_ticket39_shared_financial_lock.sql \
+  20261210001100_ticket39_refund_claim_and_payment_lock.sql \
+  20261210001200_ticket39_server_derived_amendment_commit.sql \
+  20261210001300_ticket39_production_compatibility_remediation.sql \
+  20261211000100_ticket39_setup_amendment_evidence.sql \
+  20261211000200_ticket39_setup_amendment_evidence_write_paths.sql; do
+  rm -f "$work_root/supabase/migrations/$production_migration"
+done
+
 # Current main contains two independently deployed migrations with the same
 # numeric version. Preserve both repository/hosted identities, but give the
 # second copy a disposable-only version so Supabase can rehearse the complete
