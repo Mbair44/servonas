@@ -26,10 +26,17 @@ insert into public.business_members(business_id,user_id,role) values
 (:'tenant_a'::uuid,:'owner_id'::uuid,'owner'),(:'tenant_a'::uuid,:'admin_id'::uuid,'admin'),(:'tenant_a'::uuid,:'manager_id'::uuid,'manager'),(:'tenant_a'::uuid,:'collector_id'::uuid,'staff'),(:'tenant_a'::uuid,:'ordinary_id'::uuid,'staff'),(:'tenant_b'::uuid,:'other_tenant_id'::uuid,'owner') on conflict do nothing;
 insert into public.customers(id,business_id,first_name,last_name,created_by) values
 (:'customer_a'::uuid,:'tenant_a'::uuid,'Synthetic','Collector',:'owner_id'::uuid),(:'customer_b'::uuid,:'tenant_b'::uuid,'Other','Tenant',:'other_tenant_id'::uuid) on conflict (id) do nothing;
-insert into public.employees(id,business_id,auth_user_id,preferred_name,email,is_active,created_by) values
-(:'owner_id'::uuid,:'tenant_a'::uuid,:'owner_id'::uuid,'Owner','owner@jira127.invalid',true,:'owner_id'::uuid),(:'admin_id'::uuid,:'tenant_a'::uuid,:'admin_id'::uuid,'Admin','admin@jira127.invalid',true,:'owner_id'::uuid),(:'manager_id'::uuid,:'tenant_a'::uuid,:'manager_id'::uuid,'Manager','manager@jira127.invalid',true,:'owner_id'::uuid),(:'collector_id'::uuid,:'tenant_a'::uuid,:'collector_id'::uuid,'Collector','collector@jira127.invalid',true,:'owner_id'::uuid),(:'ordinary_id'::uuid,:'tenant_a'::uuid,:'ordinary_id'::uuid,'Ordinary','ordinary@jira127.invalid',true,:'owner_id'::uuid) on conflict (id) do nothing;
+-- business_members_sync_employee provisions these employee identities.
+select id as collector_employee_id
+from public.employees
+where business_id=:'tenant_a'::uuid and auth_user_id=:'collector_id'::uuid
+\gset
+select id as ordinary_employee_id
+from public.employees
+where business_id=:'tenant_a'::uuid and auth_user_id=:'ordinary_id'::uuid
+\gset
 insert into public.technician_profiles(id,business_id,member_user_id,employee_id,display_name,is_active,is_technician,can_be_assigned_jobs,can_collect_cash_check,created_by,updated_by)
-values (:'tech_collector'::uuid,:'tenant_a'::uuid,:'collector_id'::uuid,:'collector_id'::uuid,'Collector',true,true,true,true,:'owner_id'::uuid,:'owner_id'::uuid),(:'tech_ordinary'::uuid,:'tenant_a'::uuid,:'ordinary_id'::uuid,:'ordinary_id'::uuid,'Ordinary',true,true,true,false,:'owner_id'::uuid,:'owner_id'::uuid) on conflict (id) do nothing;
+values (:'tech_collector'::uuid,:'tenant_a'::uuid,:'collector_id'::uuid,:'collector_employee_id'::uuid,'Collector',true,true,true,true,:'owner_id'::uuid,:'owner_id'::uuid),(:'tech_ordinary'::uuid,:'tenant_a'::uuid,:'ordinary_id'::uuid,:'ordinary_employee_id'::uuid,'Ordinary',true,true,true,false,:'owner_id'::uuid,:'owner_id'::uuid) on conflict (id) do nothing;
 insert into public.jobs(id,business_id,customer_id,title,status,created_by,is_deleted) values
 (:'job_a'::uuid,:'tenant_a'::uuid,:'customer_a'::uuid,'Synthetic authorized collection','scheduled',:'owner_id'::uuid,false),(:'job_b'::uuid,:'tenant_b'::uuid,:'customer_b'::uuid,'Other tenant job','scheduled',:'other_tenant_id'::uuid,false) on conflict (id) do nothing;
 insert into public.job_assignments(business_id,job_id,technician_id,assignment_role,assigned_by,is_active) values (:'tenant_a'::uuid,:'job_a'::uuid,:'tech_collector'::uuid,'primary',:'owner_id'::uuid,true) on conflict do nothing;

@@ -20,11 +20,21 @@ values
  ('12600000-0000-0000-0000-000000000001','12600000-0000-0000-0000-000000000012','staff'),
  ('12600000-0000-0000-0000-000000000002','12600000-0000-0000-0000-000000000013','owner');
 
-insert into public.employees(id,business_id,auth_user_id,preferred_name,first_name,last_name,email,employee_type,created_by)
-values ('12600000-0000-0000-0000-000000000021','12600000-0000-0000-0000-000000000001','12600000-0000-0000-0000-000000000012','Jira 126 Tech','Jira','Tech','jira126-tech@example.test','technician','12600000-0000-0000-0000-000000000011');
+-- business_members_sync_employee provisions the authoritative employee rows.
+-- Reuse that production-equivalent identity instead of inserting a duplicate
+-- (business_id, auth_user_id) record.
+update public.employees
+set preferred_name='Jira 126 Tech', employee_type='technician', email='jira126-tech@example.test'
+where business_id='12600000-0000-0000-0000-000000000001'
+  and auth_user_id='12600000-0000-0000-0000-000000000012';
+select id as jira126_tech_employee_id
+from public.employees
+where business_id='12600000-0000-0000-0000-000000000001'
+  and auth_user_id='12600000-0000-0000-0000-000000000012'
+\gset
 
 insert into public.technician_profiles(id,business_id,member_user_id,employee_id,display_name,created_by,updated_by,is_active,is_technician,can_be_assigned_jobs)
-values ('12600000-0000-0000-0000-000000000031','12600000-0000-0000-0000-000000000001','12600000-0000-0000-0000-000000000012','12600000-0000-0000-0000-000000000021','Jira 126 Tech','12600000-0000-0000-0000-000000000011','12600000-0000-0000-0000-000000000011',true,true,true);
+values ('12600000-0000-0000-0000-000000000031','12600000-0000-0000-0000-000000000001','12600000-0000-0000-0000-000000000012',:'jira126_tech_employee_id','Jira 126 Tech','12600000-0000-0000-0000-000000000011','12600000-0000-0000-0000-000000000011',true,true,true);
 
 insert into public.customers(id,business_id,first_name,last_name,email,phone,created_by)
 values ('12600000-0000-0000-0000-000000000041','12600000-0000-0000-0000-000000000001','Jira','Customer','jira126-customer@example.test','555-0126','12600000-0000-0000-0000-000000000011');

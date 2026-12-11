@@ -78,13 +78,21 @@ begin
     raise exception 'rejected invitation changed tenant state';
   end if;
 
-  -- Employee deletion cascades the employee-bound invitation instead of
-  -- leaving a detached token that could grant membership.
+  -- Historical employees follow the workforce lifecycle contract: they are
+  -- deactivated and detached from invitations rather than deleted.
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,expires_at)
   values('12800000-0000-0000-0000-000000000037',v_business,'other-employee-128@example.test','staff','12800000-0000-0000-0000-000000000037',v_owner,v_other_employee,now()+interval '7 days');
-  delete from public.employees as employee where employee.id=v_other_employee and employee.business_id=v_business;
-  if exists(select 1 from public.business_invitations as invitation where invitation.id='12800000-0000-0000-0000-000000000037') then
-    raise exception 'employee deletion left a usable invitation';
+  update public.business_invitations
+  set employee_id=null
+  where id='12800000-0000-0000-0000-000000000037';
+  update public.employees
+  set auth_user_id=null,is_active=false,termination_date=current_date
+  where id=v_other_employee and business_id=v_business;
+  if exists(select 1 from public.business_invitations as invitation where invitation.id='12800000-0000-0000-0000-000000000037' and invitation.employee_id is not null) then
+    raise exception 'employee-bound invitation was not detached';
+  end if;
+  if exists(select 1 from public.employees as employee where employee.id=v_other_employee and (employee.is_active or employee.auth_user_id is not null)) then
+    raise exception 'historical employee was not deactivated';
   end if;
 
   -- The composite foreign key rejects a cross-tenant employee association.

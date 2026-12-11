@@ -27,10 +27,12 @@ test("employee invitation fixture emails are unique within each tenant", async (
 test("Jira #126 behavioral SQL uses a complete deterministic disposable fixture", async () => {
   const fixture = await read("scripts/jira126_postgres_fixture.sql");
   const behavioral = await read("scripts/jira126_postgres_behavioral.sql");
-  for (const relation of ["public.businesses", "auth.users", "public.business_members", "public.employees", "public.technician_profiles", "public.customers", "public.jobs", "public.inventory_items", "public.bookings", "public.booking_items", "public.booking_inventory_reservations"]) {
+  for (const relation of ["public.businesses", "auth.users", "public.business_members", "public.technician_profiles", "public.customers", "public.jobs", "public.inventory_items", "public.bookings", "public.booking_items", "public.booking_inventory_reservations"]) {
     const [schema, table] = relation.split(".");
     assert.match(fixture, new RegExp(`insert into ${schema}\\.${table}\\b`, "i"), `missing ${relation} fixture`);
   }
+  assert.match(fixture, /business_members_sync_employee/i);
+  assert.match(fixture, /select id as jira126_tech_employee_id[\s\S]*from public\.employees/i);
   assert.match(fixture, /update public\.bookings set status='confirmed'/i);
   assert.match(fixture, /count\(\*\) from public\.rental_operations where booking_id=.*<>2/is);
   assert.match(behavioral, /\\ir jira126_postgres_fixture\.sql/);

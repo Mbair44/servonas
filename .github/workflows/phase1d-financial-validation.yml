@@ -251,10 +251,12 @@ jobs:
           PGPASSWORD: postgres
         run: |
           set -o pipefail
-          (psql --application-name=j127-a --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_concurrent.sql) & p1=$!
-          (psql --application-name=j127-b --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_concurrent.sql) & p2=$!
-          wait $p1
-          wait $p2
+          (PGAPPNAME=j127-a psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_concurrent.sql) & p1=$!
+          (PGAPPNAME=j127-b psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_concurrent.sql) & p2=$!
+          status=0
+          wait $p1 || status=$?
+          wait $p2 || status=$?
+          test "$status" -eq 0
           test "$(psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --tuples-only --no-align -c "select count(*) from public.payments where idempotency_key like 'j127-concurrent-%'")" = 1
       - name: Phase 2A reservation 117 audit fixture
         id: phase2a_reservation_fixture
