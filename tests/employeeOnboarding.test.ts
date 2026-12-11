@@ -51,14 +51,26 @@ test("invitation acceptance rejects account and technician association conflicts
  assert.match(migration,/already linked to another account/);
  assert.match(migration,/Technician access is linked to a different employee/);
  assert.match(migration,/employee already has technician access for another account/);
+  assert.match(migration,/Technician access is not enabled for this employee role/);
  assert.match(migration,/is distinct from v_email/);
 });
 
 test("invitation acceptance preserves authorization, idempotency, and tenant-safe deletion",()=>{
- assert.match(migration,/accepted_at is null and inv\.expires_at>now\(\)/);
+  assert.match(migration,/inv\.expires_at>now\(\)/);
  assert.match(migration,/for update/);
  assert.match(migration,/when member\.role='owner' then 'owner'/);
  assert.match(migration,/foreign key \(business_id, employee_id\)/);
- assert.match(migration,/on delete restrict/);
+  assert.match(migration,/on delete set null \(employee_id\)/);
+  assert.match(migration,/accepted_at is not null/);
+  assert.match(migration,/accepted_by is distinct from v_user/);
  assert.match(migration,/revoke all on function public\.accept_business_invitation\(uuid\) from public,anon/);
+});
+
+test("database behavioral harness covers rollback, idempotency, and tenant-safe technician intent",()=>{
+ const behavioral=readFileSync("scripts/employee_onboarding_identity_behavioral.sql","utf8");
+ assert.match(behavioral,/already linked to another account/);
+ assert.match(behavioral,/accepted_at is not null/);
+ assert.match(behavioral,/on conflict/);
+ assert.match(behavioral,/employee_type='technician'/);
+ assert.match(behavioral,/rollback/);
 });

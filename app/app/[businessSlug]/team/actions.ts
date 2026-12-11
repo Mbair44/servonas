@@ -266,8 +266,9 @@ export async function createAndDeliverEmployeeInvitation(businessSlug:string,ema
   if (!email.includes("@") || !["admin", "manager", "staff"].includes(role)) {
     return {error:"Enter a valid email and role."};
   }
-  const {data:employee,error:employeeError}=await supabase.from("employees").select("id,first_name,last_name,email").eq("business_id",business.id).eq(employeeId?"id":"email",employeeId??email).maybeSingle();
+  const {data:employee,error:employeeError}=await supabase.from("employees").select("id,first_name,last_name,email,employee_type").eq("business_id",business.id).eq(employeeId?"id":"email",employeeId??email).maybeSingle();
   if(employeeError||!employee||!employee.first_name?.trim()||!employee.last_name?.trim()||employee.email?.toLowerCase()!==email) return {error:"Select or create an employee with a first name, last name, and matching email before inviting."};
+  if (technicianAccess && employee.employee_type !== "technician") return {error:"Technician access requires an employee configured with the technician role."};
   const userId = await existingUserId(email);
   if (userId) {
     const admin = getSupabaseAdmin();
