@@ -22,6 +22,7 @@ declare
   v_revoked_invitation uuid := '12800000-0000-0000-0000-000000000035';
   v_other_business uuid := '12800000-0000-0000-0000-000000000002';
   v_profile uuid := '12800000-0000-0000-0000-000000000041';
+  v_role uuid;
   v_result record;
 begin
   insert into auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
@@ -39,6 +40,9 @@ begin
   insert into public.business_members(business_id,user_id,role) values(v_business,v_owner,'owner');
   insert into public.business_members(business_id,user_id,role)
   values(v_business,v_conflict_user,'staff');
+  insert into public.workforce_roles(business_id,name,role_key,is_system_default)
+  values(v_business,'Jira 128 Explicit Technician','technician',false)
+  returning id into v_role;
   insert into public.employees(id,business_id,auth_user_id,preferred_name,first_name,last_name,email,employee_type,created_by)
   values(v_employee,v_business,v_other,'Invitee 128','Invitee','One','invitee-128@example.test','technician',v_owner),
         (v_other_employee,v_business,null,'Other 128','Other','Employee','other-employee-128@example.test','technician',v_owner),
@@ -46,6 +50,47 @@ begin
         -- Keep this independent employee distinct so the invitation assertion
         -- reaches employee binding rather than fixture uniqueness setup.
         (v_conflict_employee,v_business,null,'Conflict 128','Conflict','Employee','conflict-employee-128@example.test','technician',v_owner);
+  if (select count(*) from public.employee_onboarding where business_id=v_business and employee_id in (v_employee,v_other_employee,v_conflict_employee))<>3 then
+    raise exception 'direct employee creation did not initialize onboarding';
+  end if;
+  insert into public.employee_role_assignments(business_id,employee_id,workforce_role_id,assigned_by)
+  values(v_business,v_employee,v_role,v_owner);
+  insert into public.business_members(business_id,user_id,role) values(v_business,v_invited,'staff');
+  if not exists(select 1 from public.employee_role_assignments where business_id=v_business and employee_id=v_employee and workforce_role_id=v_role and is_active)
+     or exists(select 1 from public.employee_role_assignments assignment join public.workforce_roles workforce_role on workforce_role.business_id=assignment.business_id and workforce_role.id=assignment.workforce_role_id where assignment.business_id=v_business and assignment.employee_id=v_employee and workforce_role.role_key='office_staff' and assignment.is_active) then
+    raise exception 'workspace membership replaced or supplemented an explicit workforce role';
+  end if;
+  if (select member.role from public.business_members member where member.business_id=v_business and member.user_id=v_invited)<>'staff' then
+    raise exception 'explicit workforce role preservation changed Staff workspace access';
+  end if;
+
+  delete from public.employee_onboarding where business_id=v_business and employee_id=v_conflict_employee;
+  update public.employees set auth_user_id=v_conflict_user where business_id=v_business and id=v_conflict_employee;
+  insert into public.business_members(business_id,user_id,role) values(v_business,v_conflict_user,'staff');
+  insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,expires_at,accepted_by,accepted_at)
+  values('12800000-0000-0000-0000-000000000038',v_business,'conflict-128@example.test','staff','12800000-0000-0000-0000-000000000038',v_owner,v_conflict_employee,now()+interval '7 days',v_conflict_user,now());
+  delete from public.employee_onboarding where business_id=v_business and employee_id=v_conflict_employee;
+  insert into public.employee_onboarding(employee_id,business_id,status)
+  select employee.id,employee.business_id,'not_started' from public.employees employee
+  where employee.business_id=v_business and employee.id=v_conflict_employee
+    and not exists(select 1 from public.employee_onboarding onboarding where onboarding.business_id=employee.business_id and onboarding.employee_id=employee.id)
+  on conflict(employee_id) do nothing;
+  update public.employee_onboarding onboarding
+  set profile_completed=onboarding.profile_completed or (nullif(trim(employee.first_name),'') is not null and nullif(trim(employee.last_name),'') is not null),
+      workspace_role_assigned=onboarding.workspace_role_assigned or exists(select 1 from public.business_members member where member.business_id=employee.business_id and member.user_id=employee.auth_user_id),
+      invitation_sent=onboarding.invitation_sent or exists(select 1 from public.business_invitations invitation where invitation.business_id=employee.business_id and invitation.employee_id=employee.id),
+      invitation_accepted=onboarding.invitation_accepted or exists(select 1 from public.business_invitations invitation where invitation.business_id=employee.business_id and invitation.employee_id=employee.id and invitation.accepted_at is not null and invitation.accepted_by=employee.auth_user_id and invitation.revoked_at is null),
+      status=case when onboarding.status in ('not_started','invited') and exists(select 1 from public.business_invitations invitation where invitation.business_id=employee.business_id and invitation.employee_id=employee.id and invitation.accepted_at is not null and invitation.accepted_by=employee.auth_user_id and invitation.revoked_at is null) then 'account_accepted' else onboarding.status end,
+      updated_at=now(),updated_by=employee.updated_by
+  from public.employees employee
+  where onboarding.business_id=employee.business_id and onboarding.employee_id=employee.id
+    and employee.business_id=v_business and employee.id=v_conflict_employee;
+  if not exists(select 1 from public.employee_onboarding onboarding where onboarding.business_id=v_business and onboarding.employee_id=v_conflict_employee and onboarding.profile_completed and onboarding.workspace_role_assigned and onboarding.invitation_sent and onboarding.invitation_accepted and onboarding.status='account_accepted') then
+    raise exception 'missing onboarding record was not backfilled from authoritative records';
+  end if;
+  if exists(select 1 from public.business_members where business_id=v_other_business and user_id=v_conflict_user) then
+    raise exception 'onboarding backfill created cross-tenant access';
+  end if;
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,technician_access_requested,expires_at)
   values(v_invitation,v_business,'invitee-128@example.test','staff',v_invitation,v_owner,v_employee,true,now()+interval '7 days'),
         (v_conflict_invitation,v_business,'conflict-128@example.test','staff',v_conflict_invitation,v_owner,v_conflict_employee,true,now()+interval '7 days');
@@ -83,21 +128,13 @@ begin
     raise exception 'rejected invitation changed tenant state';
   end if;
 
-  -- Historical employees follow the workforce lifecycle contract: they are
-  -- deactivated and detached from invitations rather than deleted.
+  -- Employee deletion follows the composite FK contract: retain the invite
+  -- while clearing its employee association.
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,expires_at)
-  values('12800000-0000-0000-0000-000000000037',v_business,'other-employee-128@example.test','staff','12800000-0000-0000-0000-000000000037',v_owner,v_other_employee,now()+interval '7 days');
-  update public.business_invitations
-  set employee_id=null
-  where id='12800000-0000-0000-0000-000000000037';
-  update public.employees
-  set auth_user_id=null,is_active=false,termination_date=current_date
-  where id=v_other_employee and business_id=v_business;
-  if exists(select 1 from public.business_invitations as invitation where invitation.id='12800000-0000-0000-0000-000000000037' and invitation.employee_id is not null) then
-    raise exception 'employee-bound invitation was not detached';
-  end if;
-  if exists(select 1 from public.employees as employee where employee.id=v_other_employee and (employee.is_active or employee.auth_user_id is not null)) then
-    raise exception 'historical employee was not deactivated';
+  values(v_deletion_invitation,v_business,'other-employee-128@example.test','staff',v_deletion_invitation,v_owner,v_other_employee,now()+interval '7 days');
+  delete from public.employees as employee where employee.id=v_other_employee and employee.business_id=v_business;
+  if not exists(select 1 from public.business_invitations as invitation where invitation.id=v_deletion_invitation and invitation.business_id=v_business and invitation.employee_id is null) then
+    raise exception 'employee deletion did not preserve invitation with detached employee association';
   end if;
 
   -- The composite foreign key rejects a cross-tenant employee association.
@@ -145,6 +182,12 @@ begin
   if v_result.business_id<>v_business then raise exception 'same-user invitation retry was not idempotent'; end if;
   if not exists(select 1 from public.technician_profiles where business_id=v_business and member_user_id=v_invited and employee_id=v_employee) then
     raise exception 'technician profile was not bound to the invited employee';
+  end if;
+  if not exists(select 1 from public.technician_profiles where business_id=v_business and member_user_id=v_invited and employee_id=v_employee and is_active and is_technician and can_be_assigned_jobs) then
+    raise exception 'accepted technician intent did not activate assignable technician access';
+  end if;
+  if not exists(select 1 from public.employee_onboarding where business_id=v_business and employee_id=v_employee and invitation_accepted and workspace_role_assigned and field_worker_access_configured) then
+    raise exception 'acceptance did not initialize and reconcile onboarding checklist state';
   end if;
 
   -- A pre-existing elevated role is never downgraded by a staff invitation.
