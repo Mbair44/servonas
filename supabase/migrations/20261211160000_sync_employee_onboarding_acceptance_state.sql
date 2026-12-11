@@ -14,6 +14,7 @@ where exists (
   where invitation.business_id=onboarding.business_id
     and invitation.employee_id=onboarding.employee_id
     and invitation.accepted_at is not null
+    and invitation.accepted_by=employee.auth_user_id
     and invitation.revoked_at is null
 );
 
@@ -55,19 +56,25 @@ begin
     when member.role='manager' and excluded.role='staff' then 'manager'
     else excluded.role end;
   if v_inv.employee_id is not null then
-    update public.employees set auth_user_id=v_user,updated_at=now() where business_id=v_inv.business_id and id=v_inv.employee_id and auth_user_id is null;
-    update public.employee_onboarding set invitation_accepted=true,workspace_role_assigned=true,status='account_accepted',updated_at=now()
-    where business_id=v_inv.business_id and employee_id=v_inv.employee_id;
+    update public.employees as employee set auth_user_id=v_user,updated_at=now()
+    where employee.business_id=v_inv.business_id and employee.id=v_inv.employee_id and employee.auth_user_id is null;
+    update public.employee_onboarding as onboarding
+    set invitation_accepted=true,workspace_role_assigned=true,status='account_accepted',updated_at=now()
+    where onboarding.business_id=v_inv.business_id and onboarding.employee_id=v_inv.employee_id;
     if v_inv.technician_access_requested then
       insert into public.technician_profiles as profile(business_id,member_user_id,employee_id,display_name,phone,created_by,updated_by)
       values(v_inv.business_id,v_user,v_inv.employee_id,coalesce(nullif(trim(v_employee.preferred_name),''),trim(v_employee.first_name||' '||v_employee.last_name)),v_employee.phone,v_user,v_user)
       on conflict on constraint technician_profiles_business_member_unique do update set employee_id=excluded.employee_id,updated_at=now() where profile.employee_id is null or profile.employee_id=excluded.employee_id;
       select * into v_profile from public.technician_profiles p where p.business_id=v_inv.business_id and p.member_user_id=v_user for update;
       if v_profile.employee_id is distinct from v_employee.id then raise exception 'Technician access is linked to a different employee'; end if;
-      update public.employee_onboarding set field_worker_access_configured=true,updated_at=now() where business_id=v_inv.business_id and employee_id=v_inv.employee_id;
+      update public.employee_onboarding as onboarding
+      set field_worker_access_configured=true,updated_at=now()
+      where onboarding.business_id=v_inv.business_id and onboarding.employee_id=v_inv.employee_id;
     end if;
   end if;
-  update public.business_invitations set accepted_by=v_user,accepted_at=now() where id=v_inv.id and business_id=v_inv.business_id;
+  update public.business_invitations as invitation
+  set accepted_by=v_user,accepted_at=now()
+  where invitation.id=v_inv.id and invitation.business_id=v_inv.business_id;
   return query select b.id,b.slug from public.businesses b where b.id=v_inv.business_id;
 end $$;
 revoke all on function public.accept_business_invitation(uuid) from public,anon;
