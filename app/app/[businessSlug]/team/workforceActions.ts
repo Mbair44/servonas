@@ -23,8 +23,16 @@ const employeePhoto=(formData:FormData)=>{
  return {file:value,error:null};
 };
 const photoExtension=(type:string)=>type==="image/png"?"png":type==="image/webp"?"webp":"jpg";
-export type EmployeeActionState={status?:"error"|"success";fieldErrors?:Record<string,string>;error?:string;success?:string;values?:Record<string,string>};
-const submittedValues=(formData:FormData)=>Object.fromEntries(Array.from(formData.entries()).filter(([key,value])=>key!=="profilePhoto"&&typeof value==="string").map(([key,value])=>[key,String(value)]));
+export type EmployeeFormValue=string|string[];
+export type EmployeeActionState={status?:"error"|"success";fieldErrors?:Record<string,string>;error?:string;success?:string;values?:Record<string,EmployeeFormValue>};
+const submittedValues=(formData:FormData)=>{
+ const values:Record<string,EmployeeFormValue>={};
+ for(const [key,value] of formData.entries())if(key!=="profilePhoto"&&typeof value==="string"){
+  const next=String(value),current=values[key];
+  values[key]=current===undefined?next:Array.isArray(current)?[...current,next]:[current,next];
+ }
+ return values;
+};
 const validationState=(formData:FormData,message:string,field?:string):EmployeeActionState=>({status:"error",error:message,fieldErrors:field?{[field]:message}:undefined,values:submittedValues(formData)});
 const employeePayload=(formData:FormData,userId:string)=>{
  const firstName=String(formData.get("firstName")??"").trim(),lastName=String(formData.get("lastName")??"").trim();
