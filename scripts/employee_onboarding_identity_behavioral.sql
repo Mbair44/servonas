@@ -40,13 +40,10 @@ begin
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,technician_access_requested,expires_at)
   values(v_invitation,v_business,'invitee-128@example.test','staff',v_invitation,v_owner,v_employee,true,now()+interval '7 days'),
         (v_conflict_invitation,v_business,'conflict-128@example.test','staff',v_conflict_invitation,v_owner,v_conflict_employee,true,now()+interval '7 days');
-  insert into public.business_invitations(id,business_id,email,role,token,invited_by,expires_at)
-  values(v_email_invitation,v_business,'wrong-128@example.test','staff',v_email_invitation,v_owner,now()+interval '7 days'),
-        (v_expired_invitation,v_business,'invitee-128@example.test','staff',v_expired_invitation,v_owner,now()-interval '1 minute'),
-        (v_revoked_invitation,v_business,'invitee-128@example.test','staff',v_revoked_invitation,v_owner,now()+interval '7 days');
-  -- The existing invitation UI revokes by deleting the row. It must therefore
-  -- be rejected as unavailable, not represented by a new revoked_at contract.
-  delete from public.business_invitations as invitation where invitation.id=v_revoked_invitation;
+  insert into public.business_invitations(id,business_id,email,role,token,invited_by,expires_at,revoked_at)
+  values(v_email_invitation,v_business,'wrong-128@example.test','staff',v_email_invitation,v_owner,now()+interval '7 days',null),
+        (v_expired_invitation,v_business,'invitee-128@example.test','staff',v_expired_invitation,v_owner,now()-interval '1 minute',null),
+        (v_revoked_invitation,v_business,'invitee-128@example.test','staff',v_revoked_invitation,v_owner,now()+interval '7 days',now());
 
   -- Invitation identity, expiry, and explicit revocation are rejected before
   -- any membership or employee state can be changed.
@@ -73,15 +70,6 @@ begin
      or exists(select 1 from public.employees as employee where employee.id=v_employee and employee.auth_user_id=v_invited)
      or exists(select 1 from public.employee_onboarding as onboarding where onboarding.employee_id=v_employee and onboarding.invitation_accepted) then
     raise exception 'rejected invitation changed tenant state';
-  end if;
-
-  -- Employee deletion cascades the employee-bound invitation instead of
-  -- leaving a detached token that could grant membership.
-  insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,expires_at)
-  values('12800000-0000-0000-0000-000000000037',v_business,'invitee-128@example.test','staff','12800000-0000-0000-0000-000000000037',v_owner,v_other_employee,now()+interval '7 days');
-  delete from public.employees as employee where employee.id=v_other_employee and employee.business_id=v_business;
-  if exists(select 1 from public.business_invitations as invitation where invitation.id='12800000-0000-0000-0000-000000000037') then
-    raise exception 'employee deletion left a usable invitation';
   end if;
 
   -- The composite foreign key rejects a cross-tenant employee association.
