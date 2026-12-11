@@ -3,8 +3,7 @@
 -- Version 20261211013000 is unique across origin/main and active pending releases.
 alter table public.business_invitations
   add column if not exists employee_id uuid,
-  add column if not exists technician_access_requested boolean not null default false,
-  add column if not exists revoked_at timestamptz;
+  add column if not exists technician_access_requested boolean not null default false;
 
 alter table public.business_invitations
   drop constraint if exists business_invitations_employee_fk;
@@ -12,7 +11,7 @@ alter table public.business_invitations
   add constraint business_invitations_employee_fk
   foreign key (business_id, employee_id)
   references public.employees(business_id, id)
-  on delete set null (employee_id);
+  on delete cascade;
 
 create index if not exists business_invitations_employee_idx
   on public.business_invitations(business_id, employee_id)
@@ -35,7 +34,7 @@ begin
   select lower(nullif(trim(u.email),'')) into v_email from auth.users u where u.id=v_user;
   select inv.* into v_inv
   from public.business_invitations inv
-  where inv.token=p_token and inv.revoked_at is null and inv.expires_at>now()
+  where inv.token=p_token and inv.expires_at>now()
   for update;
   if v_inv.id is null then raise exception 'Invitation is invalid or expired'; end if;
   if v_email is null or v_inv.email is null or lower(trim(v_inv.email)) is distinct from v_email then
@@ -98,7 +97,7 @@ begin
       values(v_inv.business_id,v_user,v_inv.employee_id,
         coalesce(nullif(trim(v_employee.preferred_name),''),trim(v_employee.first_name||' '||v_employee.last_name)),
         v_employee.phone,v_user,v_user)
-      on conflict (business_id,member_user_id) do update
+      on conflict on constraint technician_profiles_business_member_unique do update
         set employee_id=excluded.employee_id,updated_at=now()
         where profile.employee_id is null or profile.employee_id=excluded.employee_id;
       select * into v_profile from public.technician_profiles as profile

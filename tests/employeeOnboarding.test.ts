@@ -60,10 +60,11 @@ test("invitation acceptance preserves authorization, idempotency, and tenant-saf
  assert.match(migration,/for update/);
  assert.match(migration,/when member\.role='owner' then 'owner'/);
  assert.match(migration,/foreign key \(business_id, employee_id\)/);
-  assert.match(migration,/on delete set null \(employee_id\)/);
+  assert.match(migration,/on delete cascade/);
   assert.match(migration,/accepted_at is not null/);
   assert.match(migration,/accepted_by is distinct from v_user/);
- assert.match(migration,/revoked_at is null/);
+ assert.match(migration,/on delete cascade/);
+ assert.match(migration,/on conflict on constraint technician_profiles_business_member_unique/);
  assert.match(migration,/profile\.employee_id is null or profile\.employee_id=excluded\.employee_id/);
  assert.match(migration,/select \* into v_profile from public\.technician_profiles as profile/);
  assert.match(migration,/revoke all on function public\.accept_business_invitation\(uuid\) from public,anon/);
