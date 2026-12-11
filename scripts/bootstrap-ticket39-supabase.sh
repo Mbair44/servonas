@@ -80,6 +80,24 @@ fi
 if [[ -f "$work_root/supabase/migrations/20261209000500_jira126_rental_operations.sql" && -f "$work_root/supabase/migrations/20261209000500_mobile_push_receipt_acl_and_diagnostics.sql" ]]; then
   mv "$work_root/supabase/migrations/20261209000500_mobile_push_receipt_acl_and_diagnostics.sql" "$work_root/supabase/migrations/20261209000501_mobile_push_receipt_acl_and_diagnostics.sql"
 fi
+
+# Remap any remaining historical duplicate versions only in this disposable
+# copy. The tracked migrations and hosted migration identities are unchanged.
+declare -A seen_versions=()
+mapfile -t temporary_migrations < <(find "$work_root/supabase/migrations" -maxdepth 1 -type f -name '*.sql' | sort)
+for migration_path in "${temporary_migrations[@]}"; do
+  migration_file="${migration_path##*/}"
+  migration_version="${migration_file%%_*}"
+  [[ -n "${seen_versions[$migration_version]+present}" ]] || { seen_versions[$migration_version]=1; continue; }
+  migration_suffix=1
+  while :; do
+    remapped_version="${migration_version%??}$(printf '%02d' "$migration_suffix")"
+    remapped_path="$work_root/supabase/migrations/${remapped_version}_${migration_file#*_}"
+    [[ ! -e "$remapped_path" ]] && break
+    migration_suffix=$((migration_suffix + 1))
+  done
+  mv "$migration_path" "$remapped_path"
+done
 baseline="$work_root/supabase/migrations/20260722000000_legacy_epic_4_5_baseline.sql"
 {
   for foundation in \
