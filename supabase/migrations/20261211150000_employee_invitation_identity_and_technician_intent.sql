@@ -1,6 +1,6 @@
 -- Jira #128/#129: bind invitations to the tenant employee and retain explicit
 -- technician intent until the invited identity has accepted.
--- Version 20261211013000 is unique across origin/main and active pending releases.
+-- Version 20261211150000 is unique across origin/main and active pending releases.
 alter table public.business_invitations
   add column if not exists employee_id uuid,
   add column if not exists technician_access_requested boolean not null default false;
