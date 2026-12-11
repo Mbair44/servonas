@@ -99,6 +99,8 @@ begin
   end loop;
 
   foreach v_identity in array array[
+    'public.create_assisted_bundle_booking_v1(uuid,uuid,jsonb,jsonb,uuid,jsonb,jsonb,jsonb,integer,integer,integer,integer)',
+    'public.create_ticket39_setup_amendment_proposal(uuid,uuid,uuid,text,text,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,text)',
     'public.persist_booking_amendment_financial_snapshot(uuid,uuid,uuid,uuid,jsonb,jsonb,jsonb,jsonb,jsonb,text)',
     'public.create_booking_amendment_refund_intent(uuid,uuid,uuid,uuid,uuid,bigint,text,text)',
     'public.persist_booking_amendment_fulfillment_revision(uuid,uuid,uuid,uuid,jsonb)',
@@ -115,6 +117,17 @@ begin
       raise exception 'Unexpected financial function execution grants: %', v_identity;
     end if;
   end loop;
+
+  if not exists(select 1 from pg_constraint where conrelid='public.booking_amendments'::regclass and conname='booking_amendments_requested_items_check' and pg_get_constraintdef(oid) like '%setup_change%') then
+    raise exception 'Setup-only proposal identity constraint missing';
+  end if;
+  if not exists(select 1 from pg_constraint where conrelid='public.booking_amendments'::regclass and conname='booking_amendments_status_check' and pg_get_constraintdef(oid) like '%proposal_only%') then
+    raise exception 'Non-payment setup proposal state missing';
+  end if;
+  if has_function_privilege('anon','public.create_ticket39_setup_amendment_proposal(uuid,uuid,uuid,text,text,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,text)','EXECUTE')
+     or has_function_privilege('authenticated','public.create_ticket39_setup_amendment_proposal(uuid,uuid,uuid,text,text,jsonb,jsonb,jsonb,jsonb,jsonb,jsonb,text)','EXECUTE') then
+    raise exception 'Setup proposal RPC is exposed outside the trusted backend';
+  end if;
 
   for trigger_name, v_table_name in select * from (values
     ('booking_amendment_inventory_revalidation','booking_amendment_financial_adjustments'),

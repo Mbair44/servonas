@@ -75,16 +75,21 @@ production_migrations=(
   20261210001200_ticket39_server_derived_amendment_commit.sql
   20261210001300_ticket39_production_compatibility_remediation.sql
 )
+post_bundle_migrations=(
+  20261211000300_ticket39_assisted_bundle_booking.sql
+  20261211000400_ticket39_setup_amendment_proposals.sql
+)
 superseded_ticket39_copies=(
   20261210000600_ticket39_setup_amendment_evidence.sql
   20261210000700_ticket39_amendment_evidence_write_paths.sql
 )
-for production_migration in "${production_migrations[@]}" "${superseded_ticket39_copies[@]}"; do
+for production_migration in "${production_migrations[@]}" "${superseded_ticket39_copies[@]}" "${post_bundle_migrations[@]}"; do
   [[ -f "$repo_root/supabase/migrations/$production_migration" ]] || { echo "Expected Jira #39 migration missing: $production_migration" >&2; exit 1; }
   rm -f "$work_root/supabase/migrations/$production_migration"
   [[ ! -e "$work_root/supabase/migrations/$production_migration" ]] || { echo "Failed to exclude Jira #39 migration: $production_migration" >&2; exit 1; }
 done
 [[ "${#production_migrations[@]}" -eq 8 ]] || { echo "Expected exactly eight explicit Jira #39 production migrations" >&2; exit 1; }
+[[ "${#post_bundle_migrations[@]}" -eq 2 ]] || { echo "Expected two additive Jira #39 application migrations" >&2; exit 1; }
 
 # Current main contains two independently deployed migrations with the same
 # numeric version. Preserve both repository/hosted identities, but give the
