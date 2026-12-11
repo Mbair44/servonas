@@ -24,7 +24,8 @@ test("individual checkout rejects setup selections while the release gate is dis
 });
 
 test("disabled setup never renders a zero-dollar setup summary", () => {
-  assert.match(client, /setupService\.enabled&&<div className="summary-line"><span>\{setupService\.name\}<\/span>/);
+  assert.match(client, /setupSelectionActive&&activeSetupFee>0&&<div className="summary-line"><span>\{setupService\.name\}<\/span><strong>\{money\(activeSetupFee\)\}/);
+  assert.doesNotMatch(client, /money\(total\+\(setupSelected\?setupFeeCents:0\)\)/);
 });
 
 test("mixed checkout maps address verification failures to customer-safe text", () => {

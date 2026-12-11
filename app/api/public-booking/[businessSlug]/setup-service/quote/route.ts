@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { loadPublicBookingSettings } from "@/app/book/[businessSlug]/loadPublicBookingData";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { calculateSetupServiceFee, groupSetupQuantities } from "@/lib/rentalSetupService";
+import { calculateSetupServiceFee, groupSetupQuantities, quoteSetupServiceSelection } from "@/lib/rentalSetupService";
 import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "@/lib/setupCheckoutGate";
 
 export async function POST(request: Request, { params }: { params: Promise<{ businessSlug: string }> }) {
@@ -48,7 +48,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ bus
     }
     const selected = selectedProductIds === undefined ? equipment : equipment.filter(item => selectedProductIds.includes(item.id));
     const quantities = groupSetupQuantities(selected, rule?.productOverrides);
-    return NextResponse.json({ enabled: Boolean(rule?.enabled), ...calculateSetupServiceFee(rule, quantities) }, { headers });
+    const current = quoteSetupServiceSelection(rule, { selectedProductIds: selected.map(item => item.id), equipment: equipment.map(item => ({ inventoryItemId: item.id, category: item.category, quantity: item.quantity })) });
+    const eligibleEquipment = equipment.filter(item => {
+      const override = rule?.productOverrides && Object.hasOwn(rule.productOverrides, item.id) ? rule.productOverrides[item.id] : undefined;
+      const rate = override === undefined ? rule?.pricesByCategory[item.category] : override;
+      return rate !== undefined && rate !== null && Number.isSafeInteger(rate) && rate >= 0;
+    });
+    const eligibleProducts = quoteSetupServiceSelection(rule, { selectedProductIds: eligibleEquipment.map(item => item.id), equipment: eligibleEquipment.map(item => ({ inventoryItemId: item.id, category: item.category, quantity: item.quantity })) }).selectedProducts;
+    return NextResponse.json({ enabled: Boolean(rule?.enabled), ...calculateSetupServiceFee(rule, quantities), eligibleProducts, selectedProducts: current.selectedProducts, minimumChargeAdjustmentCents: current.minimumChargeAdjustmentCents }, { headers });
   } catch {
     return NextResponse.json({ error: "Setup pricing could not be verified." }, { status: 503, headers });
   }
