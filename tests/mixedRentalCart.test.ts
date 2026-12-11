@@ -101,5 +101,7 @@ test("booking client gates checkout and the mixed hook revalidates and rejects s
  assert.match(hook,/latest.current!==current/);
  assert.match(hook,/quote\?.key===key/);
  assert.match(hook,/if\(!value.available\)/);
+ assert.doesNotMatch(client,/mixed\.quote\?\.depositCents/);
+ assert.match(read("app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts"),/quoteMixedCheckout/);
  assert.doesNotMatch(route,/\.insert\(|\.update\(|checkout.sessions|paymentIntents/);
 });
