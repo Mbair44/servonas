@@ -78,3 +78,10 @@ test("database behavioral harness covers rollback, idempotency, and tenant-safe 
  assert.match(behavioral,/employee_type='technician'/);
  assert.match(behavioral,/rollback/);
 });
+
+test("acceptance synchronizes workspace checklist state without changing selected workforce roles",()=>{
+ const migration=readFileSync("supabase/migrations/20261211160000_sync_employee_onboarding_acceptance_state.sql","utf8");
+ assert.match(migration,/workspace_role_assigned=true/);
+ assert.match(migration,/invitation_accepted=true/);
+ assert.doesNotMatch(migration,/insert into public\.employee_role_assignments|update public\.employee_role_assignments/);
+});
