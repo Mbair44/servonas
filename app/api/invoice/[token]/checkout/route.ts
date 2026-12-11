@@ -7,6 +7,7 @@ import { stripeClient,stripeConnectBaseUrl,stripePaymentsReady,stripeProviderErr
 import {persistPaymentAllocation,associatePaymentAllocationCheckout} from "@/lib/pricing/persistPaymentAllocation";
 import {combinedEligibleAllocation} from "@/lib/pricing/paymentAllocation";
 import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
+import {effectiveBookingObligation} from "@/lib/bookingManage/effectiveObligation";
 
 export const runtime="nodejs";
 
@@ -38,6 +39,10 @@ export async function POST(request:Request,{params}:{params:Promise<{token:strin
   }
   const customer=Array.isArray(invoice.customers)?invoice.customers[0]:invoice.customers;
   if(!customer?.email)return NextResponse.redirect(portal(base,token,"email-required"),303);
+  const {data:linkedBooking}=invoice.job_id?await supabase.from("bookings").select("id,subtotal_cents,discount_cents,tax_cents,total_cents,amount_paid_cents,refunded_cents").eq("business_id",invoice.business_id).eq("job_id",invoice.job_id).maybeSingle():{data:null};
+  if(linkedBooking){const {error:lockError}=await supabase.rpc("lock_booking_financial_operations",{p_business_id:invoice.business_id,p_booking_id:linkedBooking.id});if(lockError)return NextResponse.redirect(portal(base,token,"failed"),303);}
+  const {data:amendments}=linkedBooking?await supabase.from("booking_amendment_financial_adjustments").select("adjustment_snapshot").eq("business_id",invoice.business_id).eq("booking_id",linkedBooking.id):{data:null};
+  const effectiveBalanceCents=linkedBooking?effectiveBookingObligation({base:{subtotalCents:Number(linkedBooking.subtotal_cents??0),discountCents:Number(linkedBooking.discount_cents??0),taxCents:Number(linkedBooking.tax_cents??0),totalCents:Number(linkedBooking.total_cents??0),amountPaidCents:Number(linkedBooking.amount_paid_cents??0),refundedCents:Number(linkedBooking.refunded_cents??0)},adjustments:(amendments??[]).map((row:any)=>({status:"committed",...((row.adjustment_snapshot??{}) as Record<string,number>)}))}).collectableBalanceCents:Number(invoice.balance_due_cents);
   const form=await request.formData();
   const purpose=String(form.get("purpose")||"") as InvoicePaymentPurpose;
   const requestKey=String(form.get("requestKey")||"");
@@ -49,7 +54,7 @@ export async function POST(request:Request,{params}:{params:Promise<{token:strin
   let amount:number;
   try{
     amount=invoicePaymentAmount({
-      purpose,balanceDueCents:Number(invoice.balance_due_cents),depositRequiredCents:Number(invoice.deposit_required_cents),
+      purpose,balanceDueCents:effectiveBalanceCents,depositRequiredCents:Number(invoice.deposit_required_cents),
       netPaidCents:Number(invoice.amount_paid_cents)-Number(invoice.amount_refunded_cents),
       allowPartialPayments:Boolean(invoice.allow_partial_payments),minimumPartialPaymentCents:Number(invoice.minimum_partial_payment_cents),
       requestedPartialCents:partialCents,

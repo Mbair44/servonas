@@ -21,6 +21,7 @@ import {existingManageBookingUrl} from "@/lib/bookingManage/existingManageBookin
 import {jobMarketingSource,jobMarketingSourceLabels,jobMarketingSources} from "@/lib/jobMarketingSource";
 import {JobAddonsPanel} from "@/components/JobAddonsPanel";
 import {MapLocationLink} from "@/components/MapLocationLink";
+import {effectiveFulfillmentRevision} from "@/lib/bookingManage/fulfillmentProjection";
 
 const relation = <T,>(value: T | T[] | null) => Array.isArray(value) ? value[0] ?? null : value;
 const money = (value: number | null) => `$${Number(value ?? 0).toFixed(2)}`;
@@ -45,6 +46,8 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
     supabase.from("job_addon_catalog").select("id,name,description,default_unit_price_cents,is_taxable").eq("business_id",business.id).eq("visibility","admin_only").eq("is_active",true).order("name"),
     deliveryBooking?.id ? supabase.from("rental_operations").select("id,operation_type,status,starts_at,ends_at,schedule_confirmed,customer_event_starts_at,customer_event_ends_at,rental_operation_assignments!rental_operation_assignments_operation_id_fkey(id,technician_id,assignment_role,is_active,assignment_source)").eq("business_id",business.id).eq("booking_id",deliveryBooking.id).order("operation_type") : Promise.resolve({data: []}),
   ]);
+  const {data:fulfillmentRevisions}=deliveryBooking?await supabase.from("booking_amendment_fulfillment_revisions").select("status,created_at,fulfillment_snapshot").eq("business_id",business.id).eq("booking_id",deliveryBooking.id).order("created_at",{ascending:false}):{data:[]};
+  const activeFulfillment=effectiveFulfillmentRevision(fulfillmentRevisions??[]);
   const rentalOperations=(rawRentalOperations??[]).map((operation:any)=>({...operation,customer_event_starts_at:operation.customer_event_starts_at??deliveryBooking?.rental_starts_at,customer_event_ends_at:operation.customer_event_ends_at??deliveryBooking?.rental_ends_at}));
   const mixed=canManageCustomers(role)?resolveMixedBookingPresentation(deliveryBooking?.booking_bundle_selections):null;
   const db=mixed?getSupabaseAdmin():null;
@@ -90,7 +93,7 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
 
     <nav className="customer-record-tabs"><span>Overview</span><a href="#notes">Notes <b>{notes?.length??0}</b></a><a href="#photos">Photos <b>{photos.length}</b></a><a href="#activity">Activity <b>{history?.length??0}</b></a>{customer&&<Link href={`/app/${businessSlug}/customers/${customer.id}`}>Customer</Link>}<Link href={`/app/${businessSlug}/invoices/new?jobId=${jobId}`}>Invoice</Link></nav>
 
-    {deliveryBooking&&<AdminRentalSetupSection taxSnapshot={deliveryBooking.tax_snapshot} bookingItems={deliveryBooking.booking_items} role={role}/>}
+    {deliveryBooking&&<AdminRentalSetupSection taxSnapshot={deliveryBooking.tax_snapshot} bookingItems={deliveryBooking.booking_items} role={role}/>} {activeFulfillment&&<section className="workspace-panel"><div className="panel-title"><h2>Committed setup instructions</h2><span>Applied amendment</span></div><p>These instructions reflect the latest committed fulfillment revision. Rental-only equipment remains separate.</p><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(activeFulfillment.fulfillment_snapshot,null,2)}</pre></section>}
     <div className="customer-record-columns"><div className="customer-record-main job-record-main">
      <div className="crm-detail-grid job-record-overview">
       <RentalEquipmentManifestSection manifest={manifest} timeZone={business.timezone} action={canManageCustomers(role)?saveRentalManifestProgress.bind(null,businessSlug,jobId):undefined} showSetup={!deliveryBooking}/>

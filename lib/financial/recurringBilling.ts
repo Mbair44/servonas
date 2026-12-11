@@ -8,6 +8,7 @@ import {sendRentalLifecycleSms} from "@/lib/communications/rentalLifecycleSms";
 import {persistPaymentAllocation,associatePaymentAllocationIntent} from "@/lib/pricing/persistPaymentAllocation";
 import {combinedEligibleAllocation} from "@/lib/pricing/paymentAllocation";
 import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
+import {effectiveBookingObligation} from "@/lib/bookingManage/effectiveObligation";
 
 type CompletionResult={
   ok:boolean;
@@ -56,9 +57,13 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
  let autoSend=useBusinessDefaults
   ?!Boolean(businessBilling?.review_before_processing)
   :customerBilling.auto_send_invoice??!Boolean(businessBilling?.review_before_processing);
- const {data:rentalBooking}=await db.from("bookings").select("id,discount_snapshot,subtotal_cents,tax_cents,total_cents,discount_cents,amount_paid_cents,balance_due_cents,delivery_fee_cents,final_payment_authorized_at,stripe_customer_id,stripe_payment_method_id").eq("business_id",invoice.business_id).eq("job_id",jobId).maybeSingle();
+ const {data:rentalBooking}=await db.from("bookings").select("id,discount_snapshot,subtotal_cents,tax_cents,total_cents,discount_cents,amount_paid_cents,refunded_cents,balance_due_cents,delivery_fee_cents,final_payment_authorized_at,stripe_customer_id,stripe_payment_method_id").eq("business_id",invoice.business_id).eq("job_id",jobId).maybeSingle();
+ let latestEffective:{collectableBalanceCents:number}|null=null;
  if(rentalBooking){
-  const rentalBalance=rentalCompletionBalance({subtotalCents:rentalBooking.subtotal_cents,totalCents:rentalBooking.total_cents,discountCents:rentalBooking.discount_cents,amountPaidCents:rentalBooking.amount_paid_cents,balanceDueCents:rentalBooking.balance_due_cents});
+  const {error:lockError}=await db.rpc("lock_booking_financial_operations",{p_business_id:invoice.business_id,p_booking_id:rentalBooking.id});
+  if(lockError)return{ok:true,invoiceId,action:"payment_failed",error:"financial_operation_locked"};
+  const {data:effectiveAdjustments}=await db.from("booking_amendment_financial_adjustments").select("adjustment_snapshot").eq("business_id",invoice.business_id).eq("booking_id",rentalBooking.id);
+  const rentalBalance=effectiveBookingObligation({base:{subtotalCents:Number(rentalBooking.subtotal_cents??0),discountCents:Number(rentalBooking.discount_cents??0),taxCents:Number(rentalBooking.tax_cents??0),totalCents:Number(rentalBooking.total_cents??0),amountPaidCents:Number(rentalBooking.amount_paid_cents??0),refundedCents:Number(rentalBooking.refunded_cents??0)},adjustments:(effectiveAdjustments??[]).map((row:any)=>({status:"committed",...((row.adjustment_snapshot??{}) as Record<string,number>)}))});
   const {error:rentalInvoiceError}=await db.from("invoices").update({
    billing_method_snapshot:rentalBooking.final_payment_authorized_at&&rentalBooking.stripe_customer_id&&rentalBooking.stripe_payment_method_id?"auto_charge_after_completion":"invoice_after_completion",subtotal_cents:Number(rentalBooking.subtotal_cents??rentalBalance.subtotalCents),discount_total_cents:rentalBalance.discountCents,discount_snapshot:rentalBooking.discount_snapshot,
    tax_total_cents:Number(rentalBooking.tax_cents??0),fee_total_cents:Number(rentalBooking.delivery_fee_cents??0),grand_total_cents:rentalBalance.totalCents,deposit_type:rentalBalance.amountPaidCents>0?"fixed":"none",deposit_value:rentalBalance.amountPaidCents,deposit_required_cents:rentalBalance.amountPaidCents,
@@ -142,7 +147,9 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
  // authoritative source of the amount that may be collected; invoice snapshots
  // can legitimately lag a payment recorded through another path.
  if(rentalBooking){
-  const currentBalance=authoritativeBookingBalance(rentalBooking.total_cents,rentalBooking.amount_paid_cents,rentalBooking.balance_due_cents);
+  const {data:latestAdjustments}=await db.from("booking_amendment_financial_adjustments").select("adjustment_snapshot").eq("business_id",invoice.business_id).eq("booking_id",rentalBooking.id);
+  latestEffective=effectiveBookingObligation({base:{subtotalCents:Number(rentalBooking.subtotal_cents??0),discountCents:Number(rentalBooking.discount_cents??0),taxCents:Number(rentalBooking.tax_cents??0),totalCents:Number(rentalBooking.total_cents??0),amountPaidCents:Number(rentalBooking.amount_paid_cents??0),refundedCents:Number(rentalBooking.refunded_cents??0)},adjustments:(latestAdjustments??[]).map((row:any)=>({status:"committed",...((row.adjustment_snapshot??{}) as Record<string,number>)}))});
+  const currentBalance=latestEffective.collectableBalanceCents;
   if(currentBalance<=0){
    await db.from("bookings").update({balance_due_cents:0,balance_charge_scheduled_for:null}).eq("id",rentalBooking.id).eq("business_id",invoice.business_id);
    await db.from("invoices").update({status:"paid",paid_at:new Date().toISOString(),balance_due_cents:0}).eq("id",invoiceId).in("status",["draft","ready","sent","viewed","partially_paid","overdue"]);
@@ -151,7 +158,7 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
    console.info("Scheduled payment skipped: booking already paid",{jobId,bookingId:rentalBooking.id,invoiceId,currentBalance:0});
    return{ok:true,invoiceId,action:"paid"};
   }
-  if(currentBalance<Number(invoice.balance_due_cents??0)){
+  if(currentBalance!==Number(invoice.balance_due_cents??0)){
    await db.from("invoices").update({balance_due_cents:currentBalance}).eq("id",invoiceId).in("status",["draft","ready"]);
    invoice.balance_due_cents=currentBalance;
   }
@@ -176,10 +183,11 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
  }
  await db.from("invoices").update({status:"ready",auto_charge_attempted_at:new Date().toISOString()})
   .eq("id",invoiceId).in("status",["draft","ready"]);
+ const collectibleAmount=latestEffective?.collectableBalanceCents??Number(invoice.balance_due_cents);
  const {data:operationRows,error:operationError}=await db.rpc("claim_completed_job_payment_operation",{
   p_business_id:invoice.business_id,p_job_id:jobId,p_invoice_id:invoiceId,p_provider_account_id:account.provider_account_id,
   p_obligation_key:"completion_balance_v1",p_customer_id:invoice.customer_id,p_payment_method_id:method?.id??null,
-  p_amount_cents:invoice.balance_due_cents,p_currency:invoice.currency,
+  p_amount_cents:collectibleAmount,p_currency:invoice.currency,
  });
  const operation=Array.isArray(operationRows)?operationRows[0]:operationRows;
  if(operationError||!operation){
@@ -194,10 +202,10 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
  const attemptKey=String(operation.stripe_idempotency_key);
  await db.from("completed_job_payment_operations").update({status:"provider_pending",updated_at:new Date().toISOString()}).eq("id",operation.operation_id).in("status",["ready","provider_pending"]);
  try{
-  const allocation=await persistPaymentAllocation(db,{businessId:invoice.business_id,paymentKey:`recurring:${attemptKey}`,sourceReference:`invoice:${invoiceId}`,allocation:combinedEligibleAllocation("recurring_off_session",Number(invoice.balance_due_cents),invoice.currency)});
-  const fee=await preparePlatformFee(db,{businessId:invoice.business_id,idempotencyKey:`recurring:${attemptKey}`,allocation:{eligibleAmountCents:Number(invoice.balance_due_cents),excludedAmountCents:0,reason:"allocation_v1"},expiresAt:new Date(Date.now()+60*60_000).toISOString()});
+ const allocation=await persistPaymentAllocation(db,{businessId:invoice.business_id,paymentKey:`recurring:${attemptKey}`,sourceReference:`invoice:${invoiceId}`,allocation:combinedEligibleAllocation("recurring_off_session",collectibleAmount,invoice.currency)});
+ const fee=await preparePlatformFee(db,{businessId:invoice.business_id,idempotencyKey:`recurring:${attemptKey}`,allocation:{eligibleAmountCents:collectibleAmount,excludedAmountCents:0,reason:"allocation_v1"},expiresAt:new Date(Date.now()+60*60_000).toISOString()});
   const intent=await stripeClient().paymentIntents.create({
-   amount:Number(invoice.balance_due_cents),currency:invoice.currency.toLowerCase(),
+   amount:collectibleAmount,currency:invoice.currency.toLowerCase(),
    customer:providerCustomerId,payment_method:providerPaymentMethodId,
    confirm:true,off_session:true,
    metadata:{servonas_kind:rentalBooking?"rental_completion_autopay":"recurring_visit_autopay",business_id:invoice.business_id,invoice_id:invoiceId,payment_id:payment.id,job_id:jobId,...(fee.applicationFeeCents?{servonas_fee_reservation_id:fee.reservationId!}:{})},...(fee.applicationFeeCents?{application_fee_amount:fee.applicationFeeCents}:{}),

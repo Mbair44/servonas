@@ -11,6 +11,10 @@ work_root="${TICKET39_SUPABASE_ROOT:-${TMPDIR:-/tmp}/${run_id}}"
 project_id="${run_id}"
 cleanup_on_exit="${TICKET39_KEEP_LOCAL_STACK:-0}"
 command_timeout_seconds="${TICKET39_COMMAND_TIMEOUT_SECONDS:-900}"
+supabase_exclude=(
+  -x gotrue -x realtime -x storage-api -x imgproxy -x mailpit
+  -x postgres-meta -x studio -x edge-runtime -x logflare -x vector -x supavisor
+)
 credentials_file="$work_root/ticket39.local.env"
 diagnostics_dir="$work_root/diagnostics"
 fixture_file="${TICKET39_FIXTURE_FILE:-$repo_root/supabase/seed-ticket39.sql}"
@@ -58,6 +62,24 @@ run_bounded init --workdir "$work_root" --yes >/dev/null
 cp "$repo_root"/supabase/migrations/*.sql "$work_root/supabase/migrations/"
 cp "$repo_root/supabase/seed-ticket39.sql" "$work_root/supabase/seed.sql"
 
+# The reviewed eight-migration production package is applied explicitly by the
+# exact-bundle rehearsal below. Remove those same bodies from the disposable
+# automatic chain to avoid applying them twice (the hosted chain is untouched).
+for production_migration in \
+  20261211000200_ticket39_amendment_evidence_write_paths.sql \
+  20261210000600_ticket39_setup_amendment_evidence.sql \
+  20261210000700_ticket39_amendment_evidence_write_paths.sql \
+  20261210000800_ticket39_atomic_setup_amendment_commit.sql \
+  20261210000900_ticket39_amendment_inventory_revalidation.sql \
+  20261210001000_ticket39_shared_financial_lock.sql \
+  20261210001100_ticket39_refund_claim_and_payment_lock.sql \
+  20261210001200_ticket39_server_derived_amendment_commit.sql \
+  20261210001300_ticket39_production_compatibility_remediation.sql \
+  20261211000100_ticket39_setup_amendment_evidence.sql \
+  20261211000200_ticket39_setup_amendment_evidence_write_paths.sql; do
+  rm -f "$work_root/supabase/migrations/$production_migration"
+done
+
 # Current main contains two independently deployed migrations with the same
 # numeric version. Preserve both repository/hosted identities, but give the
 # second copy a disposable-only version so Supabase can rehearse the complete
@@ -76,6 +98,24 @@ fi
 if [[ -f "$work_root/supabase/migrations/20261209000500_jira126_rental_operations.sql" && -f "$work_root/supabase/migrations/20261209000500_mobile_push_receipt_acl_and_diagnostics.sql" ]]; then
   mv "$work_root/supabase/migrations/20261209000500_mobile_push_receipt_acl_and_diagnostics.sql" "$work_root/supabase/migrations/20261209000501_mobile_push_receipt_acl_and_diagnostics.sql"
 fi
+
+# Remap any remaining historical duplicate versions only in this disposable
+# copy. The tracked migrations and hosted migration identities are unchanged.
+declare -A seen_versions=()
+mapfile -t temporary_migrations < <(find "$work_root/supabase/migrations" -maxdepth 1 -type f -name '*.sql' | sort)
+for migration_path in "${temporary_migrations[@]}"; do
+  migration_file="${migration_path##*/}"
+  migration_version="${migration_file%%_*}"
+  [[ -n "${seen_versions[$migration_version]+present}" ]] || { seen_versions[$migration_version]=1; continue; }
+  migration_suffix=1
+  while :; do
+    remapped_version="${migration_version%??}$(printf '%02d' "$migration_suffix")"
+    remapped_path="$work_root/supabase/migrations/${remapped_version}_${migration_file#*_}"
+    [[ ! -e "$remapped_path" ]] && break
+    migration_suffix=$((migration_suffix + 1))
+  done
+  mv "$migration_path" "$remapped_path"
+done
 baseline="$work_root/supabase/migrations/20260722000000_legacy_epic_4_5_baseline.sql"
 {
   for foundation in \
@@ -202,18 +242,14 @@ elif [[ -f "$work_root/supabase/config.toml" ]]; then
 fi
 
 # The historical migration chain can finish before ancillary containers pass
-# their health checks. Keep the stack running and use the explicit PostgREST
-# credential/API preflight below as the readiness gate instead of failing on a
-# transient aggregate health status.
-run_bounded start --ignore-health-check --workdir "$work_root" >"$work_root/start.log" 2>&1
+# their health checks. This rehearsal is SQL-only, so PostgreSQL readiness is
+# the only required service; no PostgREST/API credential is required.
+run_bounded start --ignore-health-check "${supabase_exclude[@]}" --workdir "$work_root" >"$work_root/start.log" 2>&1
 status_file="$work_root/status.env"
 run_bounded status --workdir "$work_root" --output env >"$status_file"
 grep -Eq '^DB_URL="postgresql://postgres:postgres@127\.0\.0\.1:[0-9]+/postgres"$' "$status_file" || fail "local database identity verification failed"
-grep -Eq '^API_URL="http://127\.0\.0\.1:[0-9]+"$' "$status_file" || fail "local API identity verification failed"
-grep -Eq '^ANON_KEY="[^"]+"$' "$status_file" || fail "local anonymous API credential was not returned by Supabase CLI"
-grep -Eq '^SERVICE_ROLE_KEY="[^"]+"$' "$status_file" || fail "local service-role API credential was not returned by Supabase CLI"
 umask 077
-cp "$status_file" "$credentials_file"
+sed -n '/^DB_URL=/p' "$status_file" >"$credentials_file"
 chmod 600 "$credentials_file"
 set -a
 source "$status_file"
@@ -226,19 +262,6 @@ fixture_check="select count(*) from public.businesses where id in ('39a00000-000
 setup_check="select count(*) from public.rental_setup_service_settings where business_id='39a00000-0000-4000-8000-000000000001'::uuid and enabled=true;"
 [[ "$(timeout "$command_timeout_seconds" psql "$DB_URL" -Atqc "$setup_check")" == "1" ]] \
   || fail "explicit fixture verification failed for Tenant A setup settings"
-api_url="$(sed -n 's/^API_URL="\([^"]*\)"$/\1/p' "$credentials_file")"
-anon_key="$(sed -n 's/^ANON_KEY="\([^"]*\)"$/\1/p' "$credentials_file")"
-service_role_key="$(sed -n 's/^SERVICE_ROLE_KEY="\([^"]*\)"$/\1/p' "$credentials_file")"
-curl --fail --silent --show-error --max-time "$command_timeout_seconds" \
-  -H "apikey: $anon_key" -H "Authorization: Bearer $anon_key" \
-  "$api_url/rest/v1/booking_settings?select=business_id,public_slug&public_slug=eq.ticket39-copper-state&enabled=eq.true" >/dev/null \
-  || fail "local public booking settings API verification failed"
-curl --fail --silent --show-error --max-time "$command_timeout_seconds" \
-  -H "apikey: $service_role_key" -H "Authorization: Bearer $service_role_key" \
-  "$api_url/rest/v1/businesses?select=id,slug&slug=eq.ticket39-copper-state" >/dev/null \
-  || fail "local service-role API verification failed"
 echo "ticket39 local Supabase bootstrap passed: $project_id"
 echo "work_root=$work_root"
 echo "credentials_file=$credentials_file"
-echo "api_url=$api_url"
-echo "local API credentials retrieved and verified (values withheld)"

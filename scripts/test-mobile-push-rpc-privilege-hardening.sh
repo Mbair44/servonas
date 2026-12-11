@@ -5,7 +5,7 @@ pg_bin="${PG_BIN_DIR:-}"
 [[ -n "$pg_bin" && -x "$pg_bin/psql" ]] || { echo "PostgreSQL tools required" >&2; exit 2; }
 socket="$root/socket"; mkdir "$socket"; port=$((54330 + RANDOM % 200))
 "$pg_bin/initdb" -D "$root/data" -A trust --no-locale -U postgres >/dev/null
-"$pg_bin/pg_ctl" -D "$root/data" -l "$root/postgres.log" -o "-c listen_addresses='' -k '$socket' -p $port" -w start >/dev/null
+"$pg_bin/pg_ctl" -D "$root/data" -l "$root/postgres.log" -o "-c listen_addresses='' -k '$socket' -p $port -c shared_memory_type=mmap -c dynamic_shared_memory_type=mmap" -w start >/dev/null
 trap '"$pg_bin/pg_ctl" -D "$root/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$root"' EXIT
 psql=("$pg_bin/psql" -X -v ON_ERROR_STOP=1 -h "$socket" -p "$port" -U postgres -d postgres)
 
@@ -40,7 +40,7 @@ create or replace function public.complete_inbound_message_push_submission(p_id 
 create or replace function public.quarantine_expired_inbound_message_push_submissions() returns integer language sql security definer set search_path=public,pg_temp as $$ with x as (update inbound_message_push_outbox set status='uncertain',lease_owner=null,lease_expires_at=null where status='processing' and lease_expires_at<now() returning 1) select count(*)::integer from x $$;
 SQL
 
-"${psql[@]}" -f supabase/migrations/20261208000400_mobile_push_rpc_privilege_hardening.sql >/dev/null
+"${psql[@]}" -f supabase/migrations/20261208000401_mobile_push_rpc_privilege_hardening.sql >/dev/null
 "${psql[@]}" <<'SQL'
 do $$ declare n integer; r record; begin
   with expected(name,args) as (values

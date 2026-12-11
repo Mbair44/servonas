@@ -95,6 +95,7 @@ jobs:
           # Assertion failures are evaluated by the comparator. Infrastructure
           # failures remain blocking through the incomplete-results check.
           if [ "$comparator_status" -ne 0 ]; then exit 1; fi
+
       - name: Publish complete test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -110,24 +111,28 @@ jobs:
         run: bash scripts/test-critical-booking-release-gate.sh
 
       - name: Booking amendment lifecycle PostgreSQL foundation gate
+        if: always()
         env:
           PG_BIN_DIR: /usr/lib/postgresql/16/bin
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-booking-amendment-lifecycle-foundation.sh
 
       - name: Booking amendment lifecycle atomic permission rollback gate
+        if: always()
         env:
           PG_BIN_DIR: /usr/lib/postgresql/16/bin
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-booking-amendment-lifecycle-atomic.sh
 
       - name: Booking amendment persistent lifecycle and acceptance PostgreSQL gate
+        if: always()
         env:
           PG_BIN_DIR: /usr/lib/postgresql/16/bin
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-booking-amendment-persistent-lifecycle.sh
 
       - name: Booking amendment persistent lifecycle PostgreSQL 17 gate
+        if: always()
         env:
           PG_BIN_DIR: /usr/lib/postgresql/17/bin
           PATH: /usr/lib/postgresql/17/bin:/usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin

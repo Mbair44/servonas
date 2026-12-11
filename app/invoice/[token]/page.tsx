@@ -11,6 +11,7 @@ import { allowPublicInvoiceAccess } from "@/lib/publicInvoiceRateLimit";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { stripePaymentsReady } from "@/lib/stripeConnect";
 import { sendInvoiceFinancialEmail } from "@/lib/communications/invoiceEmailService";
+import { effectiveBookingObligation } from "@/lib/bookingManage/effectiveObligation";
 
 export const dynamic="force-dynamic";
 export const metadata={
@@ -48,9 +49,10 @@ export default async function PublicInvoice({params,searchParams}:{params:Promis
     supabase.from("booking_settings").select("brand_color,logo_path,logo_url").eq("business_id",invoice.business_id).maybeSingle(),
     supabase.from("business_payment_accounts").select("charges_enabled,payouts_enabled,onboarding_status").eq("business_id",invoice.business_id).eq("provider","stripe").maybeSingle(),
     supabase.from("business_billing_settings").select("accept_online_card,accept_cash,accept_check,accept_pay_by_phone,check_payable_to,payment_phone").eq("business_id",invoice.business_id).maybeSingle(),
-    job?.id?supabase.from("bookings").select("total_cents,tax_snapshot").eq("business_id",invoice.business_id).eq("job_id",job.id).maybeSingle():Promise.resolve({data:null}),
+    job?.id?supabase.from("bookings").select("id,subtotal_cents,discount_cents,tax_cents,total_cents,amount_paid_cents,refunded_cents,tax_snapshot").eq("business_id",invoice.business_id).eq("job_id",job.id).maybeSingle():Promise.resolve({data:null}),
   ]);
   const renderedLines=rentalSetupInvoiceLines(lines??[],invoice,sourceBooking);
+  const effectiveBalanceCents=sourceBooking?effectiveBookingObligation({base:{subtotalCents:Number(sourceBooking.subtotal_cents??0),discountCents:Number(sourceBooking.discount_cents??0),taxCents:Number(sourceBooking.tax_cents??0),totalCents:Number(sourceBooking.total_cents??0),amountPaidCents:Number(sourceBooking.amount_paid_cents??0),refundedCents:Number(sourceBooking.refunded_cents??0)}}).collectableBalanceCents:Number(invoice.balance_due_cents);
   if(linesError||feesError||paymentsError){
     console.error("Public invoice detail lookup failed",{linesCode:linesError?.code,feesCode:feesError?.code,paymentsCode:paymentsError?.code,invoiceId:invoice.id});
     throw new Error("Invoice details could not be loaded.");
@@ -75,17 +77,17 @@ export default async function PublicInvoice({params,searchParams}:{params:Promis
   const hasOfflineOptions=cashAllowed||checkAllowed||phoneAllowed;
   const hasPaymentOptions=cardAllowed||hasOfflineOptions;
   const netPaid=Math.max(0,Number(invoice.amount_paid_cents)-Number(invoice.amount_refunded_cents));
-  const depositRemaining=Math.min(Number(invoice.balance_due_cents),Math.max(0,Number(invoice.deposit_required_cents)-netPaid));
+  const depositRemaining=Math.min(effectiveBalanceCents,Math.max(0,Number(invoice.deposit_required_cents)-netPaid));
   const timeZone=business?.timezone||"UTC";
   const customerName=customer?.company_name||`${customer?.first_name??""} ${customer?.last_name??""}`.trim();
   const issuedLabel=invoice.issue_date?formatBusinessDate(`${invoice.issue_date}T12:00:00Z`,timeZone):"Not specified";
   const dueLabel=invoice.due_date?formatBusinessDate(`${invoice.due_date}T12:00:00Z`,timeZone):"Upon receipt";
   const dueDays=invoice.due_date?Math.ceil((new Date(`${invoice.due_date}T23:59:59Z`).getTime()-Date.now())/86_400_000):null;
-  const dueStatus=Number(invoice.balance_due_cents)<=0?"Paid":dueDays===null?"Due upon receipt":dueDays<0?`${Math.abs(dueDays)} day${Math.abs(dueDays)===1?"":"s"} overdue`:dueDays===0?"Due today":`Due in ${dueDays} day${dueDays===1?"":"s"}`;
+  const dueStatus=effectiveBalanceCents<=0?"Paid":dueDays===null?"Due upon receipt":dueDays<0?`${Math.abs(dueDays)} day${Math.abs(dueDays)===1?"":"s"} overdue`:dueDays===0?"Due today":`Due in ${dueDays} day${dueDays===1?"":"s"}`;
   return <main className="public-estimate public-invoice" style={{"--estimate-brand":settings?.brand_color||"#4f46e5"} as React.CSSProperties}>
     <article className="public-estimate-document" aria-labelledby="invoice-title">
       <header><div>{logo?<img src={logo} alt={`${business?.name||"Business"} logo`}/>:<span className="public-estimate-mark">{business?.name?.slice(0,1)||"S"}</span>}<div><strong>{business?.name}</strong><small>Invoice {invoice.invoice_number}</small></div></div><PrintButton/></header>
-      <section className="public-invoice-hero"><div className="public-estimate-title"><span className={`invoice-due-badge ${dueDays!==null&&dueDays<0?"overdue":""}`}>{dueStatus}</span><h1 id="invoice-title">{invoice.title}</h1><p>{invoice.customer_notes||"Invoice details and payment history are shown below."}</p></div><aside><span>Amount due</span><strong>{formatCents(invoice.balance_due_cents,invoice.currency)}</strong><small>Due date</small><b>{dueLabel}</b></aside></section>
+      <section className="public-invoice-hero"><div className="public-estimate-title"><span className={`invoice-due-badge ${dueDays!==null&&dueDays<0?"overdue":""}`}>{dueStatus}</span><h1 id="invoice-title">{invoice.title}</h1><p>{invoice.customer_notes||"Invoice details and payment history are shown below."}</p></div><aside><span>Amount due</span><strong>{formatCents(effectiveBalanceCents,invoice.currency)}</strong><small>Due date</small><b>{dueLabel}</b></aside></section>
       <section className="public-estimate-parties" aria-label="Invoice parties and dates"><div><span>Bill to</span><strong>{customerName}</strong><small>{customer?.email}</small>{location&&<small>{location.location_name} · {location.street_address}, {location.city}, {location.state} {location.postal_code}</small>}</div><div><span>Invoice details</span><dl><div><dt>Invoice #</dt><dd>{invoice.invoice_number}</dd></div><div><dt>Issued</dt><dd>{issuedLabel}</dd></div><div><dt>Due date</dt><dd>{dueLabel}</dd></div></dl></div></section>
       {job&&<section className="public-invoice-job"><div><span>Related service job</span><strong>#{job.job_number} · {job.title}</strong></div><div><span>Status</span><strong>{job.status.replaceAll("_"," ")}</strong>{job.starts_at&&<small>{formatBusinessDateTime(job.starts_at,timeZone)}</small>}</div></section>}
       <section className="public-estimate-lines" aria-label="Invoice line items"><div className="head"><span>Description</span><span>Quantity</span><span>Unit price</span><span>Total</span></div>{renderedLines.map(line=><div key={line.id}><span><strong>{line.name_snapshot}</strong>{line.description_snapshot&&<small>{line.description_snapshot}</small>}</span><span>{line.quantity} {line.unit_type_snapshot.replaceAll("_"," ")}</span><span>{formatCents(line.unit_price_cents,invoice.currency)}</span><span>{formatCents(line.line_total_cents,invoice.currency)}</span></div>)}</section>

@@ -26,3 +26,29 @@ test("PR 1 persistence migration keeps evidence immutable and financially non-ac
  assert.match(migration,/Recovery evidence requires an existing recovery-required amendment/);
  assert.doesNotMatch(migration,/create or replace function public\.commit_booking_amendment/);
 });
+test("setup evidence write paths are trusted, idempotent, and non-committing",async()=>{
+ const migration=await read("supabase/migrations/20261210000700_ticket39_amendment_evidence_write_paths.sql");
+ for(const name of ["persist_booking_amendment_financial_snapshot","create_booking_amendment_refund_intent","persist_booking_amendment_fulfillment_revision"])assert.match(migration,new RegExp(`function public\\.${name}`));
+ assert.match(migration,/auth\.role\(\)<>'service_role'/);
+ assert.match(migration,/Conflicting refund intent retry/);
+ assert.doesNotMatch(migration,/update public\.bookings/);
+ assert.doesNotMatch(migration,/create or replace function public\.commit_booking_amendment/);
+});
+test("atomic setup commit locks identities and keeps provider work outside SQL",async()=>{
+ const migration=await read("supabase/migrations/20261210000800_ticket39_atomic_setup_amendment_commit.sql");
+ assert.match(migration,/create or replace function public\.commit_booking_amendment_setup/);
+ assert.match(migration,/pg_advisory_xact_lock/);
+ assert.match(migration,/Valid customer acceptance is required/);
+ assert.match(migration,/status='committed'/);
+ assert.match(migration,/booking_change_audit/);
+ assert.doesNotMatch(migration,/stripe\.refunds/);
+ assert.doesNotMatch(migration,/http/i);
+});
+test("phase 5 preflight is read-only and preserves historical evidence",async()=>{
+ const sql=await read("docs/jira39-phase5-production-preflight.sql");
+ assert.match(sql,/READ ONLY/);
+ assert.match(sql,/booking_amendment_financial_adjustments/);
+ assert.match(sql,/commit_booking_amendment_setup/);
+ assert.match(sql,/Never delete accepted snapshots/);
+ assert.doesNotMatch(sql.split("\n").filter(line=>!line.trim().startsWith("--")).join("\n"),/^\s*(insert|update|delete|alter|drop|truncate)\s+/im);
+});

@@ -15,6 +15,7 @@ import {resolveGoogleAddress} from "@/lib/googleAddress";
 import {resolveRentalStripeTaxCode} from "@/lib/stripeTaxCodes";
 import {resolveRentalDatePrice} from "@/lib/rentalDatePricing";
 import {allocateBundleRevenue} from "@/lib/rentalBundleResolver";
+import {quoteSetupServiceSelection,setupServiceSelectionSnapshot} from "@/lib/rentalSetupService";
 
 const text=(f:FormData,k:string)=>String(f.get(k)??"").trim();
 export async function createEmergencyAssistedBooking(slug:string,form:FormData):Promise<{error?:string;url?:string;quote?:{fingerprint:string;subtotalCents:number;taxCents:number;totalCents:number;depositCents:number;remainingBalanceCents:number}}>{
@@ -24,12 +25,14 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
  const db=getSupabaseAdmin();if(!db)return {error:"Booking service is unavailable."};
  let created:{booking_id:string;booking_number:number}|null=null,zeroTotal=false;
  try{
-  const {data:inventory,error:inventoryError}=await supabase.from("inventory_items").select("id,name,daily_price_cents,allow_quantity,stock_quantity,is_taxable,tax_code,rental_inventory_categories(tax_code)").eq("business_id",business.id).eq("active",true);
+  const {data:inventory,error:inventoryError}=await supabase.from("inventory_items").select("id,name,category,daily_price_cents,allow_quantity,stock_quantity,is_taxable,tax_code,rental_inventory_categories(tax_code)").eq("business_id",business.id).eq("active",true);
   if(inventoryError)throw new Error("Rental inventory could not be loaded.");
   const lines=normalizeAssistedRentalLines(JSON.parse(text(form,"rentalItems")) as AssistedRentalLine[],inventory??[]);
   const staffAddons=JSON.parse(text(form,"staffAddons")||"[]");
   if(!Array.isArray(staffAddons))throw new Error("Booking add-ons are invalid.");
   const date=text(form,"rentalDate"),requestKey=text(form,"requestKey");
+  const setupProductIds=JSON.parse(text(form,"setupProductIds")||"[]");
+  if(!Array.isArray(setupProductIds)||setupProductIds.some(id=>typeof id!=="string"))throw new Error("Setup service selections are invalid.");
   let first=text(form,"firstName"),last=text(form,"lastName"),email=text(form,"email"),phone=text(form,"phone");
   let exempt=false;
   const customerId=text(form,"existingCustomer");
@@ -46,10 +49,11 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
    if(error)throw new Error("Customer tax status could not be verified.");
    exempt=data?.tax_exempt===true;
   }
-  const [{data:settings,error:settingsError},{data:deliverySettings,error:deliveryError},{data:catalog,error:addonError},tax]=await Promise.all([
+  const [{data:settings,error:settingsError},{data:deliverySettings,error:deliveryError},{data:catalog,error:addonError},{data:setupSettings,error:setupError},tax]=await Promise.all([
    db.from("booking_settings").select("timezone,rental_deposit_percent").eq("business_id",business.id).maybeSingle(),
    db.from("delivery_fee_settings").select("delivery_taxable").eq("business_id",business.id).maybeSingle(),
    db.from("job_addon_catalog").select("id,default_unit_price_cents,is_taxable").eq("business_id",business.id).eq("is_active",true).eq("visibility","admin_only"),
+   db.from("rental_setup_service_settings").select("enabled,service_name,service_description,minimum_charge_cents,prices_by_category,product_overrides").eq("business_id",business.id).maybeSingle(),
    loadAutomaticTaxPreviewConfiguration(db as any,business.id,async()=>{
     const result=await resolveGoogleAddress({line1:address,city,region:"",postalCode:zip,countryCode:"US"});
     const value=result.status==="verified"?result.normalizedAddress:null;
@@ -57,7 +61,7 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
     return {line1:value.line1??"",city:value.city??"",state:value.region??"",postal_code:value.postalCode??"",country:value.countryCode??""};
    }),
   ]);
-  if(settingsError||deliveryError||addonError)throw new Error("Booking pricing settings could not be verified.");
+  if(settingsError||deliveryError||addonError||setupError)throw new Error("Booking pricing settings could not be verified.");
   const pricedLines=await Promise.all(lines.map(async line=>{
    const item=inventory!.find(row=>row.id===line.inventoryItemId)!;
    if(line.unitPriceCents!==item.daily_price_cents)return line;
@@ -78,13 +82,23 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
    seenAddons.add(catalogId);
    return {id:`addon:${catalogId}`,amountCents:addon.default_unit_price_cents*quantity,taxable:addon.is_taxable};
   });
+  const setupRule=setupSettings?.enabled?{enabled:true,name:String(setupSettings.service_name),description:setupSettings.service_description??null,minimumChargeCents:Number(setupSettings.minimum_charge_cents??0),pricesByCategory:setupSettings.prices_by_category??{},productOverrides:setupSettings.product_overrides??{}}:undefined;
+  const setupQuote=quoteSetupServiceSelection(setupRule,{selectedProductIds:setupProductIds,equipment:pricedLines.map(line=>{const item=inventory!.find(row=>row.id===line.inventoryItemId)!;return {inventoryItemId:item.id,category:String(item.category??""),quantity:line.quantity};})});
+  if(setupProductIds.length&&!setupQuote.selected)throw new Error("Setup and teardown is unavailable for the selected rentals.");
   const discount=assistedMoneyCents(text(form,"discount")),delivery=assistedMoneyCents(text(form,"delivery"));
-  const calculated=await calculateBookingTax({lines:[...rentalLines,...addonLines],discountCents:discount,delivery:{id:"delivery",amountCents:delivery,taxable:deliverySettings?.delivery_taxable??false},settings:tax.settings,exempt,depositPercent:Number(settings?.rental_deposit_percent??25)},tax.provider);
-  const deposit=text(form,"overrideDeposit")==="true"?assistedMoneyCents(text(form,"deposit")):calculated.depositCents;
+  const setupTaxLines=setupQuote.selected?[...setupQuote.selectedProducts.map(product=>({id:`rental_setup_service:product:${product.inventoryItemId}`,amountCents:product.quantity*product.unitRateCents,taxable:true,discountEligible:true})),...(setupQuote.minimumChargeAdjustmentCents?[{id:"rental_setup_service:minimum",amountCents:setupQuote.minimumChargeAdjustmentCents,taxable:true,discountEligible:true}]:[])]:[];
+  const calculated=await calculateBookingTax({lines:[...rentalLines,...addonLines,...setupTaxLines],discountCents:discount,delivery:{id:"delivery",amountCents:delivery,taxable:deliverySettings?.delivery_taxable??false},settings:tax.settings,exempt,depositPercent:Number(settings?.rental_deposit_percent??25)},tax.provider);
+  const setupAcceptedLines=calculated.snapshot.lines.filter(line=>line.id.startsWith("rental_setup_service:"));
+  const setupPrincipalCents=setupAcceptedLines.reduce((sum,line)=>sum+line.amountCents,0),setupTaxCents=setupAcceptedLines.reduce((sum,line)=>sum+line.taxCents,0);
+  const configuredDepositPercent=Math.max(0,Math.min(100,Number(settings?.rental_deposit_percent??25)));
+  const depositBasis=configuredDepositPercent>=100?calculated.totalCents:Math.max(0,calculated.totalCents-setupPrincipalCents-((tax.settings.displayMode==="inclusive")?0:setupTaxCents));
+  const authoritativeDeposit=Math.round(depositBasis*configuredDepositPercent/100);
+  const deposit=text(form,"overrideDeposit")==="true"?assistedMoneyCents(text(form,"deposit")):authoritativeDeposit;
   zeroTotal=calculated.totalCents===0;
   if(discount!==calculated.discountCents||deposit>calculated.totalCents||(!zeroTotal&&deposit<=0))throw new Error("Check the discount and deposit amounts before continuing.");
   const {snapshot,...totals}=calculated;
-  const fingerprint=createHash("sha256").update(JSON.stringify({date,first,last,email,phone,address,city,zip,customerId,pricedLines,staffAddons,subtotalOverride,totals,deposit,settings:snapshot.settings,exempt,lines:snapshot.lines.map(({providerDetails,...line})=>line)})).digest("hex");
+  if(setupQuote.selected&&setupRule)(snapshot as any).setupService=setupServiceSelectionSnapshot(setupRule,setupQuote);
+  const fingerprint=createHash("sha256").update(JSON.stringify({date,first,last,email,phone,address,city,zip,customerId,pricedLines,staffAddons,setupProductIds,subtotalOverride,totals,deposit,settings:snapshot.settings,exempt,lines:snapshot.lines.map(line=>Object.fromEntries(Object.entries(line).filter(([key])=>key!=="providerDetails")))})).digest("hex");
   if(text(form,"reviewedQuote")!==fingerprint)return {quote:{fingerprint,subtotalCents:totals.subtotalCents,taxCents:totals.taxCents,totalCents:totals.totalCents,depositCents:deposit,remainingBalanceCents:totals.totalCents-deposit}};
   const amounts={discount,delivery,tax:totals.taxCents,deposit,staffAddons,subtotalOverride,taxSnapshot:snapshot,taxableSubtotalCents:totals.taxableSubtotalCents,quoteFingerprint:fingerprint};
   // The canonical rental reservation function predates phone-first assisted
