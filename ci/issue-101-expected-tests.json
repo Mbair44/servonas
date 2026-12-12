@@ -5091,7 +5091,7 @@
   },
   {
     "file": "tests/multiTechnicianJobs.test.ts",
-    "fullName": "create and edit job submit a technician list and validate every schedule"
+    "fullName": "create and edit job preserve scheduling validation while assignment uses rental sync"
   },
   {
     "file": "tests/multiTechnicianJobs.test.ts",
