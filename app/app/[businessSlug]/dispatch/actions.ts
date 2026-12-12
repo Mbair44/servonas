@@ -238,7 +238,7 @@ export async function assignDispatchJob(slug: string, jobId: string, formData: F
   const { data: job } = await supabase.from("jobs").select("id,status,starts_at,ends_at,arrival_window_start,arrival_window_end,assigned_technician_id").eq("id", jobId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();
   if (!job) redirect(dispatchPath(slug, date, "error", "Job not found."));
   if (technicianId) {
-    const { data: technician } = await supabase.from("technician_profiles").select("id,technician_status").eq("id", technicianId).eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).maybeSingle();
+    const { data: technician } = await supabase.from("assignable_technician_directory_v1").select("id,technician_status").eq("id", technicianId).eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).maybeSingle();
     if (!technician) redirect(dispatchPath(slug, date, "error", "Technician is not assignable."));
     if (technician.technician_status === "off_duty") redirect(dispatchPath(slug, date, "error", "Technician is off duty."));
   }

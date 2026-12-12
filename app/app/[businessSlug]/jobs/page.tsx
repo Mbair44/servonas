@@ -35,7 +35,7 @@ export default async function Jobs({params,searchParams}:{params:Promise<{busine
   jobsQuery,
   supabase.from("jobs").select("id,status,assigned_technician_id,is_return_visit").eq("business_id",business.id).eq("is_deleted",false),
   supabase.from("customers").select("id,first_name,last_name,company_name").eq("business_id",business.id).eq("is_deleted",false).eq("is_active",true).is("merged_into_customer_id",null).order("last_name"),
-  supabase.from("technician_directory").select("id,preferred_name").eq("business_id",business.id).eq("is_active",true).eq("is_technician",true).order("preferred_name"),
+  supabase.from("assignable_technician_directory_v1").select("id,preferred_name").eq("business_id",business.id).eq("is_active",true).eq("is_technician",true).order("preferred_name"),
   supabase.from("services").select("id,name").eq("business_id",business.id).eq("is_deleted",false).order("name"),
  ]);
  if(error){

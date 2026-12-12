@@ -6,8 +6,25 @@ import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
 import { processCompletedJobBilling } from "@/lib/financial/recurringBilling";
 import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms";
+import { saveAuthorizedRentalManifestProgress } from "@/lib/rentalEquipmentManifestServer";
 
 const allowed = new Set(["scheduled","dispatched","en_route","arrived","in_progress","completed"]);
+
+export async function saveRentalOperationManifest(operationId: string, form: FormData) {
+  const { supabase, user, operation } = await authorizedOperation(operationId);
+  const path = `/tech/rental-operations/${operationId}`;
+  const expectedPhase = operation.operation_type === "delivery" ? "loading" : "pickup";
+  if (!operation.job_id || operation.status === "completed" || operation.status === "canceled" || form.get("phase") !== expectedPhase)
+    redirect(`${path}?error=Checklist+access+is+unavailable`);
+  const { data: assigned, error: assignmentError } = await supabase.rpc("is_active_assigned_rental_operation", {
+    p_business_id: operation.business_id, p_operation_id: operationId,
+  });
+  if (assignmentError || !assigned) redirect(`${path}?error=Checklist+access+is+unavailable`);
+  const saved = await saveAuthorizedRentalManifestProgress({ businessId: operation.business_id, jobId: operation.job_id, userId: user.id }, form);
+  if (!saved) redirect(`${path}?error=${encodeURIComponent("Checklist could not be saved. Review the quantities and try again.")}`);
+  revalidatePath(path);
+  redirect(`${path}?success=${encodeURIComponent(expectedPhase === "loading" ? "Loading checklist saved." : "Pickup checklist saved.")}#rental-manifest-title`);
+}
 
 async function authorizedOperation(operationId: string) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operationId)) {
@@ -40,7 +57,7 @@ export async function transitionRentalOperation(operationId: string, formData: F
   if (!allowed.has(status)) redirect(`/tech/rental-operations/${operationId}?error=Invalid+status`);
   const { error } = await supabase.rpc("transition_assigned_rental_operation_v1", { p_operation_id: operationId, p_status: status, p_request_id: requestId });
   if (error) {
-    console.error("Rental operation transition failed", { code: error.code, operationId, userId: user.id, status });
+    console.error("Rental operation transition failed", { code: error.code, message: error.message, details: error.details, hint: error.hint, operationId, userId: user.id, status });
     redirect(`/tech/rental-operations/${operationId}?error=${encodeURIComponent(error.code === "42501" ? "This operation is no longer assigned to your account." : "The operation status could not be updated. Refresh and try again.")}`);
   }
   if (status === "en_route") await sendRentalLifecycleSms({ bookingId: operation.booking_id, type: operation.operation_type === "pickup" ? "pickup_en_route" : "technician_en_route" }).catch(() => undefined);

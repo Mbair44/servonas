@@ -44,7 +44,31 @@ test("authorized employees can save pickup manifest progress from the parent job
   const actions = await read("app/app/[businessSlug]/jobs/actions.ts");
   assert.match(page, /RentalEquipmentManifestSection manifest=\{manifest\}[\s\S]*action=\{canManageCustomers\(role\)\?saveRentalManifestProgress/);
   assert.match(actions, /saveAuthorizedRentalManifestProgress/);
-  assert.match(actions, /Pickup manifest saved/);
+  assert.match(actions, /Loading checklist saved/);
+  assert.match(actions, /Pickup checklist saved/);
+});
+
+test("forward-only pickup readiness uses application keys and keeps completed phases immutable", async () => {
+  const migration = await read("supabase/migrations/20261212190000_jira126_pickup_resource_readiness.sql");
+  const harness = await read("scripts/jira126_postgres_behavioral.sql");
+  assert.match(migration, /'inventory:' \|\| r\.resource_inventory_item_id::text/);
+  assert.match(migration, /sum\(r\.quantity\)::bigint/);
+  assert.match(migration, /progress\.quantity is distinct from required\.required_quantity/);
+  assert.match(migration, /guard_completed_rental_manifest_phase_v1/);
+  assert.match(harness, /node --import tsx scripts\/jira126_manifest_keys\.ts/);
+  assert.match(harness, /Partial pickup incorrectly satisfied readiness/);
+  assert.match(harness, /Outstanding balance changed during reconciliation/);
+});
+
+test("assignment mutations and owner selectors use the shared eligibility contract", async () => {
+  const migration = await read("supabase/migrations/20261212191000_jira126_assignment_eligibility.sql");
+  assert.match(migration, /e\.employment_status='active'/);
+  assert.match(migration, /e\.auth_user_id=t\.member_user_id/);
+  assert.match(migration, /m\.role in \('owner','admin','manager','staff'\)/);
+  for (const signature of ["set_job_primary_technician", "set_job_technicians", "set_rental_operation_assignment_v1", "sync_rental_parent_assignment_v1"])
+    assert.match(migration, new RegExp(`create or replace function public\\.${signature}`));
+  const owner = await read("app/app/[businessSlug]/jobs/[jobId]/page.tsx");
+  assert.match(owner, /from\("assignable_technician_directory_v1"\)/);
 });
 
 test("the executable PostgreSQL gate asserts pickup reconciliation across all authoritative records", async () => {
