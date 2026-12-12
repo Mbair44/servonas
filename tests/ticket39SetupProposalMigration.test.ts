@@ -37,3 +37,15 @@ test("exact bundle rehearsal applies the additive proposal migration after the a
  assert.ok(script.indexOf("20261211000300_ticket39_assisted_bundle_booking.sql")<script.indexOf("20261211000400_ticket39_setup_amendment_proposals.sql"));
  assert.ok(script.indexOf("20261211000400_ticket39_setup_amendment_proposals.sql")<script.indexOf("post-migration.sql"));
 });
+
+test("exact-bundle CI invokes executable PostgreSQL RPC behavior and concurrency assertions",async()=>{
+ const runner=await read("scripts/test-jira39-additive-behavior.sh");
+ const sql=await read("scripts/test-jira39-additive-behavior.sql");
+ const rehearsal=await read("scripts/test-jira39-production-bundle.sh");
+ assert.match(rehearsal,/test-jira39-additive-behavior\.sh/);
+ assert.match(runner,/bundle_call.*same_key/);assert.match(runner,/proposal_call/);
+ assert.match(runner,/inventory competition expected one success and one rejection/);
+ assert.match(sql,/create_assisted_bundle_booking_v1/);assert.match(sql,/create_ticket39_setup_amendment_proposal/);
+ assert.match(sql,/booking_inventory_reservations/);assert.match(sql,/booking_bundle_selections/);assert.match(sql,/booking_amendment_financial_snapshots/);
+ assert.match(sql,/record_booking_amendment_acceptance_evidence/);assert.match(sql,/payments/);assert.match(sql,/booking_amendment_financial_adjustments/);
+});
