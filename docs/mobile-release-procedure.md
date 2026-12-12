@@ -1,0 +1,9 @@
+# Mobile release procedure
+
+TestFlight is an Apple distribution method. EAS `production` is the build profile and OTA channel for TestFlight releases. EAS `preview` is an internal testing profile and channel. The misleading legacy `testflight` profile has been removed.
+
+1. Start from current `main`, review `git diff <last-build-commit>..HEAD -- apps/mobile` and relevant API changes. Confirm migrations required by any new mobile feature are already deployed.
+2. Run `pnpm install --frozen-lockfile`, `pnpm mobile:typecheck`, `pnpm lint`, relevant mobile tests, `pnpm --filter @servonas/mobile check:expo`, `npx expo-doctor`, and `pnpm --filter @servonas/mobile exec expo export --platform ios`. Review auth, tenant, messaging, and push tests. Require green GitHub CI before the native build.
+3. Confirm the remote iOS build number with `eas build:version:get -p ios -e production --json`. A TestFlight build uses `eas build -p ios --profile production --non-interactive`. Confirm its EAS record has `production` channel, expected commit, runtime, and build number. Submit once with `eas submit -p ios --profile production --id <build-id> --non-interactive`.
+4. For a later OTA, use `node scripts/publish-compatible-update.mjs <installed-build-id> production` from `apps/mobile` to dry run. The script checks the installed build, production mapping, and native fingerprint. Add `--publish` only when compatible and authorized. Never use `--runtime-version` to bypass a mismatch. Validate the update receipt and physical device diagnostics after publication.
+5. Physical acceptance: confirm installed build number, channel, runtime, and update ID in Workspace → Mobile diagnostics; open assigned jobs, customer and schedule, delivery and pickup, send a permitted customer message, and verify forbidden job and financial access. Close tickets only after device acceptance.

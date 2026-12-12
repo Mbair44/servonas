@@ -2,7 +2,10 @@
   "expo": {
     "name": "Servonas",
     "slug": "servonas",
-    "platforms": ["ios", "android"],
+    "platforms": [
+      "ios",
+      "android"
+    ],
     "version": "0.1.0",
     "icon": "./assets/icon.png",
     "orientation": "portrait",
@@ -36,7 +39,8 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true
@@ -44,7 +48,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.servonas.mobile",
-      "buildNumber": "8"
+      "buildNumber": "11"
     },
     "extra": {
       "eas": {

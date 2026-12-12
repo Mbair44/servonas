@@ -13,10 +13,6 @@
       "channel": "preview",
       "environment": "preview"
     },
-    "testflight": {
-      "extends": "preview",
-      "distribution": "store"
-    },
     "production": {
       "distribution": "store",
       "channel": "production",
