@@ -46,7 +46,7 @@ select public.set_job_primary_technician(:'job_a'::uuid,:'tech_collector'::uuid)
 commit;
 insert into public.invoices(id,business_id,invoice_number,customer_id,job_id,status,title,currency,grand_total_cents,amount_paid_cents,balance_due_cents,allow_partial_payments,minimum_partial_payment_cents,paid_at,created_by,updated_by)
 values (:'invoice_partial'::uuid,:'tenant_a'::uuid,'J127-PARTIAL',:'customer_a'::uuid,:'job_a'::uuid,'sent','Synthetic partial','USD',10000,0,10000,true,100, null,:'owner_id'::uuid,:'owner_id'::uuid),
-       (:'invoice_exact'::uuid,:'tenant_a'::uuid,'J127-EXACT',:'customer_a'::uuid,:'job_a'::uuid,'sent','Synthetic exact','USD',2000,0,2000,false,0, null,:'owner_id'::uuid,:'owner_id'::uuid) on conflict (id) do nothing;
+       (:'invoice_exact'::uuid,:'tenant_a'::uuid,'J127-EXACT',:'customer_a'::uuid,:'job_a'::uuid,'sent','Synthetic exact','USD',2000,0,2000,false,100, null,:'owner_id'::uuid,:'owner_id'::uuid) on conflict (id) do nothing;
 
 -- RLS and direct financial reads under an ordinary employee context.
 begin;
