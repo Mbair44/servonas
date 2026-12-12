@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import {spawn} from "node:child_process";
 import {readdirSync,writeFileSync} from "node:fs";
+import {uniqueTestNames} from "./test-result-identities.mjs";
 
 const files=readdirSync("tests").filter(file=>file.endsWith(".test.ts")&&file!=="compareTestBaseline.test.ts").map(file=>`tests/${file}`).sort();
 const results=[];let infrastructure=[];let exitCode=0;
@@ -23,11 +24,13 @@ for(let offset=0;offset<files.length;offset+=8){
  const allStatuses=[...output.matchAll(/^( *)(ok|not ok) \d+ - (.+)$/gm)];
  const indented=allStatuses.filter(match=>match[1].length>0);
  const selected=summary&&indented.length>=Number(summary[1])?indented:allStatuses;
- const statuses=selected.map(match=>{
+ const rawStatuses=selected.map(match=>{
   const tapName=match[3].trim();
   const skipped=/\s+#\s+SKIP(?:\s|$)/.test(tapName);
   return {status:skipped?"skipped":match[2]==="ok"?"passed":"failed",name:tapName.replace(/\s+#\s+(?:SKIP|TODO)\b.*$/,"" ).trim()};
  });
+ const names=uniqueTestNames(rawStatuses.map(row=>row.name));
+ const statuses=rawStatuses.map((row,index)=>({...row,name:names[index]}));
  if(!summary||!statuses.length||Number(summary[1])!==statuses.length){infrastructure.push({file,reason:"incomplete-or-malformed-run",exitCode:status,output:output.slice(-4000)});exitCode=1;continue;}
  if(error){infrastructure.push({file,reason:"runner-error",error:String(error)});exitCode=1;continue;}
  if(status!==0&&Number(summary[3])===0){infrastructure.push({file,reason:"runner-crash",exitCode:status,output:output.slice(-4000)});exitCode=1;}
