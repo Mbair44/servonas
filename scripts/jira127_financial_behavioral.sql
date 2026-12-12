@@ -63,7 +63,7 @@ select set_config('request.jwt.claim.sub',:'owner_id',true);
 select public.set_employee_collection_permission(:'tenant_a'::uuid,:'ordinary_employee_id'::uuid,true);
 select set_config('request.jwt.claim.sub',:'ordinary_id',true);
 do $$ begin
-  begin perform public.set_employee_collection_permission('12700000-0000-0000-0000-000000000001',:'ordinary_employee_id'::uuid,true); raise exception 'self grant succeeded'; exception when insufficient_privilege then null; end;
+  begin perform public.set_employee_collection_permission('12700000-0000-0000-0000-000000000001',(select id from public.employees where business_id='12700000-0000-0000-0000-000000000001' and auth_user_id=auth.uid()),true); raise exception 'self grant succeeded'; exception when insufficient_privilege then null; end;
 end $$;
 select set_config('request.jwt.claim.sub',:'manager_id',true);
 do $$ begin
@@ -71,6 +71,14 @@ do $$ begin
 end $$;
 select set_config('request.jwt.claim.sub',:'owner_id',true);
 select public.set_employee_collection_permission(:'tenant_a'::uuid,:'ordinary_employee_id'::uuid,false);
+do $$ begin
+  if (select can_collect_cash_check from public.technician_profiles where id='12700000-0000-0000-0000-000000000042') is distinct from false then raise exception 'collection permission was not revoked'; end if;
+end $$;
+select public.set_job_primary_technician(:'job_exact'::uuid,:'tech_collector'::uuid);
+select set_config('request.jwt.claim.sub',:'ordinary_id',true);
+do $$ begin
+  if public.can_collect_assigned_job_payment('12700000-0000-0000-0000-000000000001','12700000-0000-0000-0000-000000000031') then raise exception 'unassigned or revoked employee can collect'; end if;
+end $$;
 
 -- Authorized employee receives only the operational summary and can collect.
 select set_config('request.jwt.claim.sub',:'collector_id',true);
@@ -80,6 +88,18 @@ do $$ declare s jsonb; p uuid; begin
   p:=public.technician_record_job_payment('12700000-0000-0000-0000-000000000031',2500,'cash',now(),'fixture','j127-idem-1');
   if p is null then raise exception 'authorized cash collection failed'; end if;
   if public.technician_record_job_payment('12700000-0000-0000-0000-000000000031',2500,'cash',now(),'fixture','j127-idem-1')<>p then raise exception 'idempotency did not return original payment'; end if;
+  if (select count(*) from public.payments where business_id='12700000-0000-0000-0000-000000000001' and idempotency_key='j127-idem-1')<>1 then raise exception 'idempotent payment count mismatch'; end if;
+  if (select amount_paid_cents from public.invoices where id='12700000-0000-0000-0000-000000000051')<>2500 or (select balance_due_cents from public.invoices where id='12700000-0000-0000-0000-000000000051')<>7500 then raise exception 'partial payment did not reconcile'; end if;
+  if (select allow_partial_payments from public.invoices where id='12700000-0000-0000-0000-000000000052') is distinct from false then raise exception 'exact-payment invoice permits partial payments'; end if;
+  if public.technician_collection_summary('12700000-0000-0000-0000-000000000032') is not null then raise exception 'cross-tenant collection summary exposed'; end if;
+  begin
+    perform public.technician_record_job_payment('12700000-0000-0000-0000-000000000033',1000,'cash',now(),'fixture','j127-exact-rejected');
+    raise exception 'partial collection of exact-payment invoice succeeded';
+  exception when check_violation then null;
+  end;
+  p:=public.technician_record_job_payment('12700000-0000-0000-0000-000000000033',2000,'check',now(),'fixture','j127-exact-paid');
+  if p is null or (select status from public.invoices where id='12700000-0000-0000-0000-000000000052')<>'paid' then raise exception 'exact payment did not settle invoice'; end if;
+  if (select count(*) from public.payments where business_id='12700000-0000-0000-0000-000000000001' and idempotency_key in ('j127-idem-1','j127-exact-paid'))<>2 then raise exception 'persisted behavioral payment count mismatch'; end if;
 end $$;
 select count(*) as jira127_behavioral_pass_count from public.payments where idempotency_key='j127-idem-1';
 select 'PASS jira127 authenticated authorization, isolation, grant/revoke, summary, partial, and idempotency' as result;
