@@ -60,17 +60,17 @@ end $$;
 
 -- Owner/admin grant and revoke, plus manager/self-grant denial.
 select set_config('request.jwt.claim.sub',:'owner_id',true);
-select public.set_employee_collection_permission(:'tenant_a'::uuid,:'ordinary_id'::uuid,true);
+select public.set_employee_collection_permission(:'tenant_a'::uuid,:'ordinary_employee_id'::uuid,true);
 select set_config('request.jwt.claim.sub',:'ordinary_id',true);
 do $$ begin
-  begin perform public.set_employee_collection_permission('12700000-0000-0000-0000-000000000001','12700000-0000-0000-0000-000000000015',true); raise exception 'self grant succeeded'; exception when insufficient_privilege then null; end;
+  begin perform public.set_employee_collection_permission('12700000-0000-0000-0000-000000000001',:'ordinary_employee_id'::uuid,true); raise exception 'self grant succeeded'; exception when insufficient_privilege then null; end;
 end $$;
 select set_config('request.jwt.claim.sub',:'manager_id',true);
 do $$ begin
   begin update public.technician_profiles set can_collect_cash_check=true where id='12700000-0000-0000-0000-000000000042'; raise exception 'manager direct grant succeeded'; exception when insufficient_privilege then null; end;
 end $$;
 select set_config('request.jwt.claim.sub',:'owner_id',true);
-select public.set_employee_collection_permission(:'tenant_a'::uuid,:'ordinary_id'::uuid,false);
+select public.set_employee_collection_permission(:'tenant_a'::uuid,:'ordinary_employee_id'::uuid,false);
 
 -- Authorized employee receives only the operational summary and can collect.
 select set_config('request.jwt.claim.sub',:'collector_id',true);
