@@ -11,6 +11,7 @@
 \set customer_b '12700000-0000-0000-0000-000000000022'
 \set job_a '12700000-0000-0000-0000-000000000031'
 \set job_b '12700000-0000-0000-0000-000000000032'
+\set job_exact '12700000-0000-0000-0000-000000000033'
 \set tech_collector '12700000-0000-0000-0000-000000000041'
 \set tech_ordinary '12700000-0000-0000-0000-000000000042'
 \set invoice_partial '12700000-0000-0000-0000-000000000051'
@@ -38,7 +39,7 @@ where business_id=:'tenant_a'::uuid and auth_user_id=:'ordinary_id'::uuid
 insert into public.technician_profiles(id,business_id,member_user_id,employee_id,display_name,is_active,is_technician,can_be_assigned_jobs,can_collect_cash_check,created_by,updated_by)
 values (:'tech_collector'::uuid,:'tenant_a'::uuid,:'collector_id'::uuid,:'collector_employee_id'::uuid,'Collector',true,true,true,true,:'owner_id'::uuid,:'owner_id'::uuid),(:'tech_ordinary'::uuid,:'tenant_a'::uuid,:'ordinary_id'::uuid,:'ordinary_employee_id'::uuid,'Ordinary',true,true,true,false,:'owner_id'::uuid,:'owner_id'::uuid) on conflict (id) do nothing;
 insert into public.jobs(id,business_id,customer_id,title,status,created_by,is_deleted) values
-(:'job_a'::uuid,:'tenant_a'::uuid,:'customer_a'::uuid,'Synthetic authorized collection','scheduled',:'owner_id'::uuid,false),(:'job_b'::uuid,:'tenant_b'::uuid,:'customer_b'::uuid,'Other tenant job','scheduled',:'other_tenant_id'::uuid,false) on conflict (id) do nothing;
+(:'job_a'::uuid,:'tenant_a'::uuid,:'customer_a'::uuid,'Synthetic authorized collection','scheduled',:'owner_id'::uuid,false),(:'job_b'::uuid,:'tenant_b'::uuid,:'customer_b'::uuid,'Other tenant job','scheduled',:'other_tenant_id'::uuid,false),(:'job_exact'::uuid,:'tenant_a'::uuid,:'customer_a'::uuid,'Synthetic exact collection','scheduled',:'owner_id'::uuid,false) on conflict (id) do nothing;
 begin;
 set local role authenticated;
 select set_config('request.jwt.claim.sub',:'owner_id',true);
@@ -46,7 +47,7 @@ select public.set_job_primary_technician(:'job_a'::uuid,:'tech_collector'::uuid)
 commit;
 insert into public.invoices(id,business_id,invoice_number,customer_id,job_id,status,title,currency,grand_total_cents,amount_paid_cents,balance_due_cents,allow_partial_payments,minimum_partial_payment_cents,paid_at,created_by,updated_by)
 values (:'invoice_partial'::uuid,:'tenant_a'::uuid,'J127-PARTIAL',:'customer_a'::uuid,:'job_a'::uuid,'sent','Synthetic partial','USD',10000,0,10000,true,100, null,:'owner_id'::uuid,:'owner_id'::uuid),
-       (:'invoice_exact'::uuid,:'tenant_a'::uuid,'J127-EXACT',:'customer_a'::uuid,:'job_a'::uuid,'sent','Synthetic exact','USD',2000,0,2000,false,100, null,:'owner_id'::uuid,:'owner_id'::uuid) on conflict (id) do nothing;
+       (:'invoice_exact'::uuid,:'tenant_a'::uuid,'J127-EXACT',:'customer_a'::uuid,:'job_exact'::uuid,'sent','Synthetic exact','USD',2000,0,2000,false,100, null,:'owner_id'::uuid,:'owner_id'::uuid) on conflict (id) do nothing;
 
 -- RLS and direct financial reads under an ordinary employee context.
 begin;
