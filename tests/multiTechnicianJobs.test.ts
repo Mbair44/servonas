@@ -13,6 +13,13 @@ test("multi-technician migration preserves legacy jobs and atomically stores one
   assert.match(migration, /set assigned_technician_id=v_ids\[1\]/);
 });
 
+test("Jira #126 timeline constraint accepts rental operation audit events", async () => {
+  const migration = await read("../supabase/migrations/20261212000300_jira126_timeline_event_types.sql");
+  assert.match(migration, /drop constraint if exists job_timeline_events_event_type_check/);
+  assert.match(migration, /rental_operation_assignment/);
+  assert.match(migration, /rental_operation_status/);
+});
+
 test("technician authorization accepts any active job assignment", async () => {
   const migration = await read("../supabase/migrations/20260911000600_multi_technician_jobs.sql");
   assert.match(migration, /assignment\.technician_id=technician\.id/);
