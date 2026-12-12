@@ -9,7 +9,7 @@ const invitation=readFileSync("app/app/[businessSlug]/team/actions.ts","utf8");
 const workforce=readFileSync("app/app/[businessSlug]/team/workforceActions.ts","utf8");
 const migration=readFileSync("supabase/migrations/20261211160000_sync_employee_onboarding_acceptance_state.sql","utf8");
 const appliedMigration=readFileSync("supabase/migrations/20261211013000_employee_invitation_identity_and_technician_intent.sql","utf8");
-const initializationMigration=readFileSync("supabase/migrations/20261211170000_employee_onboarding_initialization_and_backfill.sql","utf8");
+const initializationMigration=readFileSync("supabase/migrations/20261211180000_employee_onboarding_initialization_and_backfill.sql","utf8");
 
 test("employee profile requires first and last names server-side",()=>{
  assert.equal(validateEmployeeProfile({preferredName:"Taylor",firstName:"",lastName:"Rivera",email:null,profilePhotoUrl:null,hireDate:null,terminationDate:null,isActive:true}),"First name is required.");
