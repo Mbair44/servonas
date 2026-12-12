@@ -22,3 +22,9 @@ test("assigned technicians can open the customer conversation from job details",
  assert.match(screen,/Message customer/);
  assert.match(screen,/conversationKey:`customer:\$\{job\.customer!\.id\}`/);
 });
+test("mobile sends verify the technician assignment before Twilio",()=>{
+ const service=readFileSync(new URL("../lib/customerMessages/service.ts",import.meta.url),"utf8");
+ assert.match(service,/technician_profiles/);
+ assert.match(service,/job_assignments/);
+ assert.match(service,/You may message customers assigned to your jobs only/);
+});
