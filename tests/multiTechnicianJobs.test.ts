@@ -20,7 +20,7 @@ test("technician authorization accepts any active job assignment", async () => {
   assert.match(migration, /public\.is_assigned_technician\(business_id,job_id\)/);
 });
 
-test("create and edit job submit a technician list and validate every schedule", async () => {
+test("create and edit job preserve scheduling validation while assignment uses rental sync", async () => {
   const [form, actions] = await Promise.all([
     read("../components/JobForm.tsx"),
     read("../app/app/[businessSlug]/jobs/actions.ts"),
@@ -30,6 +30,22 @@ test("create and edit job submit a technician list and validate every schedule",
   assert.match(actions, /formData\.getAll\("technicianIds"\)/);
   assert.match(actions, /Promise\.all\(technicianIds\.map/);
   assert.match(actions, /rpc\("set_job_technicians_with_rental_sync_v1"/);
+  assert.match(actions, /validateTechnicianAssignmentConflict/);
+  assert.doesNotMatch(actions.slice(actions.indexOf("export async function assignJobTechnician")), /validateJobSchedule/);
+});
+
+test("assignment actions retain conflict protection without booking-hours validation", async () => {
+  const [scheduling, jobs, dispatch] = await Promise.all([
+    read("../lib/jobScheduling.ts"),
+    read("../app/app/[businessSlug]/jobs/actions.ts"),
+    read("../app/app/[businessSlug]/dispatch/actions.ts"),
+  ]);
+  assert.match(scheduling, /Assignment-only guard/);
+  assert.match(scheduling, /enforcesTechnicianScheduleConflicts/);
+  assert.match(scheduling, /conflictingJobNumbers/);
+  assert.match(jobs, /set_job_technicians_with_rental_sync_v1/);
+  assert.match(dispatch, /validateTechnicianAssignmentConflict/);
+  assert.doesNotMatch(dispatch.slice(dispatch.indexOf("export async function assignDispatchJob")), /validateJobSchedule/);
 });
 
 test("all schedule views and technician portal use active assignments without duplicating jobs", async () => {

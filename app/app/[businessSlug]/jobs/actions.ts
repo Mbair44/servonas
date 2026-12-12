@@ -13,7 +13,7 @@ import { sendBookingPaymentReceiptEmail } from "@/lib/communications/bookingPaym
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
 import {bookingBalanceAfterDeliveryChange} from "@/lib/financial/bookingBalance";
 import { zonedDateTimeToUtc } from "@/lib/bookingTime";
-import { checkJobSchedule, validateJobSchedule } from "@/lib/jobScheduling";
+import { checkJobSchedule, validateTechnicianAssignmentConflict } from "@/lib/jobScheduling";
 import { jobPriorities, jobStatuses, nonNegativeMoney, paymentStatuses, validateJobTimes } from "@/lib/jobValidation";
 import { canTransitionJob, type JobStatus } from "@/lib/jobStatusTransitions";
 import { requireWorkspaceCapability } from "@/lib/workspace";
@@ -286,14 +286,14 @@ export async function assignJobTechnician(slug: string, jobId: string, formData:
       redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("That technician is currently off duty.")}`);
     }
   }
-  const conflicts = job.schedule_commitment==="fixed" ? await Promise.all(technicianIds.map(id => validateJobSchedule({
-    supabase, businessId: business.id, timeZone: business.timezone,
+  const conflicts = await Promise.all(technicianIds.map(id => validateTechnicianAssignmentConflict({
+    supabase, businessId: business.id,
     startsAt: job.starts_at ? new Date(job.starts_at) : null,
     endsAt: job.ends_at ? new Date(job.ends_at) : null,
     arrivalWindowStart: job.arrival_window_start ? new Date(job.arrival_window_start) : null,
     arrivalWindowEnd: job.arrival_window_end ? new Date(job.arrival_window_end) : null,
     technicianId: id, excludeJobId: jobId,
-  }))) : [];
+  })));
   const conflict = conflicts.find(Boolean);
   if (conflict) {
     redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(conflict)}`);
