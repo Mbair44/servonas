@@ -144,6 +144,22 @@ test("production booking detail manifest renders both checklists without identif
   assert.match(html,/Loading checklist/); assert.match(html,/Pickup checklist/);
 });
 
+test("completed pickup is read-only while the delivery checklist retains its own phase",()=>{
+  const section=useModule<typeof import("../components/RentalEquipmentManifestSection")>(
+    "components/RentalEquipmentManifestSection.tsx",{"@/lib/rentalEquipmentManifest":manifest,"react/jsx-runtime":jsxRuntime});
+  const html=renderToStaticMarkup(section.RentalEquipmentManifestSection({
+    manifest:{status:"ready",bookingId:"booking",editable:true,pickupAt:"2034-04-10T17:30:00.000Z",
+      customerRentalEndsAt:"2034-04-10T19:30:00.000Z",closedPhases:["pickup"],setup:null,
+      rows:[{key:"inventory:table-id",identifier:"table-id",name:"Tables",catalogName:null,
+        quantity:4,imageUrl:null,loading:null,pickup:null}]},
+    action:async()=>{},timeZone:"America/Phoenix",
+  }));
+  assert.match(html,/Operational pickup starts/);
+  assert.match(html,/Customer rental ends/);
+  assert.match(html,/Save loading/);
+  assert.doesNotMatch(html,/Save pickup/);
+});
+
 test("authorized persistence reads tenant-scoped observations and writes only checklist progress",async()=>{
   const data: Record<string, Record<string,unknown>[]> = {
     bookings:[{id:"booking",business_id:"tenant",job_id:"job",status:"confirmed",tax_snapshot:null,
@@ -202,6 +218,35 @@ test("the technician action verifies assignment before calling checklist persist
   assigned=true;
   await assert.rejects(action.saveTechnicianRentalManifest("job",form({phase:"pickup"})),/checklist\+saved/);
   assert.equal(writes,1);
+});
+
+test("operation checklist saves navigate back to that operation and reject completed phases",async()=>{
+  let status="in_progress",operationType="delivery",writes=0;
+  const records:Record<string,Record<string,unknown>>={
+    rental_operations:{id:"12600000-0000-4000-8000-000000000091",business_id:"tenant",booking_id:"booking",job_id:"job",operation_type:operationType,status},
+    technician_profiles:{id:"technician"},rental_operation_assignments:{id:"assignment"},
+  };
+  const db={from:(table:string)=>{
+    const query={select:()=>query,eq:()=>query,maybeSingle:async()=>({data:table==="rental_operations"?{...records[table],status,operation_type:operationType}:records[table]})};
+    return query;
+  },auth:{getUser:async()=>({data:{user:{id:"employee"}}})},rpc:async()=>({data:true,error:null})};
+  const action=useModule<typeof import("../app/tech/rental-actions")>("app/tech/rental-actions.ts",{
+    "node:crypto":{randomUUID:()=>"request"},
+    "next/navigation":{redirect:(path:string)=>{throw Error(path);}},
+    "next/cache":{revalidatePath:()=>{}},
+    "@/lib/supabaseServer":{createSupabaseServerClient:async()=>db},
+    "@/lib/financial/recurringBilling":{processCompletedJobBilling:async()=>({ok:true})},
+    "@/lib/communications/rentalLifecycleSms":{sendRentalLifecycleSms:async()=>{}},
+    "@/lib/rentalEquipmentManifestServer":{saveAuthorizedRentalManifestProgress:async()=>{writes++;return true;}},
+  });
+  await assert.rejects(action.saveRentalOperationManifest("12600000-0000-4000-8000-000000000091",form()),/\/tech\/rental-operations\/12600000-0000-4000-8000-000000000091\?success=Loading%20checklist%20saved/);
+  assert.equal(writes,1);
+  operationType="pickup";
+  await assert.rejects(action.saveRentalOperationManifest("12600000-0000-4000-8000-000000000091",form({phase:"pickup"})),/\/tech\/rental-operations\/12600000-0000-4000-8000-000000000091\?success=Pickup%20checklist%20saved/);
+  assert.equal(writes,2);
+  status="completed";
+  await assert.rejects(action.saveRentalOperationManifest("12600000-0000-4000-8000-000000000091",form({phase:"pickup"})),/Checklist\+access\+is\+unavailable/);
+  assert.equal(writes,2);
 });
 
 test("mobile manifest is opt-in and the existing workspace and assignment checks run first",async()=>{

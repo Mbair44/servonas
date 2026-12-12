@@ -63,7 +63,7 @@ export default async function SchedulePage({ params, searchParams }: { params: P
   if (query.status && query.status !== "all") jobsQuery = jobsQuery.eq("status", query.status);
   const [{ data: jobs, error }, { data: technicians }, { data: availability }, { data: unassigned }] = await Promise.all([
     jobsQuery.order("starts_at"),
-    supabase.from("technician_directory").select("id,preferred_name,schedule_color").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).order("preferred_name"),
+    supabase.from("assignable_technician_directory_v1").select("id,preferred_name,schedule_color").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).order("preferred_name"),
     supabase.from("booking_availability").select("start_time,end_time").eq("business_id", business.id).eq("active", true),
     supabase.from("jobs").select("id,job_number,title,status,priority,starts_at,ends_at,estimated_duration_minutes,assigned_technician_id,service_address,customers!jobs_customer_tenant_fk(first_name,last_name,company_name),service_locations!jobs_service_location_tenant_fk(city,state),services!jobs_service_tenant_fk(name)")
       .eq("business_id", business.id).eq("is_deleted", false).is("assigned_technician_id", null).not("status", "in", '("completed","canceled","declined")').order("starts_at", { ascending: true, nullsFirst: true }).limit(30),

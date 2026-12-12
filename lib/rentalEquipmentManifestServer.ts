@@ -17,12 +17,16 @@ async function loadAuthorizedRentalManifest(scope: AuthorizedJob) {
   if (error) return { manifest: unavailable };
   if (!booking) return { manifest: null };
 
-  let pickupOperation: { ends_at?: string | null; schedule_confirmed?: boolean | null } | null = null;
+  let pickupOperation: { starts_at?: string | null; ends_at?: string | null; schedule_confirmed?: boolean | null } | null = null;
+  const closedPhases: Array<"loading" | "pickup"> = [];
   try {
-    const { data } = await db.from("rental_operations").select("starts_at,ends_at,schedule_confirmed")
-      .eq("business_id", scope.businessId).eq("job_id", scope.jobId).eq("booking_id", booking.id)
-      .eq("operation_type", "pickup").maybeSingle();
-    pickupOperation = data;
+    const { data } = await db.from("rental_operations").select("operation_type,status,starts_at,ends_at,schedule_confirmed")
+      .eq("business_id", scope.businessId).eq("job_id", scope.jobId).eq("booking_id", booking.id);
+    pickupOperation = data?.find(row => row.operation_type === "pickup") ?? null;
+    for (const row of data ?? []) {
+      if ((row.status === "completed" || row.status === "canceled") && (row.operation_type === "delivery" || row.operation_type === "pickup"))
+        closedPhases.push(row.operation_type === "delivery" ? "loading" : "pickup");
+    }
   } catch {
     // Older read-only fixtures may not expose the optional operation projection.
   }
@@ -72,24 +76,33 @@ async function loadAuthorizedRentalManifest(scope: AuthorizedJob) {
     photos, catalogNames: new Map((inventory.data ?? []).map(row => [row.id,row.name])), progress: (progress.data ?? []).flatMap(row => row.phase === "loading" || row.phase === "pickup"
       ? [{ ...row, phase: row.phase }] : []),
     taxSnapshot: booking.tax_snapshot,
-    pickupAt: pickupOperation?.schedule_confirmed && pickupOperation.ends_at ? pickupOperation.ends_at : booking.rental_ends_at,
-    editable: ["confirmed", "paid", "completed"].includes(booking.status),
+    pickupAt: pickupOperation?.schedule_confirmed ? pickupOperation.starts_at ?? null : null,
+    editable: ["confirmed", "paid"].includes(booking.status),
   });
-  return { manifest, bookingId: booking.id, db };
+  return { manifest, bookingId: booking.id, db, closedPhases, customerRentalEndsAt: booking.rental_ends_at };
 }
 
-export async function readAuthorizedRentalManifest(scope: AuthorizedJob): Promise<(RentalEquipmentManifest & { bookingId?: string }) | null> {
-  const {manifest,bookingId}=await loadAuthorizedRentalManifest(scope);
-  return manifest && { ...manifest, bookingId };
+export async function readAuthorizedRentalManifest(scope: AuthorizedJob): Promise<(RentalEquipmentManifest & { bookingId?: string; closedPhases?: Array<"loading" | "pickup">; customerRentalEndsAt?: string | null }) | null> {
+  const {manifest,bookingId,closedPhases,customerRentalEndsAt}=await loadAuthorizedRentalManifest(scope);
+  return manifest && { ...manifest, bookingId, closedPhases, customerRentalEndsAt };
 }
 
 export async function saveAuthorizedRentalManifestProgress(scope: AuthorizedJob & { userId: string }, form: FormData) {
   const { manifest, bookingId, db } = await loadAuthorizedRentalManifest(scope);
   const observation = parseRentalManifestProgress(manifest, form);
   if (!db || !bookingId || !observation || form.get("booking") !== bookingId) return false;
+  const operationType = observation.phase === "loading" ? "delivery" : "pickup";
+  const { data: operation, error: operationError } = await db.from("rental_operations")
+    .select("status").eq("business_id", scope.businessId).eq("job_id", scope.jobId)
+    .eq("booking_id", bookingId).eq("operation_type", operationType).maybeSingle();
+  if (operationError || operation?.status === "completed" || operation?.status === "canceled") {
+    console.error("Rental manifest operation is unavailable", { code: operationError?.code, jobId: scope.jobId, operationType });
+    return false;
+  }
   const { error } = await db.from("rental_manifest_progress").upsert({
     ...observation, business_id: scope.businessId, job_id: scope.jobId, booking_id: bookingId,
     updated_by: scope.userId, updated_at: new Date().toISOString(),
   }, { onConflict: "business_id,job_id,booking_id,phase,equipment_key" });
+  if (error) console.error("Rental manifest save failed", { code: error.code, message: error.message, details: error.details, hint: error.hint, jobId: scope.jobId, operationType });
   return !error;
 }

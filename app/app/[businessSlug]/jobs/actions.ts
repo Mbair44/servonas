@@ -105,7 +105,7 @@ export async function prepareJob(
     ownedRecord(supabase, "customers", customerId, business.id),
     ownedRecord(supabase, "service_locations", locationId, business.id),
     ownedRecord(supabase, "services", serviceId, business.id),
-    technicianIds.length ? supabase.from("technician_profiles").select("id").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).in("id", technicianIds) : Promise.resolve({ data: [] }),
+    technicianIds.length ? supabase.from("assignable_technician_directory_v1").select("id").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).in("id", technicianIds) : Promise.resolve({ data: [] }),
   ]);
   if (!customer) errors.customerId = "Customer does not belong to this business.";
   if (locationId && (!location || location.customer_id !== customerId)) errors.serviceLocationId = "Location does not belong to this customer.";
@@ -278,7 +278,7 @@ export async function assignJobTechnician(slug: string, jobId: string, formData:
     redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("The job could not be loaded for assignment.")}`);
   }
   if (technicianIds.length) {
-    const { data: selectedTechnicians } = await supabase.from("technician_profiles").select("id,technician_status").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).in("id", technicianIds);
+    const { data: selectedTechnicians } = await supabase.from("assignable_technician_directory_v1").select("id,technician_status").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).in("id", technicianIds);
     if ((selectedTechnicians?.length ?? 0) !== technicianIds.length) {
       redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Choose an active technician who can be assigned jobs.")}`);
     }
@@ -412,7 +412,8 @@ export async function saveRentalManifestProgress(slug: string, jobId: string, fo
   const saved=await saveAuthorizedRentalManifestProgress({businessId:business.id,jobId,userId:user.id},formData);
   if (!saved) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("The manifest update could not be saved. Refresh and try again.")}`);
   revalidatePath(`/app/${slug}/jobs/${jobId}`);
-  redirect(`/app/${slug}/jobs/${jobId}?success=${encodeURIComponent("Pickup manifest saved.")}`);
+  const phase = formData.get("phase");
+  redirect(`/app/${slug}/jobs/${jobId}?success=${encodeURIComponent(phase === "loading" ? "Loading checklist saved." : "Pickup checklist saved.")}`);
 }
 
 export async function saveJobAddon(slug:string,jobId:string,formData:FormData){

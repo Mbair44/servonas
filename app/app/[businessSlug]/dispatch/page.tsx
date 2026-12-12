@@ -68,7 +68,7 @@ export default async function DispatchPage({ params, searchParams }: { params: P
   const [{ data: jobRows, error }, { data: technicianRows }, { data: routePlan, error: routePlanError },{data:liveLocations,error:liveLocationError}] = await Promise.all([
     supabase.from("jobs").select("id,job_number,title,status,priority,starts_at,ends_at,arrival_window_start,arrival_window_end,assigned_technician_id,service_address,customers!jobs_customer_tenant_fk(first_name,last_name,company_name,phone),service_locations!jobs_service_location_tenant_fk(street_address,unit,city,state,postal_code,latitude,longitude,geocoding_status),services!jobs_service_tenant_fk(name,duration_minutes)")
       .eq("business_id", business.id).eq("is_deleted", false).gte("starts_at", start).lt("starts_at", end).not("status", "in", '("canceled","declined")').order("starts_at"),
-    supabase.from("technician_directory").select("id,employee_id,preferred_name,phone,technician_status,schedule_color,service_areas").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).order("preferred_name"),
+    supabase.from("assignable_technician_directory_v1").select("id,employee_id,preferred_name,phone,technician_status,schedule_color,service_areas").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).order("preferred_name"),
     routingSupabase.from("route_plans").select("id,calculation_status,version,calculation_revision,updated_at,updated_by").eq("business_id", business.id).eq("service_date", date).maybeSingle(),
     supabase.from("technician_live_locations").select("technician_id,active_job_id,latitude,longitude,accuracy_meters,tracking_active,captured_at,updated_at").eq("business_id",business.id).eq("tracking_active",true),
   ]);

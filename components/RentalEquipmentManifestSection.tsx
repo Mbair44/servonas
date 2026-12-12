@@ -54,7 +54,7 @@ function Checklist({ rows, phase, bookingId, action }: {
 }
 
 export function RentalEquipmentManifestSection({ manifest, action, timeZone, showSetup = true }: {
-  manifest: (RentalEquipmentManifest & { bookingId?: string }) | null;
+  manifest: (RentalEquipmentManifest & { bookingId?: string; closedPhases?: Array<"loading" | "pickup">; customerRentalEndsAt?: string | null }) | null;
   action?: (form: FormData) => Promise<void>;
   timeZone: string;
   showSetup?: boolean;
@@ -66,9 +66,12 @@ export function RentalEquipmentManifestSection({ manifest, action, timeZone, sho
       {manifest.status === "unavailable" ? (
         <p>Physical equipment details are unavailable for this booking. Verify the required equipment with dispatch.</p>
       ) : <>
-        {manifest.pickupAt && <p>Scheduled pickup {new Intl.DateTimeFormat("en-US", {
+        {manifest.pickupAt && <p>Operational pickup starts {new Intl.DateTimeFormat("en-US", {
           dateStyle: "medium", timeStyle: "short", timeZone,
         }).format(new Date(manifest.pickupAt))}</p>}
+        {manifest.customerRentalEndsAt && <p>Customer rental ends {new Intl.DateTimeFormat("en-US", {
+          dateStyle: "medium", timeStyle: "short", timeZone,
+        }).format(new Date(manifest.customerRentalEndsAt))}</p>}
         {showSetup && manifest.setup && <div>
           <h3>Setup &amp; teardown — {manifest.setup.purchased ? "Purchased" : "Declined"}</h3>
           {manifest.setup.purchased ? <>
@@ -78,8 +81,8 @@ export function RentalEquipmentManifestSection({ manifest, action, timeZone, sho
           {manifest.setup.equipment.length > 0 && <ul>{manifest.setup.equipment.map(item =>
             <li key={item.key}>{item.name}: {item.quantity}</li>)}</ul>}
         </div>}
-        <Checklist key={manifest.bookingId} rows={manifest.rows} phase="loading" bookingId={manifest.bookingId} action={manifest.editable ? action : undefined} />
-        <Checklist rows={manifest.rows} phase="pickup" bookingId={manifest.bookingId} action={manifest.editable ? action : undefined} />
+        <Checklist key={manifest.bookingId} rows={manifest.rows} phase="loading" bookingId={manifest.bookingId} action={manifest.editable && !manifest.closedPhases?.includes("loading") ? action : undefined} />
+        <Checklist rows={manifest.rows} phase="pickup" bookingId={manifest.bookingId} action={manifest.editable && !manifest.closedPhases?.includes("pickup") ? action : undefined} />
       </>}
     </section>
   );

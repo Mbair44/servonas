@@ -32,6 +32,7 @@ test("Jira #126 behavioral SQL uses a complete deterministic disposable fixture"
     assert.match(fixture, new RegExp(`insert into ${schema}\\.${table}\\b`, "i"), `missing ${relation} fixture`);
   }
   assert.match(fixture, /business_members_sync_employee/i);
+  assert.match(fixture, /insert into public\.rental_listing_inventory_requirements/i);
   assert.match(fixture, /select id as jira126_tech_employee_id[\s\S]*from public\.employees/i);
   assert.match(fixture, /update public\.bookings set status='confirmed'/i);
   assert.match(fixture, /count\(\*\) from public\.rental_operations where booking_id=.*<>2/is);
