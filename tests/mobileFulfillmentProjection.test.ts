@@ -16,3 +16,9 @@ test("technician messaging access is tenant-scoped and covered by RLS",()=>{
  assert.match(migration,/or public\.is_active_business_technician/);
  assert.match(migration,/mobile_list_customer_conversations/);
 });
+test("assigned technicians can open the customer conversation from job details",()=>{
+ const screen=readFileSync(new URL("../apps/mobile/app/(protected)/jobs/[businessId]/[jobId].tsx",import.meta.url),"utf8");
+ assert.match(screen,/data\.assignment\.role/);
+ assert.match(screen,/Message customer/);
+ assert.match(screen,/conversationKey:`customer:\$\{job\.customer!\.id\}`/);
+});
