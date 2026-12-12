@@ -67,13 +67,40 @@ do $$ begin
 end $$;
 select set_config('request.jwt.claim.sub',:'manager_id',true);
 do $$ begin
-  begin update public.technician_profiles set can_collect_cash_check=true where id='12700000-0000-0000-0000-000000000042'; raise exception 'manager direct grant succeeded'; exception when insufficient_privilege then null; end;
+  begin
+    update public.technician_profiles set can_collect_cash_check=false where id='12700000-0000-0000-0000-000000000042';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 select set_config('request.jwt.claim.sub',:'owner_id',true);
+do $$ begin
+  if (select can_collect_cash_check from public.technician_profiles where id='12700000-0000-0000-0000-000000000042') is distinct from true then raise exception 'manager revoked collection permission'; end if;
+end $$;
 select public.set_employee_collection_permission(:'tenant_a'::uuid,:'ordinary_employee_id'::uuid,false);
 do $$ begin
   if (select can_collect_cash_check from public.technician_profiles where id='12700000-0000-0000-0000-000000000042') is distinct from false then raise exception 'collection permission was not revoked'; end if;
 end $$;
+select set_config('request.jwt.claim.sub',:'manager_id',true);
+do $$ begin
+  begin
+    update public.technician_profiles set can_collect_cash_check=true where id='12700000-0000-0000-0000-000000000042';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select set_config('request.jwt.claim.sub',:'owner_id',true);
+do $$ begin
+  if (select can_collect_cash_check from public.technician_profiles where id='12700000-0000-0000-0000-000000000042') is distinct from false then raise exception 'manager granted collection permission'; end if;
+end $$;
+select set_config('request.jwt.claim.sub',:'admin_id',true);
+select public.set_employee_collection_permission(:'tenant_a'::uuid,:'ordinary_employee_id'::uuid,true);
+do $$ begin
+  if (select can_collect_cash_check from public.technician_profiles where id='12700000-0000-0000-0000-000000000042') is distinct from true then raise exception 'admin grant did not persist'; end if;
+end $$;
+select public.set_employee_collection_permission(:'tenant_a'::uuid,:'ordinary_employee_id'::uuid,false);
+do $$ begin
+  if (select can_collect_cash_check from public.technician_profiles where id='12700000-0000-0000-0000-000000000042') is distinct from false then raise exception 'admin revoke did not persist'; end if;
+end $$;
+select set_config('request.jwt.claim.sub',:'owner_id',true);
 select public.set_job_primary_technician(:'job_exact'::uuid,:'tech_collector'::uuid);
 select set_config('request.jwt.claim.sub',:'ordinary_id',true);
 do $$ begin
