@@ -251,6 +251,7 @@ jobs:
           PGPASSWORD: postgres
         run: |
           set -o pipefail
+          psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_concurrent_setup.sql
           (PGAPPNAME=j127-a psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_concurrent.sql) & p1=$!
           (PGAPPNAME=j127-b psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_concurrent.sql) & p2=$!
           status=0
