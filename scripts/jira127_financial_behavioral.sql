@@ -114,10 +114,7 @@ do $$ declare s jsonb; p uuid; begin
   if s is null or s ? 'grand_total_cents' or s ? 'balance_due_cents' or s ? 'invoice_number' then raise exception 'summary exposes restricted financial data'; end if;
   p:=public.technician_record_job_payment('12700000-0000-0000-0000-000000000031',2500,'cash',now(),'fixture','j127-idem-1');
   if p is null then raise exception 'authorized cash collection failed'; end if;
-  if public.technician_record_job_payment('12700000-0000-0000-0000-000000000031',2500,'cash',now(),'fixture','j127-idem-1')<>p then raise exception 'idempotency did not return original payment'; end if;
-  if (select count(*) from public.payments where business_id='12700000-0000-0000-0000-000000000001' and idempotency_key='j127-idem-1')<>1 then raise exception 'idempotent payment count mismatch'; end if;
-  if (select amount_paid_cents from public.invoices where id='12700000-0000-0000-0000-000000000051')<>2500 or (select balance_due_cents from public.invoices where id='12700000-0000-0000-0000-000000000051')<>7500 then raise exception 'partial payment did not reconcile'; end if;
-  if (select allow_partial_payments from public.invoices where id='12700000-0000-0000-0000-000000000052') is distinct from false then raise exception 'exact-payment invoice permits partial payments'; end if;
+  if public.technician_record_job_payment('12700000-0000-0000-0000-000000000031',2500,'cash',now(),'fixture','j127-idem-1') is distinct from p then raise exception 'idempotency did not return original payment'; end if;
   if public.technician_collection_summary('12700000-0000-0000-0000-000000000032') is not null then raise exception 'cross-tenant collection summary exposed'; end if;
   begin
     perform public.technician_record_job_payment('12700000-0000-0000-0000-000000000033',1000,'cash',now(),'fixture','j127-exact-rejected');
@@ -125,9 +122,18 @@ do $$ declare s jsonb; p uuid; begin
   exception when check_violation then null;
   end;
   p:=public.technician_record_job_payment('12700000-0000-0000-0000-000000000033',2000,'check',now(),'fixture','j127-exact-paid');
-  if p is null or (select status from public.invoices where id='12700000-0000-0000-0000-000000000052')<>'paid' then raise exception 'exact payment did not settle invoice'; end if;
-  if (select count(*) from public.payments where business_id='12700000-0000-0000-0000-000000000001' and idempotency_key in ('j127-idem-1','j127-exact-paid'))<>2 then raise exception 'persisted behavioral payment count mismatch'; end if;
+  if p is null then raise exception 'exact payment was not recorded'; end if;
+  if exists(select 1 from public.invoices) or exists(select 1 from public.payments) then raise exception 'collector has direct financial visibility'; end if;
 end $$;
-select count(*) as jira127_behavioral_pass_count from public.payments where idempotency_key='j127-idem-1';
+select set_config('request.jwt.claim.sub',:'owner_id',true);
+do $$ begin
+  if (select count(*) from public.payments where business_id='12700000-0000-0000-0000-000000000001' and idempotency_key='j127-idem-1') is distinct from 1 then raise exception 'idempotent payment count mismatch'; end if;
+  if (select amount_paid_cents from public.invoices where id='12700000-0000-0000-0000-000000000051') is distinct from 2500 or (select balance_due_cents from public.invoices where id='12700000-0000-0000-0000-000000000051') is distinct from 7500 then raise exception 'partial payment did not reconcile'; end if;
+  if (select allow_partial_payments from public.invoices where id='12700000-0000-0000-0000-000000000052') is distinct from false then raise exception 'exact-payment invoice permits partial payments'; end if;
+  if (select status from public.invoices where id='12700000-0000-0000-0000-000000000052') is distinct from 'paid' or (select balance_due_cents from public.invoices where id='12700000-0000-0000-0000-000000000052') is distinct from 0 then raise exception 'exact payment did not settle invoice'; end if;
+  if (select count(*) from public.payments where business_id='12700000-0000-0000-0000-000000000001' and idempotency_key in ('j127-idem-1','j127-exact-paid')) is distinct from 2 then raise exception 'persisted behavioral payment count mismatch'; end if;
+  if exists(select 1 from public.payments where business_id='12700000-0000-0000-0000-000000000001' and idempotency_key='j127-exact-rejected') then raise exception 'rejected partial payment persisted'; end if;
+end $$;
+select count(*) as jira127_behavioral_pass_count from public.payments where idempotency_key in ('j127-idem-1','j127-exact-paid');
 select 'PASS jira127 authenticated authorization, isolation, grant/revoke, summary, partial, and idempotency' as result;
 commit;
