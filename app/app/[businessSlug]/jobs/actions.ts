@@ -12,7 +12,7 @@ import { sendBookingPaymentReceiptEmail } from "@/lib/communications/bookingPaym
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
 import {bookingBalanceAfterDeliveryChange,bookingBalanceForTotal,jobFinancialTotalCents} from "@/lib/financial/bookingBalance";
 import { zonedDateTimeToUtc } from "@/lib/bookingTime";
-import { checkJobSchedule, validateJobSchedule } from "@/lib/jobScheduling";
+import { checkJobSchedule, validateTechnicianAssignmentConflict } from "@/lib/jobScheduling";
 import { jobPriorities, jobStatuses, nonNegativeMoney, paymentStatuses, validateJobTimes } from "@/lib/jobValidation";
 import { canTransitionJob, type JobStatus } from "@/lib/jobStatusTransitions";
 import { requireWorkspaceCapability } from "@/lib/workspace";
@@ -20,6 +20,7 @@ import {applyAssistedBookingAttribution} from "@/lib/assistedBookingAttribution"
 import {jobMarketingSource} from "@/lib/jobMarketingSource";
 import { changeJobStatusWorkflow, JobStatusWorkflowError } from "@/lib/jobs/changeJobStatus";
 import {createServiceJob} from "@/lib/jobs/createServiceJob";
+import { randomUUID } from "node:crypto";
 
 export type JobActionState = { error?: string; warning?: string; fieldErrors?: Record<string, string>; values?: Record<string, string>; technicianIds?: string[] };
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -281,21 +282,22 @@ export async function assignJobTechnician(slug: string, jobId: string, formData:
       redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("That technician is currently off duty.")}`);
     }
   }
-  const conflicts = job.schedule_commitment==="fixed" ? await Promise.all(technicianIds.map(id => validateJobSchedule({
-    supabase, businessId: business.id, timeZone: business.timezone,
+  const conflicts = await Promise.all(technicianIds.map(id => validateTechnicianAssignmentConflict({
+    supabase, businessId: business.id,
     startsAt: job.starts_at ? new Date(job.starts_at) : null,
     endsAt: job.ends_at ? new Date(job.ends_at) : null,
     arrivalWindowStart: job.arrival_window_start ? new Date(job.arrival_window_start) : null,
     arrivalWindowEnd: job.arrival_window_end ? new Date(job.arrival_window_end) : null,
     technicianId: id, excludeJobId: jobId,
-  }))) : [];
+  })));
   const conflict = conflicts.find(Boolean);
   if (conflict) {
     redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(conflict)}`);
   }
-  const { error } = await supabase.rpc("set_job_technicians", {
+  const { error } = await supabase.rpc("set_job_technicians_with_rental_sync_v1", {
     p_job_id: jobId,
     p_technician_ids: technicianIds,
+    p_request_id: randomUUID(),
   });
   if (error) {
     console.error("Job technician assignment failed", { code: error.code, message:error.message, businessId: business.id, jobId });
