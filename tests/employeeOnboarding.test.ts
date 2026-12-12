@@ -9,6 +9,7 @@ const invitation=readFileSync("app/app/[businessSlug]/team/actions.ts","utf8");
 const workforce=readFileSync("app/app/[businessSlug]/team/workforceActions.ts","utf8");
 const migration=readFileSync("supabase/migrations/20261211160000_sync_employee_onboarding_acceptance_state.sql","utf8");
 const appliedMigration=readFileSync("supabase/migrations/20261211013000_employee_invitation_identity_and_technician_intent.sql","utf8");
+const initializationMigration=readFileSync("supabase/migrations/20261211170000_employee_onboarding_initialization_and_backfill.sql","utf8");
 
 test("employee profile requires first and last names server-side",()=>{
  assert.equal(validateEmployeeProfile({preferredName:"Taylor",firstName:"",lastName:"Rivera",email:null,profilePhotoUrl:null,hireDate:null,terminationDate:null,isActive:true}),"First name is required.");
@@ -95,4 +96,39 @@ test("checklist reconciliation changes only accepted employee-bound checklist fa
  assert.match(reconciliation,/join public\.business_members member/);
  assert.doesNotMatch(reconciliation,/insert into public\.business_members/);
  assert.doesNotMatch(reconciliation,/employee_role_assignments/);
+});
+
+test("employee onboarding is initialized for direct creation and backfilled idempotently",()=>{
+ const onboardingPart=initializationMigration.split("-- Preserve explicitly selected workforce roles",1)[0];
+ assert.match(onboardingPart,/create trigger employees_initialize_onboarding/);
+ assert.match(onboardingPart,/on conflict\(employee_id\) do nothing/);
+ assert.match(onboardingPart,/where not exists \(\s*select 1 from public\.employee_onboarding/);
+ assert.match(onboardingPart,/invitation\.accepted_by=employee\.auth_user_id/);
+ assert.doesNotMatch(onboardingPart,/insert into public\.business_members/);
+ assert.doesNotMatch(onboardingPart,/insert into public\.employee_role_assignments/);
+});
+
+test("workspace membership does not add Office Staff over explicit workforce roles",()=>{
+ assert.match(initializationMigration,/v_has_explicit_workforce_role/);
+ assert.match(initializationMigration,/workforce_role\.role_key not in \('owner','manager','office_staff'\)/);
+ assert.match(initializationMigration,/if not coalesce\(v_has_explicit_workforce_role,false\) then/);
+ assert.doesNotMatch(initializationMigration,/delete from public\.employee_role_assignments/);
+});
+
+test("technician intent is presented separately from pending workspace role",()=>{
+ const team=readFileSync("app/app/[businessSlug]/team/page.tsx","utf8");
+ const console=readFileSync("components/EmployeeManagementConsole.tsx","utf8");
+ const detail=readFileSync("app/app/[businessSlug]/team/[employeeId]/page.tsx","utf8");
+ assert.match(team,/technician_access_requested/);
+ assert.match(console,/technician capability requested/);
+ assert.match(detail,/workspace-access invitation/);
+ assert.match(detail,/technician capability will be configured after acceptance/);
+});
+
+test("employee form preserves submitted values and exposes actionable errors",()=>{
+ assert.match(form,/useEffect\(\(\)=>\{if\(!state\.values/);
+ assert.match(form,/noValidate/);
+ assert.match(form,/aria-invalid=\{Boolean\(state\.fieldErrors\?\.firstName&&!editedFields\.firstName\)\}/);
+ assert.match(console,/createState\.fieldErrors\?\.email/);
+ assert.match(console,/noValidate/);
 });

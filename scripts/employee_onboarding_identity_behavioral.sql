@@ -37,6 +37,9 @@ begin
   values(v_employee,v_business,v_other,'Invitee 128','Invitee','One','invitee-128@example.test','technician',v_owner),
         (v_other_employee,v_business,null,'Other 128','Other','Employee','other-employee-128@example.test','technician',v_owner),
         (v_conflict_employee,v_business,null,'Conflict 128','Conflict','Employee','conflict-128@example.test','technician',v_owner);
+  if (select count(*) from public.employee_onboarding where business_id=v_business and employee_id in (v_employee,v_other_employee,v_conflict_employee))<>3 then
+    raise exception 'direct employee creation did not initialize onboarding';
+  end if;
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,technician_access_requested,expires_at)
   values(v_invitation,v_business,'invitee-128@example.test','staff',v_invitation,v_owner,v_employee,true,now()+interval '7 days'),
         (v_conflict_invitation,v_business,'conflict-128@example.test','staff',v_conflict_invitation,v_owner,v_conflict_employee,true,now()+interval '7 days');
