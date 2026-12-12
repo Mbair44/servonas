@@ -17,7 +17,7 @@ with b as (
 ), t as (
  select count(*) filter(where amount_paid_cents=0 and balance_due_cents=5000
    and balance_charge_scheduled_for is not null) tenant2_unchanged,
-   count(*) tenant2_rows from bookings where business_id<>'cb25acc0-3623-4c06-9041-89a88f4ad6ed'
+   count(*) tenant2_rows from bookings where business_id='dd25acc0-3623-4c06-9041-89a88f4ad6ed'
 )
 select jsonb_build_object(
  'deposit_rows',x.deposit_rows,'final_rows',x.final_rows,

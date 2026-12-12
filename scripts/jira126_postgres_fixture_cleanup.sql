@@ -1,6 +1,10 @@
 \set ON_ERROR_STOP on
 begin;
 select set_config('servonas.history_maintenance','on',true);
+-- Use the existing production-authorized deletion guard only for this
+-- disposable transaction. Immutable history protections remain unchanged.
+select set_config('servonas.permanent_business_delete','on',true);
+select set_config('request.jwt.claims','{"email":"fixture-cleanup@servonas.com","email_confirmed_at":"2026-12-12T00:00:00Z"}',true);
 delete from public.workforce_history_events
 where business_id in ('12600000-0000-0000-0000-000000000001','12600000-0000-0000-0000-000000000002');
 delete from public.rental_operations where business_id='12600000-0000-0000-0000-000000000001';
