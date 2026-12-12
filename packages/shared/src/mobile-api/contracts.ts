@@ -228,7 +228,6 @@ export const jobDetailDataSchema = z.object({
     authorName: z.string().trim().min(1).max(200),
     createdAt: isoDateTimeSchema,
   }).strict()).max(100),
-  fulfillment: z.object({setupInstructions:z.array(z.string().trim().min(1).max(500)).max(100),rentalEquipment:z.array(z.string().trim().min(1).max(500)).max(100)}).strict(),
 }).strict().superRefine((response, ctx) => {
   const actions = new Set(response.assignment.allowedActions);
   if (actions.size !== response.assignment.allowedActions.length) {
