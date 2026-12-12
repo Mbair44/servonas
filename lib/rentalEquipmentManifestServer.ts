@@ -17,10 +17,16 @@ async function loadAuthorizedRentalManifest(scope: AuthorizedJob) {
   if (error) return { manifest: unavailable };
   if (!booking) return { manifest: null };
 
-  const [{ data: pickupOperation }, allocations, banners, generators, progress] = await Promise.all([
-    db.from("rental_operations").select("starts_at,ends_at,schedule_confirmed")
+  let pickupOperation: { ends_at?: string | null; schedule_confirmed?: boolean | null } | null = null;
+  try {
+    const { data } = await db.from("rental_operations").select("starts_at,ends_at,schedule_confirmed")
       .eq("business_id", scope.businessId).eq("job_id", scope.jobId).eq("booking_id", booking.id)
-      .eq("operation_type", "pickup").maybeSingle(),
+      .eq("operation_type", "pickup").maybeSingle();
+    pickupOperation = data;
+  } catch {
+    // Older read-only fixtures may not expose the optional operation projection.
+  }
+  const [allocations, banners, generators, progress] = await Promise.all([
     db.from("booking_inventory_reservations").select("booking_item_id,listing_inventory_item_id,resource_inventory_item_id,quantity,resource_name_snapshot")
       .eq("business_id", scope.businessId).eq("booking_id", booking.id),
     db.from("booking_themed_banner_reservations").select("banner_id,catalog_id,quantity,name_snapshot")

@@ -7,8 +7,8 @@ const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 
 test("operation detail renders schedules and activity in the business timezone", async () => {
   const page = await read("app/tech/rental-operations/[operationId]/page.tsx");
   assert.match(page, /from\("businesses"\)\.select\("timezone"\)/);
-  assert.match(page, /timeZone:businessTimezone\?\?"UTC"/);
-  assert.match(page, /timeZoneName:"short"/);
+  assert.match(page, /formatRentalOperationDateTime\(operation\.starts_at,businessTimezone\)/);
+  assert.match(await read("lib/rentalOperationDateTime.ts"), /timeZoneName: "short"/);
 });
 
 test("parent completion is guarded by both operations and pickup checklist", async () => {
@@ -45,4 +45,22 @@ test("authorized employees can save pickup manifest progress from the parent job
   assert.match(page, /RentalEquipmentManifestSection manifest=\{manifest\}[\s\S]*action=\{canManageCustomers\(role\)\?saveRentalManifestProgress/);
   assert.match(actions, /saveAuthorizedRentalManifestProgress/);
   assert.match(actions, /Pickup manifest saved/);
+});
+
+test("the executable PostgreSQL gate asserts pickup reconciliation across all authoritative records", async () => {
+  const sql = await read("scripts/jira126_postgres_behavioral.sql");
+  assert.match(sql, /reconcile_rental_parent_after_operation_v1\(v_pickup\)/);
+  assert.match(sql, /where id=v_job and status='completed'/);
+  assert.match(sql, /where id=v_booking and status='completed'/);
+  assert.match(sql, /Completed booking still consumes inventory availability/);
+  assert.match(sql, /v_other_user uuid := '12600000-0000-0000-0000-000000000013'/);
+  assert.match(sql, /\\ir jira126_postgres_fixture\.sql/);
+  assert.match(sql, /Deterministic rental operation fixtures are missing/);
+});
+
+test("completed rental bookings are an additive terminal status in the migrated contract", async () => {
+  const migration = await read("supabase/migrations/20261211170000_allow_completed_rental_booking_status.sql");
+  assert.match(migration, /drop constraint if exists bookings_status_check/);
+  assert.match(migration, /status in \('pending_payment','paid','confirmed','completed','cancelled','expired','refunded'\)/);
+  assert.match(migration, /active inventory queries intentionally exclude it/);
 });

@@ -57,3 +57,14 @@ test("technician invoice creation and pricing are no longer application actions"
   assert.doesNotMatch(technicianPage, /generateTechnicianInvoice|addTechnicianInvoiceItem|presentTechnicianInvoice/);
   assert.match(technicianPage, /authorized_amount_cents/);
 });
+
+test("Jira 127 SQL authorization harness uses valid PostgreSQL catalog columns and signatures", async () => {
+  const assertions = await read("scripts/jira127_financial_authorization_assertions.sql");
+  const postverify = await read("scripts/jira127_financial_postverify.sql");
+  assert.match(assertions, /policyname/);
+  assert.doesNotMatch(assertions, /polname/);
+  assert.match(assertions, /p_amount bigint, p_method text, p_received_at timestamp with time zone/);
+  assert.match(postverify, /policyname/);
+  assert.doesNotMatch(postverify, /polname/);
+  assert.match(postverify, /technician_record_job_payment\(uuid,bigint,text,timestamptz,text,text\)/);
+});

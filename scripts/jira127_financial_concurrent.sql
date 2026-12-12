@@ -6,8 +6,6 @@ set local lock_timeout='5s';
 set local statement_timeout='15s';
 do $$ begin
   perform pg_sleep(1);
-  perform public.technician_record_job_payment('12700000-0000-0000-0000-000000000031',5000,'check',now(),'concurrent','j127-concurrent-'||current_setting('application_name',true));
-exception when check_violation or others then
-  raise notice 'expected concurrent loser: %',sqlerrm;
+  perform public.technician_record_job_payment('12700000-0000-0000-0000-000000000031',5000,'check',now(),'concurrent','j127-concurrent-shared');
 end $$;
 commit;

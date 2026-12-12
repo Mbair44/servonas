@@ -8,6 +8,8 @@ declare
   v_business uuid := '12800000-0000-0000-0000-000000000001';
   v_owner uuid := '12800000-0000-0000-0000-000000000011';
   v_invited uuid := '12800000-0000-0000-0000-000000000012';
+  v_expired_user uuid := '12800000-0000-0000-0000-000000000015';
+  v_revoked_user uuid := '12800000-0000-0000-0000-000000000016';
   v_other uuid := '12800000-0000-0000-0000-000000000013';
   v_conflict_user uuid := '12800000-0000-0000-0000-000000000014';
   v_employee uuid := '12800000-0000-0000-0000-000000000021';
@@ -26,6 +28,8 @@ begin
   values
     (v_owner,'authenticated','authenticated','owner-128@example.test','x','{}','{}',now(),now()),
     (v_invited,'authenticated','authenticated','invitee-128@example.test','x','{}','{}',now(),now()),
+    (v_expired_user,'authenticated','authenticated','expired-128@example.test','x','{}','{}',now(),now()),
+    (v_revoked_user,'authenticated','authenticated','revoked-128@example.test','x','{}','{}',now(),now()),
     (v_other,'authenticated','authenticated','other-128@example.test','x','{}','{}',now(),now()),
     (v_conflict_user,'authenticated','authenticated','conflict-128@example.test','x','{}','{}',now(),now());
   insert into public.businesses(id,name,slug,business_model,owner_user_id)
@@ -33,20 +37,22 @@ begin
   insert into public.businesses(id,name,slug,business_model,owner_user_id)
   values(v_other_business,'Jira 128 Other Tenant','jira128-other-tenant','services',v_owner);
   insert into public.business_members(business_id,user_id,role) values(v_business,v_owner,'owner');
+  insert into public.business_members(business_id,user_id,role)
+  values(v_business,v_conflict_user,'staff');
   insert into public.employees(id,business_id,auth_user_id,preferred_name,first_name,last_name,email,employee_type,created_by)
   values(v_employee,v_business,v_other,'Invitee 128','Invitee','One','invitee-128@example.test','technician',v_owner),
         (v_other_employee,v_business,null,'Other 128','Other','Employee','other-employee-128@example.test','technician',v_owner),
-        (v_conflict_employee,v_business,null,'Conflict 128','Conflict','Employee','conflict-128@example.test','technician',v_owner);
+        -- Membership provisioning already owns conflict_user's employee email.
+        -- Keep this independent employee distinct so the invitation assertion
+        -- reaches employee binding rather than fixture uniqueness setup.
+        (v_conflict_employee,v_business,null,'Conflict 128','Conflict','Employee','conflict-employee-128@example.test','technician',v_owner);
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,technician_access_requested,expires_at)
   values(v_invitation,v_business,'invitee-128@example.test','staff',v_invitation,v_owner,v_employee,true,now()+interval '7 days'),
         (v_conflict_invitation,v_business,'conflict-128@example.test','staff',v_conflict_invitation,v_owner,v_conflict_employee,true,now()+interval '7 days');
-  insert into public.business_invitations(id,business_id,email,role,token,invited_by,expires_at)
-  values(v_email_invitation,v_business,'wrong-128@example.test','staff',v_email_invitation,v_owner,now()+interval '7 days'),
-        (v_expired_invitation,v_business,'invitee-128@example.test','staff',v_expired_invitation,v_owner,now()-interval '1 minute'),
-        (v_revoked_invitation,v_business,'invitee-128@example.test','staff',v_revoked_invitation,v_owner,now()+interval '7 days');
-  -- The existing invitation UI revokes by deleting the row. It must therefore
-  -- be rejected as unavailable, not represented by a new revoked_at contract.
-  delete from public.business_invitations as invitation where invitation.id=v_revoked_invitation;
+  insert into public.business_invitations(id,business_id,email,role,token,invited_by,expires_at,revoked_at)
+  values(v_email_invitation,v_business,'wrong-128@example.test','staff',v_email_invitation,v_owner,now()+interval '7 days',null),
+        (v_expired_invitation,v_business,'expired-128@example.test','staff',v_expired_invitation,v_owner,now()-interval '1 minute',null),
+        (v_revoked_invitation,v_business,'revoked-128@example.test','staff',v_revoked_invitation,v_owner,now()+interval '7 days',now());
 
   -- Invitation identity, expiry, and explicit revocation are rejected before
   -- any membership or employee state can be changed.
@@ -58,12 +64,14 @@ begin
     if position('invited email address' in sqlerrm)=0 then raise; end if;
   end;
   begin
+    perform set_config('request.jwt.claim.sub',v_expired_user::text,true);
     perform public.accept_business_invitation(v_expired_invitation);
     raise exception 'expired invitation was accepted';
   exception when others then
     if position('invalid or expired' in sqlerrm)=0 then raise; end if;
   end;
   begin
+    perform set_config('request.jwt.claim.sub',v_revoked_user::text,true);
     perform public.accept_business_invitation(v_revoked_invitation);
     raise exception 'revoked invitation was accepted';
   exception when others then
@@ -75,13 +83,21 @@ begin
     raise exception 'rejected invitation changed tenant state';
   end if;
 
-  -- Employee deletion cascades the employee-bound invitation instead of
-  -- leaving a detached token that could grant membership.
+  -- Historical employees follow the workforce lifecycle contract: they are
+  -- deactivated and detached from invitations rather than deleted.
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,expires_at)
-  values('12800000-0000-0000-0000-000000000037',v_business,'invitee-128@example.test','staff','12800000-0000-0000-0000-000000000037',v_owner,v_other_employee,now()+interval '7 days');
-  delete from public.employees as employee where employee.id=v_other_employee and employee.business_id=v_business;
-  if exists(select 1 from public.business_invitations as invitation where invitation.id='12800000-0000-0000-0000-000000000037') then
-    raise exception 'employee deletion left a usable invitation';
+  values('12800000-0000-0000-0000-000000000037',v_business,'other-employee-128@example.test','staff','12800000-0000-0000-0000-000000000037',v_owner,v_other_employee,now()+interval '7 days');
+  update public.business_invitations
+  set employee_id=null
+  where id='12800000-0000-0000-0000-000000000037';
+  update public.employees
+  set auth_user_id=null,is_active=false,termination_date=current_date
+  where id=v_other_employee and business_id=v_business;
+  if exists(select 1 from public.business_invitations as invitation where invitation.id='12800000-0000-0000-0000-000000000037' and invitation.employee_id is not null) then
+    raise exception 'employee-bound invitation was not detached';
+  end if;
+  if exists(select 1 from public.employees as employee where employee.id=v_other_employee and (employee.is_active or employee.auth_user_id is not null)) then
+    raise exception 'historical employee was not deactivated';
   end if;
 
   -- The composite foreign key rejects a cross-tenant employee association.
