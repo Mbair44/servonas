@@ -8,7 +8,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { JobNotificationService } from "@/lib/communications/jobNotificationService";
 import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms";
 import { availableJobTransitions, canTransitionJob, type JobStatus } from "@/lib/jobStatusTransitions";
-import { validateJobSchedule } from "@/lib/jobScheduling";
+import { validateTechnicianAssignmentConflict } from "@/lib/jobScheduling";
 import { requireWorkspaceCapability } from "@/lib/workspace";
 import { calculateDailyRoutes } from "@/lib/routing/routeCalculationService";
 import { publicRouteCalculationError } from "@/lib/routing/errors";
@@ -242,11 +242,10 @@ export async function assignDispatchJob(slug: string, jobId: string, formData: F
     if (!technician) redirect(dispatchPath(slug, date, "error", "Technician is not assignable."));
     if (technician.technician_status === "off_duty") redirect(dispatchPath(slug, date, "error", "Technician is off duty."));
   }
-  const startsAt = job.starts_at ? new Date(job.starts_at) : null;
-  const endsAt = job.ends_at ? new Date(job.ends_at) : null;
-  const conflict = await validateJobSchedule({
-    supabase, businessId: business.id, timeZone: business.timezone,
-    startsAt, endsAt,
+  const conflict = await validateTechnicianAssignmentConflict({
+    supabase, businessId: business.id,
+    startsAt: job.starts_at ? new Date(job.starts_at) : null,
+    endsAt: job.ends_at ? new Date(job.ends_at) : null,
     arrivalWindowStart: job.arrival_window_start ? new Date(job.arrival_window_start) : null,
     arrivalWindowEnd: job.arrival_window_end ? new Date(job.arrival_window_end) : null,
     technicianId, excludeJobId: jobId,
