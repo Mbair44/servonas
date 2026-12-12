@@ -73,6 +73,24 @@ test("authoritative standalone package quote expands tenant package equipment on
  assert.equal(quote.lines[0].revision,"rev-seating-24");
 });
 
+test("standalone package setup selection prices neither product, each product, or both",async()=>{
+ const fixture=tenantFixture();
+ const base={start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",selections:[{kind:"package",id:packageId,quantity:1}]};
+ for(const [selected,expectedTotal,expectedDeposit,expectedBalance] of [
+  [[],9000,4500,4500],
+  [[table],10500,4500,6000],
+  [[chair],10500,4500,6000],
+  [[table,chair],11400,4500,6900],
+ ] as const){
+  const quote=await fixture.quote(fixture.db,{businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true},
+   {...base,setupSelected:selected.length>0,setupProductIds:[...selected]});
+  assert.equal(quote.totalCents,expectedTotal);
+  assert.equal(quote.depositCents,expectedDeposit);
+  assert.equal(quote.remainingBalanceCents,expectedBalance);
+  assert.equal(quote.setupService?.feeCents??0,expectedTotal-9000);
+ }
+});
+
 test("package setup and rental receive deterministic order-wide discount allocation",async()=>{
  const fixture=tenantFixture({discount:true});
  const quote=await fixture.quote(fixture.db,{businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true},

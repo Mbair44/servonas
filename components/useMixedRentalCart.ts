@@ -5,8 +5,8 @@ import {cartSelections,type MixedRentalCartPreview} from "@/lib/mixedRentalCart"
 type Quantities=Record<string,number>;
 type Cart={rentals:Quantities;packages:Quantities;addons:Quantities};
 
-export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offer,setupProductIds}:{
- slug:string;start:string;end:string;rentals:Quantities;addons:Quantities;promoCode:string;offer?:string;setupProductIds?:string[]
+export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offer}:{
+ slug:string;start:string;end:string;rentals:Quantities;addons:Quantities;promoCode:string;offer?:string
 }){
  const [packages,setPackages]=useState<Quantities>({}),[hydrated,setHydrated]=useState(false);
  const [quote,setQuote]=useState<{key:string;value:MixedRentalCartPreview}>(),[failure,setFailure]=useState<{key:string;message:string}>();
@@ -16,7 +16,7 @@ export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offe
  const lock=useRef(false),latest=useRef("");
  const storageKey=`servonas.rental-booking-packages.${slug}`;
  const hasPackages=Object.values(packages).some(quantity=>quantity>0);
- const bodyFor=(cart:Cart)=>JSON.stringify({start,end,promoCode,offer,selections:cartSelections(cart.rentals,cart.packages,cart.addons),...(setupProductIds?.length?{setupSelected:true,setupProductIds}:{} )});
+ const bodyFor=(cart:Cart)=>JSON.stringify({start,end,promoCode,offer,selections:cartSelections(cart.rentals,cart.packages,cart.addons)});
  const key=bodyFor({rentals,packages,addons});
  latest.current=key;
  const fetchQuote=async(body:string,signal?:AbortSignal)=>{
@@ -52,7 +52,7 @@ export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offe
   return ()=>controller.abort();
  // The key contains the full period, selection, and promotion.
  // eslint-disable-next-line react-hooks/exhaustive-deps
- },[key,slug,setupProductIds]);
+ },[key,slug]);
 
  async function checkIncrease(proposed:Partial<Cart>,commit:()=>void){
   if(lock.current)return;

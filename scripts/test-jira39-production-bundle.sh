@@ -27,20 +27,11 @@ source "$work_root/ticket39.local.env"
 set +a
 
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/docs/jira39-release2-production-package/combined.sql" >/dev/null
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261211000300_ticket39_assisted_bundle_booking.sql" >/dev/null
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261211000400_ticket39_setup_amendment_proposals.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/docs/jira39-release2-production-package/post-migration.sql" >/dev/null
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/scripts/assert-jira39-final-schema.sql" >/dev/null
+DB_URL="$DB_URL" bash "$repo_root/scripts/test-jira39-additive-behavior.sh"
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
-do $$
-begin
-  if to_regprocedure('public.commit_booking_amendment_setup_derived(uuid,uuid,uuid,uuid)') is null then
-    raise exception 'exact Jira #39 production bundle did not install derived commit function';
-  end if;
-  if (select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in (
-    'persist_booking_amendment_financial_snapshot',
-    'create_booking_amendment_refund_intent',
-    'commit_booking_amendment_setup_derived'
-  )) <> 3 then
-    raise exception 'exact Jira #39 production bundle installed an incomplete function set';
-  end if;
-end $$;
 select 'exact Jira #39 production bundle applied successfully' as result;
 SQL

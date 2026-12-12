@@ -5,7 +5,7 @@ import { quoteSetupServiceSelection, setupServiceSelectionSnapshot, type SetupSe
 
 export type RentalQuoteCatalogItem = { id: string; businessId: string; name: string; category?: string | null; dailyPriceCents: number; stockQuantity: number; allowQuantity: boolean; active: boolean; taxable: boolean; taxCode?: string | null };
 export type RentalQuoteAddon = { id: string; businessId: string; name: string; unitPriceCents: number; active: boolean; taxable: boolean; taxCode?: string | null };
-export type RentalQuoteLine = { inventoryItemId: string; quantity: number; authorizedUnitPriceCents?: number };
+export type RentalQuoteLine = { inventoryItemId: string; quantity: number; authorizedUnitPriceCents?: number; authorizedAmountCents?: number };
 export type RentalQuoteAddonLine = { addonId: string; quantity: number };
 
 /**
@@ -15,6 +15,7 @@ export type RentalQuoteAddonLine = { addonId: string; quantity: number };
  */
 export async function quoteRental(input: {
   businessId: string; items: RentalQuoteCatalogItem[]; lines: RentalQuoteLine[]; addons?: RentalQuoteAddon[]; addonLines?: RentalQuoteAddonLine[];
+  authorizedLineAmounts?: Map<string,number>;
   discount?: DiscountRule | null; validatedDiscount?: Extract<DiscountEvaluation,{ok:true}> | null; discountEligibleItemIds?: Set<string>; delivery: { feeCents: number; taxable: boolean; taxCode?: string | null };
   tax: BusinessTaxSettings; depositPercent: number; customerTaxExempt?: boolean; automaticTaxProvider?: BookingTaxProvider;
   staffPricingOverrideAuthorized?: boolean;
@@ -33,7 +34,7 @@ export async function quoteRental(input: {
     if (previous && previous.authorizedUnitPriceCents !== line.authorizedUnitPriceCents) throw new Error(`Use one unit price for ${item.name}.`);
     merged.set(item.id, { inventoryItemId: item.id, quantity, authorizedUnitPriceCents: line.authorizedUnitPriceCents });
   }
-  const itemLines = [...merged.values()].map(line => { const item = catalog.get(line.inventoryItemId)!; const unitPriceCents = cents(line.authorizedUnitPriceCents ?? item.dailyPriceCents, "rental price"); return { id: item.id, name: item.name, quantity: line.quantity, unitPriceCents, amountCents: unitPriceCents * line.quantity, taxable: item.taxable, taxCode: item.taxCode ?? null }; });
+  const itemLines = [...merged.values()].map(line => { const item = catalog.get(line.inventoryItemId)!; const unitPriceCents = cents(line.authorizedUnitPriceCents ?? item.dailyPriceCents, "rental price"); const amountCents=cents(input.authorizedLineAmounts?.get(item.id)??unitPriceCents*line.quantity,"rental line amount");return { id: item.id, name: item.name, quantity: line.quantity, unitPriceCents, amountCents, taxable: item.taxable, taxCode: item.taxCode ?? null }; });
   const addonCatalog = new Map((input.addons ?? []).filter(addon => addon.businessId === input.businessId && addon.active).map(addon => [addon.id, addon]));
   const addonLines = (input.addonLines ?? []).map(line => { const addon = addonCatalog.get(line.addonId); if (!addon || !Number.isSafeInteger(line.quantity) || line.quantity < 1) throw new Error("A selected add-on is unavailable."); const unitPriceCents = cents(addon.unitPriceCents, "add-on price"); return { id: `addon:${addon.id}`, name: addon.name, quantity: line.quantity, unitPriceCents, amountCents: unitPriceCents * line.quantity, taxable: addon.taxable, taxCode: addon.taxCode ?? null }; });
   const delivery = { feeCents: cents(input.delivery.feeCents, "delivery fee"), taxable: input.delivery.taxable, taxCode: input.delivery.taxCode ?? null };

@@ -1,9 +1,10 @@
 {
   "schemaVersion": 1,
-  "source": "origin/main",
-  "baseSha": "52f02d23d27a49eb529a84bfeb62dbd2fbb2363b",
-  "generatedWith": "scripts/run-baseline-aware-tests.mjs",
-  "testCount": 2168,
+  "source": "candidate",
+  "baseSha": "2b909edaa7cab69ff897175b20d825bd84054a33",
+  "generatedWith": "scripts/generate-expected-test-inventory.mjs",
+  "reconciledIdentities": [{"previous":{"file":"tests/multiTechnicianJobs.test.ts","fullName":"create and edit job submit a technician list and validate every schedule"},"replacement":{"file":"tests/multiTechnicianJobs.test.ts","fullName":"create and edit job preserve scheduling validation while assignment uses rental sync"},"disposition":"renamed-and-extended","reason":"origin/main PR #1102 retained form, schedule, and technician-list assertions under a revised title and added assignment-sync/conflict checks."},{"previous":{"file":"tests/mobileFulfillmentProjection.test.ts","fullName":"mobile job details expose only applied fulfillment instructions"},"replacement":{"file":"tests/mobileFulfillmentProjection.test.ts","fullName":"mobile job details remain compatible with the distributed build"},"disposition":"replaced-by-mainline-compatibility-contract","reason":"origin/main PR #1103 removed the mobile query for the not-yet-installed fulfillment relation to preserve Build 10 compatibility; the web employee job detail still renders committed fulfillment instructions."}],
+  "testCount": 2469,
   "tests": [
   {
     "file": "tests/acquisitionReporting.test.ts",
@@ -1551,7 +1552,7 @@
   },
   {
     "file": "tests/assistedRentalBookingDatabase.test.ts",
-    "fullName": "assisted bookings reuse canonical atomic multi-item reservations # SKIP"
+    "fullName": "assisted bookings reuse canonical atomic multi-item reservations"
   },
   {
     "file": "tests/assistedRentalBookingPrefill.test.ts",
@@ -1707,7 +1708,7 @@
   },
   {
     "file": "tests/bookingAttributionSessionDatabase.test.ts",
-    "fullName": "booking attribution session upsert is atomic and preserves first-touch attribution # SKIP"
+    "fullName": "booking attribution session upsert is atomic and preserves first-touch attribution"
   },
   {
     "file": "tests/bookingCustomerCatalogAddons.test.ts",
@@ -2199,7 +2200,7 @@
   },
   {
     "file": "tests/bookingTaxDatabase.test.ts",
-    "fullName": "booking tax migration preserves historical money, freezes snapshots, and closes RPC bypass # SKIP"
+    "fullName": "booking tax migration preserves historical money, freezes snapshots, and closes RPC bypass"
   },
   {
     "file": "tests/bookingTaxDiagnostic.test.ts",
@@ -2703,7 +2704,7 @@
   },
   {
     "file": "tests/customerMessageHistory.test.ts",
-    "fullName": "PostgreSQL history backfill, repeatability, future sends, tenant links and private helpers # SKIP"
+    "fullName": "PostgreSQL history backfill, repeatability, future sends, tenant links and private helpers"
   },
   {
     "file": "tests/customerMessageMms.test.ts",
@@ -3611,7 +3612,7 @@
   },
   {
     "file": "tests/googleAdsBookingConversion.test.ts",
-    "fullName": "migration rejects malformed or cross-tag destinations and seeds only CSB # SKIP"
+    "fullName": "migration rejects malformed or cross-tag destinations and seeds only CSB"
   },
   {
     "file": "tests/googleAdsCampaignEconomics.test.ts",
@@ -5091,10 +5092,6 @@
   },
   {
     "file": "tests/multiTechnicianJobs.test.ts",
-    "fullName": "create and edit job submit a technician list and validate every schedule"
-  },
-  {
-    "file": "tests/multiTechnicianJobs.test.ts",
     "fullName": "all schedule views and technician portal use active assignments without duplicating jobs"
   },
   {
@@ -5131,7 +5128,7 @@
   },
   {
     "file": "tests/offlineQrCampaignDatabase.test.ts",
-    "fullName": "offline campaign cohort counts, booked revenue, one-time cost, replay dedupe and tenant isolation # SKIP"
+    "fullName": "offline campaign cohort counts, booked revenue, one-time cost, replay dedupe and tenant isolation"
   },
   {
     "file": "tests/onboardingCompany.test.ts",
@@ -6131,7 +6128,7 @@
   },
   {
     "file": "tests/rentalDatePricingDatabase.test.ts",
-    "fullName": "date pricing migration and reservation transactions in PostgreSQL # SKIP"
+    "fullName": "date pricing migration and reservation transactions in PostgreSQL"
   },
   {
     "file": "tests/rentalDurationRules.test.ts",
@@ -6203,7 +6200,7 @@
   },
   {
     "file": "tests/rentalEquipmentProfitabilityDatabase.test.ts",
-    "fullName": "equipment allocation snapshots and tenant profitability in PostgreSQL # SKIP"
+    "fullName": "equipment allocation snapshots and tenant profitability in PostgreSQL"
   },
   {
     "file": "tests/rentalGalleryAdmin.test.ts",
@@ -7707,7 +7704,7 @@
   },
   {
     "file": "tests/tenantGoogleAds.test.ts",
-    "fullName": "PostgreSQL migration seeds only CSB and enforces valid IDs # SKIP"
+    "fullName": "PostgreSQL migration seeds only CSB and enforces valid IDs"
   },
   {
     "file": "tests/tenantMetaPixel.test.ts",
@@ -8035,7 +8032,7 @@
   },
   {
     "file": "tests/twilioPilotDatabase.test.ts",
-    "fullName": "PostgreSQL: signed-tenant mapping, replay, START/STOP/HELP and request claims # SKIP"
+    "fullName": "PostgreSQL: signed-tenant mapping, replay, START/STOP/HELP and request claims"
   },
   {
     "file": "tests/twilioPilotReadiness.test.ts",
@@ -8676,7 +8673,1214 @@
   {
     "file": "tests/workspaceNavigation.test.ts",
     "fullName": "Messages is a standalone navigation item for new and existing inbox links"
+  },
+  {
+    "file": "tests/amendmentAcceptanceRoute.test.ts",
+    "fullName": "customer amendment acceptance binds the manage token to the exact revision"
+  },
+  {
+    "file": "tests/amendmentInventoryMigration.test.ts",
+    "fullName": "amendment inventory validation reuses reservation resource locks"
+  },
+  {
+    "file": "tests/amendmentLifecycle.test.ts",
+    "fullName": "proposal fingerprints are canonical and scope-bound"
+  },
+  {
+    "file": "tests/amendmentLifecycle.test.ts",
+    "fullName": "financial fields cannot enter an incomplete proposal fingerprint"
+  },
+  {
+    "file": "tests/amendmentLifecycle.test.ts",
+    "fullName": "proposal schema rejects unsupported fields, malformed dates and unsafe arrays"
+  },
+  {
+    "file": "tests/amendmentLifecycle.test.ts",
+    "fullName": "expiry windows are 15 minutes for preview and 30 minutes for acceptance/hold"
+  },
+  {
+    "file": "tests/amendmentLifecycle.test.ts",
+    "fullName": "lifecycle rejects financial commit and ordinary recovery cancellation"
+  },
+  {
+    "file": "tests/amendmentLifecycle.test.ts",
+    "fullName": "acceptance is bound to exact revision and fingerprint"
+  },
+  {
+    "file": "tests/amendmentLifecycle.test.ts",
+    "fullName": "new-date and custom proposals require owner/admin"
+  },
+  {
+    "file": "tests/amendmentLifecycle.test.ts",
+    "fullName": "idempotency replays require identical content"
+  },
+  {
+    "file": "tests/amendmentLifecycleAtomic.test.ts",
+    "fullName": "atomic lifecycle release aborts when inherited anonymous SELECT remains"
+  },
+  {
+    "file": "tests/amendmentLifecycleMigration.test.ts",
+    "fullName": "lifecycle migration preserves every legacy staged amendment status"
+  },
+  {
+    "file": "tests/amendmentLifecycleMigration.test.ts",
+    "fullName": "proposal fingerprint is not an identity uniqueness constraint"
+  },
+  {
+    "file": "tests/amendmentLifecycleMigration.test.ts",
+    "fullName": "PR 1 persistence migration keeps evidence immutable and financially non-actionable"
+  },
+  {
+    "file": "tests/amendmentLifecycleMigration.test.ts",
+    "fullName": "setup evidence write paths are trusted, idempotent, and non-committing"
+  },
+  {
+    "file": "tests/amendmentLifecycleMigration.test.ts",
+    "fullName": "atomic setup commit locks identities and keeps provider work outside SQL"
+  },
+  {
+    "file": "tests/amendmentLifecycleMigration.test.ts",
+    "fullName": "phase 5 preflight is read-only and preserves historical evidence"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "rental increase, exclusive tax, and balance"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "inclusive tax is not double-counted"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "non-taxable fees count once and package parent cannot duplicate components"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "discount allocation conserves cents and rejects excessive discounts"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "payment, refund, unapplied funds, and overpayment are separated"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "duplicate identities, invalid refunds, currency mismatch, and expired tax fail closed"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "previously refunded flag alone is not authoritative"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "fingerprints are stable across equivalent object key ordering and bind revision"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "quote freshness rejects stale revision, tax input, and expiry"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 1 — rental increase"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 2 — rental decrease"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 3 — fully paid"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 4 — partially paid"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 5 — inclusive tax"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 6 — exclusive tax"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 7 — mixed taxable and exempt"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 8 — delivery setup teardown"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 9 — fixed discount"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 10 — percentage discount resolved to cents"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 11 — package allocation"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 12 — successful refund"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 13 — unapplied funds remain separate"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 14 — overpayment is explicit"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 15 — exact remainder allocation"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 16 — refund arithmetic fails closed"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 17 — duplicate financial identity fails closed"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 18 — expired tax fails closed"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 19 — stale booking state fails closed"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 20 — persistent idempotency is deferred to PR 2D"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 21 — database concurrency is deferred to PR 2D"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "scenario 22 — refunded booking requires review from reconciled entries"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "regression — cumulative partial refunds cannot exceed one payment"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "regression — refunds against unapplied payments fail closed"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "regression — invalid pending and failed states are not silently excluded"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "regression — tax allocation must cover every chargeable line and use post-discount base"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "regression — exact discount arithmetic handles large safe values"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "regression — invalid timestamps and quote expiry are rejected"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "regression — reordered equivalent evidence fingerprints identically"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "regression — inclusive tax cannot exceed its line and non-taxable tax is rejected"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "regression — duplicate discounts and unknown eligibility fail closed"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "regression — incomplete ledger evidence preserves manual review"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "regression — tax calculated before issue and invalid mode fail closed"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "regression — material ledger evidence changes fingerprint"
+  },
+  {
+    "file": "tests/amendmentQuote.test.ts",
+    "fullName": "property — discount allocation conserves every generated cent"
+  },
+  {
+    "file": "tests/amendmentRefundOrchestrator.test.ts",
+    "fullName": "refund recovery selects only stale pending or processing intents with a bounded batch"
+  },
+  {
+    "file": "tests/amendmentRefundWebhookBridge.test.ts",
+    "fullName": "automatic amendment refunds enter the existing payment refund ledger and webhook identity"
+  },
+  {
+    "file": "tests/amendmentRefundWorker.test.ts",
+    "fullName": "refund worker executes a claimed refund with deterministic provider identity"
+  },
+  {
+    "file": "tests/amendmentRefundWorker.test.ts",
+    "fullName": "unknown provider outcomes require reconciliation before retry"
+  },
+  {
+    "file": "tests/assistedRentalBookingAction.test.ts",
+    "fullName": "web assisted package booking uses one tenant-scoped atomic reservation and financial snapshot RPC"
+  },
+  {
+    "file": "tests/automaticPaymentReconciliationPhase1B.test.ts",
+    "fullName": "reservation 117 reproduction is a single 9250 final charge after a 9250 deposit"
+  },
+  {
+    "file": "tests/automaticPaymentReconciliationPhase1B.test.ts",
+    "fullName": "automatic completion uses one durable operation and reconciles both surfaces"
+  },
+  {
+    "file": "tests/automaticPaymentReconciliationPhase1B.test.ts",
+    "fullName": "historical ledger gaps block automatic collection and flag the booking"
+  },
+  {
+    "file": "tests/automaticPaymentReconciliationPhase1B.test.ts",
+    "fullName": "historical reconciliation has an explicit tenant-authorized resolution path"
+  },
+  {
+    "file": "tests/bookingTaxCheckout.test.ts",
+    "fullName": "gated direct checkout executes setup pricing, persistence, invoice allocations and payment initialization"
+  },
+  {
+    "file": "tests/cronAuthBehavior.test.ts",
+    "fullName": "cron authorization requires configured bearer secret"
+  },
+  {
+    "file": "tests/directRentalCheckout.test.ts",
+    "fullName": "standalone package can request its authoritative quote without a preview deposit"
+  },
+  {
+    "file": "tests/effectiveInvoiceCheckout.test.ts",
+    "fullName": "public invoice checkout uses the effective linked booking balance"
+  },
+  {
+    "file": "tests/effectiveInvoicePresentation.test.ts",
+    "fullName": "public invoice presentation reads the effective linked booking obligation"
+  },
+  {
+    "file": "tests/effectiveObligation.test.ts",
+    "fullName": "ignores staged and rejected adjustments"
+  },
+  {
+    "file": "tests/effectiveObligation.test.ts",
+    "fullName": "successive committed amendments reconcile from the accepted effective state"
+  },
+  {
+    "file": "tests/effectiveObligation.test.ts",
+    "fullName": "never collects refunded money and exposes only true overpayment"
+  },
+  {
+    "file": "tests/effectivePaymentCollection.test.ts",
+    "fullName": "manage-booking payment creation uses effective committed balance"
+  },
+  {
+    "file": "tests/effectiveRecurringBilling.test.ts",
+    "fullName": "recurring billing refreshes committed obligations before claiming collection"
+  },
+  {
+    "file": "tests/employeeOnboarding.test.ts",
+    "fullName": "employee profile requires first and last names server-side"
+  },
+  {
+    "file": "tests/employeeOnboarding.test.ts",
+    "fullName": "employee forms expose accessible required identity and invitation fields"
+  },
+  {
+    "file": "tests/employeeOnboarding.test.ts",
+    "fullName": "invitation server path requires a complete tenant employee and preserves technician intent"
+  },
+  {
+    "file": "tests/employeeOnboarding.test.ts",
+    "fullName": "employee forms use pending-safe submit controls"
+  },
+  {
+    "file": "tests/employeeOnboarding.test.ts",
+    "fullName": "quick-add exposes structured action-state handling for validation and persistence failures"
+  },
+  {
+    "file": "tests/employeeOnboarding.test.ts",
+    "fullName": "collection permission remains a separate form action"
+  },
+  {
+    "file": "tests/employeeOnboarding.test.ts",
+    "fullName": "invitation acceptance rejects account and technician association conflicts"
+  },
+  {
+    "file": "tests/employeeOnboarding.test.ts",
+    "fullName": "invitation acceptance preserves authorization, idempotency, and tenant-safe deletion"
+  },
+  {
+    "file": "tests/employeeOnboarding.test.ts",
+    "fullName": "database behavioral harness covers rollback, idempotency, and tenant-safe technician intent"
+  },
+  {
+    "file": "tests/employeeOnboarding.test.ts",
+    "fullName": "acceptance synchronizes workspace checklist state without changing selected workforce roles"
+  },
+  {
+    "file": "tests/employeeOnboarding.test.ts",
+    "fullName": "checklist reconciliation changes only accepted employee-bound checklist facts"
+  },
+  {
+    "file": "tests/fulfillmentProjection.test.ts",
+    "fullName": "only applied fulfillment revisions affect active instructions"
+  },
+  {
+    "file": "tests/google-place-selection.test.ts",
+    "fullName": "selected place replaces stale edited fields and preserves the verified place identity"
+  },
+  {
+    "file": "tests/googleBusinessConnection.test.ts",
+    "fullName": "Local SEO uses the authorized safe connection loader for the RLS-private table"
+  },
+  {
+    "file": "tests/googleReviewIngestionFixture.test.ts",
+    "fullName": "synthetic 36-to-37 ingestion preserves, deduplicates, updates, paginates, and aggregates"
+  },
+  {
+    "file": "tests/googleReviewIngestionFixture.test.ts",
+    "fullName": "synthetic partial provider failure leaves the last successful collection active"
+  },
+  {
+    "file": "tests/googleReviewIngestionFixture.test.ts",
+    "fullName": "restricted sync role matrix rejects insufficient roles before tenant mutation"
+  },
+  {
+    "file": "tests/jira126AcceptanceReconciliation.test.ts",
+    "fullName": "operation detail renders schedules and activity in the business timezone"
+  },
+  {
+    "file": "tests/jira126AcceptanceReconciliation.test.ts",
+    "fullName": "parent completion is guarded by both operations and pickup checklist"
+  },
+  {
+    "file": "tests/jira126AcceptanceReconciliation.test.ts",
+    "fullName": "operation activity is employee-attributed and deduplicated into the parent feed"
+  },
+  {
+    "file": "tests/jira126AcceptanceReconciliation.test.ts",
+    "fullName": "parent assignment backfill only inherits exact parent matches"
+  },
+  {
+    "file": "tests/jira126AcceptanceReconciliation.test.ts",
+    "fullName": "billing failures remain visible while successful zero-dollar completion stays quiet"
+  },
+  {
+    "file": "tests/jira126AcceptanceReconciliation.test.ts",
+    "fullName": "authorized employees can save pickup manifest progress from the parent job page"
+  },
+  {
+    "file": "tests/jira126AcceptanceRemediation.test.ts",
+    "fullName": "assigned rental boards retain completed operations and exclude only canceled work"
+  },
+  {
+    "file": "tests/jira126AcceptanceRemediation.test.ts",
+    "fullName": "delivery completion does not emit a blanket billing warning"
+  },
+  {
+    "file": "tests/jira126AcceptanceRemediation.test.ts",
+    "fullName": "business timezone conversion covers both DST seasons"
+  },
+  {
+    "file": "tests/jira126AcceptanceRemediation.test.ts",
+    "fullName": "employee operation authorization validates UUIDs and never queries with an empty technician id"
+  },
+  {
+    "file": "tests/jira126AcceptanceRemediation.test.ts",
+    "fullName": "owner assignment uses the transactional rental synchronization path"
+  },
+  {
+    "file": "tests/jira126AcceptanceRemediation.test.ts",
+    "fullName": "activity attribution is tenant-scoped and skips orphaned operations"
+  },
+  {
+    "file": "tests/jira126AcceptanceRemediation.test.ts",
+    "fullName": "manifest pickup time prefers the confirmed pickup operation window"
+  },
+  {
+    "file": "tests/jira126AcceptanceRemediation.test.ts",
+    "fullName": "owner and dispatch assignment paths use rental synchronization"
+  },
+  {
+    "file": "tests/jira126AssignmentAtomicity.test.ts",
+    "fullName": "parent assignment uses one transactional rental synchronization RPC"
+  },
+  {
+    "file": "tests/jira126AssignmentAtomicity.test.ts",
+    "fullName": "rental assignment reconciliation is explicitly read-only"
+  },
+  {
+    "file": "tests/jira126RentalOperations.test.ts",
+    "fullName": "Jira 126 uses independent non-financial delivery and pickup operations"
+  },
+  {
+    "file": "tests/jira126RentalOperations.test.ts",
+    "fullName": "Jira 126 disambiguates operation assignment embeddings for employee and owner views"
+  },
+  {
+    "file": "tests/jira126RentalOperations.test.ts",
+    "fullName": "Jira 126 operation mutation is assignment-scoped, replay-safe, and role-neutral"
+  },
+  {
+    "file": "tests/jira126RentalOperations.test.ts",
+    "fullName": "Jira 126 Field App separates operation completion from pickup billing"
+  },
+  {
+    "file": "tests/jira127FinancialAuthorization.test.ts",
+    "fullName": "Jira 127 migration separates assignment from employee collection authority"
+  },
+  {
+    "file": "tests/jira127FinancialAuthorization.test.ts",
+    "fullName": "collection permission is owner/admin-only, audited, and present in the existing employee profile workflow"
+  },
+  {
+    "file": "tests/jira127FinancialAuthorization.test.ts",
+    "fullName": "financial routes use owner/admin financial authorization"
+  },
+  {
+    "file": "tests/jira127FinancialAuthorization.test.ts",
+    "fullName": "technician invoice creation and pricing are no longer application actions"
+  },
+  {
+    "file": "tests/jira48EmployeeDeactivationAuthorization.test.ts",
+    "fullName": "Jira \\#48 deactivation remediation checks linked employee activity"
+  },
+  {
+    "file": "tests/jira48EmployeeDeactivationAuthorization.test.ts",
+    "fullName": "Jira \\#48 deactivation remediation preserves restricted function grants"
+  },
+  {
+    "file": "tests/jira48EmployeeDeactivationAuthorization.test.ts",
+    "fullName": "Jira \\#48 reconciliation removes broad member policies and client TRUNCATE"
+  },
+  {
+    "file": "tests/jira48EmployeeDeactivationPostgres.test.ts",
+    "fullName": "Jira \\#48 PostgreSQL authorization behavior"
+  },
+  {
+    "file": "tests/jobAddons.test.ts",
+    "fullName": "custom add-on prices reject blank and malformed input but allow explicit zero"
+  },
+  {
+    "file": "tests/localSeo.test.ts",
+    "fullName": "disconnected Google Business Profile stays actionable and is not shown as healthy"
+  },
+  {
+    "file": "tests/localSeoReviews.test.ts",
+    "fullName": "normalized connected-location reviews include rating-only reviews"
+  },
+  {
+    "file": "tests/localSeoReviews.test.ts",
+    "fullName": "legacy data cannot override disconnected or empty authoritative state"
+  },
+  {
+    "file": "tests/localSeoReviews.test.ts",
+    "fullName": "inactive records are excluded from active metrics"
+  },
+  {
+    "file": "tests/localSeoReviews.test.ts",
+    "fullName": "query failures are represented as unavailable rather than zero reviews"
+  },
+  {
+    "file": "tests/mixedCheckoutFinalization.test.ts",
+    "fullName": "identity binds every authoritative checkout dimension while ignoring only volatile metadata"
+  },
+  {
+    "file": "tests/mixedCheckoutFinalization.test.ts",
+    "fullName": "equivalent ZIP and ZIP+4 address windows verify with the same quote identity"
+  },
+  {
+    "file": "tests/mixedCheckoutFinalization.test.ts",
+    "fullName": "identity normalization rejects different ZIPs and street addresses while preserving authoritative ZIP+4 for reservation persistence"
+  },
+  {
+    "file": "tests/mixedCheckoutFinalization.test.ts",
+    "fullName": "reservation payload preserves an unselected setup service as null"
+  },
+  {
+    "file": "tests/mixedCheckoutFinalization.test.ts",
+    "fullName": "a reduced browser submit payload cannot reuse a quote identity after server repricing"
+  },
+  {
+    "file": "tests/mixedCheckoutFinalization.test.ts",
+    "fullName": "two-request furniture review preserves the accepted contract through reservation and Stripe session creation"
+  },
+  {
+    "file": "tests/mixedCheckoutFinance.test.ts",
+    "fullName": "setup principal and attributable tax are excluded from a percentage deposit"
+  },
+  {
+    "file": "tests/mixedCheckoutFinance.test.ts",
+    "fullName": "Seating for 24 package setup selections preserve the approved financial matrix"
+  },
+  {
+    "file": "tests/mixedCheckoutIdentityDiagnostics.test.ts",
+    "fullName": "redacted identity diagnostics identify only changed fields"
+  },
+  {
+    "file": "tests/mixedCheckoutSetupReconciliation.test.ts",
+    "fullName": "setup reconciliation normalizes SQL NULL, JSON null, and absent setup fields"
+  },
+  {
+    "file": "tests/mixedCheckoutSetupReconciliation.test.ts",
+    "fullName": "selected setup service remains subject to strict reconciliation"
+  },
+  {
+    "file": "tests/mixedCheckoutTenantFixture.test.ts",
+    "fullName": "authoritative standalone package quote expands tenant package equipment once"
+  },
+  {
+    "file": "tests/mixedCheckoutTenantFixture.test.ts",
+    "fullName": "standalone package setup selection prices neither product, each product, or both"
+  },
+  {
+    "file": "tests/mixedCheckoutTenantFixture.test.ts",
+    "fullName": "package setup and rental receive deterministic order-wide discount allocation"
+  },
+  {
+    "file": "tests/mixedCheckoutTenantFixture.test.ts",
+    "fullName": "package setup payment modes derive from the authoritative deposit setting"
+  },
+  {
+    "file": "tests/mobileBookingDetailsFoundation.test.ts",
+    "fullName": "rental quote review presents retryable assignment errors"
+  },
+  {
+    "file": "tests/mobileBookingSetupControls.test.ts",
+    "fullName": "BookingDetails exposes optional server-derived setup controls"
+  },
+  {
+    "file": "tests/mobileBookingSetupControls.test.ts",
+    "fullName": "setup selections are cleared when rental equipment is removed"
+  },
+  {
+    "file": "tests/mobilePushDispatcher.test.ts",
+    "fullName": "immediate dispatch is asynchronous after durable enqueue and shares the fallback worker"
+  },
+  {
+    "file": "tests/mobilePushDispatcher.test.ts",
+    "fullName": "immediate and cron paths use the same preview builder and privacy-safe telemetry"
+  },
+  {
+    "file": "tests/mobilePushDispatcher.test.ts",
+    "fullName": "dispatcher preserves the no-duplicate submission boundary and quarantine"
+  },
+  {
+    "file": "tests/mobilePushPreview.test.ts",
+    "fullName": "preview uses known customer name, message text, and business identity"
+  },
+  {
+    "file": "tests/mobilePushPreview.test.ts",
+    "fullName": "preview falls back to phone and describes mixed MMS media"
+  },
+  {
+    "file": "tests/mobilePushPreview.test.ts",
+    "fullName": "preview truncates long text without breaking dispatch"
+  },
+  {
+    "file": "tests/mobilePushReceipts.test.ts",
+    "fullName": "receipt outcomes distinguish confirmation, permanent failure, credentials, and malformed/missing receipts"
+  },
+  {
+    "file": "tests/mobilePushReceipts.test.ts",
+    "fullName": "receipt polling batches tickets and retries transport/provider throttling"
+  },
+  {
+    "file": "tests/mobilePushReceipts.test.ts",
+    "fullName": "receipt response-body timeout becomes uncertain and settles timers"
+  },
+  {
+    "file": "tests/mobilePushReceipts.test.ts",
+    "fullName": "shared receipt processor backoffs uncertain outcomes and diagnoses exhaustion"
+  },
+  {
+    "file": "tests/mobilePushReceipts.test.ts",
+    "fullName": "shared receipt processor reports incomplete work on RPC timeout"
+  },
+  {
+    "file": "tests/mobilePushReceipts.test.ts",
+    "fullName": "combined worker isolates receipt failure from submission"
+  },
+  {
+    "file": "tests/mobilePushReceipts.test.ts",
+    "fullName": "combined worker isolates submission failure from successful receipts"
+  },
+  {
+    "file": "tests/mobilePushReceipts.test.ts",
+    "fullName": "receipt route and shared processor are tenant-scoped, leased, bounded, and never resend"
+  },
+  {
+    "file": "tests/mobilePushReceiptsPostgres.test.ts",
+    "fullName": "PostgreSQL receipt reconciliation enforces leases, exhaustion, idempotency, tenants, and device deactivation"
+  },
+  {
+    "file": "tests/mobilePushRegression.test.ts",
+    "fullName": "immediate and cron dispatch share an atomic claim and submission owner"
+  },
+  {
+    "file": "tests/mobilePushRegression.test.ts",
+    "fullName": "duplicate Twilio delivery creates no duplicate intent"
+  },
+  {
+    "file": "tests/mobilePushRegression.test.ts",
+    "fullName": "lease expiration never retries a possibly accepted Expo submission"
+  },
+  {
+    "file": "tests/mobilePushRegression.test.ts",
+    "fullName": "duplicate registrations collapse by installation"
+  },
+  {
+    "file": "tests/mobilePushRegression.test.ts",
+    "fullName": "multiple legitimate recipients remain tenant and preference scoped"
+  },
+  {
+    "file": "tests/mobilePushRegression.test.ts",
+    "fullName": "client presents through one handler and only navigates on response"
+  },
+  {
+    "file": "tests/mobileRentalPreview.test.ts",
+    "fullName": "mobile quote route preserves actionable delivery and tax failures"
+  },
+  {
+    "file": "tests/mobileRentalPreview.test.ts",
+    "fullName": "mobile assisted package previews use the canonical package resolver and allocated package cents"
+  },
+  {
+    "file": "tests/packageAvailability.test.ts",
+    "fullName": "package availability reports component capacity and limiting resources"
+  },
+  {
+    "file": "tests/packageAvailability.test.ts",
+    "fullName": "package availability reports zero when a component has no remaining capacity"
+  },
+  {
+    "file": "tests/packageCartUxRemediation.test.ts",
+    "fullName": "package confirmation is tied to the authoritative selected quantity"
+  },
+  {
+    "file": "tests/packageCartUxRemediation.test.ts",
+    "fullName": "package quantity changes clear the shared booking notice"
+  },
+  {
+    "file": "tests/packageCartUxRemediation.test.ts",
+    "fullName": "package add action remains rendered and usable at narrow widths"
+  },
+  {
+    "file": "tests/packageCartUxRemediation.test.ts",
+    "fullName": "package controls use booking theme fallbacks outside business-site pages"
+  },
+  {
+    "file": "tests/packageQuoteReview.test.ts",
+    "fullName": "a valid package estimate enables read-only final quote acquisition without a deposit"
+  },
+  {
+    "file": "tests/packageQuoteReview.test.ts",
+    "fullName": "booking submission requires an authoritative deposit after quote acquisition"
+  },
+  {
+    "file": "tests/permanentRentalPaymentLedger.test.ts",
+    "fullName": "rental payments have a tenant-scoped canonical ledger transaction"
+  },
+  {
+    "file": "tests/permanentRentalPaymentLedger.test.ts",
+    "fullName": "direct rental balance payments use the canonical ledger"
+  },
+  {
+    "file": "tests/permanentRentalPaymentLedger.test.ts",
+    "fullName": "initial rental webhooks persist payment evidence before completion"
+  },
+  {
+    "file": "tests/permanentRentalPaymentLedger.test.ts",
+    "fullName": "historical Stripe charges without application fees record zero platform fee"
+  },
+  {
+    "file": "tests/platformFeeReconciliationRoute.test.ts",
+    "fullName": "cron returns platform-fee results when mixed recovery fails"
+  },
+  {
+    "file": "tests/platformFeeReconciliationRoute.test.ts",
+    "fullName": "cron starts mixed recovery even when platform-fee processing fails"
+  },
+  {
+    "file": "tests/refundClaimConcurrency.test.ts",
+    "fullName": "durable refund claims lock booking and payment and reconcile shared refund capacity"
+  },
+  {
+    "file": "tests/refundClaimConcurrency.test.ts",
+    "fullName": "payment operation claim acquires the shared lock inside the claim transaction"
+  },
+  {
+    "file": "tests/refundExecutionIntegration.test.ts",
+    "fullName": "commit endpoint dispatches only after a successful gated transaction"
+  },
+  {
+    "file": "tests/refundExecutionIntegration.test.ts",
+    "fullName": "recovery consumer is authenticated and uses the existing orchestrator"
+  },
+  {
+    "file": "tests/rentalDeliveryRules.test.ts",
+    "fullName": "furniture-only minimum excludes tax and delivery"
+  },
+  {
+    "file": "tests/rentalDeliveryRules.test.ts",
+    "fullName": "furniture acceptance boundaries ignore a nonzero delivery fee"
+  },
+  {
+    "file": "tests/rentalDeliveryRules.test.ts",
+    "fullName": "configured zone override remains explicit"
+  },
+  {
+    "file": "tests/rentalDeliveryRules.test.ts",
+    "fullName": "unlisted cities and configured categories preserve inherited pricing"
+  },
+  {
+    "file": "tests/rentalDeliveryRules.test.ts",
+    "fullName": "ambiguous active rules fail closed"
+  },
+  {
+    "file": "tests/rentalSetupServiceContract.test.ts",
+    "fullName": "per-product selection applies one minimum to paid services"
+  },
+  {
+    "file": "tests/rentalSetupServiceContract.test.ts",
+    "fullName": "approved setup minimum applies once across table and chair quantity thresholds"
+  },
+  {
+    "file": "tests/rentalSetupServiceContract.test.ts",
+    "fullName": "complimentary selections are eligible but exempt from the minimum"
+  },
+  {
+    "file": "tests/rentalSetupServiceContract.test.ts",
+    "fullName": "null, absent and positive overrides preserve distinct semantics"
+  },
+  {
+    "file": "tests/rentalSetupServiceContract.test.ts",
+    "fullName": "package and direct representations aggregate canonical equipment exactly once"
+  },
+  {
+    "file": "tests/rentalSetupServiceContract.test.ts",
+    "fullName": "invalid, stale and cross-tenant-like selections fail closed"
+  },
+  {
+    "file": "tests/rentalSetupServiceContract.test.ts",
+    "fullName": "setup choices follow the current physical equipment and do not revive after removal"
+  },
+  {
+    "file": "tests/rentalSetupServiceContract.test.ts",
+    "fullName": "version 2 snapshots preserve legacy readers and immutable rates"
+  },
+  {
+    "file": "tests/serverDerivedAmendmentCommit.test.ts",
+    "fullName": "server-derived amendment commit accepts identities, not client totals"
+  },
+  {
+    "file": "tests/serverDerivedAmendmentCommitRoute.test.ts",
+    "fullName": "amendment commit route is development-gated and calls the derived RPC"
+  },
+  {
+    "file": "tests/setupAmendment.test.ts",
+    "fullName": "partial setup removal recalculates the minimum once"
+  },
+  {
+    "file": "tests/setupAmendment.test.ts",
+    "fullName": "removing all setup removes the minimum"
+  },
+  {
+    "file": "tests/setupAmendment.test.ts",
+    "fullName": "complimentary override requires role and reason"
+  },
+  {
+    "file": "tests/setupAmendment.test.ts",
+    "fullName": "setup preview compares against saved historical setup prices after catalog rates change"
+  },
+  {
+    "file": "tests/setupAmendment.test.ts",
+    "fullName": "unchanged saved setup selection does not demand a redundant acceptance"
+  },
+  {
+    "file": "tests/setupCheckoutAdapter.test.ts",
+    "fullName": "adapter preserves authoritative checkout totals and adds immutable setup metadata"
+  },
+  {
+    "file": "tests/setupCheckoutAdapter.test.ts",
+    "fullName": "adapter rejects inconsistent authoritative payment totals"
+  },
+  {
+    "file": "tests/setupCheckoutPricingDisplay.test.ts",
+    "fullName": "disabled setup never renders a zero-dollar setup summary"
+  },
+  {
+    "file": "tests/setupCheckoutPricingDisplay.test.ts",
+    "fullName": "mixed checkout maps address verification failures to customer-safe text"
+  },
+  {
+    "file": "tests/setupServiceFinancialContract.test.ts",
+    "fullName": "discounts setup after applying the minimum and can reduce below it"
+  },
+  {
+    "file": "tests/setupServiceFinancialContract.test.ts",
+    "fullName": "product restriction does not discount unrelated setup lines"
+  },
+  {
+    "file": "tests/setupServiceFinancialContract.test.ts",
+    "fullName": "rental minimum excludes setup and minimum adjustment"
+  },
+  {
+    "file": "tests/setupServiceFinancialContract.test.ts",
+    "fullName": "percentage, fixed, full, zero and installment payment modes reconcile"
+  },
+  {
+    "file": "tests/setupServiceFinancialContract.test.ts",
+    "fullName": "tax classification fails closed and verified tax is persisted"
+  },
+  {
+    "file": "tests/setupServiceFinancialContract.test.ts",
+    "fullName": "accepted snapshots support deterministic refund allocation and platform caps"
+  },
+  {
+    "file": "tests/setupServiceFinancialHardening.test.ts",
+    "fullName": "setup removal refunds only collected setup principal and tax"
+  },
+  {
+    "file": "tests/setupServiceFinancialHardening.test.ts",
+    "fullName": "repeated adjustment cannot refund an already refunded amount"
+  },
+  {
+    "file": "tests/setupServiceFinancialHardening.test.ts",
+    "fullName": "installment identity and dates are preserved while setup is added to final payment"
+  },
+  {
+    "file": "tests/setupServiceFinancialHardening.test.ts",
+    "fullName": "targeted adjustment rejects missing idempotency"
+  },
+  {
+    "file": "tests/setupServiceIntegrationGate.test.ts",
+    "fullName": "per-product setup integration is disabled by default"
+  },
+  {
+    "file": "tests/setupServiceIntegrationGate.test.ts",
+    "fullName": "per-product setup integration requires explicit tenant allow-list"
+  },
+  {
+    "file": "tests/sharedFinancialLockIntegration.test.ts",
+    "fullName": "payment and recurring collection paths call the shared financial lock"
+  },
+  {
+    "file": "tests/sharedFinancialLockMigration.test.ts",
+    "fullName": "shared financial lock is tenant and booking scoped"
+  },
+  {
+    "file": "tests/staffAmendmentAcceptanceRoute.test.ts",
+    "fullName": "staff acceptance requires owner/admin authorization and a reason for complimentary overrides"
+  },
+  {
+    "file": "tests/standaloneFurnitureEligibility.test.ts",
+    "fullName": "standalone package checkout accepts the production Tables & Chairs category"
+  },
+  {
+    "file": "tests/standaloneFurnitureEligibility.test.ts",
+    "fullName": "standalone eligibility validates authoritative package component categories"
+  },
+  {
+    "file": "tests/standalonePackageCheckoutAcceptance.test.ts",
+    "fullName": "authoritative standalone package quote expands tenant package equipment once"
+  },
+  {
+    "file": "tests/standalonePackageCheckoutAcceptance.test.ts",
+    "fullName": "standalone package setup selection prices neither product, each product, or both"
+  },
+  {
+    "file": "tests/standalonePackageCheckoutAcceptance.test.ts",
+    "fullName": "package setup and rental receive deterministic order-wide discount allocation"
+  },
+  {
+    "file": "tests/standalonePackageCheckoutAcceptance.test.ts",
+    "fullName": "package setup payment modes derive from the authoritative deposit setting"
+  },
+  {
+    "file": "tests/standalonePackageCheckoutAcceptance.test.ts",
+    "fullName": "standalone package quote, signed acceptance and booking RPC preserve setup finance"
+  },
+  {
+    "file": "tests/standalonePackageCheckoutGate.test.ts",
+    "fullName": "standalone and mixed package gates are independent and tenant scoped"
+  },
+  {
+    "file": "tests/standalonePackageCheckoutGate.test.ts",
+    "fullName": "unauthorized mixed carts return an actionable authorization result"
+  },
+  {
+    "file": "tests/standalonePackageCheckoutGate.test.ts",
+    "fullName": "authorized standalone carts and enabled mixed carts are accepted by composition"
+  },
+  {
+    "file": "tests/standalonePackageCheckoutGate.test.ts",
+    "fullName": "checkout dispatch delegates package authorization to the tenant-aware handler"
+  },
+  {
+    "file": "tests/standalonePackageCheckoutGate.test.ts",
+    "fullName": "standalone checkout remains furniture-only"
+  },
+  {
+    "file": "tests/standalonePackageCheckoutGate.test.ts",
+    "fullName": "standalone furniture classifier accepts canonical tables and chairs categories"
+  },
+  {
+    "file": "tests/standalonePackageCheckoutGate.test.ts",
+    "fullName": "standalone gate accepts JSON-array and quoted production allow-list values"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "authoritative standalone package quote expands tenant package equipment once"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "standalone package setup selection prices neither product, each product, or both"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "package setup and rental receive deterministic order-wide discount allocation"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "package setup payment modes derive from the authoritative deposit setting"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "standalone package HTTP route accepts the signed quote and initializes payment"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "discounted standalone package HTTP route preserves setup allocations"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "discounted table-only standalone HTTP route preserves minimum allocation"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "discounted table-only standalone HTTP route preserves attributable tax"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "standalone HTTP route accepts required full payment"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "standalone HTTP route preserves the invoice-later obligation"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "mixed-cart HTTP route aggregates package and direct equipment once"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "discounted mixed-cart HTTP route preserves product allocations"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "mixed-cart HTTP route preserves minimum adjustment and attributable tax"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "mixed-cart HTTP route accepts required full payment"
+  },
+  {
+    "file": "tests/standalonePackageHttpAcceptance.test.ts",
+    "fullName": "mixed-cart HTTP route preserves invoice-later obligations"
+  },
+  {
+    "file": "tests/technicianJobMutationContract.test.ts",
+    "fullName": "note contract keeps active assigned helpers while lifecycle legacy wrapper is hardened"
+  },
+  {
+    "file": "tests/technicianJobMutationContract.test.ts",
+    "fullName": "ledger has actor and tenant scoped fingerprints, locks, and no direct authenticated grants"
+  },
+  {
+    "file": "tests/technicianJobMutationContract.test.ts",
+    "fullName": "pgcrypto remains reachable from hardened mutation functions on Supabase"
+  },
+  {
+    "file": "tests/technicianJobMutationContract.test.ts",
+    "fullName": "web technician submissions call v2 with a stable form request id"
+  },
+  {
+    "file": "tests/tenantCheckoutReturns.test.ts",
+    "fullName": "rental package checkout uses the verified tenant origin and booking fallback"
+  },
+  {
+    "file": "tests/ticket39ProductionBookingSchemaCompatibility.test.ts",
+    "fullName": "ticket39 allocator migrations preserve the production bookings contract"
+  },
+  {
+    "file": "tests/ticket39ProductionCompatibilityRemediation.test.ts",
+    "fullName": "compatibility migration preserves non-rental automatic collection"
+  },
+  {
+    "file": "tests/ticket39ProductionCompatibilityRemediation.test.ts",
+    "fullName": "derived commit reconciles current collected payments and rejects ambiguous refunds"
+  },
+  {
+    "file": "tests/ticket39ProductionCompatibilityRemediation.test.ts",
+    "fullName": "refund claim excludes its own ledger row and recovers abandoned claims"
+  },
+  {
+    "file": "tests/ticket39ProductionCompatibilityRemediation.test.ts",
+    "fullName": "inventory delta is applied only through the committed adjustment and uses production reservation table"
+  },
+  {
+    "file": "tests/ticket39ProductionCompatibilityRemediation.test.ts",
+    "fullName": "lower-level financial commit requires the derived transaction marker"
+  },
+  {
+    "file": "tests/ticket39ProductionCompatibilityRemediation.test.ts",
+    "fullName": "fulfillment is applied only when a financial adjustment exists"
+  },
+  {
+    "file": "tests/ticket39ProductionCompatibilityRemediation.test.ts",
+    "fullName": "refund capacity model does not over-refund collected funds"
+  },
+  {
+    "file": "tests/ticket39ProductionCompatibilityRemediation.test.ts",
+    "fullName": "net collected example uses ledger refunds once and preserves new outstanding balance"
+  },
+  {
+    "file": "tests/ticket39ProductionCompatibilityRemediation.test.ts",
+    "fullName": "incremental obligation excludes an existing unpaid balance"
+  },
+  {
+    "file": "tests/ticket39ProductionCompatibilityRemediation.test.ts",
+    "fullName": "successive amendment reduction creates neither a new charge nor an invalid refund"
+  },
+  {
+    "file": "tests/ticket39ProductionCompatibilityRemediation.test.ts",
+    "fullName": "multiple payments require manual review for an automatic refund allocation"
+  },
+  {
+    "file": "tests/ticket39ProductionCompatibilityRemediation.test.ts",
+    "fullName": "atomic production bundle contains every individual migration body"
+  },
+  {
+    "file": "tests/ticket39ProductionCompatibilityRemediation.test.ts",
+    "fullName": "preflight is one-row catalog inspection with exact OIDs and safe ACL calls"
+  },
+  {
+    "file": "tests/ticket39RentalPriceErrorDisclosure.test.ts",
+    "fullName": "multi-day restrictions are explained accurately in rental pricing responses"
+  },
+  {
+    "file": "tests/ticket39SetupProposalMigration.test.ts",
+    "fullName": "setup proposals extend the existing lifecycle without booking or payment mutation"
+  },
+  {
+    "file": "tests/ticket39SetupProposalMigration.test.ts",
+    "fullName": "setup proposal route is owner/admin only and never calls commit or providers"
+  },
+  {
+    "file": "tests/ticket39SetupProposalMigration.test.ts",
+    "fullName": "exact bundle rehearsal applies the additive proposal migration after the approved bundle"
+  },
+  {
+    "file": "tests/ticket39SetupProposalMigration.test.ts",
+    "fullName": "exact-bundle CI invokes executable PostgreSQL RPC behavior and concurrency assertions"
+  },
+  {
+    "file": "tests/ticket39SetupRpcMigration.test.ts",
+    "fullName": "ticket39 setup RPC aggregates only per-product setup lines"
+  },
+  {
+    "file": "tests/ticket39SetupRpcMigration.test.ts",
+    "fullName": "ticket39 taxable subtotal fallback derives taxable accepted lines"
+  },
+  {
+    "file": "tests/timekeeping.test.ts",
+    "fullName": "employee settings use a five-field tenant-scoped security-definer RPC"
+  },
+  {
+    "file": "tests/webReschedulingPricingModes.test.ts",
+    "fullName": "linked rental financial protection preserves the authoritative snapshot on same-date and date-change edits"
+  },
+  {
+    "file": "tests/webReschedulingPricingModes.test.ts",
+    "fullName": "linked rental pricing validation fails closed for unsupported and unauthorized application"
+  },
+  {
+    "file": "tests/webReschedulingPricingModes.test.ts",
+    "fullName": "web rescheduling exposes three explicit pricing modes and defaults safely"
+  },
+  {
+    "file": "tests/webReschedulingPricingModes.test.ts",
+    "fullName": "same-date edits cannot mutate booking totals or collection schedules"
+  },
+  {
+    "file": "tests/webReschedulingUi.test.ts",
+    "fullName": "linked rental FormData restores omitted disabled payment status from stored server data"
+  },
+  {
+    "file": "tests/webReschedulingUi.test.ts",
+    "fullName": "linked rental edit UI locks billing controls while preserving authoritative values"
+  },
+  {
+    "file": "tests/webReschedulingUi.test.ts",
+    "fullName": "pricing review uses full-width readable responsive layout and preserves preview-only safety"
+  },
+  {
+    "file": "tests/mobileFulfillmentProjection.test.ts",
+    "fullName": "mobile job details remain compatible with the distributed build"
+  },
+  {
+    "file": "tests/mobileFulfillmentProjection.test.ts",
+    "fullName": "technician messaging access is tenant-scoped and covered by RLS"
+  },
+  {
+    "file": "tests/mobileFulfillmentProjection.test.ts",
+    "fullName": "assigned technicians can open the customer conversation from job details"
+  },
+  {
+    "file": "tests/mobileFulfillmentProjection.test.ts",
+    "fullName": "mobile sends verify the technician assignment before Twilio"
+  },
+  {
+    "file": "tests/mobileFulfillmentProjection.test.ts",
+    "fullName": "technician messaging access is tenant-scoped and covered by RLS [occurrence 2]"
+  },
+  {
+    "file": "tests/mobileFulfillmentProjection.test.ts",
+    "fullName": "assigned technicians can open the customer conversation from job details [occurrence 2]"
+  },
+  {
+    "file": "tests/mobileFulfillmentProjection.test.ts",
+    "fullName": "mobile sends verify the technician assignment before Twilio [occurrence 2]"
+  },
+  {
+    "file": "tests/multiTechnicianJobs.test.ts",
+    "fullName": "Jira \\#126 timeline constraint accepts rental operation audit events"
+  },
+  {
+    "file": "tests/multiTechnicianJobs.test.ts",
+    "fullName": "create and edit job preserve scheduling validation while assignment uses rental sync"
+  },
+  {
+    "file": "tests/multiTechnicianJobs.test.ts",
+    "fullName": "assignment actions retain conflict protection without booking-hours validation"
   }
-]
+  ]
 }
-
