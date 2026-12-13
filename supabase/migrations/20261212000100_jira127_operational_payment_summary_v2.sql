@@ -84,6 +84,12 @@ end $$;
 
 drop policy if exists "financial office deletes draft invoice lines" on public.invoice_line_items;
 drop policy if exists "financial office deletes draft invoice fees" on public.invoice_fees;
+drop policy if exists "financial office deletes draft estimate lines" on public.estimate_line_items;
+drop policy if exists "financial office deletes estimate_fees" on public.estimate_fees;
+drop policy if exists "financial office reads estimate_fees" on public.estimate_fees;
+drop policy if exists "financial office creates estimate_fees" on public.estimate_fees;
+drop policy if exists "financial office updates estimate_fees" on public.estimate_fees;
+drop policy if exists "office manages customer billing profiles" on public.customer_billing_profiles;
 drop policy if exists "office reads job pricing snapshots" on public.job_pricing_snapshots;
 drop policy if exists "office reads payment attempts" on public.payment_attempts;
 drop policy if exists "office reads billing audit" on public.billing_audit_events;
@@ -119,5 +125,26 @@ create policy "authorized administrators create invoices" on public.invoices for
 create policy "authorized administrators update invoices" on public.invoices for update to authenticated
   using (public.has_business_role(business_id,array['owner','admin']))
   with check (public.has_business_role(business_id,array['owner','admin']));
+
+create policy "authorized administrators manage estimate fees" on public.estimate_fees for all to authenticated
+  using (public.has_business_role(business_id,array['owner','admin']))
+  with check (public.has_business_role(business_id,array['owner','admin']));
+create policy "authorized administrators manage customer billing profiles" on public.customer_billing_profiles for all to authenticated
+  using (public.has_business_role(business_id,array['owner','admin']))
+  with check (public.has_business_role(business_id,array['owner','admin']));
+
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'price_book_categories','tax_rates','price_book_items','financial_document_sequences',
+    'estimates','estimate_line_items','estimate_versions','estimate_events','invoices',
+    'invoice_line_items','invoice_events','payments','payment_refunds','business_payment_accounts',
+    'invoice_fees'
+  ] loop
+    execute format('drop policy if exists %I on public.%I','authorized administrators manage '||t,t);
+    execute format('create policy %I on public.%I for all to authenticated using (public.has_business_role(business_id,array[''owner'',''admin''])) with check (public.has_business_role(business_id,array[''owner'',''admin'']))','authorized administrators manage '||t,t);
+  end loop;
+end $$;
 
 commit;

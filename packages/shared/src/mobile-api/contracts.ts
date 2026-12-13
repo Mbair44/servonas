@@ -220,6 +220,14 @@ export const jobDetailDataSchema = z.object({
     role: assignmentRoleSchema.nullable(),
     allowedActions: z.array(technicianJobActionSchema).max(10),
   }).strict(),
+  payment: z.object({
+    state: z.enum(["no_payment_required","fully_paid","outstanding_balance","payment_required_before_delivery","office_attention_required","financial_state_unavailable"]),
+    collectionAuthorized: z.boolean(),
+    authorizedAmountCents: z.number().int().nonnegative(),
+    permittedMethods: z.array(z.enum(["cash","check"])).max(2),
+    partialPaymentsAllowed: z.boolean(),
+    minimumPartialPaymentCents: z.number().int().nonnegative(),
+  }).strict(),
   // Projected by the server for office users; this is UX information only.
   permittedStatusTransitions: z.array(jobStatusSchema).max(20),
   notes: z.array(z.object({
