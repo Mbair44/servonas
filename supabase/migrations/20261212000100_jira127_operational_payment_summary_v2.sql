@@ -19,9 +19,12 @@ begin
   end if;
 
   v_can_collect := public.can_collect_assigned_job_payment(v_job.business_id,p_job_id);
+  select * into v_booking from public.bookings where business_id=v_job.business_id and job_id=p_job_id order by created_at desc limit 1;
   select * into v_invoice from public.invoices where business_id=v_job.business_id and job_id=p_job_id and not is_deleted order by created_at desc limit 1;
   if found then
-    if v_invoice.status in ('void','refunded','draft') then
+    if v_booking.id is not null and v_invoice.balance_due_cents=0 and v_booking.balance_due_cents>0 then
+      v_state := 'financial_state_unavailable'; v_reason := 'booking_invoice_balance_conflict';
+    elsif v_invoice.status in ('void','refunded','draft') then
       v_state := 'office_attention_required'; v_reason := 'invoice_not_collectible';
     else
       v_due := greatest(0,coalesce(v_invoice.balance_due_cents,0));
@@ -30,8 +33,7 @@ begin
       else v_state := 'outstanding_balance'; end if;
     end if;
   else
-    select * into v_booking from public.bookings where business_id=v_job.business_id and job_id=p_job_id order by created_at desc limit 1;
-    if not found then
+    if v_booking.id is null then
       v_state := 'financial_state_unavailable'; v_reason := 'invoice_and_booking_missing';
     elsif coalesce(v_booking.balance_due_cents,0)=0 then
       v_state := case when coalesce(v_booking.total_cents,0)=0 then 'no_payment_required' else 'fully_paid' end;
@@ -45,7 +47,7 @@ begin
   return jsonb_build_object(
     'version',2,
     'payment_state',coalesce(v_state,'financial_state_unavailable'),
-    'collection_authorized',v_can_collect and v_invoice.id is not null and v_invoice.balance_due_cents>0 and v_invoice.status in ('sent','viewed','partially_paid','overdue'),
+    'collection_authorized',v_state not in ('financial_state_unavailable','office_attention_required') and v_can_collect and v_invoice.id is not null and v_invoice.balance_due_cents>0 and v_invoice.status in ('sent','viewed','partially_paid','overdue'),
     'permitted_methods',case when v_can_collect then jsonb_build_array('cash','check') else '[]'::jsonb end,
     'authorized_amount_cents',case when v_invoice.id is not null and v_invoice.balance_due_cents>0 then v_invoice.balance_due_cents else null end,
     'partial_payments_allowed',case when v_invoice.id is not null then coalesce(v_invoice.allow_partial_payments,false) else false end,
