@@ -215,7 +215,7 @@ export async function presentTechnicianInvoice(jobId:string){
   redirect(`/tech/jobs/${jobId}?error=Invoice+presentation+requires+office+authorization`);
 }
 
-export async function recordTechnicianPayment(jobId:string,data:FormData){
+export async function recordTechnicianPayment(jobId:string,data:FormData,returnPath=`/tech/jobs/${jobId}`){
   const {supabase}=await technicianJob(jobId);
   const amount=parseCurrencyToCents(text(data,"amount")),method=text(data,"method"),key=text(data,"requestKey");
   if(amount===null||amount<=0||!["cash","check"].includes(method))redirect(`/tech/jobs/${jobId}?error=Enter+a+valid+cash+or+check+payment`);
@@ -230,5 +230,5 @@ export async function recordTechnicianPayment(jobId:string,data:FormData){
       await sendInvoiceFinancialEmail(receipt.invoice_id,"receipt_sent",{paymentId:String(paymentId)});
     }
   }
-  revalidatePath(`/tech/jobs/${jobId}`);redirect(`/tech/jobs/${jobId}?success=Payment+recorded`);
+  revalidatePath(`/tech/jobs/${jobId}`);revalidatePath(returnPath);redirect(`${returnPath}?success=Payment+recorded`);
 }
