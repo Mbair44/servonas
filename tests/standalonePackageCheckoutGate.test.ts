@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { standalonePackageCheckoutEnabled, mixedPackageCheckoutEnabled } from "../lib/mixedCheckoutGate.ts";
 import { packageCheckoutAuthorization } from "../lib/mixedCheckoutGate.ts";
 import { isStandaloneFurnitureQuote } from "../lib/standaloneFurnitureEligibility.ts";
+import { reconcileSetupProductIds } from "../lib/setupSelectionFreshness.ts";
+import { authoritativeQuoteFailureMessage } from "../lib/deliveryQuote.ts";
 
 test("standalone and mixed package gates are independent and tenant scoped",()=>{
   const previous=Object.fromEntries(["STANDALONE_PACKAGE_CHECKOUT_ENABLED","STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS","MIXED_PACKAGE_CHECKOUT_ENABLED","MIXED_PACKAGE_CHECKOUT_BUSINESS_IDS"].map(key=>[key,process.env[key]]));
@@ -19,6 +21,20 @@ test("unauthorized mixed carts return an actionable authorization result",()=>{
   const result=packageCheckoutAuthorization({packageCount:1,rentalCount:1,addonCount:0,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:true});
   assert.equal(result.allowed,false);
   assert.match(result.message,/Online checkout for packages is not available/);
+});
+
+test("production-disabled mixed checkout preserves package setup choices and blocks package plus inflatable checkout",()=>{
+  const setupProductIds=["table-id","chair-id"];
+  const stillSelected=reconcileSetupProductIds(setupProductIds,["table-id","chair-id","inflatable-id"]);
+  assert.deepEqual(stillSelected,setupProductIds);
+  const result=packageCheckoutAuthorization({packageCount:1,rentalCount:1,addonCount:0,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:true});
+  assert.equal(result.allowed,false);
+  assert.match(result.message,/Online checkout for packages is not available/);
+});
+
+test("authoritative setup quote failures are not mislabeled as delivery failures",()=>{
+  assert.match(authoritativeQuoteFailureMessage(new Error("Setup pricing could not be verified.")),/final price/);
+  assert.match(authoritativeQuoteFailureMessage(new Error("destination_address_unverified")),/verify that delivery address/);
 });
 
 test("authorized standalone carts and enabled mixed carts are accepted by composition",()=>{

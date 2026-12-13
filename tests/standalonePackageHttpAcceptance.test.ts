@@ -7,6 +7,7 @@ import ts from "typescript";
 import {tenantFixture} from "./mixedCheckoutTenantFixture.test.ts";
 import {issueMixedCheckoutIdentity,acceptServerMixedCheckout,verifyMixedCheckoutIdentity} from "../lib/mixedCheckoutIdentity.ts";
 import {rentalSetupInvoiceLines} from "../lib/rentalSetupService.ts";
+import {authoritativeQuoteFailureMessage,isDeliveryQuoteFailure} from "../lib/deliveryQuote.ts";
 
 const tenant="00000000-0000-4000-8000-000000000001";
 const packageId="00000000-0000-4000-8000-000000000002";
@@ -65,7 +66,7 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discou
   "@/lib/standaloneFurnitureEligibility":{isStandaloneFurnitureQuote:()=>true},
   "@/lib/tenantCheckoutOrigin":{resolveTenantCheckoutReturnOrigin:()=>({origin:"https://fixture.test",usesTenantDomain:false})},
   "@/lib/checkoutObservability":{checkoutAttemptId:()=>"fixture-attempt",logCheckoutStage:()=>undefined},
-  "@/lib/deliveryQuote":{quoteDelivery:async()=>({feeCents:0,taxCents:0}),deliveryQuoteMessage:()=>"Delivery quote unavailable."},
+  "@/lib/deliveryQuote":{quoteDelivery:async()=>({feeCents:0,taxCents:0}),authoritativeQuoteFailureMessage,isDeliveryQuoteFailure},
  };
  const exports:any={};const source=readFileSync(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");
  runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,{exports,require:(name:string)=>name==="node:crypto"?nodeRequire("node:crypto"):(name in modules?modules[name]:(()=>{throw Error(`Unexpected route dependency: ${name}`)})()),process:{env:{MIXED_CHECKOUT_IDENTITY_SECRET:secret,STRIPE_SECRET_KEY:"test",NEXT_PUBLIC_SITE_URL:"https://fixture.test"}},URL,Request,Response,console});
