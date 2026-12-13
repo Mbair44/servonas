@@ -141,11 +141,30 @@ begin
   perform public.seed_default_workforce_roles(new.business_id);
   select nullif(trim(full_name),''),nullif(lower(trim(email)),'') into v_name,v_email
   from public.profiles where id=new.user_id;
-  insert into public.employees(business_id,auth_user_id,preferred_name,legal_name,email,created_by)
-  values(new.business_id,new.user_id,coalesce(v_name,v_email,'Team member'),v_name,v_email,new.user_id)
-  on conflict(business_id,auth_user_id) where auth_user_id is not null
-  do update set email=coalesce(excluded.email,employees.email),updated_at=now()
-  returning id into v_employee_id;
+  if v_email is not null then
+    update public.employees
+    set auth_user_id=coalesce(auth_user_id,new.user_id),
+        preferred_name=coalesce(nullif(trim(preferred_name),''),coalesce(v_name,v_email,'Team member')),
+        legal_name=coalesce(legal_name,v_name),
+        email=coalesce(email,v_email),
+        updated_at=now(),
+        updated_by=new.user_id
+    where business_id=new.business_id and lower(email)=v_email
+    returning id,auth_user_id into v_employee_id;
+    if v_employee_id is not null and exists(
+      select 1 from public.employees
+      where id=v_employee_id and auth_user_id is distinct from new.user_id
+    ) then
+      raise exception 'Employee email is already linked to another account';
+    end if;
+  end if;
+  if v_employee_id is null then
+    insert into public.employees(business_id,auth_user_id,preferred_name,legal_name,email,created_by)
+    values(new.business_id,new.user_id,coalesce(v_name,v_email,'Team member'),v_name,v_email,new.user_id)
+    on conflict(business_id,auth_user_id) where auth_user_id is not null
+    do update set updated_at=now()
+    returning id into v_employee_id;
+  end if;
   select exists(
     select 1
     from public.employee_role_assignments assignment
