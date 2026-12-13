@@ -6,6 +6,7 @@ on:
     branches:
       - codex/issue-99-phase1-ledger-correction
       - codex/issue-99-payment-replay-correction-v2
+      - codex/jira127-financial-remediation
 
 jobs:
   financial-validation:

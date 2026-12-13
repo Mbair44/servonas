@@ -79,9 +79,9 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub',:'ordinary_id',true);
 do $$ declare s jsonb; begin
   s:=public.technician_operational_payment_summary_v2('12700000-0000-0000-0000-000000000031');
-  if s->>'payment_state' is distinct from 'outstanding_balance'
+  if s->>'payment_state' is distinct from 'financial_state_unavailable'
      or (s->>'collection_authorized')::boolean is distinct from false then
-    raise exception 'unassigned employee was given an incorrect operational payment state';
+    raise exception 'unassigned employee received financial status';
   end if;
   s:=public.technician_operational_payment_summary_v2('12700000-0000-0000-0000-000000000103');
   if s->>'payment_state' is distinct from 'outstanding_balance'
@@ -98,8 +98,9 @@ do $$ declare s jsonb; begin
     raise exception 'assigned collector summary is incorrect';
   end if;
   s:=public.technician_operational_payment_summary_v2('12700000-0000-0000-0000-000000000032');
-  if s->>'payment_state'='fully_paid' or (s->>'collection_authorized')::boolean is true then
-    raise exception 'cross-tenant financial state was confirmed or collection authorized';
+  if s->>'payment_state' is distinct from 'financial_state_unavailable'
+     or (s->>'collection_authorized')::boolean is distinct from false then
+    raise exception 'cross-tenant financial state was exposed';
   end if;
 end $$;
 commit;

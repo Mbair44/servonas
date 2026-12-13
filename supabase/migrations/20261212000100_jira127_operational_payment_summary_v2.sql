@@ -18,6 +18,13 @@ begin
     return jsonb_build_object('version',2,'payment_state','financial_state_unavailable','collection_authorized',false,'permitted_methods','[]'::jsonb,'authorized_amount_cents',null,'partial_payments_allowed',false,'minimum_partial_payment_cents',null,'reason','job_not_found');
   end if;
 
+  if auth.uid() is null or not (
+    public.has_business_role(v_job.business_id,array['owner','admin'])
+    or public.is_assigned_technician(v_job.business_id,p_job_id)
+  ) then
+    return jsonb_build_object('version',2,'payment_state','financial_state_unavailable','collection_authorized',false,'permitted_methods','[]'::jsonb,'authorized_amount_cents',null,'partial_payments_allowed',false,'minimum_partial_payment_cents',null,'reason','access_denied');
+  end if;
+
   v_can_collect := public.can_collect_assigned_job_payment(v_job.business_id,p_job_id);
   select * into v_booking from public.bookings where business_id=v_job.business_id and job_id=p_job_id order by created_at desc limit 1;
   select * into v_invoice from public.invoices where business_id=v_job.business_id and job_id=p_job_id and not is_deleted order by created_at desc limit 1;
