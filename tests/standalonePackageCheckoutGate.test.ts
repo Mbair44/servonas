@@ -40,7 +40,7 @@ test("authoritative setup quote failures are not mislabeled as delivery failures
   assert.match(authoritativeQuoteFailureMessage(new Error("destination_address_unverified")),/verify that delivery address/);
 });
 
-test("price review notice compares only the same estimate context and stage",()=>{
+test("price review notice requires an unchanged selection and a changed cart total",()=>{
  const previous={selection:'[["package","seating",1]]',context:'{"start":"2026-12-20","end":"2026-12-20","promoCode":"","offer":null}',stage:"cart_estimate" as const,totalCents:9000};
  assert.equal(isCustomerRelevantPriceChange(previous,{...previous}),false);
  assert.equal(isCustomerRelevantPriceChange(previous,{...previous,totalCents:10500}),true);
