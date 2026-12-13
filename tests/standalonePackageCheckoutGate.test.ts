@@ -6,7 +6,7 @@ import { isStandaloneFurnitureQuote,isStandalonePackageQuote } from "../lib/stan
 import { reconcileSetupProductIds } from "../lib/setupSelectionFreshness.ts";
 import { authoritativeQuoteFailureMessage } from "../lib/deliveryQuote.ts";
 import {isCustomerRelevantPriceChange} from "../lib/mixedRentalPriceChange.ts";
-import {safeCheckoutErrorCode} from "../lib/checkoutObservability.ts";
+import {safeCheckoutErrorCode,safeProviderErrorDetails} from "../lib/checkoutObservability.ts";
 import {MixedCheckoutQuoteError} from "../lib/mixedCheckoutQuote.ts";
 
 test("standalone and mixed package gates are independent and tenant scoped",()=>{
@@ -40,11 +40,20 @@ test("authoritative setup quote failures are not mislabeled as delivery failures
   assert.match(authoritativeQuoteFailureMessage(new Error("destination_address_unverified")),/verify that delivery address/);
 });
 
-test("price review notice requires an unchanged selection and a changed cart total",()=>{
- const previous={selection:'[["package","seating",1]]',totalCents:9000};
+test("price review notice compares only the same estimate context and stage",()=>{
+ const previous={selection:'[["package","seating",1]]',context:'{"start":"2026-12-20","end":"2026-12-20","promoCode":"","offer":null}',stage:"cart_estimate" as const,totalCents:9000};
  assert.equal(isCustomerRelevantPriceChange(previous,{...previous}),false);
- assert.equal(isCustomerRelevantPriceChange(previous,{selection:previous.selection,totalCents:10500}),true);
- assert.equal(isCustomerRelevantPriceChange(previous,{selection:'[["package","seating",2]]',totalCents:18000}),false);
+ assert.equal(isCustomerRelevantPriceChange(previous,{...previous,totalCents:10500}),true);
+ assert.equal(isCustomerRelevantPriceChange(previous,{...previous,selection:'[["package","seating",2]]',totalCents:18000}),false);
+ assert.equal(isCustomerRelevantPriceChange(previous,{...previous,context:'{"start":"2026-12-21","end":"2026-12-21","promoCode":"","offer":null}',totalCents:10500}),false);
+ assert.equal(isCustomerRelevantPriceChange(previous,{...previous,stage:"authoritative_quote" as never,totalCents:10500}),false);
+});
+
+test("provider diagnostics retain safe Stripe code, parameter, and request ID but never messages",()=>{
+ const error=Object.assign(new Error("private address and request body"),{type:"StripeInvalidRequestError",statusCode:400,requestId:"req_AbCdEf123456",raw:{code:"parameter_invalid_integer",param:"line_items[2][amount]",message:"private address"}});
+ assert.deepEqual(safeProviderErrorDetails(error),{providerErrorType:"StripeInvalidRequestError",providerApiErrorCode:"parameter_invalid_integer",providerErrorParameter:"line_items[2][amount]",providerRequestId:"req_AbCdEf123456"});
+ assert.doesNotMatch(JSON.stringify(safeProviderErrorDetails(error)),/private address|request body/);
+ assert.deepEqual(safeProviderErrorDetails({type:"StripeError",raw:{code:"bad code",param:"private address contents"},requestId:"not-a-request"}),{providerErrorType:"StripeError"});
 });
 
 test("checkout diagnostics retain only safe provider codes and status",()=>{

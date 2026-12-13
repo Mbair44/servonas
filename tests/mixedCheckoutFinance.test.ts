@@ -122,6 +122,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./rentalSetupService":setupService,
   "./rentalPaymentPolicy":{rentalPaymentModeFromDepositPercent:(percent:number)=>percent===0?{kind:"invoice_later"}:percent===100?{kind:"full_payment"}:{kind:"percentage_deposit",percent}},
   "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>env.SETUP_SERVICE_CHECKOUT_ENABLED==="true"},
+  "./packageSetupRestriction":{packageSetupTemporarilyUnavailable:()=>false,PACKAGE_SETUP_UNAVAILABLE_MESSAGE:"Setup and teardown services for this package are temporarily unavailable online. Please contact us for assistance."},
   "./rentalDeliveryRules":deliveryRules,
   "./pricing/paymentAllocation":{combinedEligibleAllocation},
   "./financial/setupCheckoutAdapter":setupAdapter,

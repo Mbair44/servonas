@@ -66,7 +66,8 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discou
   "@/lib/setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>true},
   "@/lib/standaloneFurnitureEligibility":await import("../lib/standaloneFurnitureEligibility.ts"),
   "@/lib/tenantCheckoutOrigin":{resolveTenantCheckoutReturnOrigin:()=>({origin:"https://fixture.test",usesTenantDomain:false})},
-  "@/lib/checkoutObservability":{checkoutAttemptId:()=>"fixture-attempt",logCheckoutStage:()=>undefined,safeCheckoutErrorCode:()=>"fixture_error"},
+  "@/lib/checkoutObservability":{checkoutAttemptId:()=>"fixture-attempt",logCheckoutStage:()=>undefined,safeCheckoutErrorCode:()=>"fixture_error",safeProviderErrorDetails:()=>({})},
+  "@/lib/packageSetupRestriction":{PACKAGE_SETUP_UNAVAILABLE_MESSAGE:"Setup and teardown services for this package are temporarily unavailable online. Please contact us for assistance."},
   "@/lib/deliveryQuote":{quoteDelivery:async()=>({feeCents:0,taxCents:0}),authoritativeQuoteFailureMessage,isDeliveryQuoteFailure},
  };
  const exports:any={};const source=readFileSync(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");

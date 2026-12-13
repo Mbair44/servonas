@@ -13,7 +13,7 @@ export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offe
  const [quote,setQuote]=useState<{key:string;value:MixedRentalCartPreview}>(),[failure,setFailure]=useState<{key:string;message:string}>();
  const [changeError,setChangeError]=useState(""),[changing,setChanging]=useState(false);
  const [priceNotice,setPriceNotice]=useState("");
- const previousQuote=useRef<{selection:string;totalCents:number}|null>(null);
+ const previousQuote=useRef<{selection:string;context:string;stage:"cart_estimate";totalCents:number}|null>(null);
  const lock=useRef(false),latest=useRef("");
  const storageKey=`servonas.rental-booking-packages.${slug}`;
  const hasPackages=Object.values(packages).some(quantity=>quantity>0);
@@ -43,10 +43,12 @@ export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offe
   void fetchQuote(key,controller.signal).then(value=>{
    if(controller.signal.aborted)return;
    const selection=JSON.stringify(cartSelections(rentals,packages,addons).map(line=>[line.kind,line.id,line.quantity]));
-   if(isCustomerRelevantPriceChange(previousQuote.current,{selection,totalCents:value.totalCents}))
+   const context=JSON.stringify({start,end,promoCode,offer:offer??null});
+   const nextSnapshot={selection,context,stage:"cart_estimate" as const,totalCents:value.totalCents};
+   if(isCustomerRelevantPriceChange(previousQuote.current,nextSnapshot))
     setPriceNotice("Cart prices changed. Review the updated amounts for these dates.");
    else setPriceNotice("");
-   previousQuote.current={selection,totalCents:value.totalCents};
+   previousQuote.current=nextSnapshot;
    setQuote({key,value});
   }).catch(error=>{
    if(!controller.signal.aborted)setFailure({key,message:error instanceof Error?error.message:"The cart could not be checked."});

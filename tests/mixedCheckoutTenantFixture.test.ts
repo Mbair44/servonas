@@ -47,6 +47,7 @@ export function tenantFixture(options:{discount?:boolean;discountCents?:number;t
   "./stripeTaxCodes":{resolveRentalStripeTaxCode:()=>({taxCode:null})},
   "./rentalSetupService":setup,
   "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>true,setupServicePerProductSelectionEnabledForBusiness:()=>true},
+  "./packageSetupRestriction":{packageSetupTemporarilyUnavailable:()=>false,PACKAGE_SETUP_UNAVAILABLE_MESSAGE:"Setup and teardown services for this package are temporarily unavailable online. Please contact us for assistance."},
   "./rentalDeliveryRules":deliveryRules,
   "./financial/setupCheckoutAdapter":setupAdapter,
   "./rentalPaymentPolicy":{rentalPaymentModeFromDepositPercent:(percent:number)=>percent===0?{kind:"invoice_later"}:percent===100?{kind:"full_payment"}:{kind:"percentage_deposit",percent}},

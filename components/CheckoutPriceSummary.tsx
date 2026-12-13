@@ -1,0 +1,15 @@
+"use client";
+import {publicMoney as money} from "@/lib/publicBookingNumbers";
+
+export function CheckoutPriceSummary({quotePending,onlinePaymentsReady,totalCents,depositCents,remainingBalanceCents,hasSelectedCustomerAddons,customerAddonQuoted}: {
+  quotePending:boolean;onlinePaymentsReady:boolean;totalCents:number;depositCents:number;remainingBalanceCents:number;
+  hasSelectedCustomerAddons:boolean;customerAddonQuoted:boolean;
+}) {
+  return <>
+    <span>Due today <strong>{quotePending?"Calculated after final pricing review":money(onlinePaymentsReady?depositCents:0)}</strong></span>
+    <span>Remaining balance <strong>{quotePending?"Calculated after final pricing review":money(onlinePaymentsReady?remainingBalanceCents:totalCents)}</strong></span>
+    <span className="rental-payment-timing">{onlinePaymentsReady&&remainingBalanceCents>0?"Automatically charged after your rental is completed.":onlinePaymentsReady?"No remaining balance will be charged.":"Payment timing will be arranged by the business."}</span>
+    <span>Total <strong>{money(totalCents)}</strong></span>
+    {!customerAddonQuoted&&hasSelectedCustomerAddons&&<small>Tax and the final deposit are confirmed before payment.</small>}
+  </>;
+}

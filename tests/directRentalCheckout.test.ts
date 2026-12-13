@@ -6,6 +6,7 @@ import ts from 'typescript';
 import {requirePublicAmounts} from '../lib/publicBookingNumbers.ts';
 import {packageCheckoutAuthorization} from '../lib/mixedCheckoutGate.ts';
 import {cartSelections} from '../lib/mixedRentalCart.ts';
+import {packageQuoteSetupFields} from '../lib/packageCheckoutDisplay.ts';
 
 function fixture(){
  const source=readFileSync('components/PartyRentalBookingClient.tsx','utf8');
@@ -14,8 +15,8 @@ function fixture(){
  let resolve!:(value:any)=>void;
  const pending=new Promise(r=>{resolve=r;});
  // completeBooking now reads the tenant setup/checkout gate before both individual and package checkout. Keep the extracted VM fixture faithful to that production dependency.
- const context:any={checkoutInFlight:{current:false},mixed:{hydrated:true,changing:false,packages:{}},packageCartActive:false,packageQuoteRequest:false,packageQuoteReady:true,packageCheckoutAmountsReady:true,updatedQuote:null,cartSelections,packageCheckoutAuthorization,setupService:{enabled:false,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:false,perProductSelectionEnabled:false},setupQuote:{},setupItems:'',selectedSetupProductIds:[],promoPending:false,date:'2026-10-03',startTime:'09:00',endDate:'2026-10-03',endTime:'17:00',requestRentalPeriod:()=>({endDate:'2026-10-03',endTime:'17:00'}),selected:[{id:'rental'}],priced:()=>({}),trackBookingFunnel:()=>{},businessSlug:'tenant',flowSource:'date_first',setBookingError:(s:string)=>errors.push(s),setSubmitting:()=>{},total:23500,deposit:11750,onlinePaymentsReady:true,cancellationPolicy:null,weatherPolicy:'weather',waiverPolicy:'waiver',appliedPromo:null,holidayOffer:null,customerAddonQuantities:{},customerAddonCheckoutRequestKey:{current:null},attributionSessionId:'session',bookingAttributionSession:()=>'qr-session',bookingAttributionValues:()=>({utm_source:'offline',utm_medium:'qr',utm_campaign:'sandwich_sign'}),quantities:{rental:1},operatorFor:()=>false,optionSelections:{},setUpdatedQuote:(q:any)=>{context.quote=q;},setConfirmedTotal:()=>{},setInvoiceLaterConfirmation:()=>{},window:{location:{assign:(url:string)=>redirects.push(url)}},fetch:async(_url:string,options:any)=>{requests.push(JSON.parse(options.body));return pending;}};
- context.deliveryStatus='ready';context.requirePublicAmounts=requirePublicAmounts;
+ const context:any={checkoutInFlight:{current:false},mixed:{hydrated:true,changing:false,packages:{}},packageCartActive:false,packageSetupRestricted:false,packageQuoteRequest:false,packageQuoteReady:true,packageCheckoutAmountsReady:true,updatedQuote:null,cartSelections,packageCheckoutAuthorization,setupService:{enabled:false,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:false,perProductSelectionEnabled:false},setupQuote:{},setupItems:'',setupSelected:false,selectedSetupProductIds:[],promoPending:false,date:'2026-10-03',startTime:'09:00',endDate:'2026-10-03',endTime:'17:00',requestRentalPeriod:()=>({endDate:'2026-10-03',endTime:'17:00'}),selected:[{id:'rental'}],priced:()=>({}),trackBookingFunnel:()=>{},businessSlug:'tenant',flowSource:'date_first',setBookingError:(s:string)=>errors.push(s),setSubmitting:()=>{},total:23500,deposit:11750,onlinePaymentsReady:true,cancellationPolicy:null,weatherPolicy:'weather',waiverPolicy:'waiver',appliedPromo:null,holidayOffer:null,customerAddonQuantities:{},customerAddonCheckoutRequestKey:{current:null},attributionSessionId:'session',bookingAttributionSession:()=>'qr-session',bookingAttributionValues:()=>({utm_source:'offline',utm_medium:'qr',utm_campaign:'sandwich_sign'}),quantities:{rental:1},operatorFor:()=>false,optionSelections:{},setUpdatedQuote:(q:any)=>{context.quote=q;},setConfirmedTotal:()=>{},setInvoiceLaterConfirmation:()=>{},window:{location:{assign:(url:string)=>redirects.push(url)}},fetch:async(_url:string,options:any)=>{requests.push(JSON.parse(options.body));return pending;}};
+ context.deliveryStatus='ready';context.requirePublicAmounts=requirePublicAmounts;context.packageQuoteSetupFields=packageQuoteSetupFields;
  runInNewContext(ts.transpileModule(fn,{compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText,context);
  const data=new FormData();data.set('agreementAccepted','true');data.set('depositAccepted','true');data.set('finalPaymentAccepted','true');
  return {context,data,requests,errors,redirects,resolve,submit:()=>context.completeBooking(data)};
@@ -35,15 +36,16 @@ test('changed server price is displayed without automatic retry or redirect',asy
 });
 test('standalone package can request its authoritative quote without a preview deposit',async()=>{
  const f=fixture();
- Object.assign(f.context,{packageCartActive:true,packageQuoteRequest:true,packageQuoteReady:true,packageCheckoutAmountsReady:true,deposit:Number.NaN,selectedSetupProductIds:['table-id'],
+ Object.assign(f.context,{packageCartActive:true,packageQuoteRequest:true,packageQuoteReady:true,packageCheckoutAmountsReady:true,deposit:Number.NaN,selectedSetupProductIds:['table-id','chair-id'],
   selected:[],quantities:{},mixed:{hydrated:true,changing:false,packages:{'package-id':1}},
   setupService:{enabled:true,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:true,perProductSelectionEnabled:true}});
  const first=f.submit();
  assert.equal(f.requests.length,1);
  assert.equal(Object.hasOwn(f.requests[0],'acceptedTotalCents'),false);
  assert.equal(Object.hasOwn(f.requests[0],'acceptedDepositCents'),false);
- assert.deepEqual(f.requests[0].setupProductIds,['table-id']);
+ assert.deepEqual(f.requests[0].setupProductIds,['table-id','chair-id']);
  assert.equal(f.requests[0].setupSelected,true);
+ assert.deepEqual(f.requests[0].selections,[{kind:'package',id:'package-id',quantity:1}]);
  f.resolve({ok:true,json:async()=>({requiresPriceReview:true,subtotalCents:9000,discountCents:0,deliveryFeeCents:0,taxCents:0,totalCents:9000,depositCents:4500,remainingBalanceCents:4500})});
  await first;
  assert.equal(f.context.quote.depositCents,4500);

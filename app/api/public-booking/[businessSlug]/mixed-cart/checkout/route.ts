@@ -14,7 +14,8 @@ import {randomUUID} from "node:crypto";
 import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
 import {isStandalonePackageQuote} from "@/lib/standaloneFurnitureEligibility";
 import {resolveTenantCheckoutReturnOrigin} from "@/lib/tenantCheckoutOrigin";
-import {checkoutAttemptId,logCheckoutStage,safeCheckoutErrorCode} from "@/lib/checkoutObservability";
+import {checkoutAttemptId,logCheckoutStage,safeCheckoutErrorCode,safeProviderErrorDetails} from "@/lib/checkoutObservability";
+import {PACKAGE_SETUP_UNAVAILABLE_MESSAGE} from "@/lib/packageSetupRestriction";
 import {authoritativeQuoteFailureMessage,isDeliveryQuoteFailure} from "@/lib/deliveryQuote";
 
 /**
@@ -125,9 +126,10 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     return NextResponse.json({status:payment.kind,...(payment.kind==="checkout"?{url:payment.url}:{}),bookingId:acceptedResult.bookingId},{headers:{"Cache-Control":"no-store"}});
   } catch(error) {
     const deliveryFailure=isDeliveryQuoteFailure(error);
-    const message=authoritativeQuoteFailureMessage(error);
+    const message=error instanceof Error&&error.message===PACKAGE_SETUP_UNAVAILABLE_MESSAGE
+      ?PACKAGE_SETUP_UNAVAILABLE_MESSAGE:authoritativeQuoteFailureMessage(error);
     const stage=error&&typeof error==="object"&&"stage" in error&&typeof error.stage==="string"?error.stage:null;
-    logCheckoutStage("failed",{attemptId,outcome:"rejected",durationMs:Date.now()-startedAt,errorCode:deliveryFailure?"delivery_quote_failed":stage??"authoritative_quote_failed",providerErrorCode:safeCheckoutErrorCode(error)});
+    logCheckoutStage("failed",{attemptId,outcome:"rejected",durationMs:Date.now()-startedAt,errorCode:deliveryFailure?"delivery_quote_failed":stage??"authoritative_quote_failed",providerErrorCode:safeCheckoutErrorCode(error),...safeProviderErrorDetails(error)});
     return NextResponse.json({error:message,code:"MIXED_CHECKOUT_REJECTED"},{status:409,headers:{"Cache-Control":"no-store"}});
   }
 }
