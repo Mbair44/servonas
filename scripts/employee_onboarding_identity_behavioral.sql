@@ -41,9 +41,12 @@ begin
   insert into public.business_members(business_id,user_id,role) values(v_business,v_owner,'owner');
   insert into public.business_members(business_id,user_id,role)
   values(v_business,v_conflict_user,'staff');
-  insert into public.workforce_roles(business_id,name,role_key,is_system_default)
-  values(v_business,'Jira 128 Explicit Technician','technician',false)
-  returning id into v_role;
+  select id into v_role
+  from public.workforce_roles
+  where business_id=v_business and role_key='technician';
+  if v_role is null then
+    raise exception 'seeded technician workforce role is missing';
+  end if;
   insert into public.employees(id,business_id,auth_user_id,preferred_name,first_name,last_name,email,employee_type,created_by)
   values(v_employee,v_business,v_other,'Invitee 128','Invitee','One','invitee-128@example.test','technician',v_owner),
         (v_other_employee,v_business,null,'Other 128','Other','Employee','other-employee-128@example.test','technician',v_owner),
