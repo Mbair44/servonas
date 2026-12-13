@@ -6,7 +6,7 @@ set local lock_timeout='5s';
 set local statement_timeout='15s';
 do $$ declare p uuid; begin
   perform pg_sleep(1);
-  p:=public.technician_record_job_payment('12700000-0000-0000-0000-000000000031',5000,'check',now(),'concurrent','j127-concurrent-shared');
+  p:=public.technician_record_job_payment('12700000-0000-0000-0000-000000000061',5000,'check',now(),'concurrent','j127-concurrent-shared');
   if p is null then raise exception 'concurrent request returned no payment id'; end if;
 end $$;
 commit;
