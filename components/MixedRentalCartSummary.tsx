@@ -32,12 +32,12 @@ export function MixedRentalCartSummary({selections,packages,quote,error,loading,
   {quote?.issues.map((issue,index)=><p key={index} role="alert">{issue}</p>)}
   {quote?.promoError&&<p role="status">{quote.promoError}</p>}
   {quote?.available&&<div aria-live="polite">
-   <div className="summary-line"><span>Rental subtotal</span><strong>{money(quote.rentalSubtotalCents)}</strong></div>
+   <div className="summary-line"><span>Packages and rentals</span><strong>{money(quote.rentalSubtotalCents)}</strong></div>
    {!!quote.addonSubtotalCents&&<div className="summary-line"><span>Add-ons</span><strong>{money(quote.addonSubtotalCents)}</strong></div>}
    {!!quote.discountCents&&<div className="summary-line"><span>Estimated discount</span><strong>−{money(quote.discountCents)}</strong></div>}
    {!!setupFeeCents&&<div className="summary-line"><span>Setup and teardown estimate</span><strong>{money(setupFeeCents)}</strong></div>}
-   <div className="summary-total"><span>Cart estimate before fees and taxes</span><strong>{money(quote.totalCents+setupFeeCents)}</strong></div>
-   <small>Prices and availability are checked for the current rental dates. This cart does not hold equipment.</small>
+   <div className="summary-total"><span>Estimated cart total before fees and taxes</span><strong>{money(quote.totalCents+setupFeeCents)}</strong></div>
+   <small>Includes the selected setup estimate. Final tax, delivery, deposit, and remaining balance are confirmed in the authoritative price review. Prices and availability are checked for the current dates; this cart does not hold equipment.</small>
   </div>}
  </section>;
 }

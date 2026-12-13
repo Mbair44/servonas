@@ -15,7 +15,7 @@ const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 const nodeRequire=createRequire(import.meta.url);
 
-async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discountCents?:number;selectedSetupProductIds?:string[];taxLines?:Record<string,number>;depositPercent?:number;selections?:any[];expected?:{total:number;deposit:number;balance:number};setupPricesByCategory?:Record<string,number>;setupMinimum?:number;expectedTax?:{lines:any[];subtotal:number;total:number}}={}){
+async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discountCents?:number;selectedSetupProductIds?:string[];taxLines?:Record<string,number>;depositPercent?:number;selections?:any[];expected?:{total:number;deposit:number;balance:number};setupPricesByCategory?:Record<string,number>;setupMinimum?:number;expectedTax?:{lines:any[];subtotal:number;total:number};packageComponentCategory?:string}={}){
  const previousGate=process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED,previousIds=process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS,previousCheckout=process.env.SETUP_SERVICE_CHECKOUT_ENABLED;
  process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED="true";process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=tenant;process.env.SETUP_SERVICE_CHECKOUT_ENABLED="true";
  const isMixed=Boolean(options.selections&&options.selections.length>1);
@@ -35,7 +35,8 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discou
  const destination={streetAddress:"123 Main",city:"Mesa",state:"AZ",postalCode:"85201",country:"US",formattedAddress:"123 Main, Mesa, AZ 85201"};
  const selectedSetupProductIds=options.selectedSetupProductIds??[table,chair];
  const selections=options.selections??[{kind:"package",id:packageId,quantity:1}];
- const quote=await fixture.quote(db as any,{businessId:tenant,destination,onlinePaymentsReady:true,connectedAccountId:"acct_fixture"},{start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",promoCode:options.discount?"SAVE10":undefined,setupSelected:true,setupProductIds:selectedSetupProductIds,selections});
+ const quote=await fixture.quote(db as any,{businessId:tenant,destination,onlinePaymentsReady:true,connectedAccountId:"acct_fixture"},{start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",promoCode:options.discount?"SAVE10":undefined,setupSelected:selectedSetupProductIds.length>0,setupProductIds:selectedSetupProductIds,selections});
+ if(options.packageComponentCategory)for(const line of quote.lines)if(line.kind==="package")line.components?.forEach((component:any)=>component.category=options.packageComponentCategory);
  const configuredPercent=options.depositPercent??50;
  const expected=options.expected??(options.taxLines?{total:10206,deposit:configuredPercent===100?10206:configuredPercent===0?0:configuredPercent===99?8661:4374,balance:configuredPercent===100?0:configuredPercent===0?10206:configuredPercent===99?1545:5832}:selectedSetupProductIds.length===1?{total:9450,deposit:4050,balance:5400}:{...(options.discount?{total:10260,deposit:4050,balance:6210}:{total:11400,deposit:4500,balance:6900})});
  assert.equal(quote.totalCents,expected.total);assert.equal(quote.depositCents,expected.deposit);assert.equal(quote.remainingBalanceCents,expected.balance);
@@ -63,9 +64,9 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discou
   "@/lib/googleAddress":{verifyGooglePlace:async()=>destination},
   "@/lib/rentalSetupService":{readAcceptedRentalSetup:()=>quote.setupService},
   "@/lib/setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>true},
-  "@/lib/standaloneFurnitureEligibility":{isStandaloneFurnitureQuote:()=>true},
+  "@/lib/standaloneFurnitureEligibility":await import("../lib/standaloneFurnitureEligibility.ts"),
   "@/lib/tenantCheckoutOrigin":{resolveTenantCheckoutReturnOrigin:()=>({origin:"https://fixture.test",usesTenantDomain:false})},
-  "@/lib/checkoutObservability":{checkoutAttemptId:()=>"fixture-attempt",logCheckoutStage:()=>undefined},
+  "@/lib/checkoutObservability":{checkoutAttemptId:()=>"fixture-attempt",logCheckoutStage:()=>undefined,safeCheckoutErrorCode:()=>"fixture_error"},
   "@/lib/deliveryQuote":{quoteDelivery:async()=>({feeCents:0,taxCents:0}),authoritativeQuoteFailureMessage,isDeliveryQuoteFailure},
  };
  const exports:any={};const source=readFileSync(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");
@@ -83,7 +84,7 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discou
  assert.equal(acceptedQuote.totalCents,expected.total);assert.equal(acceptedQuote.depositCents,expected.deposit);assert.equal(acceptedQuote.remainingBalanceCents,expected.balance);
  const setupLines=acceptedQuote.snapshot.lines.filter((line:any)=>line.id.startsWith("rental_setup_service:"));
  assert.equal(setupLines.filter((line:any)=>line.id==="rental_setup_service:minimum").length,selectedSetupProductIds.length===1?1:0);
- assert.deepEqual(setupLines.map((line:any)=>[line.id,line.discountCents]),selectedSetupProductIds.length===1?[["rental_setup_service:minimum",30],[`rental_setup_service:product:${table}`,120]]:[[`rental_setup_service:product:${table}`,isMixed&&options.discount?300:options.discount?120:0],[`rental_setup_service:product:${chair}`,isMixed&&options.discount?300:options.discount?120:0]]);
+ assert.deepEqual(setupLines.map((line:any)=>[line.id,line.discountCents]),selectedSetupProductIds.length===0?[]:selectedSetupProductIds.length===1?[["rental_setup_service:minimum",options.discount?30:0],[`rental_setup_service:product:${selectedSetupProductIds[0]}`,options.discount?120:0]]:[[`rental_setup_service:product:${table}`,isMixed&&options.discount?300:options.discount?120:0],[`rental_setup_service:product:${chair}`,isMixed&&options.discount?300:options.discount?120:0]]);
  if(options.taxLines)assert.deepEqual(acceptedQuote.snapshot.lines.filter((line:any)=>options.taxLines?.[line.id]!==undefined).map((line:any)=>[line.id,line.taxCents]),options.expectedTax?.lines??[[`package:${packageId}:${table}`,648],["rental_setup_service:minimum",22],[`rental_setup_service:product:${table}`,86]]);
  if(options.taxLines){
   const invoiceSubtotal=options.expectedTax?.subtotal??9450,invoiceTotal=options.expectedTax?.total??10206;
@@ -97,6 +98,19 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discou
 
 test("standalone package HTTP route accepts the signed quote and initializes payment",async()=>{
  await executeStandaloneHttpAcceptance();
+});
+
+test("Birthday-style standalone package quote accepts canonical inflatable contents",async()=>{
+ await executeStandaloneHttpAcceptance({selectedSetupProductIds:[],packageComponentCategory:"Inflatables",expected:{total:9000,deposit:4500,balance:4500}});
+});
+
+test("authoritative package HTTP checkout returns all four setup totals with setup excluded from deposit",async()=>{
+ for(const scenario of [
+  {selection:[],expected:{total:9000,deposit:4500,balance:4500}},
+  {selection:[table],expected:{total:10500,deposit:4500,balance:6000}},
+  {selection:[chair],expected:{total:10500,deposit:4500,balance:6000}},
+  {selection:[table,chair],expected:{total:11400,deposit:4500,balance:6900}},
+ ])await executeStandaloneHttpAcceptance({selectedSetupProductIds:scenario.selection,expected:scenario.expected});
 });
 
 test("discounted standalone package HTTP route preserves setup allocations",async()=>{

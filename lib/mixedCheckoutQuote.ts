@@ -17,6 +17,7 @@ import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFrom
 import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "./setupCheckoutGate";
 import {attachSetupFinancialSnapshot} from "./financial/setupCheckoutAdapter";
 import {rentalPaymentModeFromDepositPercent} from "./rentalPaymentPolicy";
+import {safeCheckoutErrorCode} from "./checkoutObservability";
 
 type QuoteRequest={
  selections:unknown;start:string;end:string;promoCode?:string;email:string;
@@ -26,9 +27,11 @@ type QuoteRequest={
 };
 
 export class MixedCheckoutQuoteError extends Error {
+ readonly providerErrorCode:string;
  constructor(readonly stage:string,cause:unknown){
   super(cause&&typeof cause==="object"&&"message" in cause&&typeof cause.message==="string"?cause.message:"The authoritative quote could not be calculated.");
   this.name="MixedCheckoutQuoteError";
+  this.providerErrorCode=safeCheckoutErrorCode(cause);
  }
 }
 
