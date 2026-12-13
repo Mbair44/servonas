@@ -68,29 +68,34 @@ jobs:
         run: pnpm run test:baseline-comparator
 
       - name: Mobile push receipt PostgreSQL integration
+        if: always()
         env:
           PG_BIN_DIR: /usr/lib/postgresql/16/bin
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-mobile-push-receipt-reconciliation.sh
       - name: Mobile push RPC privilege hardening PostgreSQL integration
+        if: always()
         env:
           PG_BIN_DIR: /usr/lib/postgresql/16/bin
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-mobile-push-rpc-privilege-hardening.sh
 
       - name: Jira #48 employee deactivation authorization PostgreSQL integration
+        if: always()
         env:
           PG_BIN_DIR: /usr/lib/postgresql/16/bin
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-jira48-employee-deactivation-authorization.sh
 
       - name: 'Jira #49 web timekeeping PostgreSQL integration'
+        if: always()
         env:
           PG_BIN_DIR: /usr/lib/postgresql/16/bin
           PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: bash scripts/test-timekeeping-r1.sh native
 
       - name: Full test suite and baseline comparison
+        if: always()
         env:
           PG_BIN_DIR: /usr/lib/postgresql/16/bin
           RUN_POSTGRES_INTEGRATION: "1"

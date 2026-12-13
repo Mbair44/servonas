@@ -71,7 +71,7 @@ begin
     p_bundle_snapshot,p_selection_snapshot,p_weekday_price_cents,p_upgrade_cents,p_addon_cents,p_rental_subtotal_cents
   );
 
-  update public.bookings set
+  update public.bookings as booking set
     subtotal_cents=(p_details->>'subtotal')::integer,
     discount_cents=(p_details->>'discount')::integer,
     delivery_fee_cents=(p_details->>'delivery')::integer,
@@ -81,7 +81,7 @@ begin
     balance_due_cents=(v_total-(p_details->>'deposit')::bigint)::integer,
     payment_request_expires_at=now()+interval '24 hours',
     assisted_request_key=p_request_key,
-    tax_snapshot=coalesce(p_details->'taxSnapshot',tax_snapshot),
+    tax_snapshot=coalesce(p_details->'taxSnapshot',booking.tax_snapshot),
     assisted_pricing_snapshot=jsonb_build_object(
       'version',1,'source','staff_assisted_package','requestHash',v_request_hash,
       'quoteFingerprint',p_details->>'quoteFingerprint','subtotalCents',(p_details->>'subtotal')::bigint,
@@ -90,24 +90,25 @@ begin
       'depositCents',(p_details->>'deposit')::bigint,'taxSnapshot',p_details->'taxSnapshot',
       'setupService',p_details->'setupService','packageId',p_bundle_id,
       'staffAddons',v_addons)
-  where id=v_created.booking_id and business_id=p_business_id;
+  where booking.id=v_created.booking_id and booking.business_id=p_business_id;
 
   for v_addon in
-    select c.*, (entry->>'quantity')::integer quantity,
-      coalesce(nullif(tax.value->>'taxCents','')::integer,0) addon_tax_cents
-    from jsonb_array_elements(v_addons) entry
-    join public.job_addon_catalog c on c.id=(entry->>'catalogId')::uuid and c.business_id=p_business_id
-    left join lateral jsonb_array_elements(coalesce(p_details->'taxSnapshot'->'lines','[]'::jsonb)) tax(value)
-      on tax.value->>'id'='addon:'||c.id::text
-    where c.is_active and (c.visibility='admin_only' or (c.customer_visible and c.visibility='public_future'))
+    select catalog.*, (addon_entry.value->>'quantity')::integer as quantity,
+      coalesce(nullif(tax_line.value->>'taxCents','')::integer,0) as addon_tax_cents
+    from jsonb_array_elements(v_addons) as addon_entry(value)
+    join public.job_addon_catalog as catalog
+      on catalog.id=(addon_entry.value->>'catalogId')::uuid and catalog.business_id=p_business_id
+    left join lateral jsonb_array_elements(coalesce(p_details->'taxSnapshot'->'lines','[]'::jsonb)) as tax_line(value)
+      on tax_line.value->>'id'='addon:'||catalog.id::text
+    where catalog.is_active and (catalog.visibility='admin_only' or (catalog.customer_visible and catalog.visibility='public_future'))
   loop
     if v_addon.quantity is null or v_addon.quantity<1 or v_addon.quantity>10000 then raise exception 'Booking add-ons are invalid.' using errcode='22023'; end if;
-    insert into public.job_addons(business_id,booking_id,catalog_id,origin,name_snapshot,description_snapshot,quantity,unit_price_cents,is_taxable,tax_rate_basis_points,subtotal_cents,tax_cents,total_cents)
-      values(p_business_id,v_created.booking_id,v_addon.id,case when v_addon.visibility='admin_only' then 'admin' else 'customer' end,v_addon.name,v_addon.description,v_addon.quantity,v_addon.default_unit_price_cents,v_addon.is_taxable,0,v_addon.quantity*v_addon.default_unit_price_cents,v_addon.addon_tax_cents,v_addon.quantity*v_addon.default_unit_price_cents+v_addon.addon_tax_cents) returning id into v_addon_id;
+    insert into public.job_addons as inserted_addon(business_id,booking_id,catalog_id,origin,name_snapshot,description_snapshot,quantity,unit_price_cents,is_taxable,tax_rate_basis_points,subtotal_cents,tax_cents,total_cents)
+      values(p_business_id,v_created.booking_id,v_addon.id,case when v_addon.visibility='admin_only' then 'admin' else 'customer' end,v_addon.name,v_addon.description,v_addon.quantity,v_addon.default_unit_price_cents,v_addon.is_taxable,0,v_addon.quantity*v_addon.default_unit_price_cents,v_addon.addon_tax_cents,v_addon.quantity*v_addon.default_unit_price_cents+v_addon.addon_tax_cents) returning inserted_addon.id into v_addon_id;
     insert into public.booking_charge_lines(business_id,booking_id,job_addon_id,line_type,name_snapshot,description_snapshot,quantity,unit_price_cents,subtotal_cents,tax_cents,total_cents)
       values(p_business_id,v_created.booking_id,v_addon_id,'job_addon',v_addon.name,v_addon.description,v_addon.quantity,v_addon.default_unit_price_cents,v_addon.quantity*v_addon.default_unit_price_cents,v_addon.addon_tax_cents,v_addon.quantity*v_addon.default_unit_price_cents+v_addon.addon_tax_cents);
   end loop;
-  if (select count(*) from jsonb_array_elements(v_addons))<>(select count(*) from public.job_addons ja where ja.booking_id=v_created.booking_id) then
+  if (select count(*) from jsonb_array_elements(v_addons) as requested_addon(value))<>(select count(*) from public.job_addons as persisted_addon where persisted_addon.booking_id=v_created.booking_id) then
     raise exception 'One or more selected add-ons are unavailable.' using errcode='22023';
   end if;
   if coalesce((p_details->>'smsConsent')::boolean,false) then
