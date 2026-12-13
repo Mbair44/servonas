@@ -111,7 +111,7 @@ begin
     insert into public.booking_charge_lines(business_id,booking_id,job_addon_id,line_type,name_snapshot,description_snapshot,quantity,unit_price_cents,subtotal_cents,tax_cents,total_cents)
       values(p_business_id,v_created.booking_id,v_addon_id,'job_addon',v_addon.name,v_addon.description,v_addon.quantity,v_addon.default_unit_price_cents,v_addon.quantity*v_addon.default_unit_price_cents,v_addon.addon_tax_cents,v_addon.quantity*v_addon.default_unit_price_cents+v_addon.addon_tax_cents);
   end loop;
-  if (select count(*) from jsonb_array_elements(v_addons))<>(select count(*) from public.job_addons where booking_id=v_created.booking_id) then
+  if (select count(*) from jsonb_array_elements(v_addons))<>(select count(*) from public.job_addons ja where ja.booking_id=v_created.booking_id) then
     raise exception 'One or more selected add-ons are unavailable.' using errcode='22023';
   end if;
   if coalesce((p_details->>'smsConsent')::boolean,false) then
