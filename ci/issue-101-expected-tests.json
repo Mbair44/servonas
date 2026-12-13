@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "source": "candidate",
-  "baseSha": "bd9b99490420a24195340a309c166db835c7f53b",
+  "baseSha": "77b141931d075d0735eb9d624ec7fbb08ab6ee60",
   "generatedWith": "scripts/generate-expected-test-inventory.mjs",
-  "reconciledIdentities": [{"previous":{"file":"tests/multiTechnicianJobs.test.ts","fullName":"create and edit job submit a technician list and validate every schedule"},"replacement":{"file":"tests/multiTechnicianJobs.test.ts","fullName":"create and edit job preserve scheduling validation while assignment uses rental sync"},"disposition":"renamed-and-extended","reason":"origin/main PR #1102 retained form, schedule, and technician-list assertions under a revised title and added assignment-sync/conflict checks."},{"previous":{"file":"tests/mobileFulfillmentProjection.test.ts","fullName":"mobile job details expose only applied fulfillment instructions"},"replacement":{"file":"tests/mobileFulfillmentProjection.test.ts","fullName":"mobile job details remain compatible with the distributed build"},"disposition":"replaced-by-mainline-compatibility-contract","reason":"origin/main PR #1103 removed the mobile query for the not-yet-installed fulfillment relation to preserve Build 10 compatibility; the web employee job detail still renders committed fulfillment instructions."}],
-  "testCount": 2469,
+  "reconciledIdentities": [],
+  "testCount": 2514,
   "tests": [
   {
     "file": "tests/acquisitionReporting.test.ts",
@@ -9881,6 +9881,186 @@
   {
     "file": "tests/multiTechnicianJobs.test.ts",
     "fullName": "assignment actions retain conflict protection without booking-hours validation"
+  },
+  {
+    "file": "tests/assistedRentalBookingDatabase.test.ts",
+    "fullName": "missing real consent function reproduces production failure and rolls back booking"
+  },
+  {
+    "file": "tests/assistedRentalBookingDatabase.test.ts",
+    "fullName": "repair installs real SECURITY DEFINER signature and service-only execution"
+  },
+  {
+    "file": "tests/assistedRentalBookingDatabase.test.ts",
+    "fullName": "two lines reserve both resources and save names, prices, totals and original date snapshots"
+  },
+  {
+    "file": "tests/assistedRentalBookingDatabase.test.ts",
+    "fullName": "one unavailable item rolls back every item and booking"
+  },
+  {
+    "file": "tests/assistedRentalBookingDatabase.test.ts",
+    "fullName": "single item, quantity, tax, and explicit override work without changing historical snapshots"
+  },
+  {
+    "file": "tests/assistedRentalBookingDatabase.test.ts",
+    "fullName": "same request returns the original booking without duplicating inventory"
+  },
+  {
+    "file": "tests/assistedRentalBookingDatabase.test.ts",
+    "fullName": "post-reservation consent error rolls back the reservation and pricing"
+  },
+  {
+    "file": "tests/assistedRentalBookingDatabase.test.ts",
+    "fullName": "wrapper calls the real function and records staff evidence in all three tables"
+  },
+  {
+    "file": "tests/assistedRentalBookingDatabase.test.ts",
+    "fullName": "cross-tenant item rejected before reservation and RPC is service-role only"
+  },
+  {
+    "file": "tests/ciMigrationNormalization.test.ts",
+    "fullName": "normalizes duplicate migration versions deterministically with auditable checksums"
+  },
+  {
+    "file": "tests/ciMigrationNormalization.test.ts",
+    "fullName": "rejects duplicate migration versions without a reviewed dependency order"
+  },
+  {
+    "file": "tests/jira126AcceptanceReconciliation.test.ts",
+    "fullName": "forward-only pickup readiness uses application keys and keeps completed phases immutable"
+  },
+  {
+    "file": "tests/jira126AcceptanceReconciliation.test.ts",
+    "fullName": "assignment mutations and owner selectors use the shared eligibility contract"
+  },
+  {
+    "file": "tests/jira126AcceptanceReconciliation.test.ts",
+    "fullName": "the executable PostgreSQL gate asserts pickup reconciliation across all authoritative records"
+  },
+  {
+    "file": "tests/jira126AcceptanceReconciliation.test.ts",
+    "fullName": "completed rental bookings are an additive terminal status in the migrated contract"
+  },
+  {
+    "file": "tests/jira126DateTimeFormat.test.ts",
+    "fullName": "rental operation formatter constructs and formats Phoenix time safely"
+  },
+  {
+    "file": "tests/jira126DateTimeFormat.test.ts",
+    "fullName": "missing and invalid timezones fall back safely"
+  },
+  {
+    "file": "tests/jira126TimelineEventConstraint.test.ts",
+    "fullName": "forward migration preserves job timeline events and permits both operation projections"
+  },
+  {
+    "file": "tests/jira126TimelineEventConstraint.test.ts",
+    "fullName": "activity projection triggers use only the newly allowed operation event types"
+  },
+  {
+    "file": "tests/jira127FinancialAuthorization.test.ts",
+    "fullName": "Jira 127 SQL authorization harness uses valid PostgreSQL catalog columns and signatures"
+  },
+  {
+    "file": "tests/rentalDatePricingDatabase.test.ts",
+    "fullName": "no rule retains base price and tenant ownership is enforced"
+  },
+  {
+    "file": "tests/rentalDatePricingDatabase.test.ts",
+    "fullName": "Saturday override; Monday falls back; duplicate weekday rejected"
+  },
+  {
+    "file": "tests/rentalDatePricingDatabase.test.ts",
+    "fullName": "inclusive range wins over weekday; overlaps rejected; specific date wins"
+  },
+  {
+    "file": "tests/rentalDatePricingDatabase.test.ts",
+    "fullName": "invalid rule field combinations rejected"
+  },
+  {
+    "file": "tests/rentalDatePricingDatabase.test.ts",
+    "fullName": "SQL checkout applies start-date price then existing multi-day arithmetic and snapshots it"
+  },
+  {
+    "file": "tests/rentalDatePricingDatabase.test.ts",
+    "fullName": "rule edit/delete never reprices booked lines"
+  },
+  {
+    "file": "tests/rentalDatePricingDatabase.test.ts",
+    "fullName": "new additions use current booking start-date pricing without changing existing lines"
+  },
+  {
+    "file": "tests/rentalDatePricingDatabase.test.ts",
+    "fullName": "staged additions honor their frozen quote after rules are edited"
+  },
+  {
+    "file": "tests/rentalDatePricingDatabase.test.ts",
+    "fullName": "stale direct additions fail atomically"
+  },
+  {
+    "file": "tests/rentalDatePricingDatabase.test.ts",
+    "fullName": "management services create, list, edit, deactivate, delete and report overlap errors"
+  },
+  {
+    "file": "tests/rentalDatePricingDatabase.test.ts",
+    "fullName": "date-change preview returns financial difference and never mutates the booking"
+  },
+  {
+    "file": "tests/rentalDatePricingDatabase.test.ts",
+    "fullName": "authenticated tenant isolation and staff denial"
+  },
+  {
+    "file": "tests/rentalEquipmentManifest.test.ts",
+    "fullName": "completed pickup is read-only while the delivery checklist retains its own phase"
+  },
+  {
+    "file": "tests/rentalEquipmentManifest.test.ts",
+    "fullName": "operation checklist saves navigate back to that operation and reject completed phases"
+  },
+  {
+    "file": "tests/rentalEquipmentProfitabilityDatabase.test.ts",
+    "fullName": "multi-item allocation is $75 and cent-exact revenue shares reconcile"
+  },
+  {
+    "file": "tests/rentalEquipmentProfitabilityDatabase.test.ts",
+    "fullName": "reviewed contribution and fully loaded profit preserve existing margin math"
+  },
+  {
+    "file": "tests/rentalEquipmentProfitabilityDatabase.test.ts",
+    "fullName": "partial and full refunds preserve the original snapshot but current reporting uses current revenue"
+  },
+  {
+    "file": "tests/rentalEquipmentProfitabilityDatabase.test.ts",
+    "fullName": "captured inventory cannot be silently amended"
+  },
+  {
+    "file": "tests/rentalEquipmentProfitabilityDatabase.test.ts",
+    "fullName": "later assumption changes cannot reprice a completed snapshot"
+  },
+  {
+    "file": "tests/rentalEquipmentProfitabilityDatabase.test.ts",
+    "fullName": "quantity consumes physical units; canceled, unpaid and test bookings are excluded"
+  },
+  {
+    "file": "tests/rentalEquipmentProfitabilityDatabase.test.ts",
+    "fullName": "missing assumptions never masquerade as zero loaded cost"
+  },
+  {
+    "file": "tests/rentalEquipmentProfitabilityDatabase.test.ts",
+    "fullName": "completion before payment captures when first payment arrives"
+  },
+  {
+    "file": "tests/rentalEquipmentProfitabilityDatabase.test.ts",
+    "fullName": "shared equipment weights split revenue once and reconcile odd cents"
+  },
+  {
+    "file": "tests/rentalEquipmentProfitabilityDatabase.test.ts",
+    "fullName": "later cancellation excludes retained snapshots from active lifetime reporting"
+  },
+  {
+    "file": "tests/rentalEquipmentProfitabilityDatabase.test.ts",
+    "fullName": "tenant RPC authorization and snapshot RLS prevent cross-tenant writes/reads"
   }
   ]
 }

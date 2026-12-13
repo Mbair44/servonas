@@ -26,6 +26,11 @@ set -a
 source "$work_root/ticket39.local.env"
 set +a
 
+# The synthetic bootstrap begins with the repository's legacy schema.sql, but
+# the production booking contract stores rental dates on booking_items and
+# customer identity on customers. Remove only these stale fixture columns from
+# the disposable database before rehearsing the approved production package.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/scripts/normalize-ticket39-production-fixture.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/docs/jira39-release2-production-package/combined.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261211000300_ticket39_assisted_bundle_booking.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261211000400_ticket39_setup_amendment_proposals.sql" >/dev/null

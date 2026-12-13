@@ -45,6 +45,13 @@ jobs:
       - name: Install PostgreSQL 17 harness binaries
         run: sudo apt-get install --no-install-recommends -y postgresql-17
 
+      - name: Configure pinned PGlite regression runtime
+        run: |
+          runtime="$GITHUB_WORKSPACE/node_modules/@electric-sql/pglite"
+          test -f "$runtime/dist/index.js"
+          echo "PGLITE_TEST_ROOT=$runtime" >> "$GITHUB_ENV"
+          echo "PGLITE_RUNTIME=$runtime/dist/index.js" >> "$GITHUB_ENV"
+
       - name: Type check
         run: pnpm exec tsc --noEmit
 
@@ -84,6 +91,9 @@ jobs:
         run: bash scripts/test-timekeeping-r1.sh native
 
       - name: Full test suite and baseline comparison
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          RUN_POSTGRES_INTEGRATION: "1"
         run: |
           set +e
           mkdir -p test-results
