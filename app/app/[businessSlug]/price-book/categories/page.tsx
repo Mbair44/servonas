@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { canManageCustomers } from "@/lib/access";
+import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { requireWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../WorkspaceNav";
 import { archivePriceBookCategory, createPriceBookCategory, updatePriceBookCategory } from "../actions";

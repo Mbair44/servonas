@@ -1,6 +1,6 @@
 import Link from "next/link";
 import EstimateForm from "@/components/EstimateForm";
-import { canManageCustomers } from "@/lib/access";
+import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { normalizeLandscapeShapes, type LandscapeShape } from "@/lib/landscapingMeasurements";
 import { requireWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../WorkspaceNav";

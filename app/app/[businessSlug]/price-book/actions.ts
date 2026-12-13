@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { canManageCustomers } from "@/lib/access";
+import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { parseCurrencyToCents, priceBookUnitTypes } from "@/lib/financial/priceBook";
 import { normalizeSkills, validateOnboardingService, type OnboardingServiceInput } from "@/lib/onboardingService";
 import { requireWorkspaceCapability } from "@/lib/workspace";

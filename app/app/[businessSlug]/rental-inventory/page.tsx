@@ -9,7 +9,7 @@ import {RentalTaxCodeManager} from "@/components/RentalTaxCodeManager";
 import type {EquipmentProfitabilityRow} from "@/lib/rentalEquipmentProfitability";
 import {RentalDatePricingEditor} from "@/components/RentalDatePricingEditor";
 import {notFound} from "next/navigation";
-import {canManageBusiness} from "@/lib/access";
+import {canManageBusiness,canManageFinancials} from "@/lib/access";
 import {requireWorkspace} from "@/lib/workspace";
 import {WorkspaceNav} from "../WorkspaceNav";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
@@ -33,7 +33,7 @@ function ThemedBannerFields({banner,items}:{banner?:any;items:any[]}){const cata
 export default async function RentalInventoryPage({params,searchParams}:{params:Promise<{businessSlug:string}>;searchParams:Promise<{success?:string;error?:string;sort?:string;direction?:string;tab?:string;package?:string}&RentalReportQuery>}){
  const {businessSlug}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug);
  if(business.industry_profile!=="party_rental")notFound();
- const financialAccess=canManageBusiness(role)||role==="manager";
+ const financialAccess=canManageFinancials(role);
  const showPerformance=q.tab==="performance";
  if(showPerformance&&!financialAccess)notFound();
  const [{data:catalogItems,error},{data:upsells},{data:categories, error:categoryError},{data:categoryPages},{data:website},{data:inventoryRequirements,error:inventoryRequirementsError},{data:profitabilitySettings},{data:themedBanners,error:themedBannersError},{data:generatorAddon,error:generatorAddonError},{data:bundles,error:bundlesError}]=await Promise.all([

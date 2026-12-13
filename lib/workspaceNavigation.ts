@@ -13,7 +13,7 @@ export type WorkspaceNavigationItem={
 
 export const SIDEBAR_GROUPS_STORAGE_KEY="servonas.sidebar.groups.v1";
 
-export function workspaceNavigation(slug:string,options:{poolService?:boolean;partyRental?:boolean;recruiting?:boolean;timekeeping?:boolean;timecards?:boolean}={}):WorkspaceNavigationItem[]{
+export function workspaceNavigation(slug:string,options:{poolService?:boolean;partyRental?:boolean;recruiting?:boolean;timekeeping?:boolean;timecards?:boolean;financialAccess?:boolean}={}):WorkspaceNavigationItem[]{
  const base=`/app/${slug}`;
  return [
   {id:"dashboard",label:"Dashboard",href:base,routePatterns:[base],exact:true},
@@ -28,11 +28,12 @@ export function workspaceNavigation(slug:string,options:{poolService?:boolean;pa
    {id:"schedule",label:"Schedule",href:`${base}/schedule`},
    {id:"dispatch",label:"Dispatch",href:`${base}/dispatch`},
    {id:"jobs",label:"Jobs",href:`${base}/jobs`},
-   {id:"services",label:"Services & Pricing",href:`${base}/price-book`},
-   {id:"invoices",label:"Invoices",href:`${base}/invoices`},
+   {id:"services",label:"Services & Pricing",href:`${base}/price-book`,visible:options.financialAccess===true},
+   {id:"invoices",label:"Invoices",href:`${base}/invoices`,visible:options.financialAccess===true},
+   {id:"reconciliation",label:"Revenue Reconciliation",href:`${base}/financials/reconciliation`,visible:options.financialAccess===true},
   ]},
   {id:"sales",label:"Sales",children:[
-   {id:"estimates",label:"Estimates",href:`${base}/estimates`},
+   {id:"estimates",label:"Estimates",href:`${base}/estimates`,visible:options.financialAccess===true},
    {id:"online-booking",label:"Online Booking",href:`${base}/booking`},
    {id:"delivery-settings",label:"Delivery & Service Area",href:`${base}/booking/delivery`},
   ]},

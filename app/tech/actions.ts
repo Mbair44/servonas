@@ -219,6 +219,7 @@ export async function recordTechnicianPayment(jobId:string,data:FormData){
   const {supabase}=await technicianJob(jobId);
   const amount=parseCurrencyToCents(text(data,"amount")),method=text(data,"method"),key=text(data,"requestKey");
   if(amount===null||amount<=0||!["cash","check"].includes(method))redirect(`/tech/jobs/${jobId}?error=Enter+a+valid+cash+or+check+payment`);
+  if(!key)redirect(`/tech/jobs/${jobId}?error=This+payment+form+expired.+Refresh+and+try+again`);
   const {data:paymentId,error}=await supabase.rpc("technician_record_job_payment",{p_job_id:jobId,p_amount:amount,p_method:method,p_received_at:new Date().toISOString(),p_reference:text(data,"reference"),p_key:key});
   if(error){console.error("Technician payment failed",{code:error.code,jobId});redirect(`/tech/jobs/${jobId}?error=Payment+could+not+be+recorded`);}
   if(paymentId){

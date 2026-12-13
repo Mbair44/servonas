@@ -1,6 +1,6 @@
 "use server";
 import {redirect} from "next/navigation";
-import {canManageCustomers} from "@/lib/access";
+import {canManageFinancials as canManageCustomers} from "@/lib/access";
 import {requireWorkspace} from "@/lib/workspace";
 import {normalizeLandscapeShapes} from "@/lib/landscapingMeasurements";
 const path=(slug:string,message:string)=>`/app/${slug}/estimates/property-measurements?error=${encodeURIComponent(message)}`;
