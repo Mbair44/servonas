@@ -4,9 +4,9 @@ import type {MixedRentalCartPreview,RentalSelection} from "@/lib/mixedRentalCart
 import {publicMoney as money} from "@/lib/publicBookingNumbers";
 import {storageImageThumbUrl} from "@/lib/storageImageVariants";
 
-export function MixedRentalCartSummary({selections,packages,quote,error,loading,changing,onQuantity,names}:{
+export function MixedRentalCartSummary({selections,packages,quote,error,loading,changing,onQuantity,names,setupFeeCents=0}:{
  selections:RentalSelection[];packages:PublicRentalPackage[];quote?:MixedRentalCartPreview;error:string;loading:boolean;changing:boolean;
- onQuantity:(line:RentalSelection,quantity:number)=>void;names:Record<string,string>
+ onQuantity:(line:RentalSelection,quantity:number)=>void;names:Record<string,string>;setupFeeCents?:number
 }){
  return <section className="selected-summary" aria-label="Mixed rental cart">
   {selections.map(line=>{
@@ -35,7 +35,8 @@ export function MixedRentalCartSummary({selections,packages,quote,error,loading,
    <div className="summary-line"><span>Rental subtotal</span><strong>{money(quote.rentalSubtotalCents)}</strong></div>
    {!!quote.addonSubtotalCents&&<div className="summary-line"><span>Add-ons</span><strong>{money(quote.addonSubtotalCents)}</strong></div>}
    {!!quote.discountCents&&<div className="summary-line"><span>Estimated discount</span><strong>−{money(quote.discountCents)}</strong></div>}
-   <div className="summary-total"><span>Cart estimate before fees and taxes</span><strong>{money(quote.totalCents)}</strong></div>
+   {!!setupFeeCents&&<div className="summary-line"><span>Setup and teardown estimate</span><strong>{money(setupFeeCents)}</strong></div>}
+   <div className="summary-total"><span>Cart estimate before fees and taxes</span><strong>{money(quote.totalCents+setupFeeCents)}</strong></div>
    <small>Prices and availability are checked for the current rental dates. This cart does not hold equipment.</small>
   </div>}
  </section>;
