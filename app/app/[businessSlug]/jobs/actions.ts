@@ -218,8 +218,25 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   }
   const { error } = await supabase.from("jobs").update({ ...payload, updated_by: user.id }).eq("id", jobId).eq("business_id", business.id);
   if (error) {
-    console.error("Office job update failed", { code: error.code, businessId: business.id, jobId });
-    return { error: "The job could not be saved.", values };
+    console.error("Office job update failed", {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+      businessId: business.id,
+      jobId,
+    });
+    const databaseMessage = [error.message, error.details].filter(Boolean).join(" ");
+    const userMessage = /arrival_window_order|arrival window/i.test(databaseMessage)
+      ? "The arrival window must end at or after it starts."
+      : /jobs_status_check|invalid.*status/i.test(databaseMessage)
+        ? "Choose a valid job status."
+        : /jobs_payment_status_check|invalid.*payment/i.test(databaseMessage)
+          ? "Choose a valid payment status."
+          : /completed.*invoice|invoice.*completed|billing/i.test(databaseMessage)
+            ? "The job could not be completed because its billing record is not ready."
+            : "The job could not be saved. Please review the fields and try again.";
+    return { error: userMessage, values };
   }
   const previousTotalCents=jobFinancialTotalCents({subtotal:Number(owned.subtotal),taxAmount:Number(owned.tax_amount),discountAmount:Number(owned.discount_amount)}),updatedTotalCents=jobFinancialTotalCents({subtotal:Number(payload.subtotal),taxAmount:Number(payload.tax_amount),discountAmount:Number(payload.discount_amount)});
   const {data:booking,error:bookingLookupError}=await supabase.from("bookings").select("id,total_cents,discount_cents,amount_paid_cents,balance_due_cents,balance_charge_scheduled_for").eq("business_id",business.id).eq("job_id",jobId).maybeSingle();
