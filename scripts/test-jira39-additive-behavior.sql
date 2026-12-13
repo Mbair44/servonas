@@ -43,6 +43,8 @@ begin
     '39a00000-0000-4000-8000-000000000001',request_id,items,details,'39f00000-0000-4000-8000-000000000001',allocations,bundle_snapshot,selection_snapshot,9000,0,0,9000
   );
   if b.booking_id is null then raise exception 'bundle RPC did not return booking'; end if;
+  -- Each RPC request commits independently in production, dropping allocator temp tables.
+  drop table pg_temp.requested_rental_items;
   select * into replay from public.create_assisted_bundle_booking_v1(
     '39a00000-0000-4000-8000-000000000001',request_id,items,details,'39f00000-0000-4000-8000-000000000001',allocations,bundle_snapshot,selection_snapshot,9000,0,0,9000
   );
@@ -97,6 +99,7 @@ begin
   -- A second booking without setup evidence is the base for a setup-addition proposal.
   details:=jsonb_build_object('rentalDate','2027-01-11','schedule',jsonb_build_object('eventDate','2027-01-11','pickupDate','2027-01-11','eventStartTime','09:00','pickupTime','17:00'),'firstName','CI','lastName','Proposal','email','ticket39-proposal@example.test','phone','6025550198','address','101 Test Way','city','Phoenix','zip','85001','subtotal',9000,'discount',0,'delivery',0,'tax',0,'deposit',4500,'taxSnapshot',jsonb_build_object('lines',jsonb_build_array()),'setupService',jsonb_build_object('selected',false,'feeCents',0,'selectedProducts',jsonb_build_array()),'staffAddons',jsonb_build_array());
   select * into b from public.create_assisted_bundle_booking_v1('39a00000-0000-4000-8000-000000000001','39000000-0000-4000-8000-000000000003',items,details,'39f00000-0000-4000-8000-000000000001',allocations,bundle_snapshot,selection_snapshot,9000,0,0,9000);
+  drop table pg_temp.requested_rental_items;
   proposal_booking_id:=b.booking_id;
   select id into primary_booking_id from public.bookings where assisted_request_key='39000000-0000-4000-8000-000000000001';
   if primary_booking_id is null then raise exception 'primary booking row was not found by its assisted request key'; end if;
