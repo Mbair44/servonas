@@ -8,8 +8,7 @@ values ('39000000-0000-4000-8000-000000000098','39a00000-0000-4000-8000-00000000
 on conflict(id) do update set default_unit_price_cents=excluded.default_unit_price_cents,is_active=true;
 
 set request.jwt.claim.role='service_role';
-set role service_role;
-do $test$
+create procedure ticket39_test_assisted_booking() language plpgsql as $test$
 declare
   b record; replay record; booking_count integer; reservation_count integer; selection_count integer; allocation_count integer;
   addon_id uuid:='39000000-0000-4000-8000-000000000098';
@@ -44,10 +43,12 @@ begin
   );
   if b.booking_id is null then raise exception 'bundle RPC did not return booking'; end if;
   perform set_config('ticket39.primary_booking_id',b.booking_id::text,false);
+  commit; -- ON COMMIT DROP clears allocator temp state between simulated requests.
   select * into replay from public.create_assisted_bundle_booking_v1(
     '39a00000-0000-4000-8000-000000000001',request_id,items,details,'39f00000-0000-4000-8000-000000000001',allocations,bundle_snapshot,selection_snapshot,9000,0,0,9000
   );
   if replay.booking_id<>b.booking_id then raise exception 'identical request replay returned a different booking'; end if;
+  commit;
   select count(*) into booking_count from public.bookings where business_id='39a00000-0000-4000-8000-000000000001' and assisted_request_key=request_id;
   select count(*) into reservation_count from public.booking_inventory_reservations where booking_id=b.booking_id;
   select count(*) into selection_count from public.booking_bundle_selections as selection where selection.booking_id=b.booking_id and selection.bundle_snapshot->>'name'='Seating for 24';
@@ -65,6 +66,7 @@ begin
     );
     raise exception 'conflicting request-key payload was accepted';
   exception when unique_violation then null; end;
+  commit;
 
   begin
     perform * from public.create_assisted_bundle_booking_v1(
@@ -72,6 +74,7 @@ begin
     );
     raise exception 'cross-tenant bundle was accepted';
   exception when sqlstate '22023' then null; end;
+  commit;
 
   select count(*) into before_reservations from public.booking_inventory_reservations;
   select count(*) into before_addons from public.job_addons;
@@ -88,6 +91,7 @@ begin
     expected_failure:=true;
   end;
   if not expected_failure then raise exception 'invalid downstream add-on persistence unexpectedly succeeded'; end if;
+  commit;
   if exists(select 1 from public.bookings where assisted_request_key=invalid_request)
      or exists(select 1 from public.booking_inventory_reservations r join public.bookings x on x.id=r.booking_id where x.assisted_request_key=invalid_request)
      or exists(select 1 from public.booking_bundle_selections s join public.bookings x on x.id=s.booking_id where x.assisted_request_key=invalid_request)
@@ -95,9 +99,13 @@ begin
      or (select count(*) from public.job_addons)<>before_addons
      or (select count(*) from public.booking_charge_lines)<>before_charge_lines then raise exception 'failed bundle request left an orphan booking, reservation, package snapshot, add-on, charge line, or financial record'; end if;
 end $test$;
+set role service_role;
+call ticket39_test_assisted_booking();
+reset role;
+drop procedure ticket39_test_assisted_booking();
 
--- A new DO statement runs in a new transaction, matching the next production request.
-do $proposal_test$
+-- The proposal test is a separate procedure call/transaction, matching another production request.
+create procedure ticket39_test_setup_proposals() language plpgsql as $proposal_test$
 declare
   b record; replay record; booking_count integer; reservation_count integer; selection_count integer; allocation_count integer;
   addon_id uuid:='39000000-0000-4000-8000-000000000098';
@@ -119,6 +127,7 @@ begin
   details:=jsonb_build_object('rentalDate','2027-01-11','schedule',jsonb_build_object('eventDate','2027-01-11','pickupDate','2027-01-11','eventStartTime','09:00','pickupTime','17:00'),'firstName','CI','lastName','Proposal','email','ticket39-proposal@example.test','phone','6025550198','address','101 Test Way','city','Phoenix','zip','85001','subtotal',9000,'discount',0,'delivery',0,'tax',0,'deposit',4500,'taxSnapshot',jsonb_build_object('lines',jsonb_build_array()),'setupService',jsonb_build_object('selected',false,'feeCents',0,'selectedProducts',jsonb_build_array()),'staffAddons',jsonb_build_array());
   select * into b from public.create_assisted_bundle_booking_v1('39a00000-0000-4000-8000-000000000001','39000000-0000-4000-8000-000000000003',items,details,'39f00000-0000-4000-8000-000000000001',allocations,bundle_snapshot,selection_snapshot,9000,0,0,9000);
   proposal_booking_id:=b.booking_id;
+  commit; -- End the allocator request before any later request in this session.
   select updated_at::text into current_revision from public.bookings where id=proposal_booking_id;
   select to_jsonb(x) into before_booking from public.bookings x where x.id=proposal_booking_id;
   select count(*) into before_payments from public.payments where booking_id=proposal_booking_id;
@@ -197,6 +206,10 @@ begin
     raise exception 'service_role directly mutated immutable financial evidence';
   exception when insufficient_privilege then null; end;
 end $proposal_test$;
+set role service_role;
+call ticket39_test_setup_proposals();
+reset role;
+drop procedure ticket39_test_setup_proposals();
 reset role;
 
 -- Verify the RPC ACL by attempting calls under authenticated (not just inspecting source).
