@@ -20,6 +20,7 @@ declare
   v_email_invitation uuid := '12800000-0000-0000-0000-000000000033';
   v_expired_invitation uuid := '12800000-0000-0000-0000-000000000034';
   v_revoked_invitation uuid := '12800000-0000-0000-0000-000000000035';
+  v_deletion_invitation uuid := '12800000-0000-0000-0000-000000000037';
   v_other_business uuid := '12800000-0000-0000-0000-000000000002';
   v_profile uuid := '12800000-0000-0000-0000-000000000041';
   v_role uuid;
@@ -93,7 +94,7 @@ begin
   end if;
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,technician_access_requested,expires_at)
   values(v_invitation,v_business,'invitee-128@example.test','staff',v_invitation,v_owner,v_employee,true,now()+interval '7 days'),
-        (v_conflict_invitation,v_business,'conflict-128@example.test','staff',v_conflict_invitation,v_owner,v_conflict_employee,true,now()+interval '7 days');
+        (v_conflict_invitation,v_business,'conflict-employee-128@example.test','staff',v_conflict_invitation,v_owner,v_conflict_employee,true,now()+interval '7 days');
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,expires_at,revoked_at)
   values(v_email_invitation,v_business,'wrong-128@example.test','staff',v_email_invitation,v_owner,now()+interval '7 days',null),
         (v_expired_invitation,v_business,'expired-128@example.test','staff',v_expired_invitation,v_owner,now()-interval '1 minute',null),
@@ -131,7 +132,7 @@ begin
   -- Employee deletion follows the composite FK contract: retain the invite
   -- while clearing its employee association.
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,expires_at)
-  values(v_deletion_invitation,v_business,'other-employee-128@example.test','staff',v_deletion_invitation,v_owner,v_other_employee,now()+interval '7 days');
+  values('12800000-0000-0000-0000-000000000037',v_business,'other-employee-128@example.test','staff',v_deletion_invitation,v_owner,v_other_employee,now()+interval '7 days');
   delete from public.employees as employee where employee.id=v_other_employee and employee.business_id=v_business;
   if not exists(select 1 from public.business_invitations as invitation where invitation.id=v_deletion_invitation and invitation.business_id=v_business and invitation.employee_id is null) then
     raise exception 'employee deletion did not preserve invitation with detached employee association';
