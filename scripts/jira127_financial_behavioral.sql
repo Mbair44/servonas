@@ -49,6 +49,88 @@ insert into public.invoices(id,business_id,invoice_number,customer_id,job_id,sta
 values (:'invoice_partial'::uuid,:'tenant_a'::uuid,'J127-PARTIAL',:'customer_a'::uuid,:'job_a'::uuid,'sent','Synthetic partial','USD',10000,0,10000,true,100, null,:'owner_id'::uuid,:'owner_id'::uuid),
        (:'invoice_exact'::uuid,:'tenant_a'::uuid,'J127-EXACT',:'customer_a'::uuid,:'job_exact'::uuid,'sent','Synthetic exact','USD',2000,0,2000,false,100, null,:'owner_id'::uuid,:'owner_id'::uuid) on conflict (id) do nothing;
 
+-- Separate deterministic jobs cover each v2 state without altering collection fixtures.
+insert into public.jobs(id,business_id,customer_id,title,status,created_by,is_deleted)
+select ('12700000-0000-0000-0000-'||lpad(n::text,12,'0'))::uuid,:'tenant_a'::uuid,:'customer_a'::uuid,
+       'Jira 127 payment state '||n,'scheduled',:'owner_id'::uuid,false
+from generate_series(101,108) n;
+insert into public.invoices(id,business_id,invoice_number,customer_id,job_id,status,title,currency,grand_total_cents,deposit_required_cents,amount_paid_cents,balance_due_cents,created_by,updated_by)
+values
+('12700000-0000-0000-0000-000000000201',:'tenant_a','J127-PAID',:'customer_a','12700000-0000-0000-0000-000000000102','paid','Paid','USD',1000,0,1000,0,:'owner_id',:'owner_id'),
+('12700000-0000-0000-0000-000000000202',:'tenant_a','J127-UNPAID',:'customer_a','12700000-0000-0000-0000-000000000103','sent','Unpaid','USD',1000,0,0,1000,:'owner_id',:'owner_id'),
+('12700000-0000-0000-0000-000000000203',:'tenant_a','J127-DEPOSIT',:'customer_a','12700000-0000-0000-0000-000000000104','partially_paid','Deposit','USD',1000,300,300,700,:'owner_id',:'owner_id'),
+('12700000-0000-0000-0000-000000000204',:'tenant_a','J127-ATTENTION',:'customer_a','12700000-0000-0000-0000-000000000106','draft','Office attention','USD',1000,0,0,1000,:'owner_id',:'owner_id'),
+('12700000-0000-0000-0000-000000000205',:'tenant_a','J127-BEFORE',:'customer_a','12700000-0000-0000-0000-000000000107','sent','Deposit due','USD',1000,300,0,1000,:'owner_id',:'owner_id');
+insert into public.bookings(id,business_id,job_id,customer_id,status,rental_date,first_name,last_name,email,phone,address,city,zip_code,event_start_time,event_end_time,agreement_accepted_at,subtotal_cents,tax_cents,total_cents,amount_paid_cents,balance_due_cents)
+values
+('12700000-0000-0000-0000-000000000301',:'tenant_a','12700000-0000-0000-0000-000000000101',:'customer_a','paid','2099-11-01','Jira','Zero','zero@jira127.invalid','555-0101','1 Test Way','Mesa','85201','08:00','09:00',now(),0,0,0,0,0),
+('12700000-0000-0000-0000-000000000302',:'tenant_a','12700000-0000-0000-0000-000000000108',:'customer_a','pending_payment','2099-11-02','Jira','Conflict','conflict@jira127.invalid','555-0102','2 Test Way','Mesa','85201','08:00','09:00',now(),1000,0,1000,0,1000);
+insert into public.invoices(id,business_id,invoice_number,customer_id,job_id,status,title,currency,grand_total_cents,amount_paid_cents,balance_due_cents,created_by,updated_by)
+values ('12700000-0000-0000-0000-000000000206',:'tenant_a','J127-CONFLICT',:'customer_a','12700000-0000-0000-0000-000000000108','paid','Conflicting paid invoice','USD',1000,1000,0,:'owner_id',:'owner_id');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub',:'owner_id',true);
+select public.set_job_primary_technician('12700000-0000-0000-0000-000000000103'::uuid,:'tech_ordinary'::uuid);
+commit;
+
+-- A signed-in employee can receive operational status without collection rights.
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub',:'ordinary_id',true);
+do $$ declare s jsonb; begin
+  s:=public.technician_operational_payment_summary_v2('12700000-0000-0000-0000-000000000031');
+  if s->>'payment_state' is distinct from 'outstanding_balance'
+     or (s->>'collection_authorized')::boolean is distinct from false then
+    raise exception 'unassigned employee was given an incorrect operational payment state';
+  end if;
+  s:=public.technician_operational_payment_summary_v2('12700000-0000-0000-0000-000000000103');
+  if s->>'payment_state' is distinct from 'outstanding_balance'
+     or (s->>'collection_authorized')::boolean is distinct from false then
+    raise exception 'assigned employee without collection permission lost operational status';
+  end if;
+end $$;
+select set_config('request.jwt.claim.sub',:'collector_id',true);
+do $$ declare s jsonb; begin
+  s:=public.technician_operational_payment_summary_v2('12700000-0000-0000-0000-000000000031');
+  if s->>'payment_state' is distinct from 'outstanding_balance'
+     or (s->>'collection_authorized')::boolean is distinct from true
+     or (s->>'authorized_amount_cents')::bigint is distinct from 10000 then
+    raise exception 'assigned collector summary is incorrect';
+  end if;
+  s:=public.technician_operational_payment_summary_v2('12700000-0000-0000-0000-000000000032');
+  if s->>'payment_state'='fully_paid' or (s->>'collection_authorized')::boolean is true then
+    raise exception 'cross-tenant financial state was confirmed or collection authorized';
+  end if;
+end $$;
+commit;
+
+-- RLS and direct financial reads under an ordinary employee context.
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub',:'collector_id',true);
+do $$ declare
+  v_state text; v_job uuid; v_expected text;
+begin
+  for v_job,v_expected in
+    select id,expected from (values
+      ('12700000-0000-0000-0000-000000000101'::uuid,'no_payment_required'),
+      ('12700000-0000-0000-0000-000000000102'::uuid,'fully_paid'),
+      ('12700000-0000-0000-0000-000000000103'::uuid,'outstanding_balance'),
+      ('12700000-0000-0000-0000-000000000104'::uuid,'outstanding_balance'),
+      ('12700000-0000-0000-0000-000000000105'::uuid,'financial_state_unavailable'),
+      ('12700000-0000-0000-0000-000000000106'::uuid,'office_attention_required'),
+      ('12700000-0000-0000-0000-000000000107'::uuid,'payment_required_before_delivery'),
+      ('12700000-0000-0000-0000-000000000108'::uuid,'financial_state_unavailable')
+    ) states(id,expected)
+  loop
+    v_state:=public.technician_operational_payment_summary_v2(v_job)->>'payment_state';
+    if v_state is distinct from v_expected then
+      raise exception 'v2 payment state for %: expected %, got %',v_job,v_expected,v_state;
+    end if;
+  end loop;
+end $$;
+commit;
+
 -- RLS and direct financial reads under an ordinary employee context.
 begin;
 set local role authenticated;
@@ -56,6 +138,23 @@ select set_config('request.jwt.claim.sub',:'ordinary_id',true);
 do $$ begin
   if exists(select 1 from public.invoices) then raise exception 'ordinary employee can read invoices'; end if;
   if exists(select 1 from public.payments) then raise exception 'ordinary employee can read payments'; end if;
+  if exists(select 1 from public.estimates) then raise exception 'ordinary employee can read estimates'; end if;
+end $$;
+select set_config('request.jwt.claim.sub',:'manager_id',true);
+do $$ begin
+  if exists(select 1 from public.invoices) or exists(select 1 from public.payments)
+     or exists(select 1 from public.price_book_items) or exists(select 1 from public.estimates)
+  then raise exception 'manager-only account can read restricted financial rows'; end if;
+end $$;
+select set_config('request.jwt.claim.sub',:'owner_id',true);
+do $$ begin
+  if not exists(select 1 from public.invoices where id='12700000-0000-0000-0000-000000000051')
+  then raise exception 'owner cannot read financial invoice'; end if;
+end $$;
+select set_config('request.jwt.claim.sub',:'admin_id',true);
+do $$ begin
+  if not exists(select 1 from public.invoices where id='12700000-0000-0000-0000-000000000051')
+  then raise exception 'admin cannot read financial invoice'; end if;
 end $$;
 
 -- Owner/admin grant and revoke, plus manager/self-grant denial.
