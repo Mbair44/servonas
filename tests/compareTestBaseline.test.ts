@@ -3,6 +3,7 @@ import {createRequire} from "node:module";
 import {readFileSync} from "node:fs";
 import test from "node:test";
 const {compareBaseline}=createRequire(import.meta.url)("../scripts/compare-test-baseline.mjs") as {compareBaseline: (input:{baseline:any;results:any})=>{ok:boolean;errors:string[]}};
+const {uniqueTestNames}=createRequire(import.meta.url)("../scripts/test-result-identities.mjs") as {uniqueTestNames: (names:string[])=>string[]};
 
 const baseline={schemaVersion:1,expectedTests:[{file:"tests/a.test.ts",fullName:"passes"},{file:"tests/new.test.ts",fullName:"new"},{file:"tests/critical.test.ts",fullName:"payment integrity"}],tests:[{file:"tests/a.test.ts",fullName:"passes",status:"failed",classification:"noncritical-reviewed"}],criticalTests:[{file:"tests/critical.test.ts",fullName:"payment integrity"}]};
 const results=(overrides={})=>({schemaVersion:1,complete:true,infrastructure:[],files:["tests/a.test.ts","tests/new.test.ts","tests/critical.test.ts"],results:[{file:"tests/a.test.ts",fullName:"passes",status:"failed"},{file:"tests/new.test.ts",fullName:"new",status:"passed"},{file:"tests/critical.test.ts",fullName:"payment integrity",status:"passed"}],...overrides});
@@ -15,6 +16,7 @@ test("unexpected skips block",()=>assert.match(compareBaseline({baseline,results
 test("critical failures block",()=>assert.match(compareBaseline({baseline,results:results({results:results().results.map(row=>row.fullName==="payment integrity"?{...row,status:"failed"}:row)})}).errors.join("\n"),/critical test/));
 test("malformed or incomplete results block",()=>assert.match(compareBaseline({baseline,results:{schemaVersion:1,complete:false,infrastructure:[{reason:"crash"}],files:[],results:[]}}).errors.join("\n"),/incomplete|infrastructure|missing test/));
 test("missing independent expected inventory blocks instead of falling back to observed results",()=>assert.match(compareBaseline({baseline:{...baseline,expectedTests:[]},results:results({results:[]})}).errors.join("\n"),/expected test inventory/));
+test("duplicate TAP titles receive deterministic occurrence identities",()=>assert.deepEqual(uniqueTestNames(["one","duplicate","duplicate"]),["one","duplicate","duplicate [occurrence 2]"]));
 test("committed policy loads approved exceptions and critical inventory from configured paths",()=>{
  const committed=JSON.parse(readFileSync(new URL("../ci/issue-101-baseline.json",import.meta.url),"utf8"));
  const inventoryManifest=JSON.parse(readFileSync(new URL("../ci/issue-101-expected-tests.json",import.meta.url),"utf8"));const inventory=inventoryManifest.tests;

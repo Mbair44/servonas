@@ -1,15 +1,25 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
+import {createElement} from "react";
+import * as React from "react";
+import {renderToStaticMarkup} from "react-dom/server";
+import {CheckoutPriceSummary} from "../components/CheckoutPriceSummary";
 
 const read=(path:string)=>readFile(new URL(`../${path}`,import.meta.url),"utf8");
+(globalThis as unknown as {React:typeof React}).React=React;
 
 test("rental checkout makes today's charge, remaining balance, and timing clear",async()=>{
  const source=await read("components/PartyRentalBookingClient.tsx"),summary=await read("components/CheckoutPriceSummary.tsx");
  assert.match(source,/<CheckoutPriceSummary/);
  assert.match(summary,/Due today/);
  assert.match(summary,/Remaining balance/);
- assert.match(summary,/Automatically charged after your rental is completed/);
+ const preliminary=renderToStaticMarkup(createElement(CheckoutPriceSummary,{quotePending:true,onlinePaymentsReady:true,totalCents:9000,depositCents:NaN,remainingBalanceCents:NaN,hasSelectedCustomerAddons:false,customerAddonQuoted:false}));
+ const final=renderToStaticMarkup(createElement(CheckoutPriceSummary,{quotePending:false,onlinePaymentsReady:true,totalCents:9000,depositCents:4500,remainingBalanceCents:4500,hasSelectedCustomerAddons:false,customerAddonQuoted:true}));
+ assert.match(preliminary,/payment timing are confirmed in final pricing review/);
+ assert.doesNotMatch(preliminary,/No remaining balance is due/);
+ assert.match(final,/Remaining balance <strong>\$45\.00<\/strong>/);
+ assert.match(final,/remaining balance is due according to your rental terms/);
  assert.match(source,/Your deposit is shown above/);
  assert.match(source,/Reserve for \$\{money\(deposit\)\}/);
  assert.doesNotMatch(source,/BookingTaxReview|setTaxReview|Review your final booking total/);

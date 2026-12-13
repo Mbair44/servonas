@@ -37,6 +37,7 @@ export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offe
  useEffect(()=>{if(hydrated)try{localStorage.setItem(storageKey,JSON.stringify(packages));}catch{/* Cart remains available in memory. */}},[hydrated,storageKey,packages]);
  useEffect(()=>{
   setChangeError("");
+  setPriceNotice("");
   if(!hasPackages||!start||!end)return;
   const controller=new AbortController();
   setFailure(undefined);
