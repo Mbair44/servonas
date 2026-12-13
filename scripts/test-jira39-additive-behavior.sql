@@ -122,6 +122,7 @@ declare
   expected_failure boolean; failure_message text;
 begin
   if auth.role()<>'service_role' then raise exception 'proposal test did not run with service_role claim'; end if;
+  if auth.uid() is distinct from '39000000-0000-4000-8000-000000000099'::uuid then raise exception 'proposal test did not run with seeded staff actor'; end if;
   primary_booking_id:=current_setting('ticket39.primary_booking_id')::uuid;
   -- A second booking without setup evidence is the base for a setup-addition proposal.
   details:=jsonb_build_object('rentalDate','2027-01-11','schedule',jsonb_build_object('eventDate','2027-01-11','pickupDate','2027-01-11','eventStartTime','09:00','pickupTime','17:00'),'firstName','CI','lastName','Proposal','email','ticket39-proposal@example.test','phone','6025550198','address','101 Test Way','city','Phoenix','zip','85001','subtotal',9000,'discount',0,'delivery',0,'tax',0,'deposit',4500,'taxSnapshot',jsonb_build_object('lines',jsonb_build_array()),'setupService',jsonb_build_object('selected',false,'feeCents',0,'selectedProducts',jsonb_build_array()),'staffAddons',jsonb_build_array());
@@ -207,7 +208,11 @@ begin
   exception when insufficient_privilege then null; end;
 end $proposal_test$;
 set role service_role;
+-- Staff-recorded acceptance must carry the seeded staff actor. The production
+-- evidence constraint correctly rejects a service-role call with no identity.
+set request.jwt.claim.sub='39000000-0000-4000-8000-000000000099';
 call ticket39_test_setup_proposals();
+reset request.jwt.claim.sub;
 reset role;
 drop procedure ticket39_test_setup_proposals();
 reset role;
