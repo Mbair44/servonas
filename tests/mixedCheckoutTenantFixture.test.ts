@@ -16,7 +16,7 @@ const packageId="00000000-0000-4000-8000-000000000002";
 const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 
-export function tenantFixture(options:{discount?:boolean;discountCents?:number;taxLines?:Record<string,number>;depositPercent?:number;setupPricesByCategory?:Record<string,number>;setupMinimum?:number}={}){
+export function tenantFixture(options:{discount?:boolean;discountCents?:number;taxLines?:Record<string,number>;depositPercent?:number;setupPricesByCategory?:Record<string,number>;setupMinimum?:number;deliveryError?:Error}={}){
  const data:Record<string,unknown>={
   business_billing_settings:{tax_enabled:Boolean(options.taxLines),tax_calculation_method:"automatic",default_tax_rate_basis_points:0,default_invoice_item_taxable:true},
   booking_settings:{rental_deposit_percent:options.depositPercent??50},customers:null,
@@ -41,7 +41,7 @@ export function tenantFixture(options:{discount?:boolean;discountCents?:number;t
   "./customerAddonEligibility":{eligibleCustomerAddons:async()=>[]},
   "./discounts":{validateRentalPromo:async()=>options.discount?{ok:true,discountCents:options.discountCents??1140,discountId:"fixture-coupon",snapshot:{appliesTo:"order"}}:null},
   "./promotionEligibility":{loadPromotionEligibility:async()=>({eligibleIds:new Set<string>()})},
-  "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>({eligible:true,feeCents:0})},
+  "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>{if(options.deliveryError)throw options.deliveryError;return {eligible:true,feeCents:0};}},
   "./bookingTaxProvider":{bookingTaxProvider:()=>async(lines:any[])=>({calculationId:"fixture-tax",lines:lines.map(line=>({id:line.id,taxCents:options.taxLines?.[line.id]??0}))})},"./mixedCheckoutFinance":finance,
   "./stripeTaxCodes":{resolveRentalStripeTaxCode:()=>({taxCode:null})},
   "./rentalSetupService":setup,
@@ -71,6 +71,30 @@ test("authoritative standalone package quote expands tenant package equipment on
  assert.equal(quote.depositCents,4500);
  assert.equal(quote.remainingBalanceCents,6900);
  assert.equal(quote.lines[0].revision,"rev-seating-24");
+});
+
+test("authoritative package quote prices each setup selection and excludes it from the 50% rental deposit",async()=>{
+ const cases=[
+  {name:"neither",selected:[],total:9000,deposit:4500,balance:4500},
+  {name:"tables only",selected:[table],total:10500,deposit:4500,balance:6000},
+  {name:"chairs only",selected:[chair],total:10500,deposit:4500,balance:6000},
+  {name:"both",selected:[table,chair],total:11400,deposit:4500,balance:6900},
+ ];
+ for(const scenario of cases){
+  const fixture=tenantFixture();
+  const quote=await fixture.quote(fixture.db,{businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true},
+   {start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",setupSelected:scenario.selected.length>0,setupProductIds:scenario.selected,selections:[{kind:"package",id:packageId,quantity:1}]});
+  assert.equal(quote.totalCents,scenario.total,scenario.name);
+  assert.equal(quote.depositCents,scenario.deposit,scenario.name);
+  assert.equal(quote.remainingBalanceCents,scenario.balance,scenario.name);
+ }
+});
+
+test("authoritative quote failure carries a safe stage for production diagnostics",async()=>{
+ const fixture=tenantFixture({deliveryError:new Error("destination_address_unverified")});
+ await assert.rejects(fixture.quote(fixture.db,{businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true},
+  {start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",setupSelected:true,setupProductIds:[table],selections:[{kind:"package",id:packageId,quantity:1}]}),
+  (error:any)=>error.stage==="inventory_and_delivery"&&error.message==="destination_address_unverified");
 });
 
 test("package setup and rental receive deterministic order-wide discount allocation",async()=>{

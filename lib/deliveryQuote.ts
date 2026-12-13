@@ -64,3 +64,20 @@ export function deliveryQuoteMessage(error:unknown){
  if(code==="destination_address_unverified")return "We couldn't verify that delivery address. Choose an address suggestion and try again.";
  return "We couldn't calculate delivery for this address yet. Please confirm your address or request a quote.";
 }
+
+/** Only errors emitted by delivery configuration/address/routing checks should
+ * be presented as delivery failures. Quote construction errors have their own
+ * customer message so a failed setup/tax/financial calculation is not blamed
+ * on a valid address. */
+export function isDeliveryQuoteFailure(error:unknown){
+ const code=error instanceof Error?error.message:"";
+ return code==="origin_address_missing"||code==="origin_address_unverified"||code==="destination_address_unverified"||
+  code==="missing_api_key"||code==="rate_limited"||code==="route_unavailable"||code.startsWith("delivery_settings_")||
+  code.startsWith("This address requires a delivery quote")||code.startsWith("This delivery address is outside");
+}
+
+export function authoritativeQuoteFailureMessage(error:unknown){
+ return isDeliveryQuoteFailure(error)
+  ?deliveryQuoteMessage(error)
+  :"We couldn’t verify your final price yet. Please try again or contact the rental business for help.";
+}
