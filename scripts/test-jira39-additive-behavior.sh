@@ -48,15 +48,20 @@ count="$(psql "$DB_URL" -X -Atc "select count(*) from public.bookings where assi
 [[ "$count" == 1 ]] || { echo "identical concurrent requests created $count bookings" >&2; exit 1; }
 
 # Two sessions each need all four tables; exactly four are available, so one must lose.
+# Keep this date beyond the allocator's one-hour buffer after the Jan 13 booking.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -c "update public.inventory_items set stock_quantity=4 where id='39e00000-0000-4000-8000-000000000001'" >/dev/null
-compete_date='2027-01-14'
+compete_date='2027-01-16'
 bundle_call '39000000-0000-4000-8000-000000000011' "$compete_date" >/tmp/ticket39-stock-a.out 2>&1 & stock_a=$!
 bundle_call '39000000-0000-4000-8000-000000000012' "$compete_date" >/tmp/ticket39-stock-b.out 2>&1 & stock_b=$!
 set +e
 wait "$stock_a"; rc_a=$?
 wait "$stock_b"; rc_b=$?
 set -e
-if ! { [[ $rc_a -eq 0 && $rc_b -ne 0 ]] || [[ $rc_a -ne 0 && $rc_b -eq 0 ]]; }; then echo "inventory competition expected one success and one rejection (statuses $rc_a/$rc_b)" >&2; exit 1; fi
+if ! { [[ $rc_a -eq 0 && $rc_b -ne 0 ]] || [[ $rc_a -ne 0 && $rc_b -eq 0 ]]; }; then
+  echo "inventory competition expected one success and one rejection (statuses $rc_a/$rc_b)" >&2
+  cat /tmp/ticket39-stock-a.out /tmp/ticket39-stock-b.out >&2
+  exit 1
+fi
 winner_count="$(psql "$DB_URL" -X -Atc "select count(*) from public.bookings where assisted_request_key in ('39000000-0000-4000-8000-000000000011','39000000-0000-4000-8000-000000000012')")"
 [[ "$winner_count" == 1 ]] || { echo "inventory competition persisted $winner_count bookings" >&2; exit 1; }
 
