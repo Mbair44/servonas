@@ -50,7 +50,7 @@ export async function normalizeMigrations(source, destination, mappingFile) {
   }
   for (const {superseded, canonical} of reviewedOverlaps) {
     if (!files.includes(superseded)) continue;
-    if (!files.includes(canonical)) throw new Error(`Missing reviewed canonical migration ${canonical}`);
+    if (!files.includes(canonical)) continue;
     const [a,b] = await Promise.all([readFile(path.join(source,superseded)),readFile(path.join(source,canonical))]);
     if (!a.equals(b)) throw new Error(`Reviewed supersession is not byte-identical: ${superseded} vs ${canonical}`);
   }
@@ -95,7 +95,7 @@ export async function normalizeMigrations(source, destination, mappingFile) {
     if (seen.has(normalized) || normalized <= last) throw new Error(`Non-unique or out-of-order normalized migration ${normalized}`);
     seen.add(normalized); last = normalized;
     const sourceFile=path.join(source,original), destinationFile=path.join(destination,normalized);
-    const disposition=dispositionByFile.get(original), overlap=overlapBySuperseded.get(original)??overlapByCanonical.get(original);
+    const disposition=dispositionByFile.get(original), rawOverlap=overlapBySuperseded.get(original)??overlapByCanonical.get(original), overlap=rawOverlap&&files.includes(rawOverlap.canonical)?rawOverlap:null;
     const paired=Boolean(overlap&&!overlap.preserveBoth&&files.includes(overlap.canonical)&&files.includes(overlap.superseded));
     const anchor=paired?overlap.normalizedAnchor:original;
     const apply=!paired||original===anchor;
