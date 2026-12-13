@@ -2,11 +2,12 @@
 import {spawn} from "node:child_process";
 import {readdirSync,writeFileSync} from "node:fs";
 import {parseTapStatuses} from "./parse-test-tap.mjs";
+import {uniqueTestNames} from "./test-result-identities.mjs";
 
 const files=readdirSync("tests").filter(file=>file.endsWith(".test.ts")&&file!=="compareTestBaseline.test.ts").map(file=>`tests/${file}`).sort();
 const results=[];let infrastructure=[];let exitCode=0;
 const runFile=file=>new Promise(resolve=>{
- const child=spawn("pnpm",["exec","tsx","--test","--test-reporter=tap",file],{env:{...process.env,CI:"true"}});
+ const child=spawn(process.execPath,["--import","tsx","--test","--test-reporter=tap",file],{env:{...process.env,CI:"true"}});
  let stdout="",stderr="";
  child.stdout.on("data",chunk=>stdout+=chunk);child.stderr.on("data",chunk=>stderr+=chunk);
  child.on("error",error=>resolve({file,output:`${stdout}${stderr}`,status:null,error}));
@@ -17,7 +18,6 @@ for(let offset=0;offset<files.length;offset+=8){
  for(const run of runs){
  const {file,output,status,error}=run;
  process.stdout.write(output);
- const names=[...output.matchAll(/^# Subtest: (.+)$/gm)].map(match=>match[1].trim());
  const summary=output.match(/^# tests (\d+)[\s\S]*?^# pass (\d+)[\s\S]*?^# fail (\d+)[\s\S]*?^# skipped (\d+)/m);
  // Suite output has an additional unindented suite result; file-level output
  // has only unindented test results. Select the set whose cardinality matches
@@ -25,7 +25,8 @@ for(let offset=0;offset<files.length;offset+=8){
  const allStatuses=parseTapStatuses(output);
  const indented=allStatuses.filter(match=>match.indent.length>0);
  const selected=summary&&indented.length>=Number(summary[1])?indented:allStatuses;
- const statuses=selected.map(match=>({status:match.status,name:match.fullName.trim()}));
+ const names=uniqueTestNames(selected.map(match=>match.fullName.trim()));
+ const statuses=selected.map((match,index)=>({status:match.status,name:names[index]}));
  if(!summary||!statuses.length||Number(summary[1])!==statuses.length){infrastructure.push({file,reason:"incomplete-or-malformed-run",exitCode:status,output:output.slice(-4000)});exitCode=1;continue;}
  if(error){infrastructure.push({file,reason:"runner-error",error:String(error)});exitCode=1;continue;}
  if(status!==0&&Number(summary[3])===0){infrastructure.push({file,reason:"runner-crash",exitCode:status,output:output.slice(-4000)});exitCode=1;}
