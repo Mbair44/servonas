@@ -1,3 +1,5 @@
+import { readAcceptedRentalSetup } from "@/lib/rentalSetupService";
+import {mixedBookingMayConfirm,resolveMixedBookingPresentation,rentalLineDescription} from "@/lib/rentalBookingPresentation";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { rentalEmailDeliveryIsLive } from "@/lib/emailDeliveryMode";
 import { renderPaymentReceipt } from "./paymentReceipt";
@@ -9,9 +11,11 @@ export async function sendBookingPaymentReceiptEmail(bookingId: string, jobId: s
   const db = getSupabaseAdmin();
   if (!db) return { ok: false, error: "Supabase is unavailable." };
   const { data: booking, error } = await db.from("bookings")
-    .select("id,business_id,booking_number,amount_paid_cents,balance_due_cents,paid_at,businesses(name,email),customers(first_name,email)")
+    .select("id,business_id,booking_number,status,tax_snapshot,booking_bundle_selections(rental_subtotal_cents,bundle_snapshot,selection_snapshot),amount_paid_cents,balance_due_cents,paid_at,businesses(name,email),customers(first_name,email)")
     .eq("id", bookingId).maybeSingle();
   if (error || !booking) return { ok: false, error: "Booking details are unavailable." };
+  const mixed=resolveMixedBookingPresentation(booking.booking_bundle_selections);
+  if(mixed&&!await mixedBookingMayConfirm(db,booking.business_id,bookingId,booking.status))return {ok:true,skipped:true,reason:"booking_under_review"};
   const customer = first(booking.customers), business = first(booking.businesses);
   const amountCents = Number(booking.amount_paid_cents ?? 0);
   if (!customer?.email) return { ok: true, skipped: true, reason: "customer_email_missing" };
@@ -26,9 +30,16 @@ export async function sendBookingPaymentReceiptEmail(bookingId: string, jobId: s
     .select("id,status").eq("job_id", jobId).eq("channel", "email").eq("template_key", "payment_receipt").eq("event_key", eventKey).maybeSingle();
   if (existing && ["queued", "sent"].includes(existing.status)) return { ok: true, duplicate: true };
 
+  const setup = readAcceptedRentalSetup(booking.tax_snapshot);
+  const rentalLines = mixed?.lines.flatMap(line=>[`${line.quantity} × ${line.name}`,rentalLineDescription(line)].filter(Boolean)) ?? [];
+  if (setup?.selected) {
+    const amount = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(setup.feeCents / 100);
+    rentalLines.push(`${setup.name}: ${amount}`);
+  }
   const receipt = renderPaymentReceipt({
     businessName: business?.name || "Your rental business", customerName: customer.first_name || "there",
     invoiceNumber: `#${booking.booking_number}`, referenceLabel: "Reservation", amountCents,
+    rentalLines,
     balanceCents: Number(booking.balance_due_cents ?? 0), currency: "USD", paidAt: booking.paid_at, method: "card",
   });
   const live = rentalEmailDeliveryIsLive();

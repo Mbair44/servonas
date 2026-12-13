@@ -59,7 +59,7 @@ test("Google Business callback logs stage-by-stage diagnostics without secrets",
 
 test("Google Business profile client logs request-level diagnostics and uses discovery cache states", async () => {
  const file = await readFile(new URL("../lib/googleBusinessProfile.ts", import.meta.url), "utf8");
- const migration = await readFile(new URL("../supabase/migrations/20260903000100_google_business_connection_rate_limit_states.sql", import.meta.url), "utf8");
+ const migration = await readFile(new URL("../supabase/migrations/20260903000150_google_business_connection_rate_limit_states.sql", import.meta.url), "utf8");
  assert.match(file, /google_business_api_request_started/);
  assert.match(file, /google_business_api_request_completed/);
  assert.match(file, /google_business_api_rate_limited/);

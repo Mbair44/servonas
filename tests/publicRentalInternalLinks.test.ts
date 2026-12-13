@@ -13,6 +13,10 @@ test("published rental categories and location pages cross-link without inventin
  assert.match(loader,/item\.category_id===page\.category_id/);
  assert.match(category,/Browse rentals by city/);
  assert.match(category,/locationPages\.map/);
- assert.match(hosted,/locationPages=\{\(nearbyPages\?\?\[\]\)/);
+ assert.match(category,/site\.categoryPages\?\.map/);
+ assert.match(category,/websiteUrl\.replace\(/);
+ assert.match(category,/detailsHref=\{`\$\{prefix\}\/rentals\//);
+ assert.match(category,/bookingHref=\{`\$\{bookingUrl\}\?item=\$\{item\.id\}/);
+ assert.match(hosted,/locationPages=\{nearbyPages\?\?\[\]\}/);
  assert.match(domain,/locationPages=\{nearbyPages\?\?\[\]\}/);
 });

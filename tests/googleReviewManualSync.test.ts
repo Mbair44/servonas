@@ -40,3 +40,14 @@ test("review syncing keeps the existing Google review ID deduplication and sugge
  assert.match(sync,/status:"suggested"/);
  assert.doesNotMatch(route,/review_request|sendTenantTwilioMessage|confirmed/);
 });
+
+test("review sync classifies provider failures, retries bounded transient errors, and keeps cron opt-in",()=>{
+ assert.match(sync,/googleRequestOnce/);
+ assert.match(sync,/attempt<3/);
+ assert.match(sync,/httpStatus===429\|\|error\.httpStatus>=500/);
+ assert.match(sync,/googleBusinessFailureKind/);
+ assert.match(sync,/Google Business Profile is temporarily unavailable/);
+ assert.match(sync,/existing reviews are unchanged/);
+ assert.match(route,/googleBusinessUserMessage/);
+ assert.match(read("../app/api/cron/google-reviews/route.ts"),/GOOGLE_REVIEW_SYNC_ENABLED!=="true"/);
+});

@@ -23,7 +23,7 @@ test("rentals remain browseable before a date without entering the booking",asyn
  assert.match(source,/Choose a date to check availability/);
  assert.match(source,/setBookingError\(""\);setCalendarNotice\(`/);
  assert.match(source,/focusDatePicker\("rental_first"\);return;/);
- assert.match(source,/`Add to Booking — \$\{money\(item\.daily_price_cents\)\}`/);
+ assert.match(source,/`Add to Booking — \$\{money\(pricing\.finalRentalPriceCents\?\?pricing\.totalUnitPriceCents\)\}`/);
  assert.doesNotMatch(source,/0 in your party/);
  assert.match(source,/\{selectedCount>0&&<div className="catalog-count">Your booking/);
 });

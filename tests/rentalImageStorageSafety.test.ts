@@ -36,8 +36,11 @@ test("orphan cleanup retries safely and rechecks every gallery reference before 
 
 test("cleanup is protected by the normal cron secret and does not run in a database transaction",async()=>{
  const route=await read("app/api/cron/rental-image-cleanup/route.ts");
+ const cronAuth=await read("lib/cronAuth.ts");
  const vercel=await read("vercel.json");
- assert.match(route,/Bearer \$\{process\.env\.CRON_SECRET\}/);
+ assert.match(route,/isAuthorizedCronRequest\(request\)/);
+ assert.match(cronAuth,/process\.env\.CRON_SECRET/);
+ assert.match(cronAuth,/Bearer \$\{secret\}/);
  assert.match(route,/cleanupOrphanedRentalImages\(100\)/);
  assert.match(vercel,/"path": "\/api\/cron\/rental-image-cleanup", "schedule": "\*\/5 \* \* \* \*"/);
  assert.doesNotMatch(await read("app/app/[businessSlug]/rental-inventory/actions.ts"),/removeInventoryImageVariants/);

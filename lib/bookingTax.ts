@@ -4,7 +4,7 @@ export type BookingTaxLine={id:string;amountCents:number;taxable:boolean;taxCode
 export type BookingTaxProvider=(lines:BookingTaxLine[])=>Promise<{calculationId:string;lines:Array<{id:string;taxCents:number;metadata?:unknown}>;metadata?:unknown}>;
 
 /** New quotes only. Allocate discounts before asking the provider; never reprice saved bookings. */
-export async function calculateBookingTax(input:{lines:BookingTaxLine[];discountCents:number;discountIncludesDelivery?:boolean;delivery:BookingTaxLine;settings:BusinessTaxSettings;exempt:boolean;depositPercent:number},provider:BookingTaxProvider){
+export async function calculateBookingTax(input:{lines:BookingTaxLine[];discountCents:number;discountIncludesDelivery?:boolean;delivery:BookingTaxLine;settings:BusinessTaxSettings;exempt:boolean;depositPercent:number;depositExcludedLineIds?:Set<string>},provider:BookingTaxProvider){
  const {settings}=input;
  const cents=(n:number)=>{if(!Number.isSafeInteger(n)||n<0)throw new Error('Invalid booking amount.');return n;};
  const subtotalCents=input.lines.reduce((sum,line)=>sum+cents(line.amountCents),0);
@@ -14,10 +14,14 @@ export async function calculateBookingTax(input:{lines:BookingTaxLine[];discount
  // Cumulative allocation preserves every cent and is deterministic across mixed eligibility.
  let cumulative=0,allocated=0;
  const allocatableLines=[...input.lines,{...input.delivery,amountCents:deliveryAmountCents}];
+ if(new Set(allocatableLines.map(line=>line.id)).size!==allocatableLines.length)throw new Error('Duplicate booking tax lines.');
  const lines=allocatableLines.map(line=>{const eligibleForOrderDiscount=line.discountEligible!==false&&(line.id!==input.delivery.id||Boolean(input.discountIncludesDelivery));cumulative+=eligibleForOrderDiscount?line.amountCents:0;const next=discountBaseCents?Math.round(discountCents*cumulative/discountBaseCents):0,discount=next-allocated;allocated=next;return {...line,discountCents:discount,amountCents:line.amountCents-discount};});
  const taxable=lines.filter(line=>settings.taxEnabled&&!input.exempt&&line.taxable&&line.amountCents>0);
  let result:Awaited<ReturnType<BookingTaxProvider>>|null=null;
- if(settings.calculationMethod==='automatic'&&taxable.length)result=await provider(taxable);
+ if(settings.calculationMethod==='automatic'&&taxable.length){
+  result=await provider(taxable);
+  if(!result.calculationId||result.lines.length!==taxable.length)throw new Error('Automatic tax response is incomplete.');
+ }
  const snapshots=lines.map(line=>{
   let taxCents=0;const eligible=taxable.some(row=>row.id===line.id);
   if(eligible&&settings.calculationMethod==='automatic'){
@@ -32,6 +36,8 @@ export async function calculateBookingTax(input:{lines:BookingTaxLine[];discount
  });
  const taxCents=snapshots.reduce((sum,line)=>sum+line.taxCents,0),taxableSubtotalCents=snapshots.reduce((sum,line)=>sum+line.taxableBasisCents,0);
  const totalCents=subtotalCents+deliveryAmountCents-discountCents+(settings.displayMode==='inclusive'?0:taxCents);
- const depositCents=Math.round(totalCents*Math.max(0,Math.min(100,input.depositPercent))/100);
+ const excluded=input.depositExcludedLineIds??new Set<string>();
+ const depositBaseCents=excluded.size===0?totalCents:snapshots.reduce((sum,line)=>sum+(excluded.has(line.id)?0:line.amountCents+(settings.displayMode==='inclusive'?0:line.taxCents)),0)+deliveryAmountCents;
+ const depositCents=Math.round(depositBaseCents*Math.max(0,Math.min(100,input.depositPercent))/100);
  return {subtotalCents,discountCents,deliveryFeeCents:deliveryAmountCents,taxableSubtotalCents,taxCents,totalCents,depositCents,remainingBalanceCents:totalCents-depositCents,snapshot:{version:1,settings:{...settings},customerExempt:input.exempt,calculatedAt:new Date().toISOString(),calculationId:result?.calculationId??null,providerMetadata:result?.metadata??null,lines:snapshots}};
 }

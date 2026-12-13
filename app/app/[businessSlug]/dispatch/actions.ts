@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { canManageCustomers } from "@/lib/access";
@@ -7,7 +8,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { JobNotificationService } from "@/lib/communications/jobNotificationService";
 import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms";
 import { availableJobTransitions, canTransitionJob, type JobStatus } from "@/lib/jobStatusTransitions";
-import { validateJobSchedule } from "@/lib/jobScheduling";
+import { validateTechnicianAssignmentConflict } from "@/lib/jobScheduling";
 import { requireWorkspaceCapability } from "@/lib/workspace";
 import { calculateDailyRoutes } from "@/lib/routing/routeCalculationService";
 import { publicRouteCalculationError } from "@/lib/routing/errors";
@@ -237,15 +238,14 @@ export async function assignDispatchJob(slug: string, jobId: string, formData: F
   const { data: job } = await supabase.from("jobs").select("id,status,starts_at,ends_at,arrival_window_start,arrival_window_end,assigned_technician_id").eq("id", jobId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();
   if (!job) redirect(dispatchPath(slug, date, "error", "Job not found."));
   if (technicianId) {
-    const { data: technician } = await supabase.from("technician_profiles").select("id,technician_status").eq("id", technicianId).eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).maybeSingle();
+    const { data: technician } = await supabase.from("assignable_technician_directory_v1").select("id,technician_status").eq("id", technicianId).eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).maybeSingle();
     if (!technician) redirect(dispatchPath(slug, date, "error", "Technician is not assignable."));
     if (technician.technician_status === "off_duty") redirect(dispatchPath(slug, date, "error", "Technician is off duty."));
   }
-  const startsAt = job.starts_at ? new Date(job.starts_at) : null;
-  const endsAt = job.ends_at ? new Date(job.ends_at) : null;
-  const conflict = await validateJobSchedule({
-    supabase, businessId: business.id, timeZone: business.timezone,
-    startsAt, endsAt,
+  const conflict = await validateTechnicianAssignmentConflict({
+    supabase, businessId: business.id,
+    startsAt: job.starts_at ? new Date(job.starts_at) : null,
+    endsAt: job.ends_at ? new Date(job.ends_at) : null,
     arrivalWindowStart: job.arrival_window_start ? new Date(job.arrival_window_start) : null,
     arrivalWindowEnd: job.arrival_window_end ? new Date(job.arrival_window_end) : null,
     technicianId, excludeJobId: jobId,
@@ -268,12 +268,16 @@ export async function assignDispatchJob(slug: string, jobId: string, formData: F
     } : null;
   };
   const before = new Map(await Promise.all(affectedTechnicianIds.map(async (id) => [id, await routeMetrics(id)] as const)));
-  const { error } = routePlanId && planVersion
+  let assignmentResult = routePlanId && planVersion
     ? await supabase.rpc("reassign_dispatch_job_versioned", {
       p_business_id: business.id, p_route_plan_id: routePlanId, p_job_id: jobId,
       p_technician_id: technicianId, p_expected_plan_version: planVersion,
     })
-    : await supabase.rpc("set_job_primary_technician", { p_job_id: jobId, p_technician_id: technicianId });
+    : await supabase.rpc("set_job_technicians_with_rental_sync_v1", { p_job_id: jobId, p_technician_ids: technicianId ? [technicianId] : [], p_request_id: randomUUID() });
+  if (!assignmentResult.error && routePlanId && planVersion) {
+    assignmentResult = await supabase.rpc("set_job_technicians_with_rental_sync_v1", { p_job_id: jobId, p_technician_ids: technicianId ? [technicianId] : [], p_request_id: randomUUID() });
+  }
+  const { error } = assignmentResult;
   if (error) {
     console.error("Dispatch assignment failed", { code: error.code, message: error.message, businessId: business.id, jobId });
     redirect(dispatchPath(slug, date, "error", isRouteEditConflict(error) ? ROUTE_EDIT_CONFLICT_MESSAGE : "Assignment could not be updated."));

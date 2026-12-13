@@ -1,3 +1,4 @@
+import { rentalSetupInvoiceLines } from "@/lib/rentalSetupService";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import OfflinePaymentForm from "@/components/OfflinePaymentForm";
@@ -6,14 +7,15 @@ import PrintButton from "@/components/PrintButton";
 import CopyLinkButton from "@/components/CopyLinkButton";
 import { CustomerActionIcon } from "@/components/CustomerActionIcon";
 import { MapLocationLink } from "@/components/MapLocationLink";
-import { canManageCustomers } from "@/lib/access";
+import { canManageFinancials } from "@/lib/access";
 import { formatCents } from "@/lib/financial/priceBook";
 import { requireWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../WorkspaceNav";
 import { duplicateInvoice,recordOfflinePayment,refundInvoicePayment,resendInvoice,sendInvoice,voidInvoice,voidOfflinePayment } from "../actions";
 
 export default async function InvoiceDetail({params,searchParams}:{params:Promise<{businessSlug:string;invoiceId:string}>;searchParams:Promise<{success?:string;error?:string;publicLink?:string}>}){
-  const {businessSlug,invoiceId}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug);
+ const {businessSlug,invoiceId}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug);
+ if(!canManageFinancials(role))return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name}/><section className="epic3-content"><div className="workspace-notice error">Financial access is restricted to authorized administrators.</div></section></main>;
   const [{data:invoice},{data:lines},{data:fees},{data:payments},{data:events}]=await Promise.all([
     supabase.from("invoices").select("*,customers!invoices_customer_fk(id,first_name,last_name,company_name,email,tax_exempt,tax_exemption_reference),service_locations!invoices_location_fk(location_name,street_address,city,state,postal_code),jobs!invoices_job_fk(id,job_number,title),estimates!invoices_estimate_fk(id,estimate_number)").eq("id",invoiceId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle(),
     supabase.from("invoice_line_items").select("*").eq("invoice_id",invoiceId).eq("business_id",business.id).order("sort_order"),
@@ -22,6 +24,9 @@ export default async function InvoiceDetail({params,searchParams}:{params:Promis
     supabase.from("invoice_events").select("id,event_type,metadata,created_at").eq("invoice_id",invoiceId).eq("business_id",business.id).order("created_at",{ascending:false}),
   ]);
   if(!invoice)notFound();
+  const {data:sourceBooking}=invoice.job_id?await supabase.from("bookings").select("total_cents,tax_snapshot")
+    .eq("business_id",business.id).eq("job_id",invoice.job_id).maybeSingle():{data:null};
+  const renderedLines=rentalSetupInvoiceLines(lines??[],invoice,sourceBooking);
   const paymentIds=(payments??[]).map(payment=>payment.id);
   const {data:refunds}=paymentIds.length?await supabase.from("payment_refunds")
     .select("id,payment_id,amount_cents,status,refund_method,reason,offline_reference,requested_by,requested_at,completed_at,failure_message")
@@ -33,7 +38,7 @@ export default async function InvoiceDetail({params,searchParams}:{params:Promis
   const location=Array.isArray(invoice.service_locations)?invoice.service_locations[0]:invoice.service_locations;
   const job=Array.isArray(invoice.jobs)?invoice.jobs[0]:invoice.jobs;
   const estimate=Array.isArray(invoice.estimates)?invoice.estimates[0]:invoice.estimates;
-  const canEdit=canManageCustomers(role),canPay=canEdit&&invoice.balance_due_cents>0&&!["draft","void","refunded"].includes(invoice.status);
+  const canEdit=canManageFinancials(role),canPay=canEdit&&invoice.balance_due_cents>0&&!["draft","void","refunded"].includes(invoice.status);
   const customerName=customer?.company_name||`${customer?.first_name??""} ${customer?.last_name??""}`.trim()||"No customer";
   const netPaid=Number(invoice.amount_paid_cents)-Number(invoice.amount_refunded_cents);
   const formatDate=(value:string|null)=>value?new Intl.DateTimeFormat("en-US",{dateStyle:"medium",timeZone:"UTC"}).format(new Date(`${value}T00:00:00Z`)):"—";
@@ -44,7 +49,7 @@ export default async function InvoiceDetail({params,searchParams}:{params:Promis
     <section className="customer-record-metrics redesigned invoice-record-metrics"><article className="invoice-metric-status"><div><i><CustomerActionIcon name="check"/></i><span><small>Status</small><strong>{invoice.status.replaceAll("_"," ")}</strong></span></div><p>Current invoice stage</p></article><article className="next-service"><div><i><CustomerActionIcon name="calendar"/></i><span><small>Issued</small><strong>{formatDate(invoice.issue_date)}</strong></span></div><p>Invoice date</p></article><article className="last-service"><div><i><CustomerActionIcon name="clock"/></i><span><small>Due date</small><strong>{formatDate(invoice.due_date)}</strong></span></div><p>Payment deadline</p></article><article className="spent"><div><i><CustomerActionIcon name="chart"/></i><span><small>Total</small><strong>{formatCents(invoice.grand_total_cents,invoice.currency)}</strong></span></div><p>Invoice total</p></article><article className="invoice-metric-paid"><div><i><CustomerActionIcon name="card"/></i><span><small>Paid</small><strong>{formatCents(netPaid,invoice.currency)}</strong></span></div><p>Net payments received</p></article><article className="balance"><div><i><CustomerActionIcon name="card"/></i><span><small>Balance due</small><strong>{formatCents(invoice.balance_due_cents,invoice.currency)}</strong></span></div><p>Outstanding amount</p></article></section>
     <nav className="customer-record-tabs"><span>Overview</span><a href="#payments">Payments <b>{payments?.length??0}</b></a><a href="#activity">Activity <b>{events?.length??0}</b></a>{customer?.id&&<Link href={`/app/${businessSlug}/customers/${customer.id}`}>Customer</Link>}{job&&<Link href={`/app/${businessSlug}/jobs/${job.id}`}>Job</Link>}{estimate&&<Link href={`/app/${businessSlug}/estimates/${estimate.id}`}>Estimate</Link>}</nav>
     <div className="customer-record-columns"><div className="customer-record-main invoice-record-main"><section className="workspace-panel invoice-document-card"><div className="panel-title"><div><h2>Invoice details</h2><span>{invoice.invoice_number}</span></div>{canEdit&&invoice.status==="draft"&&<Link href={`/app/${businessSlug}/invoices/${invoiceId}/edit`}>Edit</Link>}</div><div className="estimate-document-head"><div><strong>{customerName}</strong><span>{customer?.email}</span>{location&&<MapLocationLink address={[location.street_address,location.city,location.state,location.postal_code].filter(Boolean).join(", ")}>{location.location_name}: {location.street_address}, {location.city}, {location.state} {location.postal_code}</MapLocationLink>}</div><div><span>Issued: {invoice.issue_date||"Not issued"}</span><span>Due: {invoice.due_date||"No due date"}</span>{estimate&&<Link href={`/app/${businessSlug}/estimates/${estimate.id}`}>From estimate {estimate.estimate_number}</Link>}{job&&<Link href={`/app/${businessSlug}/jobs/${job.id}`}>From job #{job.job_number}</Link>}</div></div>
-      <div className="estimate-document-lines"><div className="head"><span>Item</span><span>Qty</span><span>Price</span><span>Total</span></div>{lines?.map(line=><div key={line.id}><span><strong>{line.name_snapshot}</strong><small>{line.description_snapshot}</small></span><span>{line.quantity} {line.unit_type_snapshot}</span><span>{formatCents(line.unit_price_cents,invoice.currency)}</span><span>{formatCents(line.line_total_cents,invoice.currency)}</span></div>)}</div>
+      <div className="estimate-document-lines"><div className="head"><span>Item</span><span>Qty</span><span>Price</span><span>Total</span></div>{renderedLines.map(line=><div key={line.id}><span><strong>{line.name_snapshot}</strong><small>{line.description_snapshot}</small></span><span>{line.quantity} {line.unit_type_snapshot}</span><span>{formatCents(line.unit_price_cents,invoice.currency)}</span><span>{formatCents(line.line_total_cents,invoice.currency)}</span></div>)}</div>
       <dl className="estimate-totals"><div><dt>Subtotal</dt><dd>{formatCents(invoice.subtotal_cents,invoice.currency)}</dd></div><div><dt>Discount</dt><dd>−{formatCents(invoice.discount_total_cents,invoice.currency)}</dd></div><div><dt>Taxable subtotal</dt><dd>{formatCents(invoice.taxable_subtotal_cents??0,invoice.currency)}</dd></div><div><dt>Sales tax ({(Number(invoice.tax_rate_basis_points??0)/100).toFixed(2)}%)</dt><dd>{formatCents(invoice.tax_total_cents,invoice.currency)}</dd></div>{fees?.map(fee=><div key={fee.id}><dt>{fee.name_snapshot}</dt><dd>{formatCents(fee.amount_cents,invoice.currency)}</dd></div>)}<div className="total"><dt>Total</dt><dd>{formatCents(invoice.grand_total_cents,invoice.currency)}</dd></div><div><dt>Paid</dt><dd>{formatCents(invoice.amount_paid_cents-invoice.amount_refunded_cents,invoice.currency)}</dd></div><div className="total"><dt>Balance due</dt><dd>{formatCents(invoice.balance_due_cents,invoice.currency)}</dd></div></dl>
       {customer?.tax_exempt&&<div className="estimate-message"><h3>Tax exemption</h3><p>This customer is marked tax exempt{customer.tax_exemption_reference?` (${customer.tax_exemption_reference})`:""}.</p></div>}
       {invoice.customer_notes&&<div className="estimate-message"><h3>Customer note</h3><p>{invoice.customer_notes}</p></div>}

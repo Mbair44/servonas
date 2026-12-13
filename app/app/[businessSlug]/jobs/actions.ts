@@ -1,6 +1,6 @@
 "use server";
-import {previewRentalDateChange} from "@/lib/bookingManage/datePricePreview";
-
+import { randomUUID } from "node:crypto";
+import {isMixedBookingJob,mixedBookingChangeMessage} from "@/lib/rentalBookingPresentation";
 import {jobAssignmentErrorMessage} from "@/lib/jobAssignmentErrors";
 import {validateRentalPromo,type DiscountSnapshot} from "@/lib/discounts";
 import { revalidatePath } from "next/cache";
@@ -11,9 +11,9 @@ import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms"
 import { sendInvoiceFinancialEmail } from "@/lib/communications/invoiceEmailService";
 import { sendBookingPaymentReceiptEmail } from "@/lib/communications/bookingPaymentReceiptEmailService";
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
-import {bookingBalanceAfterDeliveryChange,bookingBalanceForTotal,jobFinancialTotalCents} from "@/lib/financial/bookingBalance";
+import {bookingBalanceAfterDeliveryChange} from "@/lib/financial/bookingBalance";
 import { zonedDateTimeToUtc } from "@/lib/bookingTime";
-import { checkJobSchedule, validateJobSchedule } from "@/lib/jobScheduling";
+import { checkJobSchedule, validateTechnicianAssignmentConflict } from "@/lib/jobScheduling";
 import { jobPriorities, jobStatuses, nonNegativeMoney, paymentStatuses, validateJobTimes } from "@/lib/jobValidation";
 import { canTransitionJob, type JobStatus } from "@/lib/jobStatusTransitions";
 import { requireWorkspaceCapability } from "@/lib/workspace";
@@ -21,6 +21,8 @@ import {applyAssistedBookingAttribution} from "@/lib/assistedBookingAttribution"
 import {jobMarketingSource} from "@/lib/jobMarketingSource";
 import { changeJobStatusWorkflow, JobStatusWorkflowError } from "@/lib/jobs/changeJobStatus";
 import {createServiceJob} from "@/lib/jobs/createServiceJob";
+import {preserveLinkedBookingFinancialSnapshot,restoreStoredPaymentStatus,validateLinkedBookingPricingMode} from "@/lib/linkedBookingFinancialProtection";
+import {saveAuthorizedRentalManifestProgress} from "@/lib/rentalEquipmentManifestServer";
 
 export type JobActionState = { error?: string; warning?: string; fieldErrors?: Record<string, string>; values?: Record<string, string>; technicianIds?: string[] };
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -103,7 +105,7 @@ export async function prepareJob(
     ownedRecord(supabase, "customers", customerId, business.id),
     ownedRecord(supabase, "service_locations", locationId, business.id),
     ownedRecord(supabase, "services", serviceId, business.id),
-    technicianIds.length ? supabase.from("technician_profiles").select("id").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).in("id", technicianIds) : Promise.resolve({ data: [] }),
+    technicianIds.length ? supabase.from("assignable_technician_directory_v1").select("id").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).in("id", technicianIds) : Promise.resolve({ data: [] }),
   ]);
   if (!customer) errors.customerId = "Customer does not belong to this business.";
   if (locationId && (!location || location.customer_id !== customerId)) errors.serviceLocationId = "Location does not belong to this customer.";
@@ -197,25 +199,26 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   const { supabase, user, business, role } = context;
   const values = valuesFrom(formData);
   if (!canManageCustomers(role)) return { error: "You do not have permission to edit jobs.", values };
-  const { data: owned } = await supabase.from("jobs").select("id,status,starts_at,ends_at,assigned_technician_id,subtotal,tax_amount,discount_amount").eq("id", jobId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();
+  const { data: owned } = await supabase.from("jobs").select("id,status,starts_at,ends_at,assigned_technician_id,subtotal,tax_amount,discount_amount,discount_snapshot,payment_status").eq("id", jobId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();
   if (!owned) return { error: "Job not found.", values };
-  const prepared = await prepareJob(formData, context, jobId);
-  if (!("payload" in prepared)) return { error: prepared.error, fieldErrors: prepared.errors, values: prepared.values, technicianIds: prepared.technicianIds };
-  const payload = prepared.payload!;
-  if(payload.starts_at!==owned.starts_at||payload.ends_at!==owned.ends_at){
-    const {data:linked,error:linkedError}=await supabase.from("bookings").select("id,booking_items(inventory_item_id,date_pricing_snapshot)").eq("business_id",business.id).eq("job_id",jobId).maybeSingle();
-    if(linkedError)return {error:"Booking pricing could not be verified. Please retry.",values};
-    const rentalIds=(linked?.booking_items??[]).map(item=>item.inventory_item_id);
-    const {count:dateRuleCount,error:dateRuleError}=rentalIds.length?await supabase.from("rental_item_pricing_rules").select("id",{count:"exact",head:true}).eq("business_id",business.id).in("rental_item_id",rentalIds).eq("active",true):{count:0,error:null};
-    if(dateRuleError)return {error:"Rental date pricing could not be verified. Please retry.",values};
-    if(linked&&((dateRuleCount??0)>0||linked.booking_items.some(item=>item.date_pricing_snapshot?.appliedDateRuleId))){
-      if(!payload.starts_at||!payload.ends_at)return {error:"Linked rental bookings require a rental start and end date.",values};
-      try{
-        const impact=await previewRentalDateChange(supabase,{businessId:business.id,bookingId:linked.id,rentalDate:new Date(payload.starts_at),rentalEndDate:new Date(payload.ends_at)});
-        if(impact.requiresConfirmation&&impact.items.some(item=>item.hasDatePricing))return {error:`This date change affects rental pricing by ${new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(impact.differenceCents/100)}. A confirmed pricing amendment is required. The booking and its prices have not changed.`,values};
-      }catch(error){return {error:error instanceof Error?error.message:"Unable to preview rental pricing.",values};}
-    }
+  if(await isMixedBookingJob(supabase,business.id,jobId))return {error:mixedBookingChangeMessage,values};
+  const { data: linkedBookingForPricing, error: linkedBookingLookupError } = await supabase.from("bookings").select("id,total_cents,discount_cents,amount_paid_cents,balance_due_cents,balance_charge_scheduled_for").eq("business_id", business.id).eq("job_id", jobId).maybeSingle();
+  if (linkedBookingLookupError) {
+    console.error("Linked booking lookup failed", { code: linkedBookingLookupError.code, businessId: business.id, jobId });
+    return { error: "The booking could not be verified. No job or financial changes were applied.", values };
   }
+  const prepareFormData = linkedBookingForPricing ? restoreStoredPaymentStatus(formData, owned.payment_status) : formData;
+  const prepared = await prepareJob(prepareFormData, context, jobId);
+  if (!("payload" in prepared)) return { error: prepared.error, fieldErrors: prepared.errors, values: prepared.values, technicianIds: prepared.technicianIds };
+  let payload = { ...prepared.payload! };
+  const pricingMode = text(formData, "pricingMode") || "keep_original";
+  const customPricingReason = text(formData, "customPricingReason");
+  const pricingModeError = validateLinkedBookingPricingMode({ hasLinkedBooking: Boolean(linkedBookingForPricing), pricingMode, role, reason: customPricingReason });
+  if (pricingModeError) return { error: pricingModeError, values };
+  if (linkedBookingForPricing) payload = preserveLinkedBookingFinancialSnapshot(payload, owned);
+  // Linked rental bookings retain their agreed financial snapshot during a job
+  // reschedule. The database trigger owns availability, reservation movement,
+  // and the immutable scheduling audit in the same transaction as this update.
   const { error } = await supabase.from("jobs").update({ ...payload, updated_by: user.id }).eq("id", jobId).eq("business_id", business.id);
   if (error) {
     console.error("Office job update failed", {
@@ -238,20 +241,12 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
             : "The job could not be saved. Please review the fields and try again.";
     return { error: userMessage, values };
   }
-  const previousTotalCents=jobFinancialTotalCents({subtotal:Number(owned.subtotal),taxAmount:Number(owned.tax_amount),discountAmount:Number(owned.discount_amount)}),updatedTotalCents=jobFinancialTotalCents({subtotal:Number(payload.subtotal),taxAmount:Number(payload.tax_amount),discountAmount:Number(payload.discount_amount)});
-  const {data:booking,error:bookingLookupError}=await supabase.from("bookings").select("id,total_cents,discount_cents,amount_paid_cents,balance_due_cents,balance_charge_scheduled_for").eq("business_id",business.id).eq("job_id",jobId).maybeSingle();
-  if(bookingLookupError){
-    console.error("Linked booking balance lookup failed",{code:bookingLookupError.code,businessId:business.id,jobId});
-    return{error:"The job was saved, but its booking balance could not be verified.",values};
-  }
+  const booking = linkedBookingForPricing;
   if(booking){
-    const balance=bookingBalanceForTotal(updatedTotalCents,booking.amount_paid_cents),discountCents=Math.round(Number(payload.discount_amount)*100),financialTotalChanged=previousTotalCents!==updatedTotalCents,bookingBalanceIsStale=Number(booking.total_cents)!==balance.totalCents||Number(booking.balance_due_cents)!==balance.balanceDueCents||Number(booking.discount_cents)!==discountCents;
-    if(financialTotalChanged||bookingBalanceIsStale){
-      const {error:bookingUpdateError}=await supabase.from("bookings").update({total_cents:balance.totalCents,discount_cents:discountCents,balance_due_cents:balance.balanceDueCents,balance_charge_scheduled_for:balance.balanceDueCents>0?booking.balance_charge_scheduled_for:null}).eq("id",booking.id).eq("business_id",business.id);
-      if(bookingUpdateError){
-        console.error("Linked booking balance update failed",{code:bookingUpdateError.code,businessId:business.id,jobId,bookingId:booking.id});
-        return{error:"The job was saved, but its booking balance could not be updated.",values};
-      }
+    if(payload.starts_at !== owned.starts_at || payload.ends_at !== owned.ends_at){
+      const timeParts=(value:string|null)=>value?new Intl.DateTimeFormat("en-GB",{timeZone:business.timezone??"America/Phoenix",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(value)):null;
+      const {error:bookingScheduleError}=await supabase.from("bookings").update({event_start_time:timeParts(payload.starts_at),event_end_time:timeParts(payload.ends_at)}).eq("id",booking.id).eq("business_id",business.id);
+      if(bookingScheduleError)return{error:"The job was saved, but its booking schedule could not be updated.",values};
     }
   }
   const bookingItemId=text(formData,"bookingItemId"),replacementInventoryItemId=text(formData,"rentalInventoryItemId");
@@ -263,7 +258,11 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
       return{error:unavailable?"The replacement rental is not available for this booking’s date and time. The original rental remains reserved.":"The job price was saved, but the rental item could not be changed. The original rental remains reserved.",fieldErrors:{rentalInventoryItemId:unavailable?"Choose another available rental.":"The rental could not be changed."},values};
     }
   }
-  const { error: assignmentError } = await supabase.rpc("set_job_technicians", { p_job_id: jobId, p_technician_ids: prepared.technicianIds });
+  const { error: assignmentError } = await supabase.rpc("set_job_technicians_with_rental_sync_v1", {
+    p_job_id: jobId,
+    p_technician_ids: prepared.technicianIds,
+    p_request_id: randomUUID(),
+  });
   if (assignmentError) {
     console.error("Job team update failed", {code:assignmentError.code,message:assignmentError.message,businessId:business.id,jobId});
     revalidatePath(`/app/${slug}/jobs`); revalidatePath(`/app/${slug}/jobs/${jobId}`);
@@ -296,7 +295,7 @@ export async function assignJobTechnician(slug: string, jobId: string, formData:
     redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("The job could not be loaded for assignment.")}`);
   }
   if (technicianIds.length) {
-    const { data: selectedTechnicians } = await supabase.from("technician_profiles").select("id,technician_status").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).in("id", technicianIds);
+    const { data: selectedTechnicians } = await supabase.from("assignable_technician_directory_v1").select("id,technician_status").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).in("id", technicianIds);
     if ((selectedTechnicians?.length ?? 0) !== technicianIds.length) {
       redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Choose an active technician who can be assigned jobs.")}`);
     }
@@ -304,21 +303,22 @@ export async function assignJobTechnician(slug: string, jobId: string, formData:
       redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("That technician is currently off duty.")}`);
     }
   }
-  const conflicts = job.schedule_commitment==="fixed" ? await Promise.all(technicianIds.map(id => validateJobSchedule({
-    supabase, businessId: business.id, timeZone: business.timezone,
+  const conflicts = await Promise.all(technicianIds.map(id => validateTechnicianAssignmentConflict({
+    supabase, businessId: business.id,
     startsAt: job.starts_at ? new Date(job.starts_at) : null,
     endsAt: job.ends_at ? new Date(job.ends_at) : null,
     arrivalWindowStart: job.arrival_window_start ? new Date(job.arrival_window_start) : null,
     arrivalWindowEnd: job.arrival_window_end ? new Date(job.arrival_window_end) : null,
     technicianId: id, excludeJobId: jobId,
-  }))) : [];
+  })));
   const conflict = conflicts.find(Boolean);
   if (conflict) {
     redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(conflict)}`);
   }
-  const { error } = await supabase.rpc("set_job_technicians", {
+  const { error } = await supabase.rpc("set_job_technicians_with_rental_sync_v1", {
     p_job_id: jobId,
     p_technician_ids: technicianIds,
+    p_request_id: randomUUID(),
   });
   if (error) {
     console.error("Job technician assignment failed", { code: error.code, message:error.message, businessId: business.id, jobId });
@@ -376,6 +376,7 @@ export async function changeJobStatus(slug: string, jobId: string, formData: For
   const { supabase, user, business, role } = await requireWorkspaceCapability(slug,"job_management");
   if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
   const status = text(formData, "status");
+  if(status==="canceled"&&await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
   let result;
   try {
     result = await changeJobStatusWorkflow({ supabase, businessId: business.id, actorUserId: user.id, jobId, status });
@@ -388,9 +389,54 @@ export async function changeJobStatus(slug: string, jobId: string, formData: For
   redirect(`/app/${slug}/jobs/${jobId}?success=${encodeURIComponent(result!.completionMessage)}`);
 }
 
+export async function assignRentalOperation(slug: string, jobId: string, operationId: string, formData: FormData) {
+  const { supabase, role } = await requireWorkspaceCapability(slug, "job_management");
+  if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+  const technicianId = text(formData, "technicianId");
+  if (!technicianId) redirect(`/app/${slug}/jobs/${jobId}?error=Choose+a+technician`);
+  const assignmentRole = formData.get("assignmentRole") === "secondary" ? "secondary" : "primary";
+  const { error } = await supabase.rpc("set_rental_operation_assignment_v1", { p_operation_id: operationId, p_technician_id: technicianId, p_assignment_role: assignmentRole, p_request_id: randomUUID() });
+  if (error) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Rental operation assignment could not be saved.")}`);
+  revalidatePath(`/app/${slug}/jobs/${jobId}`); revalidatePath("/tech");
+  redirect(`/app/${slug}/jobs/${jobId}?success=Rental+operation+assignment+saved`);
+}
+
+export async function removeRentalOperationAssignment(slug: string, jobId: string, assignmentId: string) {
+  const { supabase, role } = await requireWorkspaceCapability(slug, "job_management");
+  if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+  const { error } = await supabase.rpc("remove_rental_operation_assignment_v1", { p_assignment_id: assignmentId, p_request_id: randomUUID() });
+  if (error) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Rental operation assignment could not be removed.")}`);
+  revalidatePath(`/app/${slug}/jobs/${jobId}`); revalidatePath("/tech");
+  redirect(`/app/${slug}/jobs/${jobId}?success=Rental+operation+assignment+removed`);
+}
+
+export async function setRentalOperationSchedule(slug: string, jobId: string, operationId: string, formData: FormData) {
+  const { supabase, business, role } = await requireWorkspaceCapability(slug, "job_management");
+  if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+  const date = text(formData, "operationDate"), start = text(formData, "operationStart"), end = text(formData, "operationEnd");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) redirect(`/app/${slug}/jobs/${jobId}?error=Enter+a+valid+operation+window`);
+  const startsAt = zonedDateTimeToUtc(date, start, business.timezone), endsAt = zonedDateTimeToUtc(date, end, business.timezone);
+  if (endsAt <= startsAt) redirect(`/app/${slug}/jobs/${jobId}?error=The+operation+end+must+be+after+the+start`);
+  const { error } = await supabase.rpc("set_rental_operation_schedule_v1", { p_operation_id: operationId, p_starts_at: startsAt.toISOString(), p_ends_at: endsAt.toISOString(), p_request_id: randomUUID() });
+  if (error) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Rental operation schedule could not be saved.")}`);
+  revalidatePath(`/app/${slug}/jobs/${jobId}`); revalidatePath("/tech");
+  redirect(`/app/${slug}/jobs/${jobId}?success=Rental+operation+schedule+saved`);
+}
+
+export async function saveRentalManifestProgress(slug: string, jobId: string, formData: FormData) {
+  const {user, business, role} = await requireWorkspaceCapability(slug, "job_management");
+  if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+  const saved=await saveAuthorizedRentalManifestProgress({businessId:business.id,jobId,userId:user.id},formData);
+  if (!saved) redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("The manifest update could not be saved. Refresh and try again.")}`);
+  revalidatePath(`/app/${slug}/jobs/${jobId}`);
+  const phase = formData.get("phase");
+  redirect(`/app/${slug}/jobs/${jobId}?success=${encodeURIComponent(phase === "loading" ? "Loading checklist saved." : "Pickup checklist saved.")}`);
+}
+
 export async function saveJobAddon(slug:string,jobId:string,formData:FormData){
  const {supabase,business,role}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+ if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
  const addonId=text(formData,"addonId")||null,catalogId=text(formData,"catalogId")||null,name=text(formData,"name"),description=text(formData,"description"),quantity=Number(text(formData,"quantity")||"1"),unitPrice=Math.round(Number(text(formData,"unitPrice"))*100),isTaxable=formData.get("isTaxable")==="on";
  if(!name||!Number.isInteger(quantity)||quantity<1||quantity>10000||!Number.isSafeInteger(unitPrice)||unitPrice<0)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Enter a name, a whole quantity, and a valid non-negative price.")}`);
  const {error}=await supabase.rpc("save_job_addon",{p_business_id:business.id,p_job_id:jobId,p_addon_id:addonId,p_catalog_id:catalogId,p_name:name,p_description:description,p_quantity:quantity,p_unit_price_cents:unitPrice,p_is_taxable:isTaxable});
@@ -401,6 +447,7 @@ export async function saveJobAddon(slug:string,jobId:string,formData:FormData){
 export async function removeJobAddon(slug:string,jobId:string,formData:FormData){
  const {supabase,business,role}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+ if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
  const addonId=text(formData,"addonId");if(!addonId)redirect(`/app/${slug}/jobs/${jobId}?error=Add-on+not+found`);
  const {error}=await supabase.rpc("remove_job_addon",{p_business_id:business.id,p_job_id:jobId,p_addon_id:addonId});
  if(error){console.error("Job add-on removal failed",{code:error.code,message:error.message,businessId:business.id,jobId,addonId});redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("The add-on could not be removed.")}`);}
@@ -420,6 +467,7 @@ export async function saveJobAddonCatalog(slug:string,jobId:string,formData:Form
 export async function overrideBookingDeliveryFee(slug:string,jobId:string,formData:FormData){
  const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+ if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
  const amount=Number(text(formData,"deliveryFee")),reason=text(formData,"overrideReason");
  if(!Number.isFinite(amount)||amount<0||amount>100000)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Enter a valid delivery fee.")}`);
  const [{data:booking},{data:invoice},{data:job}]=await Promise.all([
@@ -476,6 +524,7 @@ export async function resendJobReceipt(slug: string, jobId: string) {
 export async function cancelJob(slug: string, jobId: string, formData: FormData) {
   const { supabase, user, business, role } = await requireWorkspaceCapability(slug,"job_management");
   if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+ if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
   const { data: currentJob } = await supabase.from("jobs").select("status").eq("id", jobId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();
   if (!currentJob || !canTransitionJob(currentJob.status as JobStatus, "canceled")) {
     redirect(`/app/${slug}/jobs/${jobId}?error=This+job+can+no+longer+be+cancelled`);
@@ -581,6 +630,7 @@ export async function removeJobPhoto(slug: string, jobId: string, formData: Form
 export async function archiveJob(slug: string, jobId: string) {
   const { supabase, user, business, role } = await requireWorkspaceCapability(slug,"job_management");
   if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs?error=Permission+denied`);
+ if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
   await supabase.from("jobs").update({ is_deleted: true, updated_by: user.id }).eq("id", jobId).eq("business_id", business.id);
   revalidatePath(`/app/${slug}/jobs`); redirect(`/app/${slug}/jobs?success=Job+archived`);
 }

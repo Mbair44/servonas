@@ -84,7 +84,7 @@ test("tenant managers and Servonas platform admins can see Sales Performance",as
  assert.match(dashboard,/\["owner","admin","manager","platform_admin"\]\.includes\(role\).*<SalesPerformance/);
 });
 test("Sales Performance RPCs authorize the verified platform-admin server path",async()=>{
- const sql=await readFile(new URL("../supabase/migrations/20260915000100_platform_admin_sales_performance.sql",import.meta.url),"utf8");
+ const sql=await readFile(new URL("../supabase/migrations/20260915000150_platform_admin_sales_performance.sql",import.meta.url),"utf8");
  for(const name of ["financial_collected_payment_details","financial_collected_payments","sales_performance_summary","sales_performance_details"])assert.match(sql,new RegExp(`create or replace function public\\.${name}`));
  assert.equal((sql.match(/auth\.role\(\)<>\'service_role\'.*public\.is_servonas_platform_admin\(\)/g)??[]).length,3);
  assert.match(sql,/to authenticated,service_role/);

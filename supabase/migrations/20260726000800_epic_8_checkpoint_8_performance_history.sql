@@ -180,7 +180,7 @@ from public.employees;
 insert into public.workforce_history_events(
   business_id,employee_id,entity_type,entity_id,event_type,effective_at,snapshot
 )
-select business_id,employee_id,'qualification',id,'bootstrap',now(),
+select assignment.business_id,assignment.employee_id,'qualification',assignment.id,'bootstrap',now(),
   (to_jsonb(assignment)-array['credential_number','notes'])
     ||jsonb_build_object(
       'qualification_name_snapshot',definition.name,
@@ -193,7 +193,7 @@ join public.workforce_qualifications definition
 insert into public.workforce_history_events(
   business_id,employee_id,entity_type,entity_id,event_type,effective_at,snapshot
 )
-select business_id,employee_id,'territory_assignment',id,'bootstrap',now(),
+select assignment.business_id,assignment.employee_id,'territory_assignment',assignment.id,'bootstrap',now(),
   (to_jsonb(assignment)-array['notes'])
     ||jsonb_build_object(
       'territory_name_snapshot',territory.name,

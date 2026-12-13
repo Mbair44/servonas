@@ -30,7 +30,7 @@ test("draft giveaway previews stay workspace-authorized while public giveaways s
   read("app/app/[businessSlug]/marketing/giveaways/[giveawayId]/preview/page.tsx"),
   read("app/sites/[siteSlug]/giveaways/[giveawaySlug]/page.tsx"),
  ]);
- assert.match(dashboard,/marketing\/giveaways\/\$\{g\.id\}\/preview/);
+ assert.match(dashboard,/marketing\/giveaways\/\$\{giveaway\.id\}\/preview/);
  assert.match(preview,/requireWorkspace/);assert.match(preview,/canManageBusiness/);assert.match(preview,/\.eq\("business_id",business\.id\)\.eq\("id",giveawayId\)/);assert.match(preview,/entries are disabled/);
  assert.match(publicRoute,/\.eq\("status","published"\)/);
 });

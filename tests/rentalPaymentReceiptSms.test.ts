@@ -11,3 +11,12 @@ test("a fully paid rental receipt never repeats the received payment as a balanc
  assert.doesNotMatch(body,/Remaining balance:/);
  assert.match(body,/View your receipt and full charges: https:\/\/example\.com\/receipt\/token/);
 });
+
+test("payment receipt wording distinguishes partial and final payments",()=>{
+ const partial=rentalLifecycleSmsBody("payment_receipt","Copper State Bounce",["Tent"],"2026-11-02",{amountCents:9250,balanceDueCents:9250});
+ assert.match(partial,/Payment received!.*\$92\.50/);
+ assert.match(partial,/Remaining balance: \$92\.50/);
+ const final=rentalLifecycleSmsBody("payment_receipt","Copper State Bounce",["Tent"],"2026-11-02",{amountCents:9250,balanceDueCents:0});
+ assert.match(final,/paid in full/i);
+ assert.doesNotMatch(final,/Remaining balance:/);
+});

@@ -235,8 +235,7 @@ export function buildLocalSeoReport(input:{
   });
  }
 
- const healthy:LocalSeoRecommendation[]=[
-  {
+ const healthyGoogleItems:LocalSeoRecommendation[]=input.googleBusinessConnected?[{
    dedupeKey:"local-seo:healthy:website",
    type:"missing_service_page",
    priority:"healthy",
@@ -269,8 +268,8 @@ export function buildLocalSeoReport(input:{
    metadata:{},
    dismissedAt:null,
    completedAt:null,
-  },
- ];
+  }]:[];
+ const healthy:LocalSeoRecommendation[]=healthyGoogleItems;
 
  const merged=mergeState([...recommendations,...healthy],input.states);
  const actionable=merged.filter((item)=>item.priority!=="healthy");
@@ -282,7 +281,7 @@ export function buildLocalSeoReport(input:{
  return {
   score,
   maxScore,
-  summary:openActionable.length?`Your online presence is in good shape, with ${openActionable.length} opportunity${openActionable.length===1?"":"ies"} that could help more local customers find you.`:"Your current website, profile, and review signals look healthy from Servonas' perspective.",
+   summary:openActionable.length?`Your online presence is in good shape, with ${openActionable.length} opportunit${openActionable.length===1?"y":"ies"} that could help more local customers find you.`:"Your current website, profile, and review signals look healthy from Servonas' perspective.",
   opportunities:openActionable.length,
   highPriority:openActionable.filter((item)=>item.priority==="high"),
   mediumPriority:openActionable.filter((item)=>item.priority==="medium"),

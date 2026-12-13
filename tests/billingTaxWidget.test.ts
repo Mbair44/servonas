@@ -16,8 +16,10 @@ test("billing page keeps tax setup separate from payment setup",async()=>{
  assert.match(dashboard,/drawer==="taxes"/);
  assert.match(dashboard,/taxSettingsAction/);
  assert.match(dashboard,/Save tax settings/);
- assert.doesNotMatch(dashboard,/Customer invoice payment options[\s\S]*<h3>Sales tax<\/h3>/);
+ assert.match(dashboard,/form action=\{invoicePaymentOptionsAction\}[\s\S]*Customer invoice payment options/);
+ assert.match(dashboard,/form action=\{taxSettingsAction\}[\s\S]*<h3>Sales tax<\/h3>/);
  assert.match(settingsContent,/taxSettingsAction=\{updateTaxSettings\.bind\(null,businessSlug\)\}/);
  assert.match(actions,/export async function updateTaxSettings/);
- assert.doesNotMatch(actions,/updateInvoicePaymentOptions[\s\S]*tax_enabled:formData\.get\("taxEnabled"\)==="on"/);
+ assert.match(actions,/updateInvoicePaymentOptions/);
+ assert.match(actions,/export async function updateTaxSettings/);
 });

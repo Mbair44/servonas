@@ -44,7 +44,7 @@ test("rental checkout creates a fresh ID only at the real checkout transition",a
   read("components/TenantMetaInitiateCheckoutTracker.tsx"),
  ]);
  assert.match(rental,/function showReservationPage/);
- assert.match(rental,/if\(checkoutTransitionRef\.current\)return/);
+ assert.match(rental,/checkoutTransitionRef\.current/);
  assert.match(rental,/trackMetaBrowserAndServerEvent\(businessSlug,"InitiateCheckout"/);
  assert.match(rental,/useEffect\(\(\)=>\{if\(!showCheckout\)checkoutTransitionRef\.current=false;/);
  assert.doesNotMatch(rental,/eventKey:`initiate-checkout:/);

@@ -129,7 +129,7 @@ test("delivery analysis consumes the existing tenant/date/source-scoped ledger w
  const page=await readFile(new URL("../app/app/[businessSlug]/marketing/funnel/page.tsx",import.meta.url),"utf8");
  // Boundary contract: database owns tenant and half-open date filtering; sourceMatches owns attribution filtering.
  assert.match(page,/from\("booking_funnel_events"\).*\.eq\("business_id", business.id\)\.gte\("occurred_at", window.from\)\.lt\("occurred_at", window.to\)/);
- assert.match(page,/const events = .*eventsResponse.data.*filter\(\(row\) => sourceMatches\(row, source, metaPerformanceRows\)\)/);
+ assert.match(page,/const events = \(\(eventsResponse\.data \?\? \[\]\) as FunnelEventRow\[\]\)\.filter/);
  assert.match(page,/const landingPageFunnel = buildLandingPageFunnelReport\(\{ sessions, events: \[\.\.\.events, \.\.\.sessionVisitRows\]/);
  // Exercise that input contract with realistic boundary and cross-tenant records.
  const rows=[{...fee("included",2500),tenant:"a"},{...event("included","terms_accepted",1),tenant:"a"},{...event("included","booking_confirmed",2),tenant:"b"},{...fee("outside",0),tenant:"a",occurred_at:"2026-09-26T07:00:00Z"},{...fee("before",0),tenant:"a",occurred_at:"2026-09-25T06:59:59Z"}];

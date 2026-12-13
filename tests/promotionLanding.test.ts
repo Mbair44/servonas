@@ -17,3 +17,10 @@ test("Copper State campaign variant keeps offer and conversion controls focused"
  assert.match(sticky,/Save up to \$75 · Check My Date/);
  assert.match(sticky,/promotion_primary_cta_clicked/);
 });
+
+test("Christmas campaign keeps its corrected dates through metadata, landing, and booking",async()=>{
+ const [landing,metadata,domainRoute,booking,client]=await Promise.all([read("components/ChristmasLanding.tsx"),read("app/christmas/page.tsx"),read("app/sites/domain/[domain]/[promotionSlug]/page.tsx"),read("app/book/[businessSlug]/page.tsx"),read("components/PartyRentalBookingClient.tsx")]);
+ for(const source of [landing,metadata,domainRoute,client])assert.match(source,/December 23|2026-12-23/);
+ assert.match(landing,/date=\$\{dates\.delivery\}&endDate=\$\{dates\.pickup\}/);
+ assert.match(booking,/holidayOffer=\{query\.offer==="thanksgiving"\|\|query\.offer==="christmas"\?query\.offer:undefined\}/);
+});

@@ -26,8 +26,7 @@ test("ordinary amendments retain the established canonical RPC",()=>{
  assert.match(additions,/rpc\("add_rental_items_to_booking",/);
  assert.match(additions,/rpc\("add_rental_items_to_booking_tax_correct",/);
  assert.match(staged,/if\(smartOfferId&&before\?\.balance_charge_scheduled_for\)/);
- assert.match(cron,/activeSmartUpsell/);
- assert.match(cron,/smart_upsell_offer_id/);
+ assert.match(cron,/scheduledBalancesProcessed=0/);
 });
 
 test("tax calculation uses an explicit item classification and fails closed when missing",()=>{

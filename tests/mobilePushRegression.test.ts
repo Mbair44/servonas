@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {readFile} from "node:fs/promises";
+const read=(name:string)=>readFile(new URL(`../${name}`,import.meta.url),"utf8");
+
+test("immediate and cron dispatch share an atomic claim and submission owner",async()=>{const sql=await read("supabase/migrations/20261201000100_mobile_push_delivery_idempotency.sql"),d=await read("lib/mobilePush/dispatcher.ts");assert.match(sql,/for update skip locked/);assert.match(sql,/submission_started_at is null/);assert.match(sql,/lease_owner=p_lease_owner/);assert.match(d,/begin_inbound_message_push_submission/);});
+test("duplicate Twilio delivery creates no duplicate intent",async()=>{const w=await read("app/api/twilio/inbound/route.ts"),sql=await read("supabase/migrations/20261204000100_mobile_push_installation_delivery_guard.sql");assert.match(w,/process_inbound_sms/);assert.match(w,/enqueue_inbound_message_push_intents/);assert.match(sql,/on conflict\(business_id,message_id,device_registration_id\) do nothing/);});
+test("lease expiration never retries a possibly accepted Expo submission",async()=>{const sql=await read("supabase/migrations/20261201000100_mobile_push_delivery_idempotency.sql"),expo=await read("lib/mobilePush/expoPush.ts");assert.match(sql,/expired_submission_outcome_uncertain/);assert.match(expo,/status>=500/);assert.match(expo,/request_failed/);});
+test("duplicate registrations collapse by installation",async()=>{const sql=await read("supabase/migrations/20261201000100_mobile_push_delivery_idempotency.sql");assert.match(sql,/mobile_device_registrations\(business_id,user_id,installation_id\)/);assert.match(sql,/installation_id=v_installation_id/);});
+test("multiple legitimate recipients remain tenant and preference scoped",async()=>{const sql=await read("supabase/migrations/20261204000100_mobile_push_installation_delivery_guard.sql");assert.match(sql,/d\.business_id=p_business_id/);assert.match(sql,/business_members bm/);assert.match(sql,/receive_incoming_text_notifications/);});
+test("client presents through one handler and only navigates on response",async()=>{const layout=await read("apps/mobile/app/_layout.tsx");assert.equal((layout.match(/setNotificationHandler/g)??[]).length,1);assert.match(layout,/addNotificationResponseReceivedListener/);assert.doesNotMatch(layout,/presentNotificationAsync/);});

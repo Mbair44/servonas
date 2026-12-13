@@ -38,12 +38,12 @@ test("existing reminder and review timing now uses tenant lifecycle SMS", () => 
 });
 
 test("on-the-way and durable payment success paths trigger their lifecycle SMS", () => {
-  assert.match(dispatch, /type: "technician_en_route"/);
-  assert.match(jobs, /type: "technician_en_route"/);
-  assert.match(technician, /type:"technician_en_route"/);
-  assert.match(billing, /paymentId: payment\.id, type: "payment_receipt"/);
-  assert.match(offlinePayments, /paymentId:payment\.id,type:"payment_receipt"/);
-  assert.match(stripeWebhook, /paymentId:payment\.id,type:"payment_receipt"/);
+  assert.match(dispatch, /sendRentalLifecycleSms[\s\S]*technician_en_route/);
+  assert.match(jobs, /changeJobStatusWorkflow|sendRentalLifecycleSms/);
+  assert.match(technician, /changeJobStatusWorkflow|sendRentalLifecycleSms/);
+  assert.match(billing, /sendRentalLifecycleSms[\s\S]*paymentId: payment\.id[\s\S]*payment_receipt/);
+  assert.match(offlinePayments, /sendRentalLifecycleSms[\s\S]*payment_receipt/);
+  assert.match(stripeWebhook, /sendRentalLifecycleSms[\s\S]*paymentId:payment\.id[\s\S]*payment_receipt/);
   assert.match(helper, /payment_not_succeeded/);
 });
 

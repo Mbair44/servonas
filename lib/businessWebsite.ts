@@ -1,4 +1,5 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
+import {loadPublicRentalPackages} from "./publicRentalPackages";
 import {unstable_cache} from "next/cache";
 import type {BusinessSiteData} from "@/components/BusinessWebsite";
 import {getGoogleBusinessRating} from "@/lib/googleBusinessPlace";
@@ -175,6 +176,11 @@ export async function loadBusinessWebsiteData(db:SupabaseClient,settings:Website
  const manualReviews=(Array.isArray(settings.google_reviews)?settings.google_reviews:[]).filter((review:any)=>review&&typeof review.author==="string"&&typeof review.text==="string"&&Number.isInteger(review.rating)&&review.rating>=1&&review.rating<=5).slice(0,6);
  const rentalCategoryOrder=new Map((rentalCategories??[]).map((category:any,index:number)=>[category.id,{rank:index,name:category.name}]));
  const popupEnabled=Boolean(settings.lead_capture_popup_enabled);
+ let publicPackages:import("./publicRentalPackages").PublicRentalPackage[]=[];
+ if(business.industry_profile==="party_rental"){
+  try{publicPackages=(await loadPublicRentalPackages(db,businessId)).map(entry=>entry.card);}
+  catch(error){console.error("Public rental package catalog could not load",{businessId,error});}
+ }
  const popupDiscountType=settings.lead_capture_popup_discount_type==="percentage"||settings.lead_capture_popup_discount_type==="custom"?"percentage"===settings.lead_capture_popup_discount_type?"percentage":"custom":"fixed";
  return {
   bookingSlug,customDomain,name:business.name,phone:business.phone,email:business.email,logoUrl:signedLogo?.signedUrl??booking?.logo_url??null,publicAddress:settings.public_address_enabled&&business.address_line1&&business.city&&business.state?{streetAddress:business.address_line1,addressLocality:business.city,addressRegion:business.state,postalCode:business.postal_code??null,addressCountry:"US"}:null,industryProfile:business.industry_profile,websiteSource:websiteOnboarding?.source??null,
@@ -208,6 +214,7 @@ export async function loadBusinessWebsiteData(db:SupabaseClient,settings:Website
    fingerprint:String(settings.updated_at??settings.public_slug??business.id),
   },
   services:(services??[]).map((service:any)=>({...service,price_amount:service.price_amount===null?null:Number(service.price_amount)})),
+  rentalPackages:publicPackages,
   rentalItems:(rentalItems??[]).sort((left:any,right:any)=>{const a=rentalCategoryOrder.get(left.category_id)??{rank:Number.MAX_SAFE_INTEGER,name:left.category||"Other rentals"},b=rentalCategoryOrder.get(right.category_id)??{rank:Number.MAX_SAFE_INTEGER,name:right.category||"Other rentals"};return a.rank-b.rank||String(a.name).localeCompare(String(b.name))||String(left.name).localeCompare(String(right.name));}).map((item:any)=>{const rules=resolveRentalPricingRules({standardRentalHours:Number(booking?.standard_rental_hours??24),allowMultiDay:Boolean(booking?.allow_multi_day_rentals),additionalDayPricingType:(booking?.additional_day_pricing_type??"full_price") as AdditionalDayPricingType,additionalDayDiscountPercent:Number(booking?.additional_day_discount_percent??0),additionalDayFlatRateCents:booking?.additional_day_flat_rate_cents==null?null:Number(booking.additional_day_flat_rate_cents),maxRentalDays:booking?.max_rental_days==null?null:Number(booking.max_rental_days)},item);return{id:item.id,name:item.name,category:item.category??null,description:item.description??null,dailyPriceCents:Number(item.daily_price_cents??0),imageUrl:item.image_url??null,lengthFt:item.length_ft==null?null:Number(item.length_ft),widthFt:item.width_ft==null?null:Number(item.width_ft),heightFt:item.height_ft==null?null:Number(item.height_ft),standardRentalHours:rules.standardRentalHours,multiDayMessage:rules.allowMultiDay?rentalPricingMessage(rules):null}}),
   hours:(hours??[]).map((hour:any)=>({weekday:Number(hour.weekday),start:hour.start_time,end:hour.end_time})),serviceAreas:isGilbertWaterHeaterPro?[...new Set(areas.filter(area=>!/water heater|repair|replace|install/i.test(area)))].length?[...new Set(areas.filter(area=>!/water heater|repair|replace|install/i.test(area)))]:[fallbackArea||"Gilbert, AZ"]:areas.length?areas:fallbackArea?[fallbackArea]:[],publicSeoServiceAreas:normalizePublicSeoServiceAreas(settings.public_seo_service_areas),locationPages:locationPages??[],categoryPages:(categoryPages??[]).filter((page:any)=>(rentalItems??[]).some((item:any)=>item.category_id===page.category_id)).map((page:any)=>({slug:page.slug,title:page.title})),
  };

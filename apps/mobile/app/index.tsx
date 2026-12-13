@@ -9,6 +9,10 @@ import { allowedExperiences, selectedExperience, selectedWorkspace } from "../li
 import { clearForAccountChange, clearForExperienceChange, clearForWorkspaceChange, mobileMeQueryKey, refreshAuthorizedWorkspaces } from "../lib/queryState";
 import { deactivateIncomingMessageNotifications, enableIncomingMessageNotifications, watchIncomingMessagePushToken } from "../lib/deviceNotifications";
 import { clearBookingDraftForWorkspace } from "../lib/bookingDraft";
+import icon from "../assets/icon.png";
+import Constants from "expo-constants";
+import * as Updates from "expo-updates";
+import * as Clipboard from "expo-clipboard";
 
 export default function FoundationScreen() {
   const [session, setSession] = useState<any>();
@@ -123,9 +127,26 @@ export default function FoundationScreen() {
       <Button title="Refresh" onPress={() => me.refetch()} />
       <Button title="Enable incoming text notifications" onPress={async()=>{const result=await enableIncomingMessageNotifications(workspace.id);setNotificationMessage(result.kind==="registered"?"Incoming-text notifications enabled for this device.":result.message);}} />
       {notificationMessage&&<Text style={styles.body}>{notificationMessage}</Text>}
+      <MobileDiagnostics />
       <Button title="Sign out" onPress={async () => { await deactivateIncomingMessageNotifications(workspaces.map(item=>item.id)); clearForAccountChange(client); await preferences.clear(); await supabase.auth.signOut(); }} />
     </ScrollView>
   </SafeAreaView>;
+}
+
+function MobileDiagnostics() {
+  const fields = [
+    ["App version", Constants.nativeAppVersion ?? Constants.expoConfig?.version ?? "Unknown"],
+    ["Native build", Constants.nativeBuildVersion ?? "Unknown"],
+    ["EAS update ID", Updates.updateId ?? "Embedded bundle"],
+    ["EAS channel", Updates.channel ?? "Unknown"],
+    ["Runtime version", Updates.runtimeVersion ?? "Unknown"],
+    ["Bundle source", Updates.isEmbeddedLaunch ? "Embedded" : "OTA update"],
+  ];
+  return <View style={{ gap: 6, paddingVertical: 12 }}>
+    <Text style={styles.sectionTitle}>Mobile diagnostics</Text>
+    {fields.map(([label, value]) => <Text key={label} selectable style={styles.body}>{label}: {value}</Text>)}
+    <Button title="Copy diagnostics" onPress={() => { void Clipboard.setStringAsync(fields.map(([label, value]) => `${label}: ${value}`).join("\n")); }} />
+  </View>;
 }
 
 function Login({ email, password, error, onEmail, onPassword, onError }: { email: string; password: string; error?: string; onEmail: (value: string) => void; onPassword: (value: string) => void; onError: (value?: string) => void }) {
@@ -157,7 +178,7 @@ function Login({ email, password, error, onEmail, onPassword, onError }: { email
       <ScrollView contentContainerStyle={styles.loginScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <View style={styles.loginContent}>
           <View style={styles.brand}>
-            <Image source={require("../assets/icon.png")} style={styles.logo} accessibilityLabel="Servonas" />
+            <Image source={icon} style={styles.logo} accessibilityLabel="Servonas" />
             <Text style={styles.wordmark}>Servonas</Text>
             <Text style={styles.welcome}>Welcome back</Text>
             <Text style={styles.loginDescription}>Sign in to manage your work with confidence.</Text>

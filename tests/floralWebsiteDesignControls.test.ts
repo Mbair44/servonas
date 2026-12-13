@@ -8,7 +8,7 @@ const read=(file:string)=>fs.readFileSync(path.join(root,file),"utf8");
 
 describe("floral website design controls",()=>{
  it("persists constrained floral typography, color, and photo layout settings",()=>{
-  const migration=read("supabase/migrations/20260814000400_floral_website_design_controls.sql");
+  const migration=read("supabase/migrations/20260814000450_floral_website_design_controls.sql");
   const action=read("app/app/[businessSlug]/settings/website/actions.ts");
   assert.match(migration,/floral_font_style/);
   assert.match(migration,/floral_photo_layout/);

@@ -1,3 +1,4 @@
+import {assertLegacyBookingChange} from "@/lib/rentalBookingPresentation";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {stripeClient} from "@/lib/stripeConnect";
 import {persistPaymentAllocation,associatePaymentAllocationCheckout} from "@/lib/pricing/persistPaymentAllocation";
@@ -19,6 +20,7 @@ export async function createRentalDepositPaymentRequest(bookingId:string,input:{
  const db=getSupabaseAdmin();if(!db)throw new Error("Supabase is unavailable.");
  const {data:booking,error}=await db.from("bookings").select("id,business_id,job_id,booking_number,status,deposit_cents,amount_paid_cents,total_cents,stripe_checkout_session_id,payment_request_expires_at,payment_request_never_expires,sms_consent,customers(email,phone_normalized,sms_consent_status),businesses(name,email)").eq("id",bookingId).maybeSingle();
  if(error||!booking||!booking.job_id)throw new Error("Booking details are unavailable.");
+ await assertLegacyBookingChange(db,booking.business_id,booking.id);
  if(booking.status!=="pending_payment")throw new Error("Only a booking awaiting its deposit can receive this payment request.");
  const depositCents=Math.max(0,Number(booking.deposit_cents)-Number(booking.amount_paid_cents??0));if(!depositCents)throw new Error("This booking does not have a deposit due.");
  const {data:account}=await db.from("business_payment_accounts").select("provider_account_id,charges_enabled,onboarding_status,payouts_enabled").eq("business_id",booking.business_id).eq("provider","stripe").maybeSingle();

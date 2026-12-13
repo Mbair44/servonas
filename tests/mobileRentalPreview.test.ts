@@ -37,6 +37,15 @@ test("mobile routes enforce office workspace authorization and validate contract
  assert.match(quoteRoute,/createMobileAuthorizationContext/);assert.match(quoteRoute,/canManageCustomers/);assert.match(quoteRoute,/mobileRentalQuotePreviewDataSchema\.parse/);
 });
 
+test("mobile quote route preserves actionable delivery and tax failures",()=>{
+ const route=readFileSync(new URL("../app/api/v1/mobile/businesses/[businessId]/rental-quote-preview/route.ts",import.meta.url),"utf8");
+ assert.match(route,/deliveryQuoteMessage/);
+ assert.match(route,/AutomaticTaxPreviewError/);
+ assert.match(route,/destination_address_unverified/);
+ assert.match(route,/error\.message/);
+ assert.match(route,/conflict\?"CONFLICT":"SERVICE_UNAVAILABLE"/);
+});
+
 test("typed mobile clients use shared paths, request schemas, and response parsing",()=>{
  const client=readFileSync(new URL("../apps/mobile/lib/api.ts",import.meta.url),"utf8");
  assert.match(client,/mobileRentalAvailabilityPreview\(businessId:string,input:MobileRentalAvailabilityPreviewRequest\)/);assert.match(client,/mobileApiPaths\.rentalAvailabilityPreview/);assert.match(client,/mobileRentalAvailabilityPreviewResponseSchema/);

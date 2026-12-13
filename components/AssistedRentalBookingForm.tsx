@@ -9,15 +9,18 @@ type Row={key:number;id:string;quantity:string;price:string};
 type AssistedCustomer={id:string;label:string;firstName:string;lastName:string;phone:string;email:string;address:string;city:string;zip:string};
 type CustomerDetails=Omit<AssistedCustomer,"id"|"label">;
 type AssistedBookingAddon={id:string;name:string;description:string|null;unitPriceCents:number;isTaxable:boolean};
+type SetupService={enabled:true;name:string;description:string|null;minimumChargeCents:number;pricesByCategory:Record<string,number>;productOverrides:Record<string,number|null>};
 const money=(cents:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
 const blankCustomerDetails:CustomerDetails={firstName:"",lastName:"",phone:"",email:"",address:"",city:"Mesa",zip:""};
-export function AssistedRentalBookingForm({slug,items,customers,addons,disclosure,requestKey,depositPercent}:{slug:string;items:AssistedRentalItem[];customers:AssistedCustomer[];addons:AssistedBookingAddon[];disclosure:string;requestKey:string;depositPercent:number}){
+export function AssistedRentalBookingForm({slug,items,customers,addons,setupService=null,disclosure,requestKey,depositPercent}:{slug:string;items:(AssistedRentalItem&{category?:string})[];customers:AssistedCustomer[];addons:AssistedBookingAddon[];setupService?:SetupService|null;disclosure:string;requestKey:string;depositPercent:number}){
  const router=useRouter(),submitting=useRef(false),nextKey=useRef(1);
  const [rows,setRows]=useState<Row[]>([{key:0,id:'',quantity:'1',price:'0.00'}]);
  const [override,setOverride]=useState(false),[subtotal,setSubtotal]=useState('0.00');
- const [discount,setDiscount]=useState('0'),[delivery,setDelivery]=useState('0'),[tax,setTax]=useState('0');
+ const [discount,setDiscount]=useState('0'),[delivery,setDelivery]=useState('0');
+ const [quote,setQuote]=useState<Awaited<ReturnType<typeof createEmergencyAssistedBooking>>['quote']>();
  const [depositOverride,setDepositOverride]=useState(false),[deposit,setDeposit]=useState('0');
  const [addonQuantities,setAddonQuantities]=useState<Record<string,number>>({});
+ const [setupProductIds,setSetupProductIds]=useState<string[]>([]);
  const [error,setError]=useState(''),[pending,setPending]=useState(false);
  const [existingCustomer,setExistingCustomer]=useState(""),[customerDetails,setCustomerDetails]=useState<CustomerDetails>(blankCustomerDetails);
  const updateCustomer=(patch:Partial<CustomerDetails>)=>setCustomerDetails(current=>({...current,...patch}));
@@ -30,20 +33,22 @@ export function AssistedRentalBookingForm({slug,items,customers,addons,disclosur
   lines=rows.map(row=>({inventoryItemId:row.id,quantity:Number(row.quantity),unitPriceCents:assistedMoneyCents(row.price)}));
   if(lines.some(line=>!Number.isSafeInteger(line.quantity)||line.quantity<1))throw Error('Invalid quantity');
   const rentalSubtotal=override?assistedMoneyCents(subtotal):lines.reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0);
-  totals=assistedRentalTotals(lines,{discount:assistedMoneyCents(discount),delivery:assistedMoneyCents(delivery),tax:assistedMoneyCents(tax),deposit:0,subtotalOverride:rentalSubtotal+addonSubtotal});
+  totals=assistedRentalTotals(lines,{discount:assistedMoneyCents(discount),delivery:assistedMoneyCents(delivery),tax:0,deposit:0,subtotalOverride:rentalSubtotal+addonSubtotal});
  }catch{/* Invalid/incomplete input remains visible for correction, never submitted as zero. */}
- const zeroTotal=totals?.total===0,depositValue=zeroTotal?'0.00':depositOverride?deposit:totals?(Math.round(totals.total*depositPercent/100)/100).toFixed(2):'';
- return <form className="booking-settings-form" onSubmit={async event=>{
+ const zeroTotal=quote?.totalCents===0,depositValue=depositOverride?deposit:quote?(quote.depositCents/100).toFixed(2):'';
+ return <form className="booking-settings-form" onChange={()=>setQuote(undefined)} onSubmit={async event=>{
   event.preventDefault();if(submitting.current)return;
   submitting.current=true;setPending(true);setError('');
   const form=new FormData(event.currentTarget);let navigating=false;
-  try{const result=await createEmergencyAssistedBooking(slug,form);if(result.error)setError(result.error);else if(result.url){navigating=true;router.push(result.url);return;}}
+  try{const result=await createEmergencyAssistedBooking(slug,form);if(result.error)setError(result.error);else if(result.quote)setQuote(result.quote);else if(result.url){navigating=true;router.push(result.url);return;}}
   catch{setError('Could not complete the booking. Your entries are preserved; retry to continue the same request.');}
   finally{if(!navigating){submitting.current=false;setPending(false);}}
  }}>
+  <input type="hidden" name="reviewedQuote" value={quote?.fingerprint??""}/>
   <input type="hidden" name="requestKey" value={requestKey}/>
   <input type="hidden" name="rentalItems" value={JSON.stringify(lines)}/>
   <input type="hidden" name="staffAddons" value={JSON.stringify(selectedAddons.map(({catalogId,quantity})=>({catalogId,quantity})) )}/>
+  <input type="hidden" name="setupProductIds" value={JSON.stringify(setupProductIds)}/>
   <label>Existing customer<select name="existingCustomer" value={existingCustomer} onChange={event=>{const customer=customers.find(item=>item.id===event.target.value);setExistingCustomer(event.target.value);setCustomerDetails(customer?{firstName:customer.firstName,lastName:customer.lastName,phone:customer.phone,email:customer.email,address:customer.address,city:customer.city||"Mesa",zip:customer.zip}:blankCustomerDetails);}}><option value="">Enter customer below</option>{customers.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select><small>Selecting a customer fills their saved contact details and primary service address. You can adjust the event address below.</small></label>
   <label>First name<input name="firstName" value={customerDetails.firstName} onChange={event=>updateCustomer({firstName:event.target.value})}/></label><label>Last name<input name="lastName" value={customerDetails.lastName} onChange={event=>updateCustomer({lastName:event.target.value})}/></label>
   <label>Phone<input name="phone" type="tel" required value={customerDetails.phone} onChange={event=>updateCustomer({phone:event.target.value})}/></label><label>Email <small>Optional</small><input name="email" type="email" value={customerDetails.email} onChange={event=>updateCustomer({email:event.target.value})}/></label>
@@ -52,28 +57,30 @@ export function AssistedRentalBookingForm({slug,items,customers,addons,disclosur
   <fieldset className="wide assisted-rental-items"><legend>Rental items</legend>
    {rows.map((row,index)=>{const item=items.find(item=>item.id===row.id);let lineTotal='—';try{if(Number.isSafeInteger(Number(row.quantity))&&Number(row.quantity)>0)lineTotal=money(assistedMoneyCents(row.price)*Number(row.quantity));}catch{/* Keep incomplete input unformatted. */}
     return <div className="assisted-rental-line" key={row.key}>
-     <label>Rental {index+1}<select required value={row.id} onChange={e=>{const selected=items.find(item=>item.id===e.target.value);update(row.key,{id:e.target.value,price:selected?(selected.daily_price_cents/100).toFixed(2):'0.00',quantity:'1'});}}><option value="">Choose rental</option>{items.map(item=><option key={item.id} value={item.id} disabled={item.stock_quantity<1||rows.some(other=>other.key!==row.key&&other.id===item.id)}>{item.name}</option>)}</select></label>
+     <label>Rental {index+1}<select required value={row.id} onChange={e=>{const selected=items.find(item=>item.id===e.target.value);setSetupProductIds(current=>current.filter(id=>id!==row.id));update(row.key,{id:e.target.value,price:selected?(selected.daily_price_cents/100).toFixed(2):'0.00',quantity:'1'});}}><option value="">Choose rental</option>{items.map(item=><option key={item.id} value={item.id} disabled={item.stock_quantity<1||rows.some(other=>other.key!==row.key&&other.id===item.id)}>{item.name}</option>)}</select></label>
      <label>Unit price<input aria-label={`Unit price for rental ${index+1}`} required type="number" min="0" step="0.01" value={row.price} onChange={e=>update(row.key,{price:e.target.value})}/></label>
      <label>Quantity<input aria-label={`Quantity for rental ${index+1}`} required type="number" min="1" step="1" max={item?.allow_quantity?item.stock_quantity:1} value={row.quantity} onChange={e=>update(row.key,{quantity:e.target.value})}/></label>
      <div><small>Line total</small><p>{lineTotal}</p></div>
-     <button type="button" className="text-button" aria-label={`Remove rental ${index+1}`} onClick={()=>setRows(current=>current.filter(other=>other.key!==row.key))}>Remove</button>
+     <button type="button" className="text-button" aria-label={`Remove rental ${index+1}`} onClick={()=>{setQuote(undefined);setSetupProductIds(current=>current.filter(id=>id!==row.id));setRows(current=>current.filter(other=>other.key!==row.key));}}>Remove</button>
     </div>;
    })}
-   <button type="button" className="button secondary" onClick={()=>setRows(current=>[...current,{key:nextKey.current++,id:'',quantity:'1',price:'0.00'}])}>+ Add another rental</button>
-   <p>For more than one of the same rental, increase its quantity. Unit prices start at the catalog price; confirm any date-specific or agreed pricing before sending.</p>
+   <button type="button" className="button secondary" onClick={()=>{setQuote(undefined);setRows(current=>[...current,{key:nextKey.current++,id:'',quantity:'1',price:'0.00'}]);}}>+ Add another rental</button>
+   <p>For more than one of the same rental, increase its quantity. The quote applies date pricing to catalog rates. Enter an agreed unit price to override it.</p>
   </fieldset>
+  {setupService&&<fieldset className="wide assisted-rental-items"><legend>{setupService.name}</legend><p>{setupService.description||"Optional setup and teardown. Select eligible products; all rented units of each selected product are included."}</p>{rows.map(row=>{const item=items.find(candidate=>candidate.id===row.id);if(!item)return null;const override=Object.hasOwn(setupService.productOverrides,item.id)?setupService.productOverrides[item.id]:undefined;const rate=override!==undefined?override:setupService.pricesByCategory[item.category??""];if(rate===undefined||rate===null)return null;const checked=setupProductIds.includes(item.id);return <label className="toggle-row" key={`setup-${item.id}`}><input type="checkbox" checked={checked} onChange={event=>setSetupProductIds(current=>event.target.checked?[...new Set([...current,item.id])]:current.filter(id=>id!==item.id))}/><span><b>{item.name} × {row.quantity}</b><small>{rate===0?"Complimentary setup":`${money(rate)} per unit · applies to all selected units`}</small></span></label>;})}<small>Pricing, minimum adjustments, tax, discounts, and deposits are recalculated authoritatively when you review the quote.</small></fieldset>}
   {addons.length>0&&<fieldset className="wide assisted-rental-items"><legend>Booking add-ons</legend><p>Add these before sending the quote. They are included in the total and deposit calculation.</p>{addons.map(addon=>{const quantity=addonQuantities[addon.id]??0;return <label className="toggle-row" key={addon.id}><input type="checkbox" checked={quantity>0} onChange={event=>setAddonQuantities(current=>({...current,[addon.id]:event.target.checked?1:0}))}/><span><b>{addon.name} · {money(addon.unitPriceCents)}</b>{addon.description&&<small>{addon.description}</small>}{addon.isTaxable&&<small>Taxable; review the tax amount below.</small>}</span></label>;})}</fieldset>}
   <label>Address<input required name="address" value={customerDetails.address} onChange={event=>updateCustomer({address:event.target.value})}/></label><label>City<input name="city" value={customerDetails.city} onChange={event=>updateCustomer({city:event.target.value})}/></label><label>ZIP<input required name="zip" value={customerDetails.zip} onChange={event=>updateCustomer({zip:event.target.value})}/></label>
   <label>Rental subtotal<input name="subtotal" type="number" min="0" step="0.01" required readOnly={!override} value={override?subtotal:totals?(totals.itemSubtotal/100).toFixed(2):''} onChange={e=>setSubtotal(e.target.value)}/></label>
   <label className="toggle-row"><input name="overrideSubtotal" type="checkbox" value="true" checked={override} onChange={e=>{setSubtotal(((totals?.itemSubtotal??0)/100).toFixed(2));setOverride(e.target.checked);}}/>Override subtotal</label>
   <label>Discount<input required name="discount" type="number" min="0" step="0.01" value={discount} onChange={e=>setDiscount(e.target.value)}/></label>
   <label>Delivery<input required name="delivery" type="number" min="0" step="0.01" value={delivery} onChange={e=>setDelivery(e.target.value)}/></label>
-  <label>Tax<input required name="tax" type="number" min="0" step="0.01" value={tax} onChange={e=>setTax(e.target.value)}/></label>
-  <label>Total<input readOnly value={totals?money(totals.total):'Check amounts'}/><small>Rental subtotal − discount + delivery + tax.</small></label>
-  <label>Deposit due<input required name="deposit" type="number" min="0" step="0.01" readOnly={zeroTotal||!depositOverride} value={depositValue} onChange={e=>setDeposit(e.target.value)}/><small>{zeroTotal?"No deposit is required for a $0 booking.":`${depositPercent}% of the full booking total unless overridden.`}</small></label>
-  <label className="toggle-row"><input type="checkbox" disabled={zeroTotal} checked={depositOverride} onChange={e=>{setDeposit(depositValue);setDepositOverride(e.target.checked);}}/>Override deposit</label>
+  <label>Tax<input readOnly value={quote?money(quote.taxCents):''}/></label>
+  <label>Total<input readOnly value={quote?money(quote.totalCents):''}/></label>
+  <label>Deposit due<input required={depositOverride} name="deposit" type="number" min="0" step="0.01" readOnly={!depositOverride} value={depositValue} onChange={e=>setDeposit(e.target.value)}/><small>{`${depositPercent}% of the full booking total unless overridden.`}</small></label>
+  <label className="toggle-row"><input name="overrideDeposit" value="true" type="checkbox" checked={depositOverride} onChange={e=>{setDeposit(depositValue||'0');setDepositOverride(e.target.checked);}}/>Override deposit</label>
+  {quote&&<p className="wide">Quoted subtotal {money(quote.subtotalCents)} · Remaining balance {money(quote.remainingBalanceCents)}</p>}
   {error&&<p className="workspace-notice error wide" role="alert">{error}</p>}
-  <button className="button" disabled={pending||!totals||!rows.length||rows.some(row=>!row.id)}>{pending?'Creating booking…':zeroTotal?'Create & Confirm Booking':'Create & Send Payment Link'}</button>
+  <button className="button" disabled={pending||!lines.length||!rows.length||rows.some(row=>!row.id)}>{pending?'Checking booking…':!quote?'Review quote':zeroTotal?'Create & Confirm Booking':'Create & Send Payment Link'}</button>
   <Link href={`/app/${slug}/jobs`}>Cancel</Link>
  </form>;
 }

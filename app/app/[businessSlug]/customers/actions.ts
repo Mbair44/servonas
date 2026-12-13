@@ -330,7 +330,7 @@ export async function assignCustomerOperations(slug:string,customerId:string,for
    if(!territory)redirect(`${target}?error=${encodeURIComponent("Choose an active territory from this workspace.")}`);
   }
   if(technicianId){
-   const {data:technician}=await supabase.from("technician_profiles").select("id").eq("id",technicianId).eq("business_id",business.id).eq("is_active",true).eq("is_technician",true).eq("can_be_assigned_jobs",true).maybeSingle();
+   const {data:technician}=await supabase.from("assignable_technician_directory_v1").select("id").eq("id",technicianId).eq("business_id",business.id).eq("is_active",true).eq("is_technician",true).eq("can_be_assigned_jobs",true).maybeSingle();
    if(!technician)redirect(`${target}?error=${encodeURIComponent("Choose an assignable technician from this workspace.")}`);
   }
   const {error}=await supabase.from("service_locations").update({
@@ -381,7 +381,7 @@ export async function createServicePlan(slug:string,customerId:string,formData:F
  const customerName=customer.company_name||[customer.first_name,customer.last_name].filter(Boolean).join(" ")||"Customer";
  const name=`${service.name} – ${customerName}`;
  const employeeId=text(formData,"employeeId")||null;
- if(employeeId){const {data:employee}=await supabase.from("technician_profiles").select("id").eq("business_id",business.id).eq("id",employeeId).eq("is_active",true).eq("can_be_assigned_jobs",true).maybeSingle();if(!employee)redirect(`${target}?error=${encodeURIComponent("Choose an active assignable technician.")}`);}
+ if(employeeId){const {data:employee}=await supabase.from("assignable_technician_directory_v1").select("id").eq("business_id",business.id).eq("id",employeeId).eq("is_active",true).eq("can_be_assigned_jobs",true).maybeSingle();if(!employee)redirect(`${target}?error=${encodeURIComponent("Choose an active assignable technician.")}`);}
  const initialRequired=formData.get("initialServiceRequired")==="on",initialDate=text(formData,"initialServiceDate")||null;
  if(initialRequired&&!initialDate)redirect(`${target}?error=${encodeURIComponent("Choose an initial-service date.")}`);
  const payload={
@@ -467,7 +467,7 @@ export async function updateServicePlan(slug:string,customerId:string,planId:str
   supabase.from("recurring_service_series").select("id").eq("id",planId).eq("business_id",business.id).eq("customer_id",customerId).maybeSingle(),
   supabase.from("service_locations").select("id,default_technician_id").eq("id",locationId).eq("business_id",business.id).eq("customer_id",customerId).eq("is_deleted",false).maybeSingle(),
   supabase.from("services").select("id").eq("id",serviceId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle(),
-  employeeId?supabase.from("technician_profiles").select("id").eq("id",employeeId).eq("business_id",business.id).eq("is_active",true).eq("can_be_assigned_jobs",true).maybeSingle():Promise.resolve({data:null}),
+  employeeId?supabase.from("assignable_technician_directory_v1").select("id").eq("id",employeeId).eq("business_id",business.id).eq("is_active",true).eq("can_be_assigned_jobs",true).maybeSingle():Promise.resolve({data:null}),
  ]);
  if(!plan||!location||!service||(employeeId&&!employee))redirect(`${target}?error=${encodeURIComponent("The selected plan, location, service, or technician is unavailable.")}`);
  const {error}=await supabase.from("recurring_service_series").update({name,service_location_id:locationId,service_id:serviceId,start_date:startDate,end_date:endDate,first_recurring_date:firstDate,next_due_on:firstDate,cadence_interval:intervalValue,cadence_unit:intervalUnit,default_duration_minutes:duration,recurring_price:price,preferred_time_window:text(formData,"preferredTimeWindow")||"no_preference",taxable:formData.get("taxable")==="on",scheduling_mode:automatic?"route_optimized":"fixed_date",scheduling_flex_days:schedulingFlexDays,auto_dispatch:formData.get("autoDispatch")==="on",default_employee_id:employeeId,last_generated_through:null,updated_by:user.id}).eq("id",planId).eq("business_id",business.id).eq("customer_id",customerId);

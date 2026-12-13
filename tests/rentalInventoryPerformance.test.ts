@@ -38,9 +38,10 @@ test("performance aggregation recognizes completed paid rentals without non-item
 test("rental inventory page exposes the compact performance card",async()=>{
  const page=await readFile(new URL("../app/app/[businessSlug]/rental-inventory/page.tsx",import.meta.url),"utf8");
  assert.match(page,/RentalPerformanceCard/);
- assert.match(page,/Lifetime revenue/);
- assert.match(page,/Paid rentals/);
- assert.match(page,/Add purchase cost to track break-even/);
+ const card=await readFile(new URL("../components/RentalRevenueRecovery.tsx",import.meta.url),"utf8");
+ assert.match(card,/Collected direct revenue/);
+ assert.match(card,/Collected package revenue/);
+ assert.match(card,/Estimated full-stock cycles remaining/);
 });
 
 test("completed rental revenue uses the strongest payment source and supports legacy bookings",async()=>{

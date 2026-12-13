@@ -1,5 +1,5 @@
 import Link from "next/link";
-import {canManageCustomers} from "@/lib/access";
+import {canManageFinancials as canManageCustomers} from "@/lib/access";
 import {formatCents} from "@/lib/financial/priceBook";
 import {receivableStatus,receivableSummary,type ReceivableRow} from "@/lib/financial/receivables";
 import {requireWorkspace} from "@/lib/workspace";

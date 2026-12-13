@@ -31,7 +31,7 @@ export async function refundCapturedPlatformFee(db:SupabaseClient,stripe:Applica
   // Application Fees are platform objects even when the underlying charge is direct.
   const providerRefund=await stripe.applicationFees.createRefund(reservation.provider_application_fee_id,{amount},{idempotencyKey:`servonas-fee-refund:${input.providerRefundId}`});
   if(providerRefund.status&&providerRefund.status!=="succeeded")throw new Error(`Application-fee refund is ${providerRefund.status}.`);
-  const {error}=await db.rpc("record_platform_fee_refund",{p_reservation_id:input.reservationId,p_provider_refund_id:input.providerRefundId,p_provider_application_fee_refund_id:providerRefund.id,p_customer_refund_cents:input.customerRefundCents,p_fee_refund_cents:amount,p_event_key:`stripe-fee-refund:${input.eventId}`});
+  const {error}=await db.rpc("record_platform_fee_refund",{p_reservation_id:input.reservationId,p_provider_refund_id:input.providerRefundId,p_provider_application_fee_refund_id:providerRefund.id,p_customer_refund_cents:input.customerRefundCents,p_fee_refund_cents:amount,p_event_key:`stripe-fee-refund:${input.providerRefundId}`});
   if(error)throw new Error(`Platform-fee refund ledger failed (${error.code}).`);
   return {refunded:true,amount};
  }catch(error){

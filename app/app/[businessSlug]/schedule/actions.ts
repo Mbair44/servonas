@@ -37,7 +37,7 @@ export async function updateScheduledJob(slug: string, jobId: string, formData: 
   const endsAt = new Date(startsAt.getTime() + duration * 60_000);
   const technicianId = text(formData, "technicianId") || null;
   if (technicianId) {
-    const { data: technician } = await supabase.from("technician_profiles").select("id").eq("id", technicianId).eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).maybeSingle();
+    const { data: technician } = await supabase.from("assignable_technician_directory_v1").select("id").eq("id", technicianId).eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).maybeSingle();
     if (!technician) redirect(resultUrl(back, "error", "Technician is not assignable."));
   }
   const conflict = await validateJobSchedule({

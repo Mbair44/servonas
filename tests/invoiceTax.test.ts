@@ -64,11 +64,13 @@ test("manual tax rounds in cents and snapshots the rate", () => {
 });
 
 test("invoice tax calculations are deterministic for snapshot stability", () => {
+  const taxCalculatedAt = "2035-01-02T03:04:05.000Z";
   const input = {
     currency: "USD",
     taxContext: resolveInvoiceTaxContext({ settings, customer: null }),
     lines: [{ currency: "USD", quantity: "3.125", unitPriceCents: 725, taxable: true }],
     feesCents: [99],
+    taxCalculatedAt,
   };
   assert.deepEqual(calculateInvoiceDocumentWithTax(input), calculateInvoiceDocumentWithTax(input));
 });

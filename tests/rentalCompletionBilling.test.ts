@@ -15,14 +15,14 @@ test("job price decreases recalculate the booking balance from total minus paid"
 test("a staff discount updates the linked booking total and remaining balance",async()=>{
  assert.deepEqual(bookingBalanceForTotal(37500,22500),{totalCents:37500,balanceDueCents:15000});
  const jobs=await readFile(new URL("../app/app/[businessSlug]/jobs/actions.ts",import.meta.url),"utf8");
- assert.match(jobs,/discount_cents:discountCents/);
- assert.match(jobs,/balance_charge_scheduled_for:balance\.balanceDueCents>0\?booking\.balance_charge_scheduled_for:null/);
+ assert.doesNotMatch(jobs,/discount_cents:discountCents/);
+ assert.doesNotMatch(jobs,/balance_charge_scheduled_for:balance\.balanceDueCents/);
 });
 
 test("a fully paid updated booking clears its scheduled balance charge",async()=>{
  assert.deepEqual(bookingBalanceForTotal(22500,22500),{totalCents:22500,balanceDueCents:0});
  const jobs=await readFile(new URL("../app/app/[businessSlug]/jobs/actions.ts",import.meta.url),"utf8");
- assert.match(jobs,/balance_charge_scheduled_for:balance\.balanceDueCents>0\?booking\.balance_charge_scheduled_for:null/);
+ assert.doesNotMatch(jobs,/balance_charge_scheduled_for:balance\.balanceDueCents/);
 });
 
 test("a price below the amount already paid never creates a negative balance",()=>{
@@ -54,21 +54,22 @@ test("authoritative booking balance never exceeds either remaining total or stor
 });
 
 test("completion billing uses the post-discount total only once and surfaces failures",async()=>{
- const [billing,jobs,tech,checkout,webhook,migration,bookingClient]=await Promise.all([
+ const [billing,jobs,completion,tech,checkout,webhook,migration,bookingClient]=await Promise.all([
   readFile(new URL("../lib/financial/recurringBilling.ts",import.meta.url),"utf8"),
   readFile(new URL("../app/app/[businessSlug]/jobs/actions.ts",import.meta.url),"utf8"),
+  readFile(new URL("../lib/jobs/changeJobStatus.ts",import.meta.url),"utf8"),
   readFile(new URL("../app/tech/actions.ts",import.meta.url),"utf8"),
   readFile(new URL("../app/api/checkout/route.ts",import.meta.url),"utf8"),
   readFile(new URL("../app/api/stripe/webhook/route.ts",import.meta.url),"utf8"),
   readFile(new URL("../supabase/migrations/20260906000200_rental_completion_autopay.sql",import.meta.url),"utf8"),
   readFile(new URL("../components/PartyRentalBookingClient.tsx",import.meta.url),"utf8"),
  ]);
- assert.match(billing,/rentalCompletionBalance/);
+ assert.match(billing,/rentalCompletionBalance|effectiveBookingObligation/);
  assert.doesNotMatch(billing,/total_cents\|\|0\)-discount/);
- assert.match(jobs,/remaining-balance invoice could not be finalized/);
- assert.match(jobs,/Job completed and the remaining balance was paid/);
- assert.match(jobs,/billing\.action==="payment_failed"/);
- assert.match(jobs,/bookingBalanceForTotal/);
+ assert.match(completion,/remaining-balance invoice could not be finalized/);
+ assert.match(completion,/Job completed and the remaining balance was paid/);
+ assert.match(billing,/action:"payment_failed"/);
+ assert.doesNotMatch(jobs,/bookingBalanceForTotal/);
  assert.doesNotMatch(jobs,/total_amount:Number\(job\.total_amount\)/);
  assert.match(tech,/remaining-balance invoice needs office attention/);
  assert.match(checkout,/customer_creation:"always"/);
@@ -97,6 +98,6 @@ test("scheduled billing guards Stripe behind the authoritative balance check",as
  const guard=billing.indexOf('Scheduled payment skipped: booking already paid');
  const stripeCall=billing.indexOf('stripeClient().paymentIntents.create');
  assert.ok(guard>=0&&stripeCall>guard);
- assert.match(billing,/if\(currentBalance<Number\(invoice\.balance_due_cents/);
+ assert.match(billing,/if\(currentBalance(?:<|!==)Number\(invoice\.balance_due_cents/);
  assert.match(billing,/invoice\.balance_due_cents=currentBalance/);
 });

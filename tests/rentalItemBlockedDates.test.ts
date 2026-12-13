@@ -23,6 +23,7 @@ test("rental inventory supports authenticated item-specific blocked dates withou
  assert.match(actions,/\.eq\("business_id",business\.id\)/);
   assert.match(actions,/inventory_item_id:item\.id/);
  assert.match(actions,/export async function removeRentalItemBlockedDate/);
- assert.match(availability,/\.eq\("inventory_item_id",itemId\)/);
+ assert.match(availability,/resource_inventory_item_id/);
+ assert.match(availability,/resourceIds/);
  assert.match(bookingPage,/Blocked dates and times/);
 });

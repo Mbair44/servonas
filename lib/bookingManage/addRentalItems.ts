@@ -1,3 +1,4 @@
+import {assertLegacyBookingChange} from "@/lib/rentalBookingPresentation";
 import {resolveRentalDatePrice} from "@/lib/rentalDatePricing";
 import {validateRentalPromo} from "@/lib/discounts";
 import {calculateRentalCalendarDays,applyRentalDatePrice,resolveRentalPricingRules} from "@/lib/rentalPricing";
@@ -12,6 +13,7 @@ export type RentalItemAddition={inventoryItemId:string;quantity:number;options?:
  */
 export async function addRentalItemsToBooking(db:AdminDb,input:{businessId:string;bookingId:string;items:RentalItemAddition[];idempotencyKey:string;changeSource?:"customer_manage_booking"|"staff"|"system";amendmentId?:string}){
  if(!Array.isArray(input.items)||!input.items.length)throw new Error("Choose at least one rental item.");
+ await assertLegacyBookingChange(db,input.businessId,input.bookingId);
  const {data:booking,error:bookingError}=await db.from("bookings").select("id,business_id,customer_id,status,rental_starts_at,rental_ends_at,discount_code,discount_cents,discount_snapshot,booking_items:booking_items(inventory_item_id,quantity,unit_price_cents,operator_charge_cents)").eq("id",input.bookingId).eq("business_id",input.businessId).maybeSingle();
  if(bookingError||!booking)throw new Error("Booking not found.");
  let smartUpsellSnapshot:Record<string,unknown>|null=null;

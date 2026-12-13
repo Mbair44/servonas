@@ -8,7 +8,7 @@ test("rental SMS receipts use cumulative booking totals and active SMS consent",
   readFile(new URL("../app/app/[businessSlug]/jobs/actions.ts",import.meta.url),"utf8"),
   readFile(new URL("../lib/communications/invoiceEmailService.ts",import.meta.url),"utf8"),
  ]);
- assert.match(sms,/amountCents: Number\(booking\.amount_paid_cents \?\? 0\)/);
+ assert.match(sms,/amountCents: input\.authoritativePaymentAmountCents == null \? Number\(payment\?\.amount_cents \?\? booking\.amount_paid_cents \?\? 0\)/);
  assert.doesNotMatch(sms,/input\.type === "payment_receipt" && !payment/);
  assert.match(actions,/customer\?\.sms_consent_status === "express" \? "sms"/);
  assert.match(actions,/bookingId: booking\?\.id, type: "payment_receipt"/);

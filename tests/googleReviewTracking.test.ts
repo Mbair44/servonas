@@ -43,5 +43,5 @@ test("failed review sync retains last known confirmed records and does not activ
  assert.match(sync,/google_review_sync_runs/);
  assert.match(sync,/status:permission\?"permissions_error":"failed"/);
  assert.match(cron,/GOOGLE_REVIEW_SYNC_ENABLED!=="true"/);
- assert.match(cron,/CRON_SECRET/);
+ assert.match(cron,/isAuthorizedCronRequest/);
 });

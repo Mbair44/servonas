@@ -66,7 +66,7 @@ export default async function Customers({params,searchParams}:{params:Promise<{b
  const selected=directory.find(customer=>customer.id===q.customer)??null;
  const [servicesResult,employeesResult]=selected?await Promise.all([
   supabase.from("services").select("id,name,duration_minutes,price_amount").eq("business_id",business.id).eq("is_deleted",false).eq("active",true).order("name"),
-  supabase.from("technician_directory").select("id,preferred_name").eq("business_id",business.id).eq("is_active",true).eq("is_technician",true).eq("can_be_assigned_jobs",true).order("preferred_name"),
+  supabase.from("assignable_technician_directory_v1").select("id,preferred_name").eq("business_id",business.id).eq("is_active",true).eq("is_technician",true).eq("can_be_assigned_jobs",true).order("preferred_name"),
  ]):[{data:[]},{data:[]}];
  const services=servicesResult.data??[],employees=employeesResult.data??[];
  const monthStart=new Date();monthStart.setUTCDate(1);monthStart.setUTCHours(0,0,0,0);

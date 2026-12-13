@@ -49,6 +49,7 @@ export async function validateRentalPromo(db:any,input:{businessId:string;code:s
  if(customerId&&rule.per_customer_limit!=null){const {count}=await withoutCurrent(db.from("discount_redemptions").select("id",{count:"exact",head:true}).eq("discount_id",rule.id).eq("customer_id",customerId).in("status",["pending","redeemed"]));if(Number(count??0)>=rule.per_customer_limit)return{ok:false as const,error:"This promo code has already been used the maximum number of times for this customer."};}
  if(rule.first_time_customer_only&&customerId){const {count}=await db.from("bookings").select("id",{count:"exact",head:true}).eq("business_id",input.businessId).eq("customer_id",customerId).in("status",["confirmed","paid","completed"]);if(Number(count??0)>0)return{ok:false as const,error:"This promo code is only available to first-time customers."};}
  const result=calculateDiscount(rule,input.items,eligibility.eligibleIds,new Date(),{totalUses:Number(totalUses??0),customerUses:0,hasPriorBooking:false},input.deliveryFeeCents??0);
- if(result.ok)result.snapshot.promotionId=eligibility.promotionId;
- return result;
+ if(!result.ok)return result;
+ result.snapshot.promotionId=eligibility.promotionId;
+ return {...result,eligibleItemIds:eligibility.eligibleIds};
 }

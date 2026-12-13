@@ -35,6 +35,14 @@ async function conversationTarget(db:SupabaseClient,businessId:string,input:{key
 export async function replyToConversation(db:SupabaseClient,businessId:string,input:{key:string;body:string;requestId:string;attachmentIds?:string[];target?:ReplyTarget;attachmentOwnerId?:string},send:Send){
  const body=input.body.trim(),attachmentIds=[...new Set(input.attachmentIds??[])];if((!body&&!attachmentIds.length)||body.length>1600||attachmentIds.length>10)throw new Error("Enter a message or up to 10 attachments.");
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.requestId))throw new Error("Invalid send request.");
+ if(input.attachmentOwnerId){
+  const {data:technician}=await db.from("technician_profiles").select("id").eq("business_id",businessId).eq("member_user_id",input.attachmentOwnerId).eq("is_active",true).eq("is_technician",true).eq("can_be_assigned_jobs",true).maybeSingle();
+  if(technician){
+   const customerId=input.key.startsWith("customer:")?input.key.slice(9):"";
+   const {data:assignment,error}=await db.from("job_assignments").select("job_id,jobs!inner(customer_id)").eq("business_id",businessId).eq("technician_id",technician.id).eq("is_active",true).eq("jobs.customer_id",customerId).limit(1);
+   if(error||!customerId||!assignment?.length)throw new Error("You may message customers assigned to your jobs only.");
+  }
+ }
  const thread=await conversationTarget(db,businessId,input),to=normalizePhone(thread.phone);if(!/^\+[1-9]\d{7,14}$/.test(to))throw new Error("This conversation does not have a valid reply number.");
  const {error:claimError}=await db.from("customer_message_send_requests").insert({business_id:businessId,request_id:input.requestId,conversation_key:input.key,body,attachment_ids:attachmentIds});
  let sid:string;

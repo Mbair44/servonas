@@ -75,6 +75,15 @@ begin
   if auth.uid() is null or not public.has_business_role(p_business_id,array['owner','admin','manager']) then raise exception 'not_authorized'; end if;
   if nullif(trim(coalesce(p_reason,'')),'') is null or nullif(trim(coalesce(p_note,'')),'') is null then raise exception 'reason_and_note_required'; end if;
   if p_booking_id is not null and not exists(select 1 from public.bookings where id=p_booking_id and business_id=p_business_id) then raise exception 'booking_not_found'; end if;
+  select id into v_id
+  from public.reconciliation_resolution_audit
+  where business_id=p_business_id and booking_id is not distinct from p_booking_id
+    and invoice_id is not distinct from p_invoice_id and payment_id is not distinct from p_payment_id
+    and action='document_exception' and issue_type is not distinct from p_issue_type
+    and reason=p_reason and note=p_note
+    and before_snapshot=jsonb_build_object('difference_cents',coalesce(p_difference_cents,0))
+  order by created_at desc limit 1;
+  if v_id is not null then return v_id; end if;
   insert into public.reconciliation_resolution_audit(business_id,booking_id,invoice_id,payment_id,action,issue_type,reason,note,before_snapshot,after_snapshot,actor_user_id)
   values(p_business_id,p_booking_id,p_invoice_id,p_payment_id,'document_exception',p_issue_type,p_reason,p_note,jsonb_build_object('difference_cents',coalesce(p_difference_cents,0)),jsonb_build_object('difference_cents',coalesce(p_difference_cents,0)),auth.uid()) returning id into v_id;
   return v_id;

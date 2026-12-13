@@ -2,7 +2,7 @@ import {canManageBusiness} from "@/lib/access";
 import {requireWorkspace} from "@/lib/workspace";
 import {WorkspaceNav} from "../WorkspaceNav";
 import {EmployeeManagementConsole} from "@/components/EmployeeManagementConsole";
-import {createEmployee,setEmployeeActive} from "./workforceActions";
+import {createEmployeeAction,setEmployeeActive} from "./workforceActions";
 import {inviteTeamMember} from "./actions";
 import {defaultEmployeeNumbering} from "@/lib/employeeNumbering";
 import {headers} from "next/headers";
@@ -42,7 +42,7 @@ export default async function TeamPage({params,searchParams}:{params:Promise<{bu
   {error&&<div className="workspace-notice error">The workforce migration must be applied before Team can load.</div>}
   <EmployeeManagementConsole businessSlug={businessSlug} employees={directory} roles={roles??[]} canEdit={canEdit}
    numbering={numbering?{autoAssignEnabled:numbering.auto_assign_enabled,prefix:numbering.prefix,startingNumber:Number(numbering.starting_number),nextNumber:Number(numbering.next_number),minimumDigits:Number(numbering.minimum_digits),allowManualOverride:numbering.allow_manual_override}:defaultEmployeeNumbering}
-   createAction={createEmployee.bind(null,businessSlug)} inviteAction={inviteTeamMember.bind(null,businessSlug)}
+   createAction={createEmployeeAction.bind(null,businessSlug)} inviteAction={inviteTeamMember.bind(null,businessSlug)}
    deactivateAction={setEmployeeActive.bind(null,businessSlug)} pendingInvitations={pendingInvitations.map(invitation=>({id:invitation.id,email:invitation.email,role:invitation.role,expiresAt:invitation.expires_at,link:`${origin}/invite/accept?token=${invitation.token}`}))}
    resendInvitationAction={resendInvitation.bind(null,businessSlug)} revokeInvitationAction={revokeInvitation.bind(null,businessSlug)}/>
  </section></main>;

@@ -1,7 +1,7 @@
 import {isOutstandingInvoice,isOverdueInvoice} from "@/lib/financial/invoiceReceivables";
 import {dateInTimeZone} from "@/lib/bookingTime";
 import Link from "next/link";
-import { canManageCustomers } from "@/lib/access";
+import { canManageFinancials } from "@/lib/access";
 import { formatCents } from "@/lib/financial/priceBook";
 import { requireWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../WorkspaceNav";
@@ -49,6 +49,7 @@ export default async function InvoicesPage({
   const { businessSlug } = await params;
   const q = await searchParams;
   const { supabase, business, role } = await requireWorkspace(businessSlug);
+  if (!canManageFinancials(role)) return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name}/><section className="epic3-content"><div className="workspace-notice error">Financial access is restricted to authorized administrators.</div></section></main>;
   const { data: invoices, error } = await supabase
     .from("invoices")
     .select(
@@ -207,7 +208,7 @@ export default async function InvoicesPage({
             <h1>Invoices</h1>
             <p>Track billing, payments, due dates, and customer balances.</p>
           </div>
-          {canManageCustomers(role) && (
+          {canManageFinancials(role) && (
             <nav className="employee-primary-actions" aria-label="Invoice actions">
               <Link className="sv-button sv-secondary" href={`${base}/receivables`}>Outstanding payments</Link>
               <Link className="sv-button sv-secondary" href={`/app/${businessSlug}/financials/scheduled-payments`}>Scheduled payments</Link>

@@ -1,0 +1,10 @@
+-- Phase 6B read-only production schema verification. Execute manually in Supabase SQL Editor.
+select version, name from supabase_migrations.schema_migrations order by version;
+select table_schema, table_name from information_schema.tables where table_schema='public' and table_name in ('rental_bundles','rental_bundle_groups','rental_bundle_group_items','booking_bundle_selections','booking_bundle_item_allocations','rental_setup_service_settings','category_website_pages','business_location_pages') order by table_name;
+select table_name, column_name, data_type from information_schema.columns where table_schema='public' and table_name in ('rental_bundles','rental_setup_service_settings','category_website_pages') order by table_name,ordinal_position;
+select routine_schema,routine_name,routine_type from information_schema.routines where routine_schema='public' and (routine_name ilike '%rental%' or routine_name ilike '%mixed%' or routine_name ilike '%setup%') order by routine_name;
+select schemaname,tablename,indexname,indexdef from pg_indexes where schemaname='public' and (tablename ilike '%rental%' or tablename ilike '%booking%') order by tablename,indexname;
+select n.nspname as schema_name,c.relname as table_name,c.relrowsecurity,c.relforcerowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname in ('rental_bundles','rental_setup_service_settings','category_website_pages','booking_bundle_selections');
+select conrelid::regclass as table_name,conname,contype,pg_get_constraintdef(oid) from pg_constraint where connamespace='public'::regnamespace and conrelid::regclass::text in ('public.rental_bundles','public.category_website_pages','public.booking_bundle_selections');
+select routine_schema,routine_name,grantee,privilege_type from information_schema.routine_privileges where specific_schema='public' and routine_name ilike '%rental%' order by routine_name,grantee;
+select version,count(*) from supabase_migrations.schema_migrations group by version having count(*)>1;

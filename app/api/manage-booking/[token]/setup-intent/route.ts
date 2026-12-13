@@ -1,3 +1,4 @@
+import {assertLegacyBookingChange} from "@/lib/rentalBookingPresentation";
 import { NextResponse } from "next/server";
 import { resolveBookingManageToken } from "@/lib/bookingManage/tokens";
 import { ensureBookingStripeCustomer } from "@/lib/bookingManage/stripeCustomer";
@@ -30,6 +31,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ token: st
   const access = await resolveBookingManageToken(token);
   const db = getSupabaseAdmin();
   if (!access || !db) return unavailable("booking_not_payable", "This booking cannot update its scheduled payment method.", 404, {});
+ try{await assertLegacyBookingChange(db,access.business_id,access.booking_id);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Booking changes are unavailable."},{status:409});}
 
   const { data: booking, error: bookingError } = await db.from("bookings")
     .select("id,business_id,status,balance_due_cents,balance_charge_scheduled_for,stripe_customer_id,customer_id")

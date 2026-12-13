@@ -7,6 +7,7 @@ test("inbound webhooks enqueue durable per-device intents without calling Expo",
  assert.match(route,/enqueue_inbound_message_push_intents/);
  assert.match(route,/if\(!timelineMessageId\)/);
  assert.doesNotMatch(route,/exp\.host|expo\.dev\/push/);
+ assert.match(route,/after\(/);assert.match(route,/dispatchInboundMessagePushes/);
  assert.match(migration,/unique\(business_id,message_id,device_registration_id\)/);
  assert.match(migration,/m\.direction='inbound'/);
  assert.match(migration,/on conflict\(business_id,message_id,device_registration_id\) do nothing/);

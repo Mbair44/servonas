@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "baseSha": "52f02d23d27a49eb529a84bfeb62dbd2fbb2363b",
+  "approvalRequired": true,
+  "approvedBy": [],
+  "expectedInventoryPath": "ci/issue-101-expected-tests.json",
+  "approvedExceptionsPath": "ci/issue-101-proposed-baseline.json",
+  "criticalInventoryPath": "ci/issue-101-critical-tests.json",
+  "tests": [],
+  "criticalTests": [],
+  "deferredNoncriticalFailures": {
+    "issue": "#101",
+    "policy": "No existing failures are approved until individually reviewed with stable file and full test identities. Baseline additions require explicit code-owner approval.",
+    "categories": ["marketing-reporting", "source-contract-drift", "fixture-drift"]
+  }
+}

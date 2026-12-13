@@ -81,14 +81,14 @@ test("sessions, events, booking snapshots, checkout activity and paid ROAS share
  const before=JSON.stringify(sessions);
  const events=sessions.flatMap(session=>["landing_view","booking_started","delivery_address_completed"].map(event_name=>({event_name,attribution_session_id:session.id,booking_attribution_sessions:session})));
  const bookings=sessions.map((session,index)=>({booking_id:session.id,status:"confirmed",total_cents:(index+1)*10000,booking_attribution_snapshots:session}));
- const report=attachSessionMetricsToSourceReport(buildSourcePerformanceReport(events,bookings,{meta_ads:5000},resources),sessions,resources);
+ const report=attachSessionMetricsToSourceReport(buildSourcePerformanceReport(events,bookings,{meta_ads:5000},resources,bookings.map((booking)=>({...booking,amount_paid_cents:booking.total_cents,paid_at:"2026-09-25T08:00:00Z"}))),sessions,resources);
  for(const source of ["meta_ads","organic_social","meta_unspecified"] as const){
   const row=report.summaries.find(row=>row.source===source)!;
   assert.equal(row.visits,1);assert.equal(row.bookings,1);assert.equal(row.sessionMetrics.sessionCount,1);
   const funnel=buildSourceCheckoutFunnelReport({source,sessions,events,bookings,metaPerformanceRows:resources});
   assert.equal(funnel.completedBookings,1);assert.equal(funnel.checkoutSteps.delivery_address_completed,1);assert.equal(funnel.checkoutSteps.customer_info_completed,0);
  }
- const campaignRows=buildCampaignPerformanceReport({sessions,events,bookings,metaPerformanceRows:resources});
+ const campaignRows=buildCampaignPerformanceReport({sessions,events,bookings,paidBookings:bookings.map((booking)=>({...booking,amount_paid_cents:booking.total_cents,paid_at:"2026-09-25T08:00:00Z"})),metaPerformanceRows:resources});
  for(const source of ["organic_social","meta_unspecified"]){
   const row=campaignRows.find(row=>row.source===source)!;
   assert.equal(row.resourceLevel,null);assert.equal(row.rawId,null);assert.equal(row.name,"Unattributed");

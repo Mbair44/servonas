@@ -194,3 +194,40 @@ export async function validateJobSchedule(args: Parameters<typeof checkJobSchedu
   const result = await checkJobSchedule(args);
   return result.available ? null : result.message ?? "The requested schedule is unavailable.";
 }
+
+/** Assignment-only guard: preserve overlap protection without booking rules. */
+export async function validateTechnicianAssignmentConflict({
+  supabase, businessId, startsAt, endsAt, arrivalWindowStart, arrivalWindowEnd,
+  technicianId, excludeJobId,
+}: Pick<Parameters<typeof checkJobSchedule>[0], "supabase" | "businessId" | "startsAt" | "endsAt" | "arrivalWindowStart" | "arrivalWindowEnd" | "technicianId" | "excludeJobId">) {
+  if (!technicianId || !startsAt || !endsAt || endsAt <= startsAt) return null;
+  const candidate = effectiveJobWindow({
+    starts_at: startsAt.toISOString(), ends_at: endsAt.toISOString(),
+    arrival_window_start: arrivalWindowStart?.toISOString() ?? null,
+    arrival_window_end: arrivalWindowEnd?.toISOString() ?? null,
+  });
+  if (!candidate) return null;
+  const { data: assignmentRows, error: assignmentError } = await supabase.from("job_assignments")
+    .select("job_id").eq("business_id", businessId).eq("technician_id", technicianId).eq("is_active", true);
+  const { data: routingPolicy, error: routingPolicyError } = await supabase.from("business_routing_policies")
+    .select("enforce_technician_schedule_conflicts").eq("business_id", businessId).maybeSingle();
+  if (assignmentError || routingPolicyError) {
+    console.error("Technician assignment conflict lookup failed", { businessId, technicianId, assignmentCode: assignmentError?.code, routingCode: routingPolicyError?.code });
+    return "Technician availability could not be verified.";
+  }
+  const assignedJobIds = (assignmentRows ?? []).map(row => row.job_id);
+  if (!assignedJobIds.length || !enforcesTechnicianScheduleConflicts(routingPolicy)) return null;
+  let query = supabase.from("jobs")
+    .select("job_number,starts_at,ends_at,arrival_window_start,arrival_window_end")
+    .eq("business_id", businessId).in("id", assignedJobIds)
+    .eq("is_deleted", false).not("status", "in", '("canceled","declined")')
+    .or(`and(starts_at.lt.${candidate.ends_at},ends_at.gt.${candidate.starts_at}),and(arrival_window_start.lt.${candidate.ends_at},arrival_window_end.gt.${candidate.starts_at})`);
+  if (excludeJobId) query = query.neq("id", excludeJobId);
+  const { data: jobs, error: jobsError } = await query;
+  if (jobsError) {
+    console.error("Technician conflict lookup failed", { code: jobsError.code, businessId, excludeJobId });
+    return "Technician availability could not be verified.";
+  }
+  const conflicts = conflictingJobNumbers(new Date(candidate.starts_at), new Date(candidate.ends_at), jobs ?? []);
+  return conflicts.length ? `Technician conflict with job #${conflicts[0]}.` : null;
+}

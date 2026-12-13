@@ -168,10 +168,9 @@ export function requireMobileWorkspace(context: MobileAuthorizationContext, busi
   return workspace;
 }
 
-/** Customer conversations are office communications, never technician data. */
 export function requireMobileMessagingWorkspace(context: MobileAuthorizationContext,businessId:string):Workspace{
   const workspace=requireMobileWorkspace(context,businessId);
-  if(!["owner","admin","manager"].includes(workspace.membershipRole))throw new MobileApiError("FORBIDDEN","Office messaging access is required.",403);
+  if(!["owner","admin","manager"].includes(workspace.membershipRole)&&!context.techniciansByBusinessId.has(businessId))throw new MobileApiError("FORBIDDEN","Messaging access is required.",403);
   return workspace;
 }
 

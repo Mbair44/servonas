@@ -1,6 +1,7 @@
 {
   "cli": {
-    "version": ">= 16.0.0"
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
   },
   "build": {
     "development": {
@@ -12,14 +13,11 @@
       "channel": "preview",
       "environment": "preview"
     },
-    "testflight": {
-      "extends": "preview",
-      "distribution": "store"
-    },
     "production": {
       "distribution": "store",
       "channel": "production",
-      "environment": "production"
+      "environment": "production",
+      "autoIncrement": true
     }
   },
   "submit": {

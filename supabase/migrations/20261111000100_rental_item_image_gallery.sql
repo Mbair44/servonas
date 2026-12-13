@@ -47,13 +47,20 @@ on conflict do nothing;
 
 -- Canonical table owns the compatibility projection. Handles a partially
 -- applied run as well as pre-existing image_urls data without changing image_url.
-update public.inventory_items i set image_urls=coalesce(g.urls,'{}'::text[]),image_url=g.primary_url
-from lateral (
- select array_agg(r.image_url order by r.sort_order,r.created_at) urls,
+with gallery as (
+ select r.inventory_item_id,r.business_id,
+        array_agg(r.image_url order by r.sort_order,r.created_at) urls,
         (array_agg(r.image_url order by r.sort_order,r.created_at))[1] primary_url
- from public.rental_item_images r where r.inventory_item_id=i.id and r.business_id=i.business_id
-) g
-where i.business_id is not null and (i.image_urls is distinct from coalesce(g.urls,'{}'::text[]) or i.image_url is distinct from g.primary_url);
+ from public.rental_item_images r
+ group by r.inventory_item_id,r.business_id
+)
+update public.inventory_items i
+set image_urls=coalesce(g.urls,'{}'::text[]),image_url=g.primary_url
+from gallery g
+where i.id=g.inventory_item_id and i.business_id=g.business_id
+  and i.business_id is not null
+  and (i.image_urls is distinct from coalesce(g.urls,'{}'::text[])
+       or i.image_url is distinct from g.primary_url);
 
 -- The existing inventory-images bucket is intentionally public because rental
 -- photos are customer-facing. Upload/delete remain tenant-scoped by path.

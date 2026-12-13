@@ -13,7 +13,7 @@ test("workspace navigation exposes Google Ads under marketing", async () => {
 });
 
 test("google ads migration creates private connection and campaign tables", async () => {
- const migration = await read("../supabase/migrations/20260823000100_google_ads_management.sql");
+ const migration = await read("../supabase/migrations/20260823000150_google_ads_management.sql");
  assert.match(migration, /create table if not exists public\.business_google_ads_connections/);
  assert.match(migration, /create table if not exists public\.business_google_ads_campaigns/);
  assert.match(migration, /create table if not exists public\.business_google_ads_audit_log/);
@@ -88,7 +88,7 @@ test("google ads campaign status sync migration stores live campaign state field
 });
 
 test("google ads schema sync migration widens connection statuses and backfills missing connection columns", async () => {
- const migration = await read("../supabase/migrations/20260831000100_google_ads_connection_status_schema_sync.sql");
+ const migration = await read("../supabase/migrations/20260831000150_google_ads_connection_status_schema_sync.sql");
  assert.match(migration, /drop constraint if exists business_google_ads_connections_status_check/);
  assert.match(migration, /'oauth_connected'/);
  assert.match(migration, /'account_discovery_pending'/);

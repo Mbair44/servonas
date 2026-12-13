@@ -16,6 +16,22 @@ export class GoogleBusinessTokenExchangeError extends Error {
  constructor(message:string,readonly httpStatus:number,readonly googleErrorCode:string|null){super(message);this.name="GoogleBusinessTokenExchangeError";}
 }
 
+export type GoogleBusinessFailureKind="authentication"|"permission"|"rate_limit"|"temporary_provider"|"provider";
+export const googleBusinessFailureKind=(error:unknown):GoogleBusinessFailureKind=>{
+ if(error instanceof GoogleBusinessTokenExchangeError)return error.googleErrorCode==="invalid_grant"?"authentication":"provider";
+ if(error instanceof GoogleBusinessApiError){if(error.httpStatus===401)return "authentication";if(error.httpStatus===403)return "permission";if(error.httpStatus===429)return "rate_limit";if(error.httpStatus>=500)return "temporary_provider";}
+ return "provider";
+};
+export const googleBusinessUserMessage=(error:unknown)=>{
+ switch(googleBusinessFailureKind(error)){
+  case "authentication":return "Google authorization expired or was rejected. Reconnect Google Business Profile, then sync again.";
+  case "permission":return "The connected Google account cannot access this Business Profile location. Grant Business Profile access or reconnect the account.";
+  case "rate_limit":return "Google is temporarily rate limiting review requests. Try again later; existing reviews are unchanged.";
+  case "temporary_provider":return "Google Business Profile is temporarily unavailable. Servonas retried the request; existing reviews are unchanged. Try again later.";
+  default:return error instanceof Error&&error.message?error.message:"Google review synchronization failed. Existing reviews are unchanged.";
+ }
+};
+
 export class GoogleBusinessApiError extends Error {
  constructor(message:string,readonly httpStatus:number,readonly service:string,readonly endpoint:string,readonly retryAfter:string|null,readonly googleStatus:string|null,readonly googleCode:number|null,readonly diagnostics:Record<string,unknown>={}){super(message);this.name="GoogleBusinessApiError";}
 }
@@ -113,7 +129,7 @@ async function refreshAccessToken(refreshToken:string,context?:GoogleBusinessReq
  }
 }
 
-async function googleRequest<T>(input:{url:string;accessToken:string;method?:string;service:string;endpoint:string;body?:string;context:GoogleBusinessRequestContext}){
+async function googleRequestOnce<T>(input:{url:string;accessToken:string;method?:string;service:string;endpoint:string;body?:string;context:GoogleBusinessRequestContext}){
  const requestCounter=input.context.requestCounter;
  const sequenceNumber=requestCounter?(requestCounter.current=(requestCounter.current??0)+1):1;
  const startedAt=Date.now();
@@ -135,6 +151,21 @@ async function googleRequest<T>(input:{url:string;accessToken:string;method?:str
  }
  log("google_business_api_request_completed",{googleBusinessOperationId:input.context.googleBusinessOperationId,stage:input.context.stage,service:input.service,endpoint:input.endpoint,method:input.method??"GET",businessId:input.context.businessId,businessSlug:input.context.businessSlug??null,accountId:input.context.accountId??null,locationId:input.context.locationId??null,requestSequenceNumber:sequenceNumber,retryAttempt:input.context.retryAttempt??0,responseStatus:response.status,durationMs});
  return payload as T;
+}
+
+const retryableGoogleError=(error:unknown):error is GoogleBusinessApiError=>error instanceof GoogleBusinessApiError&&(error.httpStatus===429||error.httpStatus>=500);
+const retryDelayMs=(error:GoogleBusinessApiError,attempt:number)=>Math.min(5000,error.retryAfter?Math.max(0,Date.parse(error.retryAfter)-Date.now()):250*2**attempt);
+async function googleRequest<T>(input:{url:string;accessToken:string;method?:string;service:string;endpoint:string;body?:string;context:GoogleBusinessRequestContext}){
+ for(let attempt=0;attempt<3;attempt++){
+  try{return await googleRequestOnce<T>({...input,context:{...input.context,retryAttempt:attempt}});}
+  catch(error){
+   if(!retryableGoogleError(error)||attempt===2)throw error;
+   const delay=retryDelayMs(error,attempt);
+   log("google_business_api_retry_scheduled",{googleBusinessOperationId:input.context.googleBusinessOperationId,stage:input.context.stage,businessId:input.context.businessId,service:input.service,endpoint:input.endpoint,retryAttempt:attempt+1,delayMs:delay,httpStatus:error.httpStatus});
+   await new Promise(resolve=>setTimeout(resolve,delay));
+  }
+ }
+ throw new Error("Google Business Profile request failed after bounded retries.");
 }
 
 export async function persistGoogleBusinessConnection(input:GoogleBusinessDiscoveryPersistInput){
@@ -309,8 +340,8 @@ export async function syncGoogleBusinessReviews(businessId:string){
   await db.from("google_review_sync_runs").update({status:"succeeded",completed_at:new Date().toISOString(),records_seen:seen,records_inserted:inserted,records_updated:updated}).eq("id",run.id);
   return {ok:true,recordsSeen:seen,recordsInserted:inserted,recordsUpdated:updated};
  }catch(error){
-  const api=error instanceof GoogleBusinessApiError?error:null,permission=api?.httpStatus===401||api?.httpStatus===403;
-  await db.from("google_review_sync_runs").update({status:permission?"permissions_error":"failed",completed_at:new Date().toISOString(),records_seen:seen,records_inserted:inserted,records_updated:updated,error_code:api?.googleStatus??null,error_message:(error instanceof Error?error.message:"Review sync failed.").slice(0,1000)}).eq("id",run.id);
+  const api=error instanceof GoogleBusinessApiError?error:null,kind=googleBusinessFailureKind(error),permission=kind==="authentication"||kind==="permission";
+  await db.from("google_review_sync_runs").update({status:permission?"permissions_error":"failed",completed_at:new Date().toISOString(),records_seen:seen,records_inserted:inserted,records_updated:updated,error_code:api?.googleStatus??(error instanceof GoogleBusinessTokenExchangeError?error.googleErrorCode:kind),error_message:googleBusinessUserMessage(error).slice(0,1000)}).eq("id",run.id);
   throw error;
  }
 }

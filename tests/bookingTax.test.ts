@@ -26,6 +26,20 @@ test('exempt customer bypasses provider even for taxable delivery',async()=>{con
 test('disabled tax bypasses provider',async()=>{const input=fixture();input.settings.taxEnabled=false;const r=await calculateBookingTax(input,async()=>{throw Error('must not call');});assert.equal(r.taxCents,0);});
 test('manual mode uses manual rate, never provider',async()=>{const input=fixture();input.settings.calculationMethod='manual';const r=await calculateBookingTax(input,async()=>{throw Error('must not call');});assert.equal(r.taxCents,837);assert.equal(r.totalCents,24337);assert.equal(r.depositCents+r.remainingBalanceCents,r.totalCents);});
 test('automatic failure never substitutes 620 bps or zero tax',async()=>{await assert.rejects(calculateBookingTax(fixture(),async()=>{throw Error('provider unavailable');}),/provider unavailable/);await assert.rejects(calculateBookingTax(fixture(),async()=>({calculationId:'c',lines:[]})),/incomplete/);});
+test('a verified zero automatic calculation retains its provider evidence',async()=>{
+ const result=await calculateBookingTax(fixture(),async lines=>({calculationId:'zero',lines:lines.map(line=>({id:line.id,taxCents:0}))}));
+ assert.equal(result.taxCents,0);
+ assert.equal(result.snapshot.calculationId,'zero');
+ assert.equal(result.taxableSubtotalCents,13500);
+});
+test('rejects extra results and duplicate tax references',async()=>{
+ await assert.rejects(calculateBookingTax(fixture(),async lines=>({
+  calculationId:'calc',lines:[...lines.map(line=>({id:line.id,taxCents:0})),{id:'unexpected',taxCents:100}],
+ })),/incomplete/);
+ const input=fixture();
+ input.lines.push({...input.lines[0]});
+ await assert.rejects(calculateBookingTax(input,provider),/Duplicate booking tax lines/);
+});
 test('manual inclusive tax is extracted, not charged twice',async()=>{const input=fixture();input.settings.calculationMethod='manual';input.settings.displayMode='inclusive';const r=await calculateBookingTax(input,provider);assert.equal(r.totalCents,23500);assert.equal(r.taxCents,Math.round(13500*620/10620));});
 test('mixed eligibility discounts allocate all cents once',async()=>{const input=fixture();input.lines=[{id:'a',amountCents:101,taxable:true},{id:'b',amountCents:102,taxable:false}];input.discountCents=101;input.delivery.amountCents=0;const r=await calculateBookingTax(input,provider);assert.equal(r.snapshot.lines.reduce((sum,line)=>sum+line.discountCents,0),101);assert.equal(r.taxableSubtotalCents,51);});
 test('pay later has zero deposit and full final balance',async()=>{const input=fixture();input.depositPercent=0;const r=await calculateBookingTax(input,provider);assert.equal(r.depositCents,0);assert.equal(r.remainingBalanceCents,r.totalCents);});

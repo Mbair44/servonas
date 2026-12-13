@@ -79,13 +79,13 @@ test("rental availability narrows booking scans before loading booking items",as
  assert.match(route,/class AvailabilityTimeoutError extends Error/);
  assert.match(route,/withAvailabilityTimeout/);
  assert.match(route,/status:503/);
- assert.match(route,/async function loadRelevantBookingItemRows/);
- assert.match(route,/from\("bookings"\)/);
+ assert.match(route,/async function loadRelevantResourceReservations/);
+ assert.match(route,/booking_inventory_reservations/);
  assert.match(route,/\.lt\("rental_starts_at",windowEndsAt\)/);
  assert.match(route,/\.gt\("rental_ends_at",windowStartsAt\)/);
- assert.match(route,/\.in\("booking_id",intervalBookingIds\)/);
- assert.match(route,/\.gte\("rental_date",startDate\)/);
- assert.match(route,/\.lte\("rental_date",endDate\)/);
+ assert.match(route,/\.in\("resource_inventory_item_id",resourceIds\)/);
+ assert.match(route,/windowStartsAt/);
+ assert.match(route,/windowEndsAt/);
 });
 
 test("analytics endpoints skip obvious bots and prefetch traffic",async()=>{
@@ -98,7 +98,7 @@ test("analytics endpoints skip obvious bots and prefetch traffic",async()=>{
  assert.match(flags,/return publicBookingFunnelEnabled\(\);/);
  assert.match(flags,/const disabledValues=new Set\(\["1","true","on","yes","disabled"\]\)/);
  assert.match(funnel,/bookingFunnelEnabled/);
- assert.match(funnel,/if\(!bookingFunnelEnabled\(\)\)return new NextResponse\(null,\{status:204\}\)/);
+ assert.match(funnel,/if\(!bookingFunnelEnabled\(\)\)return diagnosticResponse\("funnel_disabled"\)/);
  assert.match(funnel,/const bots=\/bot\|crawler\|spider/);
  assert.match(funnel,/const eventKeyFor=/);
  assert.match(funnel,/case "booking_started":/);

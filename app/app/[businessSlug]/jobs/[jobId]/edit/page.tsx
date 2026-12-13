@@ -22,7 +22,7 @@ export default async function EditJob({ params }: { params: Promise<{ businessSl
     supabase.from("customers").select("id,first_name,last_name,company_name").eq("business_id", business.id).eq("is_deleted", false).order("last_name"),
     supabase.from("service_locations").select("id,customer_id,location_name,street_address,city,state,default_technician_id").eq("business_id", business.id).eq("is_deleted", false).order("location_name"),
     supabase.from("services").select("id,name,duration_minutes").eq("business_id", business.id).eq("is_deleted", false).order("name"),
-    supabase.from("technician_directory").select("id,preferred_name").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).order("preferred_name"),
+    supabase.from("assignable_technician_directory_v1").select("id,preferred_name").eq("business_id", business.id).eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true).order("preferred_name"),
     supabase.from("jobs").select("id,job_number,title,customer_id,starts_at").eq("business_id",business.id).eq("is_deleted",false).neq("id",jobId).order("starts_at",{ascending:false}).limit(500),
     supabase.from("job_assignments").select("technician_id,assignment_role,assigned_at").eq("business_id",business.id).eq("job_id",jobId).eq("is_active",true).order("assigned_at"),
     supabase.from("bookings").select("id,booking_items(id,inventory_item_id,quantity,inventory_items(name))").eq("business_id",business.id).eq("job_id",jobId).maybeSingle(),
@@ -42,6 +42,6 @@ export default async function EditJob({ params }: { params: Promise<{ businessSl
   for(const item of rentalBookingItems)if(!rentalInventoryChoices.some(choice=>choice.id===item.inventory_item_id))rentalInventoryChoices.push({id:item.inventory_item_id,name:`${item.name} (current)`});
   return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile}/><section className="epic3-content">
     <header className="epic3-header"><div><small>Job #{job.job_number}</small><h1>Edit {job.title}</h1><p>All scheduling times are shown in {business.timezone}.</p></div><Link href={`/app/${businessSlug}/jobs/${jobId}`}>Back to job</Link></header>
-    <section className="workspace-panel"><JobForm action={updateJob.bind(null, businessSlug, jobId)} customers={customers ?? []} locations={locations ?? []} services={services ?? []} technicians={technicians ?? []} priorJobs={priorJobs??[]} rentalBookingItems={rentalBookingItems} rentalInventory={rentalInventoryChoices} job={formJob} submitLabel="Save job" rentalDatePricing={rentalBooking?{slug:businessSlug,bookingId:rentalBooking.id}:undefined}/></section>
+    <section className="workspace-panel"><JobForm action={updateJob.bind(null, businessSlug, jobId)} customers={customers ?? []} locations={locations ?? []} services={services ?? []} technicians={technicians ?? []} priorJobs={priorJobs??[]} rentalBookingItems={rentalBookingItems} rentalInventory={rentalInventoryChoices} job={formJob} submitLabel="Save job" rentalDatePricing={rentalBooking?{slug:businessSlug,bookingId:rentalBooking.id}:undefined} linkedRentalBooking={Boolean(rentalBooking)}/></section>
   </section></main>;
 }
