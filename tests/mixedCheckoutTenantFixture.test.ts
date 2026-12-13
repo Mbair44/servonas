@@ -10,6 +10,7 @@ import * as setup from "../lib/rentalSetupService.ts";
 import * as deliveryRules from "../lib/rentalDeliveryRules.ts";
 import {combinedEligibleAllocation} from "../lib/pricing/paymentAllocation.ts";
 import * as setupAdapter from "../lib/financial/setupCheckoutAdapter.ts";
+import * as checkoutObservability from "../lib/checkoutObservability.ts";
 
 const tenant="00000000-0000-4000-8000-000000000001";
 const packageId="00000000-0000-4000-8000-000000000002";
@@ -50,6 +51,7 @@ export function tenantFixture(options:{discount?:boolean;discountCents?:number;t
   "./financial/setupCheckoutAdapter":setupAdapter,
   "./rentalPaymentPolicy":{rentalPaymentModeFromDepositPercent:(percent:number)=>percent===0?{kind:"invoice_later"}:percent===100?{kind:"full_payment"}:{kind:"percentage_deposit",percent}},
   "./pricing/paymentAllocation":{combinedEligibleAllocation},
+  "./checkoutObservability":checkoutObservability,
  };
  type QuoteMixedCheckout=(...args:any[])=>Promise<any>;
  const exports:{quoteMixedCheckout?:QuoteMixedCheckout}={};

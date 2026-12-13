@@ -12,9 +12,9 @@ import {verifyGooglePlace} from "@/lib/googleAddress";
 import {readAcceptedRentalSetup} from "@/lib/rentalSetupService";
 import {randomUUID} from "node:crypto";
 import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
-import {isStandaloneFurnitureQuote} from "@/lib/standaloneFurnitureEligibility";
+import {isStandalonePackageQuote} from "@/lib/standaloneFurnitureEligibility";
 import {resolveTenantCheckoutReturnOrigin} from "@/lib/tenantCheckoutOrigin";
-import {checkoutAttemptId,logCheckoutStage} from "@/lib/checkoutObservability";
+import {checkoutAttemptId,logCheckoutStage,safeCheckoutErrorCode} from "@/lib/checkoutObservability";
 import {authoritativeQuoteFailureMessage,isDeliveryQuoteFailure} from "@/lib/deliveryQuote";
 
 /**
@@ -77,7 +77,7 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     logCheckoutStage("quote_completed",{attemptId,businessId:settings.business_id,durationMs:Date.now()-startedAt});
     if(!quote||typeof quote!=="object")throw Error("Review your checkout quote and try again.");
     if (standaloneAllowed) {
-      if(!isStandaloneFurnitureQuote(quote.lines))throw Error("Standalone package checkout is limited to furniture-only carts.");
+      if(!isStandalonePackageQuote(quote.lines))throw Error("The selected package contents could not be verified.");
     }
     const window={selections,firstName:body.firstName,lastName:body.lastName,email,phone:body.phone,address:verified.streetAddress,city:verified.city,zipCode:verified.postalCode,rentalDate:String((quote.schedule as Record<string,unknown>)?.eventDate),rentalEndDate:String((quote.schedule as Record<string,unknown>)?.pickupDate),startTime:String((quote.schedule as Record<string,unknown>)?.eventStartTime),endTime:String((quote.schedule as Record<string,unknown>)?.pickupTime)};
     const context={businessId:settings.business_id,verifiedCheckoutSessionId:sessionId,expiresAt:action==="quote"?Date.now()+30*60_000:Number(body.expiresAt)};
@@ -127,7 +127,7 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     const deliveryFailure=isDeliveryQuoteFailure(error);
     const message=authoritativeQuoteFailureMessage(error);
     const stage=error&&typeof error==="object"&&"stage" in error&&typeof error.stage==="string"?error.stage:null;
-    logCheckoutStage("failed",{attemptId,outcome:"rejected",durationMs:Date.now()-startedAt,errorCode:deliveryFailure?"delivery_quote_failed":stage??"authoritative_quote_failed"});
+    logCheckoutStage("failed",{attemptId,outcome:"rejected",durationMs:Date.now()-startedAt,errorCode:deliveryFailure?"delivery_quote_failed":stage??"authoritative_quote_failed",providerErrorCode:safeCheckoutErrorCode(error)});
     return NextResponse.json({error:message,code:"MIXED_CHECKOUT_REJECTED"},{status:409,headers:{"Cache-Control":"no-store"}});
   }
 }

@@ -12,6 +12,7 @@ import * as cart from "../lib/mixedRentalCart.ts";
 import * as schedule from "../lib/packageAvailability.ts";
 import {combinedEligibleAllocation} from "../lib/pricing/paymentAllocation.ts";
 import * as setupAdapter from "../lib/financial/setupCheckoutAdapter.ts";
+import * as checkoutObservability from "../lib/checkoutObservability.ts";
 
 const manual={taxEnabled:true,calculationMethod:"manual" as const,displayMode:"exclusive" as const,manualTaxRateBasisPoints:1000,defaultInvoiceItemTaxable:true};
 const unused:BookingTaxProvider=async()=>{throw Error("Unexpected automatic-tax call");};
@@ -124,6 +125,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./rentalDeliveryRules":deliveryRules,
   "./pricing/paymentAllocation":{combinedEligibleAllocation},
   "./financial/setupCheckoutAdapter":setupAdapter,
+  "./checkoutObservability":checkoutObservability,
  };
  const exports:{quoteMixedCheckout?: (...args: any[]) => any}={};
  const source=readFileSync(new URL("../lib/mixedCheckoutQuote.ts",import.meta.url),"utf8");

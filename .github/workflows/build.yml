@@ -84,6 +84,12 @@ jobs:
         run: bash scripts/test-timekeeping-r1.sh native
 
       - name: Full test suite and baseline comparison
+        env:
+          PGLITE_TEST_ROOT: ${{ github.workspace }}/node_modules/@electric-sql/pglite
+          PGLITE_RUNTIME: ${{ github.workspace }}/node_modules/@electric-sql/pglite/dist/index.js
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+          RUN_POSTGRES_INTEGRATION: "1"
+          PATH: /usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
         run: |
           set +e
           mkdir -p test-results

@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {cartSelections,type MixedRentalCartPreview} from "@/lib/mixedRentalCart";
+import {isCustomerRelevantPriceChange} from "@/lib/mixedRentalPriceChange";
 
 type Quantities=Record<string,number>;
 type Cart={rentals:Quantities;packages:Quantities;addons:Quantities};
@@ -12,7 +13,7 @@ export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offe
  const [quote,setQuote]=useState<{key:string;value:MixedRentalCartPreview}>(),[failure,setFailure]=useState<{key:string;message:string}>();
  const [changeError,setChangeError]=useState(""),[changing,setChanging]=useState(false);
  const [priceNotice,setPriceNotice]=useState("");
- const previousPrices=useRef<Map<string,number>>(new Map());
+ const previousQuote=useRef<{selection:string;totalCents:number}|null>(null);
  const lock=useRef(false),latest=useRef("");
  const storageKey=`servonas.rental-booking-packages.${slug}`;
  const hasPackages=Object.values(packages).some(quantity=>quantity>0);
@@ -41,10 +42,11 @@ export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offe
   setFailure(undefined);
   void fetchQuote(key,controller.signal).then(value=>{
    if(controller.signal.aborted)return;
-   const next=new Map(value.lines.map(line=>[`${line.kind}:${line.id}`,line.unitPriceCents]));
-   if([...next].some(([id,price])=>previousPrices.current.has(id)&&previousPrices.current.get(id)!==price))
+   const selection=JSON.stringify(cartSelections(rentals,packages,addons).map(line=>[line.kind,line.id,line.quantity]));
+   if(isCustomerRelevantPriceChange(previousQuote.current,{selection,totalCents:value.totalCents}))
     setPriceNotice("Cart prices changed. Review the updated amounts for these dates.");
-   previousPrices.current=next;
+   else setPriceNotice("");
+   previousQuote.current={selection,totalCents:value.totalCents};
    setQuote({key,value});
   }).catch(error=>{
    if(!controller.signal.aborted)setFailure({key,message:error instanceof Error?error.message:"The cart could not be checked."});
