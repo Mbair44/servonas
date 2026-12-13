@@ -207,6 +207,59 @@ do $$ begin
 end $$;
 
 -- Authorized employee receives only the operational summary and can collect.
+-- Reject unauthorized and cross-tenant writes before any valid collection.
+select set_config('request.jwt.claim.sub',:'ordinary_id',true);
+do $$ begin
+  begin
+    perform public.technician_record_job_payment('12700000-0000-0000-0000-000000000031',100,'cash',now(),'unauthorized','j127-unauthorized');
+    raise exception 'unauthorized employee recorded payment';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select set_config('request.jwt.claim.sub',:'collector_id',true);
+do $$ begin
+  begin
+    perform public.technician_record_job_payment('12700000-0000-0000-0000-000000000032',100,'cash',now(),'cross tenant','j127-cross-tenant');
+    raise exception 'cross-tenant collection succeeded';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select set_config('request.jwt.claim.sub',:'owner_id',true);
+select public.set_employee_collection_permission(:'tenant_a'::uuid,:'collector_employee_id'::uuid,false);
+select set_config('request.jwt.claim.sub',:'collector_id',true);
+do $$ begin
+  if public.can_collect_assigned_job_payment('12700000-0000-0000-0000-000000000001','12700000-0000-0000-0000-000000000031') is distinct from false then
+    raise exception 'existing authenticated session retained revoked collection authority';
+  end if;
+  begin
+    perform public.technician_record_job_payment('12700000-0000-0000-0000-000000000031',100,'cash',now(),'revoked','j127-revoked');
+    raise exception 'revoked employee recorded payment';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+select set_config('request.jwt.claim.sub',:'owner_id',true);
+do $$ begin
+  if exists(select 1 from public.payments where idempotency_key in ('j127-unauthorized','j127-cross-tenant','j127-revoked')) then
+    raise exception 'rejected payment mutated the ledger';
+  end if;
+  if (select balance_due_cents from public.invoices where id='12700000-0000-0000-0000-000000000051') is distinct from 10000 then
+    raise exception 'rejected payment mutated invoice balance';
+  end if;
+  if (select can_collect_cash_check from public.technician_profiles where id='12700000-0000-0000-0000-000000000041') is distinct from false then
+    raise exception 'permission revocation did not persist';
+  end if;
+  if not exists(select 1 from public.business_activity where business_id='12700000-0000-0000-0000-000000000001'
+    and action='employee_collection_permission_revoked' and actor_user_id='12700000-0000-0000-0000-000000000011'
+    and entity_type='employee' and entity_id=(select employee_id from public.technician_profiles where id='12700000-0000-0000-0000-000000000041')
+    and created_at is not null) then raise exception 'revoke audit attribution missing'; end if;
+end $$;
+select public.set_employee_collection_permission(:'tenant_a'::uuid,:'collector_employee_id'::uuid,true);
+do $$ begin
+  if not exists(select 1 from public.business_activity where business_id='12700000-0000-0000-0000-000000000001'
+    and action='employee_collection_permission_granted' and actor_user_id='12700000-0000-0000-0000-000000000011'
+    and entity_type='employee' and entity_id=(select employee_id from public.technician_profiles where id='12700000-0000-0000-0000-000000000041')
+    and created_at is not null) then raise exception 'grant audit attribution missing'; end if;
+end $$;
 select set_config('request.jwt.claim.sub',:'collector_id',true);
 do $$ declare s jsonb; p uuid; begin
   s:=public.technician_collection_summary('12700000-0000-0000-0000-000000000031');
