@@ -5,10 +5,11 @@ import test from "node:test";
 const read=(path:string)=>readFile(new URL(`../${path}`,import.meta.url),"utf8");
 
 test("rental checkout makes today's charge, remaining balance, and timing clear",async()=>{
- const source=await read("components/PartyRentalBookingClient.tsx");
- assert.match(source,/Due today/);
- assert.match(source,/Remaining balance/);
- assert.match(source,/Automatically charged after your rental is completed/);
+ const source=await read("components/PartyRentalBookingClient.tsx"),summary=await read("components/CheckoutPriceSummary.tsx");
+ assert.match(source,/<CheckoutPriceSummary/);
+ assert.match(summary,/Due today/);
+ assert.match(summary,/Remaining balance/);
+ assert.match(summary,/Automatically charged after your rental is completed/);
  assert.match(source,/Your deposit is shown above/);
  assert.match(source,/Reserve for \$\{money\(deposit\)\}/);
  assert.doesNotMatch(source,/BookingTaxReview|setTaxReview|Review your final booking total/);

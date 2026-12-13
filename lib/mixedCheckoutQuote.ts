@@ -15,9 +15,10 @@ import {calculateMixedCheckoutFinance,mixedCheckoutPaymentAllocation,mixedPackag
 import {resolveRentalStripeTaxCode} from "./stripeTaxCodes";
 import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRow} from "./rentalDeliveryRules";
 import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "./setupCheckoutGate";
+import {packageSetupTemporarilyUnavailable,PACKAGE_SETUP_UNAVAILABLE_MESSAGE} from "./packageSetupRestriction";
 import {attachSetupFinancialSnapshot} from "./financial/setupCheckoutAdapter";
 import {rentalPaymentModeFromDepositPercent} from "./rentalPaymentPolicy";
-import {safeCheckoutErrorCode} from "./checkoutObservability";
+import {safeCheckoutErrorCode,safeProviderErrorDetails} from "./checkoutObservability";
 
 type QuoteRequest={
  selections:unknown;start:string;end:string;promoCode?:string;email:string;
@@ -28,10 +29,12 @@ type QuoteRequest={
 
 export class MixedCheckoutQuoteError extends Error {
  readonly providerErrorCode:string;
+ readonly safeProviderErrorDetails:Record<string,string>;
  constructor(readonly stage:string,cause:unknown){
   super(cause&&typeof cause==="object"&&"message" in cause&&typeof cause.message==="string"?cause.message:"The authoritative quote could not be calculated.");
   this.name="MixedCheckoutQuoteError";
   this.providerErrorCode=safeCheckoutErrorCode(cause);
+  this.safeProviderErrorDetails=safeProviderErrorDetails(cause);
  }
 }
 
@@ -48,6 +51,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   request.additionalHours||request.overnight||request.offer)
   throw Error("Product options, operators, themed banners, extended-hours selections and special event offers are unavailable in mixed checkout.");
  if(request.setupSelected!==undefined&&typeof request.setupSelected!=="boolean")throw Error("Invalid setup selection.");
+ if(packageSetupTemporarilyUnavailable(context.businessId)&&(request.setupSelected===true||Array.isArray(request.setupProductIds)&&request.setupProductIds.length>0))throw Error(PACKAGE_SETUP_UNAVAILABLE_MESSAGE);
  if(request.setupProductIds!==undefined&&(!setupServicePerProductSelectionEnabledForBusiness(context.businessId)||!Array.isArray(request.setupProductIds)||request.setupProductIds.some(id=>typeof id!=="string")))throw Error("Per-product setup selection is unavailable.");
  if(request.setupSelected&&!setupServiceCheckoutEnabledForBusiness(context.businessId))throw Error("Setup service checkout is not enabled.");
  const selections=parseRentalSelections(request.selections),schedule=packagePreviewSchedule(request.start,request.end);

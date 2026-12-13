@@ -1,6 +1,11 @@
-export type MixedRentalPriceSnapshot={selection:string;totalCents:number};
+export type MixedRentalPriceSnapshot={
+ selection:string;
+ context:string;
+ stage:"cart_estimate";
+ totalCents:number;
+};
 
-/** Compare the customer-facing cart total only when the rental selection is unchanged. */
+/** Show repricing only when the same cart is compared at the same estimate stage and context. */
 export function isCustomerRelevantPriceChange(previous:MixedRentalPriceSnapshot|null,next:MixedRentalPriceSnapshot){
- return Boolean(previous&&previous.selection===next.selection&&previous.totalCents!==next.totalCents);
+ return Boolean(previous&&previous.stage===next.stage&&previous.selection===next.selection&&previous.context===next.context&&previous.totalCents!==next.totalCents);
 }
