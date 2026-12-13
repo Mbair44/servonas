@@ -105,10 +105,13 @@ do $$ declare s jsonb; begin
 end $$;
 commit;
 
--- RLS and direct financial reads under an ordinary employee context.
+-- Authenticated owner payment-state matrix across independent jobs.
 begin;
 set local role authenticated;
-select set_config('request.jwt.claim.sub',:'collector_id',true);
+-- The payment-state matrix covers jobs not assigned to the collector.
+-- Exercise their financial states as the authenticated tenant owner; employee
+-- assignment and collection authorization are asserted above.
+select set_config('request.jwt.claim.sub',:'owner_id',true);
 do $$ declare
   v_state text; v_job uuid; v_expected text;
 begin
