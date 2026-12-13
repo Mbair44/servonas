@@ -54,19 +54,19 @@ insert into public.jobs(id,business_id,customer_id,title,status,created_by,is_de
 select ('12700000-0000-0000-0000-'||lpad(n::text,12,'0'))::uuid,:'tenant_a'::uuid,:'customer_a'::uuid,
        'Jira 127 payment state '||n,'scheduled',:'owner_id'::uuid,false
 from generate_series(101,108) n;
-insert into public.invoices(id,business_id,invoice_number,customer_id,job_id,status,title,currency,grand_total_cents,deposit_required_cents,amount_paid_cents,balance_due_cents,created_by,updated_by)
+insert into public.invoices(id,business_id,invoice_number,customer_id,job_id,status,title,currency,grand_total_cents,deposit_required_cents,amount_paid_cents,balance_due_cents,paid_at,created_by,updated_by)
 values
-('12700000-0000-0000-0000-000000000201',:'tenant_a','J127-PAID',:'customer_a','12700000-0000-0000-0000-000000000102','paid','Paid','USD',1000,0,1000,0,:'owner_id',:'owner_id'),
-('12700000-0000-0000-0000-000000000202',:'tenant_a','J127-UNPAID',:'customer_a','12700000-0000-0000-0000-000000000103','sent','Unpaid','USD',1000,0,0,1000,:'owner_id',:'owner_id'),
-('12700000-0000-0000-0000-000000000203',:'tenant_a','J127-DEPOSIT',:'customer_a','12700000-0000-0000-0000-000000000104','partially_paid','Deposit','USD',1000,300,300,700,:'owner_id',:'owner_id'),
-('12700000-0000-0000-0000-000000000204',:'tenant_a','J127-ATTENTION',:'customer_a','12700000-0000-0000-0000-000000000106','draft','Office attention','USD',1000,0,0,1000,:'owner_id',:'owner_id'),
-('12700000-0000-0000-0000-000000000205',:'tenant_a','J127-BEFORE',:'customer_a','12700000-0000-0000-0000-000000000107','sent','Deposit due','USD',1000,300,0,1000,:'owner_id',:'owner_id');
+('12700000-0000-0000-0000-000000000201',:'tenant_a','J127-PAID',:'customer_a','12700000-0000-0000-0000-000000000102','paid','Paid','USD',1000,0,1000,0,now(),:'owner_id',:'owner_id'),
+('12700000-0000-0000-0000-000000000202',:'tenant_a','J127-UNPAID',:'customer_a','12700000-0000-0000-0000-000000000103','sent','Unpaid','USD',1000,0,0,1000,null,:'owner_id',:'owner_id'),
+('12700000-0000-0000-0000-000000000203',:'tenant_a','J127-DEPOSIT',:'customer_a','12700000-0000-0000-0000-000000000104','partially_paid','Deposit','USD',1000,300,300,700,null,:'owner_id',:'owner_id'),
+('12700000-0000-0000-0000-000000000204',:'tenant_a','J127-ATTENTION',:'customer_a','12700000-0000-0000-0000-000000000106','draft','Office attention','USD',1000,0,0,1000,null,:'owner_id',:'owner_id'),
+('12700000-0000-0000-0000-000000000205',:'tenant_a','J127-BEFORE',:'customer_a','12700000-0000-0000-0000-000000000107','sent','Deposit due','USD',1000,300,0,1000,null,:'owner_id',:'owner_id');
 insert into public.bookings(id,business_id,job_id,customer_id,status,rental_date,first_name,last_name,email,phone,address,city,zip_code,event_start_time,event_end_time,agreement_accepted_at,subtotal_cents,tax_cents,total_cents,amount_paid_cents,balance_due_cents)
 values
 ('12700000-0000-0000-0000-000000000301',:'tenant_a','12700000-0000-0000-0000-000000000101',:'customer_a','paid','2099-11-01','Jira','Zero','zero@jira127.invalid','555-0101','1 Test Way','Mesa','85201','08:00','09:00',now(),0,0,0,0,0),
 ('12700000-0000-0000-0000-000000000302',:'tenant_a','12700000-0000-0000-0000-000000000108',:'customer_a','pending_payment','2099-11-02','Jira','Conflict','conflict@jira127.invalid','555-0102','2 Test Way','Mesa','85201','08:00','09:00',now(),1000,0,1000,0,1000);
-insert into public.invoices(id,business_id,invoice_number,customer_id,job_id,status,title,currency,grand_total_cents,amount_paid_cents,balance_due_cents,created_by,updated_by)
-values ('12700000-0000-0000-0000-000000000206',:'tenant_a','J127-CONFLICT',:'customer_a','12700000-0000-0000-0000-000000000108','paid','Conflicting paid invoice','USD',1000,1000,0,:'owner_id',:'owner_id');
+insert into public.invoices(id,business_id,invoice_number,customer_id,job_id,status,title,currency,grand_total_cents,amount_paid_cents,balance_due_cents,paid_at,created_by,updated_by)
+values ('12700000-0000-0000-0000-000000000206',:'tenant_a','J127-CONFLICT',:'customer_a','12700000-0000-0000-0000-000000000108','paid','Conflicting paid invoice','USD',1000,1000,0,now(),:'owner_id',:'owner_id');
 begin;
 set local role authenticated;
 select set_config('request.jwt.claim.sub',:'owner_id',true);
