@@ -49,7 +49,7 @@ begin
   if replay.booking_id<>b.booking_id then raise exception 'identical request replay returned a different booking'; end if;
   select count(*) into booking_count from public.bookings where business_id='39a00000-0000-4000-8000-000000000001' and assisted_request_key=request_id;
   select count(*) into reservation_count from public.booking_inventory_reservations where booking_id=b.booking_id;
-  select count(*) into selection_count from public.booking_bundle_selections where booking_id=b.booking_id and bundle_snapshot->>'name'='Seating for 24';
+  select count(*) into selection_count from public.booking_bundle_selections as selection where selection.booking_id=b.booking_id and selection.bundle_snapshot->>'name'='Seating for 24';
   select count(*) into allocation_count from public.booking_bundle_item_allocations where booking_id=b.booking_id;
   if booking_count<>1 or reservation_count<>2 or selection_count<>1 or allocation_count<>2 then raise exception 'bundle booking did not persist exactly one booking, two resource reservations, one package snapshot, and two allocations'; end if;
   if (select sum(allocated_rental_revenue_cents) from public.booking_bundle_item_allocations where booking_id=b.booking_id)<>9000 then raise exception 'package allocation does not reconcile to the package amount'; end if;
