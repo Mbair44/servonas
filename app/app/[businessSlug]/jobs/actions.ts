@@ -216,10 +216,12 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   const pricingModeError = validateLinkedBookingPricingMode({ hasLinkedBooking: Boolean(linkedBookingForPricing), pricingMode, role, reason: customPricingReason });
   if (pricingModeError) return { error: pricingModeError, values };
   if (linkedBookingForPricing) payload = preserveLinkedBookingFinancialSnapshot(payload, owned);
+  const statusChanged = payload.status !== owned.status;
+  const editablePayload = statusChanged ? { ...payload, status: owned.status } : payload;
   // Linked rental bookings retain their agreed financial snapshot during a job
   // reschedule. The database trigger owns availability, reservation movement,
   // and the immutable scheduling audit in the same transaction as this update.
-  const { error } = await supabase.from("jobs").update({ ...payload, updated_by: user.id }).eq("id", jobId).eq("business_id", business.id);
+  const { error } = await supabase.from("jobs").update({ ...editablePayload, updated_by: user.id }).eq("id", jobId).eq("business_id", business.id);
   if (error) {
     console.error("Office job update failed", {
       code: error.code,
@@ -267,6 +269,15 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
     console.error("Job team update failed", {code:assignmentError.code,message:assignmentError.message,businessId:business.id,jobId});
     revalidatePath(`/app/${slug}/jobs`); revalidatePath(`/app/${slug}/jobs/${jobId}`);
     return { error: `Job details saved. ${jobAssignmentErrorMessage(assignmentError)}`, values, technicianIds:prepared.technicianIds };
+  }
+  if (statusChanged) {
+    try {
+      await changeJobStatusWorkflow({ supabase, businessId: business.id, actorUserId: user.id, jobId, status: String(payload.status), expectedCurrentStatus: String(owned.status) });
+    } catch (error) {
+      const message = error instanceof JobStatusWorkflowError ? error.message : "The job status could not be updated.";
+      console.error("Job status workflow failed during edit", { code: error instanceof JobStatusWorkflowError ? error.code : undefined, message, businessId: business.id, jobId });
+      return { error: message, values, technicianIds: prepared.technicianIds };
+    }
   }
   await Promise.allSettled([
     prepared.technicianId && prepared.technicianId !== owned.assigned_technician_id
