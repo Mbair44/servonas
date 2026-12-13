@@ -150,7 +150,7 @@ begin
         updated_at=now(),
         updated_by=new.user_id
     where business_id=new.business_id and lower(email)=v_email
-    returning id,auth_user_id into v_employee_id;
+    returning id into v_employee_id;
     if v_employee_id is not null and exists(
       select 1 from public.employees
       where id=v_employee_id and auth_user_id is distinct from new.user_id

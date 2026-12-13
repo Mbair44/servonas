@@ -15,6 +15,7 @@ declare
   v_employee uuid := '12800000-0000-0000-0000-000000000021';
   v_other_employee uuid := '12800000-0000-0000-0000-000000000022';
   v_conflict_employee uuid := '12800000-0000-0000-0000-000000000023';
+  v_membership_employee uuid := '12800000-0000-0000-0000-000000000024';
   v_invitation uuid := '12800000-0000-0000-0000-000000000031';
   v_conflict_invitation uuid := '12800000-0000-0000-0000-000000000032';
   v_email_invitation uuid := '12800000-0000-0000-0000-000000000033';
@@ -39,8 +40,6 @@ begin
   insert into public.businesses(id,name,slug,business_model,owner_user_id)
   values(v_other_business,'Jira 128 Other Tenant','jira128-other-tenant','services',v_owner);
   insert into public.business_members(business_id,user_id,role) values(v_business,v_owner,'owner');
-  insert into public.business_members(business_id,user_id,role)
-  values(v_business,v_conflict_user,'staff');
   select id into v_role
   from public.workforce_roles
   where business_id=v_business and role_key='technician';
@@ -48,25 +47,47 @@ begin
     raise exception 'seeded technician workforce role is missing';
   end if;
   insert into public.employees(id,business_id,auth_user_id,preferred_name,first_name,last_name,email,employee_type,created_by)
-  values(v_employee,v_business,v_other,'Invitee 128','Invitee','One','invitee-128@example.test','technician',v_owner),
+  values(v_employee,v_business,v_other,'Invitee 128','Invitee','One','employee-bound-128@example.test','technician',v_owner),
+        (v_membership_employee,v_business,null,'Invitee Membership 128','Invitee','Membership','invitee-128@example.test','technician',v_owner),
         (v_other_employee,v_business,null,'Other 128','Other','Employee','other-employee-128@example.test','technician',v_owner),
         -- Membership provisioning already owns conflict_user's employee email.
         -- Keep this independent employee distinct so the invitation assertion
         -- reaches employee binding rather than fixture uniqueness setup.
-        (v_conflict_employee,v_business,null,'Conflict 128','Conflict','Employee','conflict-employee-128@example.test','technician',v_owner);
-  if (select count(*) from public.employee_onboarding where business_id=v_business and employee_id in (v_employee,v_other_employee,v_conflict_employee))<>3 then
+        (v_conflict_employee,v_business,null,'Conflict 128','Conflict','Employee','conflict-128@example.test','technician',v_owner);
+  if (select count(*) from public.employee_onboarding where business_id=v_business and employee_id in (v_employee,v_membership_employee,v_other_employee,v_conflict_employee))<>4 then
     raise exception 'direct employee creation did not initialize onboarding';
   end if;
   insert into public.employee_role_assignments(business_id,employee_id,workforce_role_id,assigned_by)
-  values(v_business,v_employee,v_role,v_owner);
+  values(v_business,v_membership_employee,v_role,v_owner);
   insert into public.business_members(business_id,user_id,role) values(v_business,v_invited,'staff');
-  if not exists(select 1 from public.employee_role_assignments where business_id=v_business and employee_id=v_employee and workforce_role_id=v_role and is_active)
-     or exists(select 1 from public.employee_role_assignments assignment join public.workforce_roles workforce_role on workforce_role.business_id=assignment.business_id and workforce_role.id=assignment.workforce_role_id where assignment.business_id=v_business and assignment.employee_id=v_employee and workforce_role.role_key='office_staff' and assignment.is_active) then
+  if not exists(select 1 from public.employee_role_assignments where business_id=v_business and employee_id=v_membership_employee and workforce_role_id=v_role and is_active)
+     or exists(select 1 from public.employee_role_assignments assignment join public.workforce_roles workforce_role on workforce_role.business_id=assignment.business_id and workforce_role.id=assignment.workforce_role_id where assignment.business_id=v_business and assignment.employee_id=v_membership_employee and workforce_role.role_key='office_staff' and assignment.is_active) then
     raise exception 'workspace membership replaced or supplemented an explicit workforce role';
   end if;
   if (select member.role from public.business_members member where member.business_id=v_business and member.user_id=v_invited)<>'staff' then
     raise exception 'explicit workforce role preservation changed Staff workspace access';
   end if;
+  if not exists(select 1 from public.employees where business_id=v_business and id=v_membership_employee and auth_user_id=v_invited and preferred_name='Invitee Membership 128' and email='invitee-128@example.test') then
+    raise exception 'authorized membership did not reuse the existing unlinked employee';
+  end if;
+  if not exists(select 1 from public.employees where business_id=v_business and id=v_conflict_employee and auth_user_id=v_conflict_user and preferred_name='Conflict 128' and email='conflict-128@example.test') then
+    raise exception 'membership did not reuse the existing linked employee';
+  end if;
+  if not exists(select 1 from public.employees where business_id=v_business and auth_user_id=v_owner) then
+    raise exception 'authorized membership did not create a new employee identity';
+  end if;
+  update public.profiles set email='employee-bound-128@example.test' where id=v_expired_user;
+  begin
+    insert into public.business_members(business_id,user_id,role) values(v_business,v_expired_user,'staff');
+    raise exception 'membership accepted an employee linked to another account';
+  exception when others then
+    if position('already linked to another account' in sqlerrm)=0 then raise; end if;
+  end;
+  if exists(select 1 from public.business_members where business_id=v_business and user_id=v_expired_user)
+     or (select employee.auth_user_id from public.employees employee where employee.id=v_employee)<>v_other then
+    raise exception 'conflicting membership changed identity or authorization state';
+  end if;
+  update public.profiles set email='expired-128@example.test' where id=v_expired_user;
 
   delete from public.employee_onboarding where business_id=v_business and employee_id=v_conflict_employee;
   update public.employees set auth_user_id=v_conflict_user where business_id=v_business and id=v_conflict_employee;
@@ -207,7 +228,7 @@ begin
   -- A profile already bound to the authenticated user cannot be silently
   -- reassigned by a different employee-bound invitation.
   insert into public.technician_profiles(id,business_id,member_user_id,employee_id,display_name,created_by,updated_by)
-  values(v_profile,v_business,v_conflict_user,v_other_employee,'Conflict 128',v_owner,v_owner)
+  values(v_profile,v_business,v_conflict_user,v_membership_employee,'Conflict 128',v_owner,v_owner)
   on conflict (business_id,member_user_id) do update set employee_id=excluded.employee_id;
   update public.business_invitations set accepted_at=null,accepted_by=null where id=v_conflict_invitation;
   begin
@@ -217,7 +238,7 @@ begin
   exception when others then
     if position('different employee' in sqlerrm)=0 then raise; end if;
   end;
-  if (select profile.employee_id from public.technician_profiles as profile where profile.business_id=v_business and profile.member_user_id=v_conflict_user)<>v_other_employee then
+  if (select profile.employee_id from public.technician_profiles as profile where profile.business_id=v_business and profile.member_user_id=v_conflict_user)<>v_membership_employee then
     raise exception 'conflicting technician profile association was overwritten';
   end if;
 end $$;

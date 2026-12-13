@@ -119,6 +119,8 @@ test("workspace membership reconciles existing tenant employees without identity
  assert.match(initializationMigration,/lower\(email\)=v_email/);
  assert.match(initializationMigration,/auth_user_id=coalesce\(auth_user_id,new\.user_id\)/);
  assert.match(initializationMigration,/Employee email is already linked to another account/);
+ assert.match(initializationMigration,/returning id into v_employee_id/);
+ assert.doesNotMatch(initializationMigration,/returning id,auth_user_id into v_employee_id/);
  assert.match(initializationMigration,/if v_employee_id is null then\s+insert into public\.employees/s);
  assert.match(initializationMigration,/on conflict\(business_id,auth_user_id\) where auth_user_id is not null\s+do update set updated_at=now\(\)/s);
  assert.match(initializationMigration,/v_has_explicit_workforce_role/);
