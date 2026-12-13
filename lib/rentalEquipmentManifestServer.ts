@@ -76,7 +76,7 @@ async function loadAuthorizedRentalManifest(scope: AuthorizedJob) {
     photos, catalogNames: new Map((inventory.data ?? []).map(row => [row.id,row.name])), progress: (progress.data ?? []).flatMap(row => row.phase === "loading" || row.phase === "pickup"
       ? [{ ...row, phase: row.phase }] : []),
     taxSnapshot: booking.tax_snapshot,
-    pickupAt: pickupOperation?.schedule_confirmed ? pickupOperation.starts_at ?? null : null,
+    pickupAt: pickupOperation?.schedule_confirmed ? pickupOperation.ends_at ?? null : null,
     editable: ["confirmed", "paid"].includes(booking.status),
   });
   return { manifest, bookingId: booking.id, db, closedPhases, customerRentalEndsAt: booking.rental_ends_at };

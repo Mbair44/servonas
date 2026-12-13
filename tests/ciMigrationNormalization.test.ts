@@ -48,6 +48,6 @@ test("rejects duplicate migration versions without a reviewed dependency order",
   await mkdir(source);
   await writeFile(path.join(source, "20261212000100_unknown_a.sql"), "select 1;\n");
   await writeFile(path.join(source, "20261212000100_unknown_b.sql"), "select 2;\n");
-  await assert.rejects(normalizeMigrations(source, destination, mappingFile), /Unordered duplicate migration group 20261212000100/);
+  await assert.rejects(normalizeMigrations(source, destination, mappingFile), /Unknown or incomplete duplicate migration group 20261212000100/);
   await rm(root, { recursive: true, force: true });
 });
