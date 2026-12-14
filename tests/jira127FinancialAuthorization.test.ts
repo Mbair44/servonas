@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import {canManageFinancials} from "../lib/access";
 
 const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -46,6 +47,19 @@ test("financial routes use owner/admin financial authorization", async () => {
   assert.match(customerPage, /financialReader\?supabase\.from\("invoices"/);
   assert.match(customerPage, /financialReader\?"id,job_number,title/);
   assert.doesNotMatch(customerPage, /supabase\.from\("customers"\)\.select\("\*"\)/);
+});
+
+test("application boundary denies restricted roles before job financial fields are selected", async () => {
+  assert.equal(canManageFinancials("owner"), true);
+  assert.equal(canManageFinancials("admin"), true);
+  for (const role of ["manager", "staff", "technician", "employee"]) assert.equal(canManageFinancials(role), false);
+  const list = await read("app/app/[businessSlug]/jobs/page.tsx");
+  const detail = await read("app/app/[businessSlug]/jobs/[jobId]/page.tsx");
+  assert.match(list, /const jobFields=financialAccess\?/);
+  assert.match(list, /financialAccess&&<strong role="cell">\{money\(job\.total_amount\)\}/);
+  assert.match(detail, /const jobFields=financialAccess\?/);
+  assert.match(detail, /technician_operational_payment_summary_v2/);
+  assert.doesNotMatch(detail, /job\.payment_status\.replaceAll/);
 });
 
 test("technician invoice creation and pricing are no longer application actions", async () => {

@@ -44,12 +44,8 @@ export default async function EstimatesPage({
 }) {
   const { businessSlug } = await params;
   const q = await searchParams;
-<<<<<<< HEAD
-  const { supabase, business, role } = await requireWorkspace(businessSlug);
-  const financialAccess = canManageFinancials(role);
-=======
   const { supabase, business, role } = await requireFinancialWorkspace(businessSlug);
->>>>>>> 8ce5c795 (wip: jira127 production acceptance remediation baseline)
+  const financialAccess = canManageFinancials(role);
   let query = supabase
     .from("estimates")
     .select(

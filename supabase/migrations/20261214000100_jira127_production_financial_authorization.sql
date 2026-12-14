@@ -6,28 +6,20 @@ begin;
 -- contracts and query logic remain unchanged.
 do $$
 declare
-  r record;
+  signature text;
+  expected text[] := array['public.financial_dashboard_summary(uuid,date)','public.financial_collected_payment_details(uuid)','public.financial_collected_payments(uuid)','public.sales_performance_summary(uuid,date,date)','public.sales_performance_details(uuid,date,date)'];
+  function_oid oid;
   definition text;
   corrected text;
 begin
-  for r in
-    select p.oid
-    from pg_proc p
-    join pg_namespace n on n.oid=p.pronamespace
-    where n.nspname='public'
-      and p.proname in (
-        'financial_dashboard_summary',
-        'financial_collected_payment_details',
-        'financial_collected_payments',
-        'sales_performance_summary',
-        'sales_performance_details'
-      )
-  loop
-    definition:=pg_get_functiondef(r.oid);
+  foreach signature in array expected loop
+    function_oid:=to_regprocedure(signature);
+    if function_oid is null then raise exception 'Jira #127 expected financial function signature is missing: %',signature; end if;
+    definition:=pg_get_functiondef(function_oid);
     corrected:=replace(definition, 'array[''owner'',''admin'',''manager'']', 'array[''owner'',''admin'']');
     corrected:=replace(corrected, 'array[''owner'', ''admin'', ''manager'']', 'array[''owner'', ''admin'']');
     if corrected=definition then
-      raise exception 'Jira #127 authorization predicate not found in function %', r.oid;
+      raise exception 'Jira #127 authorization predicate not found in expected function %', signature;
     end if;
     execute corrected;
   end loop;
@@ -37,8 +29,8 @@ create or replace function public.technician_operational_payment_summary_for_ope
 returns jsonb language plpgsql security definer set search_path=public as $$
 declare o record; i record; b record; state text; reason text; can_collect boolean:=false;
 begin
- select ro.job_id,ro.business_id into o from public.rental_operations ro where ro.id=p_operation_id;
- if not found or auth.uid() is null or not exists (select 1 from public.rental_operation_assignments ra join public.technician_profiles tp on tp.id=ra.technician_id and tp.business_id=o.business_id where ra.operation_id=p_operation_id and ra.business_id=o.business_id and ra.is_active and tp.is_active and tp.is_technician and tp.can_be_assigned_jobs and tp.member_user_id=auth.uid()) then
+ select ro.job_id,ro.business_id into o from public.rental_operations ro join public.jobs j on j.id=ro.job_id and j.business_id=ro.business_id and not j.is_deleted where ro.id=p_operation_id;
+ if not found or auth.uid() is null or not exists (select 1 from public.rental_operation_assignments ra join public.technician_profiles tp on tp.id=ra.technician_id and tp.business_id=o.business_id join public.business_members bm on bm.business_id=o.business_id and bm.user_id=tp.member_user_id where ra.operation_id=p_operation_id and ra.business_id=o.business_id and ra.is_active and tp.is_active and tp.is_technician and tp.can_be_assigned_jobs and tp.member_user_id=auth.uid()) then
    return jsonb_build_object('version',2,'payment_state','financial_state_unavailable','collection_authorized',false,'permitted_methods','[]'::jsonb,'authorized_amount_cents',null,'partial_payments_allowed',false,'minimum_partial_payment_cents',null,'reason','access_denied');
  end if;
  select * into b from public.bookings where business_id=o.business_id and job_id=o.job_id order by created_at desc limit 1;

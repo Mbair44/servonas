@@ -303,5 +303,17 @@ do $$ begin
   if exists(select 1 from public.payments where business_id='12700000-0000-0000-0000-000000000001' and idempotency_key='j127-exact-rejected') then raise exception 'rejected partial payment persisted'; end if;
 end $$;
 select count(*) as jira127_behavioral_pass_count from public.payments where idempotency_key in ('j127-idem-1','j127-exact-paid');
+do $$ declare fn text; begin
+  select pg_get_functiondef(p.oid) into fn from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+   where n.nspname='public' and p.proname='technician_operational_payment_summary_for_operation_v1'
+     and pg_get_function_identity_arguments(p.oid)='p_operation_id uuid';
+  if fn is null or fn not like '%rental_operation_assignments%' or fn not like '%business_members%' or fn not like '%jobs%' then
+    raise exception 'operation-aware payment summary is missing live assignment, membership, or job/tenant checks';
+  end if;
+  if not has_function_privilege('authenticated','public.technician_operational_payment_summary_for_operation_v1(uuid)','execute')
+     or has_function_privilege('anon','public.technician_operational_payment_summary_for_operation_v1(uuid)','execute') then
+    raise exception 'operation-aware payment summary grants are unsafe';
+  end if;
+end $$;
 select 'PASS jira127 authenticated authorization, isolation, grant/revoke, summary, partial, and idempotency' as result;
 commit;
