@@ -26,7 +26,7 @@ test("both booking domains and custom checkout carry the fixed offer",async()=>{
 
 test("allocator retains the occupied dates and shifts only the campaign pricing lookups",async()=>{
  const prior=await read("supabase/migrations/20261204001000_christmas_rental_extensions.sql");
- const next=await read("supabase/migrations/20261214000100_christmas_fixed_day_pricing.sql");
+ const next=await read("supabase/migrations/20261214190000_christmas_fixed_day_pricing.sql");
  assert.match(prior,/booking_inventory_reservations|allocator's real dates/);
  assert.match(next,/delivery=date '2026-12-23' and pickup=date '2026-12-26'/);
  assert.match(next,/definition:=replace\(definition,'date ''2026-12-25''','p_rental_date'\)/);
