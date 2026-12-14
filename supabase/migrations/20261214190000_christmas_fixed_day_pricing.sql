@@ -23,7 +23,9 @@ begin
   if (length(definition)-length(replace(definition,'date ''2026-12-25''',''))) / length('date ''2026-12-25''') <> 3
     or strpos(definition,'public.is_christmas_rental_line')=0
     or strpos(definition,'v_days>v_max_days')=0 then
-    raise exception 'Unexpected Christmas allocator definition';
+    raise exception 'Unexpected Christmas allocator definition: date lookups %, offer %, max-days %',
+      (length(definition)-length(replace(definition,'date ''2026-12-25''',''))) / length('date ''2026-12-25'''),
+      strpos(definition,'public.is_christmas_rental_line'),strpos(definition,'v_days>v_max_days');
   end if;
   definition:=replace(definition,'date ''2026-12-25''','p_rental_date');
   definition:=replace(definition,'v_days>v_max_days','(case when '||item_offer||' then 1 else v_days end)>v_max_days');
