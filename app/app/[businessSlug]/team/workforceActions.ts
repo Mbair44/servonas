@@ -90,14 +90,24 @@ export async function createEmployeeAction(slug:string,_previous:EmployeeActionS
  if(!canManageBusiness(role))return validationState(formData,"Only owners and administrators can add employees.");
  const {payload,error}=employeePayload(formData,user.id);if(error){const field=error.startsWith("First")?"firstName":error.startsWith("Last")?"lastName":error.includes("email")?"email":undefined;return validationState(formData,error,field);}
  const inviteNow=formData.get("inviteNow")==="on",accessRole=String(formData.get("accessRole")??"staff");
+ const technicianAccess=inviteNow&&formData.get("technicianAccess")==="on";
+ if(technicianAccess){
+  const {data:technicianRoles,error:roleLookupError}=await supabase.from("workforce_roles").select("id,name,role_key").eq("business_id",business.id).in("id",values(formData,"roleIds"));
+  if(roleLookupError)return validationState(formData,"Workforce roles could not be verified. Please try again.");
+  if(!(technicianRoles??[]).some(item=>item.role_key==="technician"||item.name.toLowerCase()==="technician"))return validationState(formData,"Select the Technician workforce role before requesting technician access.","roleIds");
+  if(payload.employee_type==="other")payload.employee_type="technician";
+  if(payload.employee_type!=="technician")return validationState(formData,"Employee type must be Technician when technician access is requested.","employeeType");
+ }
  if(inviteNow&&!payload.email)return validationState(formData,"An email address is required when inviting an employee.","email");
  if(inviteNow&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email??""))return validationState(formData,"Enter a valid email address.","email");
+ if(inviteNow&&!["staff","manager","admin"].includes(accessRole))return validationState(formData,"Choose a valid workspace access role.","accessRole");
  if(inviteNow&&["manager","admin"].includes(accessRole)&&formData.get("confirmElevatedAccess")!=="on")return validationState(formData,"Confirm elevated workspace access before inviting this employee.","confirmElevatedAccess");
  const {data:employee,error:insertError}=await supabase.from("employees").insert({...payload,business_id:business.id,created_by:user.id}).select("id").single();
  if(insertError||!employee)return validationState(formData,insertError?.code==="23505"?"That employee email or employee number is already in use.":"Employee could not be created. Please try again.");
- try{await replaceRoles(supabase,business.id,employee.id,values(formData,"roleIds"),user.id);}catch{return {status:"error",error:"Employee was created, but workforce roles could not be saved. Review the employee before continuing.",values:submittedValues(formData)};}
- if(inviteNow){const invitation=await createAndDeliverEmployeeInvitation(slug,payload.email!,accessRole,employee.id,formData.get("technicianAccess")==="on");if(invitation.error)return {status:"error",error:`Employee was saved, but the invitation could not be created: ${invitation.error}`,values:submittedValues(formData)};}
- revalidatePath(`/app/${slug}/team`);return {status:"success",success:"Employee profile saved successfully.",values:submittedValues(formData)};
+ try{await replaceRoles(supabase,business.id,employee.id,values(formData,"roleIds"),user.id);}catch{revalidatePath(`/app/${slug}/team`);return {status:"success",success:"Employee was saved, but workforce roles could not be saved. Open the employee profile to review them."};}
+ if(inviteNow){const invitation=await createAndDeliverEmployeeInvitation(slug,payload.email!,accessRole,employee.id,technicianAccess);if(invitation.error){revalidatePath(`/app/${slug}/team`);return {status:"success",success:`Employee was saved, but the invitation could not be created: ${invitation.error} Open the employee profile to retry.`};}
+  revalidatePath(`/app/${slug}/team`);return {status:"success",success:invitation.outcome==="sent"?"Employee saved and invitation email sent.":"Employee saved; invitation link is ready, but email delivery was not confirmed."};}
+ revalidatePath(`/app/${slug}/team`);return {status:"success",success:"Employee added without login access."};
 }
 
 export async function updateEmployee(slug:string,employeeId:string,formData:FormData){

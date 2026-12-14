@@ -16,6 +16,14 @@ export default function InviteCallback() {
       const refreshToken = hash.get("refresh_token");
       const code = url.searchParams.get("code");
       const supabase = createSupabaseBrowserClient();
+      // Existing users can follow the invitation while already authenticated.
+      // No new session is required; the acceptance page still verifies identity.
+      if (!accessToken && !refreshToken && !code) {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) { window.location.replace(next); return; }
+        window.location.replace(`/login?next=${encodeURIComponent(next)}`);
+        return;
+      }
       const result = accessToken && refreshToken
         ? await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken })
         : code

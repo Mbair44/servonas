@@ -14,11 +14,11 @@ async function getInvitation(token: string) {
 
   const { data } = await admin
     .from("business_invitations")
-    .select("email, expires_at, accepted_at")
+    .select("email, expires_at, accepted_at, revoked_at")
     .eq("token", token)
     .maybeSingle();
 
-  if (!data || data.accepted_at || new Date(data.expires_at).getTime() <= Date.now()) {
+  if (!data || data.accepted_at || data.revoked_at || new Date(data.expires_at).getTime() <= Date.now()) {
     return null;
   }
 

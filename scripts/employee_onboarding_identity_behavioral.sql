@@ -119,6 +119,9 @@ begin
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,technician_access_requested,expires_at)
   values(v_invitation,v_business,'invitee-128@example.test','staff',v_invitation,v_owner,v_employee,true,now()+interval '7 days'),
         (v_conflict_invitation,v_business,'conflict-employee-128@example.test','staff',v_conflict_invitation,v_owner,v_conflict_employee,true,now()+interval '7 days');
+  if not exists(select 1 from public.employee_onboarding where business_id=v_business and employee_id=v_employee and invitation_sent and not invitation_accepted) then
+    raise exception 'employee-bound invitation did not mark invitation_sent before acceptance';
+  end if;
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,expires_at,revoked_at)
   values(v_email_invitation,v_business,'wrong-128@example.test','staff',v_email_invitation,v_owner,now()+interval '7 days',null),
         (v_expired_invitation,v_business,'expired-128@example.test','staff',v_expired_invitation,v_owner,now()-interval '1 minute',null),
@@ -211,7 +214,7 @@ begin
   if not exists(select 1 from public.technician_profiles where business_id=v_business and member_user_id=v_invited and employee_id=v_employee and is_active and is_technician and can_be_assigned_jobs) then
     raise exception 'accepted technician intent did not activate assignable technician access';
   end if;
-  if not exists(select 1 from public.employee_onboarding where business_id=v_business and employee_id=v_employee and invitation_accepted and workspace_role_assigned and field_worker_access_configured) then
+  if not exists(select 1 from public.employee_onboarding where business_id=v_business and employee_id=v_employee and invitation_sent and invitation_accepted and workspace_role_assigned and field_worker_access_configured) then
     raise exception 'acceptance did not initialize and reconcile onboarding checklist state';
   end if;
 
