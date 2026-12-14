@@ -114,11 +114,18 @@ select set_config('request.jwt.claim.sub','12730000-0000-0000-0000-000000000011'
 select public.set_job_primary_technician('12730000-0000-0000-0000-000000000053','12730000-0000-0000-0000-000000000043');
 reset role;
 update public.technician_profiles set is_active=false where id='12730000-0000-0000-0000-000000000045';
-update public.employees set is_active=false where id='12730000-0000-0000-0000-000000000046';
+-- The profile UUID is not the employee UUID. Deactivate the employee linked
+-- to the fixture profile using the authoritative lifecycle column; keep the
+-- profile and tenant membership active to exercise the employee eligibility check.
+update public.employees employee
+set employment_status='inactive',is_active=false
+where employee.business_id='12730000-0000-0000-0000-000000000001'
+  and employee.auth_user_id='12730000-0000-0000-0000-000000000019';
 do $$ begin
  if exists(select 1 from public.job_assignments where job_id in ('12730000-0000-0000-0000-000000000051','12730000-0000-0000-0000-000000000052') and is_active) then raise exception 'operation-only fixtures must not have parent job assignments'; end if;
  if not exists(select 1 from public.rental_operation_assignments where operation_id='12730000-0000-0000-0000-000000000081' and is_active)
     or not exists(select 1 from public.rental_operation_assignments where operation_id='12730000-0000-0000-0000-000000000082' and is_active) then raise exception 'independent delivery/pickup assignments missing'; end if;
+ if not exists(select 1 from public.rental_operation_assignments assignment join public.technician_profiles profile on profile.business_id=assignment.business_id and profile.id=assignment.technician_id join public.employees employee on employee.business_id=profile.business_id and employee.id=profile.employee_id join public.business_members member on member.business_id=profile.business_id and member.user_id=profile.member_user_id where assignment.operation_id='12730000-0000-0000-0000-000000000086' and assignment.is_active and profile.id='12730000-0000-0000-0000-000000000046' and profile.member_user_id='12730000-0000-0000-0000-000000000019' and profile.is_active and employee.auth_user_id=profile.member_user_id and employee.employment_status='inactive' and not employee.is_active and member.user_id=profile.member_user_id) then raise exception 'inactive employee fixture did not deactivate the profile-linked employee while retaining profile, membership, and assignment'; end if;
 end $$;
 
 -- Independent delivery assignment sees a verified zero obligation without an invoice.
@@ -168,7 +175,7 @@ end $$;
 select set_config('request.jwt.claim.sub','12730000-0000-0000-0000-000000000019',true);
 do $$ declare s jsonb; begin
  s:=public.technician_operational_payment_summary_for_operation_v1('12730000-0000-0000-0000-000000000086');
- if s->>'reason' is distinct from 'access_denied' then raise exception 'inactive employee retained access: %',s; end if;
+ if s->>'payment_state' is distinct from 'financial_state_unavailable' or s->>'reason' is distinct from 'access_denied' or coalesce((s->>'collection_authorized')::boolean,true) or s->'permitted_methods' is distinct from '[]'::jsonb or s->'authorized_amount_cents' is distinct from 'null'::jsonb then raise exception 'inactive employee retained access: %',s; end if;
 end $$;
 
 -- Membership removal also takes effect without signing out or refreshing JWT.

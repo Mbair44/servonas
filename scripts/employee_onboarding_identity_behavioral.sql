@@ -26,6 +26,8 @@ declare
   v_profile uuid := '12800000-0000-0000-0000-000000000041';
   v_role uuid;
   v_result record;
+  v_rejected_state_before jsonb;
+  v_rejected_state_after jsonb;
 begin
   insert into auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
   values
@@ -128,6 +130,17 @@ begin
         (v_expired_invitation,v_business,'expired-128@example.test','staff',v_expired_invitation,v_owner,now()-interval '1 minute',null),
         (v_revoked_invitation,v_business,'revoked-128@example.test','staff',v_revoked_invitation,v_owner,now()+interval '7 days',now());
 
+  -- Capture the established tenant state after legitimate membership and
+  -- onboarding synchronization. These rejected invitations must be no-ops.
+  select jsonb_build_object(
+    'memberships',coalesce((select jsonb_agg(to_jsonb(member) order by member.user_id) from public.business_members member where member.business_id=v_business),'[]'::jsonb),
+    'employees',coalesce((select jsonb_agg(to_jsonb(employee) order by employee.id) from public.employees employee where employee.business_id=v_business),'[]'::jsonb),
+    'onboarding',coalesce((select jsonb_agg(to_jsonb(onboarding) order by onboarding.employee_id) from public.employee_onboarding onboarding where onboarding.business_id=v_business),'[]'::jsonb),
+    'workforce_assignments',coalesce((select jsonb_agg(to_jsonb(assignment) order by assignment.employee_id,assignment.workforce_role_id) from public.employee_role_assignments assignment where assignment.business_id=v_business),'[]'::jsonb),
+    'technician_profiles',coalesce((select jsonb_agg(to_jsonb(profile) order by profile.id) from public.technician_profiles profile where profile.business_id=v_business),'[]'::jsonb),
+    'invitations',coalesce((select jsonb_agg(to_jsonb(invitation) order by invitation.id) from public.business_invitations invitation where invitation.business_id=v_business),'[]'::jsonb)
+  ) into v_rejected_state_before;
+
   -- Invitation identity, expiry, and explicit revocation are rejected before
   -- any membership or employee state can be changed.
   begin
@@ -151,9 +164,15 @@ begin
   exception when others then
     if position('invalid or expired' in sqlerrm)=0 then raise; end if;
   end;
-  if exists(select 1 from public.business_members as member where member.business_id=v_business and member.user_id=v_invited)
-     or exists(select 1 from public.employees as employee where employee.id=v_employee and employee.auth_user_id=v_invited)
-     or exists(select 1 from public.employee_onboarding as onboarding where onboarding.employee_id=v_employee and onboarding.invitation_accepted) then
+  select jsonb_build_object(
+    'memberships',coalesce((select jsonb_agg(to_jsonb(member) order by member.user_id) from public.business_members member where member.business_id=v_business),'[]'::jsonb),
+    'employees',coalesce((select jsonb_agg(to_jsonb(employee) order by employee.id) from public.employees employee where employee.business_id=v_business),'[]'::jsonb),
+    'onboarding',coalesce((select jsonb_agg(to_jsonb(onboarding) order by onboarding.employee_id) from public.employee_onboarding onboarding where onboarding.business_id=v_business),'[]'::jsonb),
+    'workforce_assignments',coalesce((select jsonb_agg(to_jsonb(assignment) order by assignment.employee_id,assignment.workforce_role_id) from public.employee_role_assignments assignment where assignment.business_id=v_business),'[]'::jsonb),
+    'technician_profiles',coalesce((select jsonb_agg(to_jsonb(profile) order by profile.id) from public.technician_profiles profile where profile.business_id=v_business),'[]'::jsonb),
+    'invitations',coalesce((select jsonb_agg(to_jsonb(invitation) order by invitation.id) from public.business_invitations invitation where invitation.business_id=v_business),'[]'::jsonb)
+  ) into v_rejected_state_after;
+  if v_rejected_state_after is distinct from v_rejected_state_before then
     raise exception 'rejected invitation changed tenant state';
   end if;
 
