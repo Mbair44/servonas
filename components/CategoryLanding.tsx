@@ -56,9 +56,9 @@ export function CategoryLanding({page,site,itemIds,packages=[],bookingUrl,websit
   <section className="business-site-category-section" id="available">
    <h2>Available rentals</h2>
    <div className="business-site-rental-grid">
+    {packages.map(pkg=><PublicRentalPackageCard key={pkg.id} pkg={pkg} start="" end="" bookingHref={`${bookingUrl}?package=${pkg.id}`}/>)}
     {items.map(item=><BusinessRentalProductCard key={item.id} item={item}
      detailsHref={`${prefix}/rentals/${publicRentalSlug(item)}`} bookingHref={`${bookingUrl}?item=${item.id}`}/>)}
-    {packages.map(pkg=><PublicRentalPackageCard key={pkg.id} pkg={pkg} start="" end="" bookingHref={`${bookingUrl}?package=${pkg.id}`}/>)}
    </div>
    {page.delivery_info&&<p>{page.delivery_info}</p>}
   </section>
