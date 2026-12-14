@@ -13,6 +13,8 @@ import {tenantMetadata} from "@/lib/publicTenantSeo";
 import {TenantLandingSchema} from "@/components/TenantPublicSchema";
 import {categoryPageIsIndexable,indexableCategoryPages} from "@/lib/publicCategoryPages";
 import {publicLandingItems} from "@/lib/rentalLandingPages";
+import {loadPublicRentalPackages} from "@/lib/publicRentalPackages";
+import {categoryLandingPackages} from "@/lib/categoryLandingPackages";
 import {ThanksgivingLanding} from "@/components/ThanksgivingLanding";
 import {ChristmasLanding} from "@/components/ChristmasLanding";
 import {COPPER_STATE_BOUNCE_BUSINESS_ID} from "@/lib/thanksgivingRentalOffer";
@@ -44,13 +46,13 @@ export default async function DomainLandingPage({params}:{params:Promise<{domain
   db.from("marketing_pages").select("*").eq("business_id",businessId).ilike("slug",promotionSlug).eq("status","published").maybeSingle(),
   db.from("business_location_pages").select("slug,city,state").eq("business_id",businessId).eq("status","published").neq("slug",promotionSlug).limit(6),
   db.from("category_website_pages").select("category_id,slug,title").eq("business_id",businessId).eq("status","published"),
-  db.from("inventory_items").select("id,name,description,daily_price_cents,image_url,category_id").eq("business_id",businessId).eq("active",true),
+  db.from("inventory_items").select("id,name,category,description,daily_price_cents,image_url,category_id").eq("business_id",businessId).eq("active",true),
  ]);
  if(promotion){
   const eligibility=await loadPromotionEligibility(db,businessId,promotion.discount_id);
   return <><TenantLandingSchema type="WebPage" name={promotion.headline} url={`https://${domain}/${promotion.slug}`} homeUrl={`https://${domain}`}/>{site.metaPixelId&&<TenantMetaPixel pixelId={site.metaPixelId} defaultMeasurementEnabled={Boolean(site.metaPixelDefaultMeasurementEnabled)}/>} {site.bookingSlug&&<TenantBookingFunnelTracker businessSlug={site.bookingSlug} landingType="promotion" landingId={promotion.id} landingLabel={promotion.slug}/>}<PromotionLanding promotion={promotion} business={site} items={filterPromotionInventory(items??[],promotion.discounts.applies_to,eligibility.eligibleIds)} baseBookingUrl="/booking" websiteUrl="/"/></>;
  }
- if(categoryPage)return <><TenantLandingSchema type="CollectionPage" name={categoryPage.title} url={`https://${domain}/${categoryPage.slug}`} homeUrl={`https://${domain}`}/>{site.metaPixelId&&<TenantMetaPixel pixelId={site.metaPixelId} defaultMeasurementEnabled={Boolean(site.metaPixelDefaultMeasurementEnabled)}/>} {site.bookingSlug&&<TenantBookingFunnelTracker businessSlug={site.bookingSlug} landingType="category" landingId={categoryPage.category_id} landingLabel={categoryPage.slug}/>}<CategoryLanding page={categoryPage} site={site} itemIds={publicLandingItems(categoryPage,items??[]).map(item=>item.id)} bookingUrl="/booking" websiteUrl="/" locationPages={nearbyPages??[]}/></>;
+ if(categoryPage){const packages=categoryLandingPackages(categoryPage,await loadPublicRentalPackages(db,businessId),items??[]);return <><TenantLandingSchema type="CollectionPage" name={categoryPage.title} url={`https://${domain}/${categoryPage.slug}`} homeUrl={`https://${domain}`}/>{site.metaPixelId&&<TenantMetaPixel pixelId={site.metaPixelId} defaultMeasurementEnabled={Boolean(site.metaPixelDefaultMeasurementEnabled)}/>} {site.bookingSlug&&<TenantBookingFunnelTracker businessSlug={site.bookingSlug} landingType="category" landingId={categoryPage.category_id} landingLabel={categoryPage.slug}/>}<CategoryLanding page={categoryPage} site={site} itemIds={publicLandingItems(categoryPage,items??[]).map(item=>item.id)} packages={packages} bookingUrl="/booking" websiteUrl="/" locationPages={nearbyPages??[]}/></>;}
  if(marketingPage)return <><TenantLandingSchema type="WebPage" name={marketingPage.title} url={`https://${domain}/${marketingPage.slug}`} homeUrl={`https://${domain}`}/>{site.bookingSlug&&<TenantBookingFunnelTracker businessSlug={site.bookingSlug} landingType="website" landingId={marketingPage.id} landingLabel={marketingPage.slug}/>}<MarketingPageLanding page={marketingPage} business={site} homeUrl="/"/></>;
  if(!locationPage)notFound();
  return <>{site.metaPixelId&&<TenantMetaPixel pixelId={site.metaPixelId} defaultMeasurementEnabled={Boolean(site.metaPixelDefaultMeasurementEnabled)}/>} {site.bookingSlug&&<TenantBookingFunnelTracker businessSlug={site.bookingSlug} landingType="location" landingId={locationPage.id} landingLabel={locationPage.slug}/>}<LocationLanding page={locationPage} business={site} websiteUrl="/" ctaUrl={site.bookingEnabled?"/booking":"/#contact"} nearbyPages={nearbyPages??[]} categoryPages={indexableCategoryPages(categoryPages??[],items??[])}/></>;

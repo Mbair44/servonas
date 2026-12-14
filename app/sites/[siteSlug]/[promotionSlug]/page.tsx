@@ -13,6 +13,8 @@ import {hostedTenantRobots,tenantMetadata,tenantCanonicalUrl,publicSeoPlatformUr
 import {TenantLandingSchema} from "@/components/TenantPublicSchema";
 import {categoryPageIsIndexable,indexableCategoryPages} from "@/lib/publicCategoryPages";
 import {publicLandingItems} from "@/lib/rentalLandingPages";
+import {loadPublicRentalPackages} from "@/lib/publicRentalPackages";
+import {categoryLandingPackages} from "@/lib/categoryLandingPackages";
 
 export const dynamic="force-dynamic";
 
@@ -45,7 +47,8 @@ export default async function PublicLandingPage({params}:{params:Promise<{siteSl
  if(categoryPage){
   const site=await loadBusinessWebsiteData(db,website);
   if(!site)notFound();
-  return <><TenantLandingSchema type="CollectionPage" name={categoryPage.title} url={tenantCanonicalUrl(website,`/${categoryPage.slug}`,`${publicSeoPlatformUrl}/sites/${encodeURIComponent(siteSlug)}`)} homeUrl={canonicalBase}/>{metaPixelId&&<TenantMetaPixel pixelId={metaPixelId} defaultMeasurementEnabled={Boolean(website.meta_pixel_default_measurement_enabled)}/>}<TenantBookingFunnelTracker businessSlug={siteSlug} landingType="category" landingId={categoryPage.category_id} landingLabel={categoryPage.slug}/><CategoryLanding page={categoryPage} site={site} itemIds={publicLandingItems(categoryPage,items??[]).map(item=>item.id)} bookingUrl={`/book/${siteSlug}`} websiteUrl={websiteUrl} locationPages={nearbyPages??[]}/></>;
+  const packages=categoryLandingPackages(categoryPage,await loadPublicRentalPackages(db,website.business_id),items??[]);
+  return <><TenantLandingSchema type="CollectionPage" name={categoryPage.title} url={tenantCanonicalUrl(website,`/${categoryPage.slug}`,`${publicSeoPlatformUrl}/sites/${encodeURIComponent(siteSlug)}`)} homeUrl={canonicalBase}/>{metaPixelId&&<TenantMetaPixel pixelId={metaPixelId} defaultMeasurementEnabled={Boolean(website.meta_pixel_default_measurement_enabled)}/>}<TenantBookingFunnelTracker businessSlug={siteSlug} landingType="category" landingId={categoryPage.category_id} landingLabel={categoryPage.slug}/><CategoryLanding page={categoryPage} site={site} itemIds={publicLandingItems(categoryPage,items??[]).map(item=>item.id)} packages={packages} bookingUrl={`/book/${siteSlug}`} websiteUrl={websiteUrl} locationPages={nearbyPages??[]}/></>;
  }
  if(marketingPage)return <><TenantLandingSchema type="WebPage" name={marketingPage.title} url={tenantCanonicalUrl(website,`/${marketingPage.slug}`,`${publicSeoPlatformUrl}/sites/${encodeURIComponent(siteSlug)}`)} homeUrl={canonicalBase}/><TenantBookingFunnelTracker businessSlug={siteSlug} landingType="website" landingId={marketingPage.id} landingLabel={marketingPage.slug}/><MarketingPageLanding page={marketingPage} business={brandedBusiness} homeUrl={websiteUrl}/></>;
  if(!locationPage)notFound();
