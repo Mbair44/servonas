@@ -16,6 +16,7 @@ declare
   v_other_employee uuid := '12800000-0000-0000-0000-000000000022';
   v_conflict_employee uuid := '12800000-0000-0000-0000-000000000023';
   v_membership_employee uuid := '12800000-0000-0000-0000-000000000024';
+  v_deletion_employee uuid := '12800000-0000-0000-0000-000000000025';
   v_invitation uuid := '12800000-0000-0000-0000-000000000031';
   v_conflict_invitation uuid := '12800000-0000-0000-0000-000000000032';
   v_email_invitation uuid := '12800000-0000-0000-0000-000000000033';
@@ -28,6 +29,7 @@ declare
   v_result record;
   v_rejected_state_before jsonb;
   v_rejected_state_after jsonb;
+  v_failed_constraint text;
 begin
   insert into auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
   values
@@ -176,13 +178,30 @@ begin
     raise exception 'rejected invitation changed tenant state';
   end if;
 
-  -- Employee deletion follows the composite FK contract: retain the invite
-  -- while clearing its employee association.
+  -- Employee history is immutable and restricts employee deletion. Keep this
+  -- assertion isolated from the identity fixtures and ensure the linked
+  -- invitation remains unchanged when deletion is rejected.
+  insert into public.employees(id,business_id,auth_user_id,preferred_name,first_name,last_name,email,employee_type,created_by)
+  values(v_deletion_employee,v_business,null,'Deletion Fixture 128','Deletion','Fixture','deletion-fixture-128@example.test','technician',v_owner);
+  if not exists(
+    select 1 from public.workforce_history_events event
+    where event.business_id=v_business and event.employee_id=v_deletion_employee
+      and event.entity_type='employee' and event.event_type='created'
+  ) then
+    raise exception 'isolated deletion fixture did not create workforce history';
+  end if;
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,expires_at)
-  values('12800000-0000-0000-0000-000000000037',v_business,'other-employee-128@example.test','staff',v_deletion_invitation,v_owner,v_other_employee,now()+interval '7 days');
-  delete from public.employees as employee where employee.id=v_other_employee and employee.business_id=v_business;
-  if not exists(select 1 from public.business_invitations as invitation where invitation.id=v_deletion_invitation and invitation.business_id=v_business and invitation.employee_id is null) then
-    raise exception 'employee deletion did not preserve invitation with detached employee association';
+  values('12800000-0000-0000-0000-000000000037',v_business,'deletion-fixture-128@example.test','staff',v_deletion_invitation,v_owner,v_deletion_employee,now()+interval '7 days');
+  begin
+    delete from public.employees as employee where employee.id=v_deletion_employee and employee.business_id=v_business;
+    raise exception 'employee deletion bypassed immutable workforce history';
+  exception when foreign_key_violation then
+    get stacked diagnostics v_failed_constraint = constraint_name;
+    if v_failed_constraint<>'workforce_history_employee_fk' then raise; end if;
+  end;
+  if not exists(select 1 from public.employees as employee where employee.id=v_deletion_employee and employee.business_id=v_business)
+     or not exists(select 1 from public.business_invitations as invitation where invitation.id=v_deletion_invitation and invitation.business_id=v_business and invitation.employee_id=v_deletion_employee) then
+    raise exception 'rejected employee deletion changed employee or invitation state';
   end if;
 
   -- The composite foreign key rejects a cross-tenant employee association.
