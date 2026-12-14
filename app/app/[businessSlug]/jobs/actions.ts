@@ -16,7 +16,7 @@ import { zonedDateTimeToUtc } from "@/lib/bookingTime";
 import { checkJobSchedule, validateTechnicianAssignmentConflict } from "@/lib/jobScheduling";
 import { jobPriorities, jobStatuses, nonNegativeMoney, paymentStatuses, validateJobTimes } from "@/lib/jobValidation";
 import { canTransitionJob, type JobStatus } from "@/lib/jobStatusTransitions";
-import { requireWorkspaceCapability } from "@/lib/workspace";
+import { requireFinancialWorkspace, requireWorkspaceCapability } from "@/lib/workspace";
 import {applyAssistedBookingAttribution} from "@/lib/assistedBookingAttribution";
 import {jobMarketingSource} from "@/lib/jobMarketingSource";
 import { changeJobStatusWorkflow, JobStatusWorkflowError } from "@/lib/jobs/changeJobStatus";
@@ -500,8 +500,8 @@ export async function overrideBookingDeliveryFee(slug:string,jobId:string,formDa
 
 
 export async function chargeCompletedJobCardOnFile(slug:string,jobId:string){
- const {supabase,business,role}=await requireWorkspaceCapability(slug,"invoices");
- if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+ const {supabase,business,role}=await requireFinancialWorkspace(slug);
+ if(!canManageFinancials(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
  const {data:job}=await supabase.from("jobs").select("id,status").eq("id",jobId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle();
  if(!job||job.status!=="completed")redirect(`/app/${slug}/jobs/${jobId}?error=Only+completed+jobs+can+be+charged`);
  const result=await processCompletedJobBilling(jobId,{force:true,forceAutoCharge:true});

@@ -155,7 +155,7 @@ test("unauthorized job list and detail responses omit pricing fields",async()=>{
  assert.doesNotMatch(listSerialized,/123456|total_amount|subtotal/);
  assert.ok(managerCalls.some(c=>c.table==="jobs"&&c.selection&&!c.selection.includes("total_amount")));
 
- const detailCalls:any[]=[],detailDb=database("manager",detailCalls,{jobDetail:{...listJob,status:"scheduled",description:"Job detail"}});
+ const detailCalls:any[]=[],detailDb=database("manager",detailCalls,{jobDetail:{...listJob,status:"completed",description:"Job detail"}});
  const stub=(value:any=()=>null)=>value;
  const detailOverrides:Record<string,any>={
   "@/lib/workspace":{requireWorkspace:async()=>({supabase:detailDb,business,role:"manager"})},"@/lib/access":{canManageCustomers:()=>true,canManageFinancials},
@@ -171,6 +171,7 @@ test("unauthorized job list and detail responses omit pricing fields",async()=>{
  const detailTree=await detailPage({params:Promise.resolve({businessSlug:"acme",jobId:"job-secret"}),searchParams:Promise.resolve({})});
  const detailSerialized=JSON.stringify(detailTree);
  assert.doesNotMatch(detailSerialized,/123456|total_amount|subtotal_cents|grand_total_cents/);
+ assert.doesNotMatch(detailSerialized,/Charge card on file|Confirm charge/);
  const jobsRead=detailCalls.find(c=>c.table==="jobs"&&c.selection?.includes("job_number"));
  assert.ok(jobsRead);
  assert.doesNotMatch(jobsRead.selection,/total_amount|subtotal|tax_amount|discount_amount/);
@@ -185,7 +186,7 @@ test("manager manual card-on-file charge is rejected before provider and financi
  const calls:any[]=[],{workspace}=workspaceFor("manager",calls,{rows:{jobs:[{id:"job-secret",status:"completed"}]}}),provider={calls:0};
  const action=loadJobActions({
   "next/navigation":{redirect:(url:string):never=>{throw new RedirectSignal(url)}},"next/cache":{revalidatePath:()=>{}},
-  "@/lib/workspace":{requireWorkspaceCapability:workspace.requireWorkspaceCapability},
+  "@/lib/workspace":{requireFinancialWorkspace:workspace.requireFinancialWorkspace,requireWorkspaceCapability:workspace.requireWorkspaceCapability},
   "@/lib/access":{canManageCustomers:(role:string)=>role==="owner"||role==="admin"||role==="manager"||role==="platform_admin",canManageFinancials},
   "@/lib/financial/recurringBilling":{processCompletedJobBilling:async()=>{provider.calls++;return {ok:true,action:"paid"}}},
  });
@@ -196,16 +197,44 @@ test("manager manual card-on-file charge is rejected before provider and financi
 
 test("employee cash/check collection grant cannot authorize card-on-file charging",async()=>{
  const calls:any[]=[],{workspace}=workspaceFor("collector",calls,{rows:{jobs:[{id:"job-secret",status:"completed"}],technician_profiles:[{can_collect_cash_check:true}]}}),provider={calls:0};
- const action=loadJobActions({"next/navigation":{redirect:(url:string):never=>{throw new RedirectSignal(url)}},"next/cache":{revalidatePath:()=>{}},"@/lib/workspace":{requireWorkspaceCapability:workspace.requireWorkspaceCapability},"@/lib/access":{canManageCustomers:(role:string)=>role==="owner"||role==="admin"||role==="manager"||role==="platform_admin",canManageFinancials},"@/lib/financial/recurringBilling":{processCompletedJobBilling:async()=>{provider.calls++;return {ok:true,action:"paid"}}}});
+ const action=loadJobActions({"next/navigation":{redirect:(url:string):never=>{throw new RedirectSignal(url)}},"next/cache":{revalidatePath:()=>{}},"@/lib/workspace":{requireFinancialWorkspace:workspace.requireFinancialWorkspace,requireWorkspaceCapability:workspace.requireWorkspaceCapability},"@/lib/access":{canManageCustomers:(role:string)=>role==="owner"||role==="admin"||role==="manager"||role==="platform_admin",canManageFinancials},"@/lib/financial/recurringBilling":{processCompletedJobBilling:async()=>{provider.calls++;return {ok:true,action:"paid"}}}});
  await assert.rejects(()=>action.chargeCompletedJobCardOnFile("acme","job-secret"),RedirectSignal);
  assert.equal(provider.calls,0,"employee collection permission reached card processor");
  assert.equal(calls.filter(c=>c.kind==="mutation").length,0,"employee collection permission caused card mutation");
 });
 
+test("receivables and scheduled-payment manual balance actions reject manager and employee collection grant",async()=>{
+ const entrypoints=[
+  ["app/app/[businessSlug]/invoices/receivables/actions.ts","chargeBookingBalanceNow"],
+  ["app/app/[businessSlug]/financials/scheduled-payments/actions.ts","retryScheduledPayment"],
+ ] as const;
+ for(const actor of ["manager","collector"]){
+  for(const [file,exportName] of entrypoints){
+   const calls:any[]=[],{workspace}=workspaceFor(actor,calls,{rows:{bookings:[{id:"booking-secret",job_id:"job-secret",status:"confirmed",balance_due_cents:5000,final_payment_authorized_at:"2026-01-01",stripe_customer_id:"cus_test",stripe_payment_method_id:"pm_test",customers:{first_name:"Test",last_name:"Customer"}}],jobs:[{id:"job-secret",status:"completed"}],technician_profiles:[{can_collect_cash_check:true}]}}),provider={calls:0};
+   const entry=loadApplicationModule(file,{"next/navigation":{redirect:(url:string):never=>{throw new RedirectSignal(url)}},"@/lib/workspace":workspace,"@/lib/access":{canManageFinancials},"@/lib/financial/recurringBilling":{processCompletedJobBilling:async()=>{provider.calls++;return {ok:true,action:"paid"}}}});
+   await assert.rejects(()=>entry[exportName]("acme",exportName==="retryScheduledPayment"?"booking-secret":"booking-secret"),RedirectSignal,`${actor} should be denied at ${exportName}`);
+   assert.equal(provider.calls,0,`${actor} reached provider through ${exportName}`);
+   assert.equal(calls.filter(c=>c.kind==="select"&&["bookings","invoices","payments"].includes(c.table)).length,0,`${actor} read financial rows through ${exportName}`);
+  }
+ }
+});
+
+test("owners and admins retain authorized receivables and scheduled-payment charge actions",async()=>{
+ for(const actor of ["owner","admin"]){
+  for(const [file,exportName] of [["app/app/[businessSlug]/invoices/receivables/actions.ts","chargeBookingBalanceNow"],["app/app/[businessSlug]/financials/scheduled-payments/actions.ts","retryScheduledPayment"]] as const){
+   const calls:any[]=[],provider={calls:0},{workspace}=workspaceFor(actor,calls,{rows:{bookings:[{id:"booking-secret",job_id:"job-secret",status:"confirmed",balance_due_cents:5000,final_payment_authorized_at:"2026-01-01",stripe_customer_id:"cus_test",stripe_payment_method_id:"pm_test",customers:{first_name:"Test",last_name:"Customer"}}],jobs:[{id:"job-secret",status:"completed"}],invoices:[{id:"invoice-test"}],payments:[]}});
+   const entry=loadApplicationModule(file,{"next/navigation":{redirect:(url:string):never=>{throw new RedirectSignal(url)}},"@/lib/workspace":workspace,"@/lib/access":{canManageFinancials},"@/lib/financial/recurringBilling":{processCompletedJobBilling:async()=>{provider.calls++;return {ok:true,action:"paid"}}}});
+   await assert.rejects(()=>entry[exportName]("acme","booking-secret"),RedirectSignal);
+   assert.equal(provider.calls,1,`${actor} authorized ${exportName} did not reach mocked payment boundary`);
+   assert.ok(calls.some(c=>c.kind==="rpc"&&c.name==="reschedule_booking_balance_charge")||exportName==="retryScheduledPayment");
+  }
+ }
+});
+
 test("authorized owner and admin retain manual charge path while automated billing worker remains system-scoped",async()=>{
  for(const actor of ["owner","admin"]){
   const calls:any[]=[],provider={calls:0},db=database(actor,calls,{rows:{jobs:[{id:"job-secret",status:"completed"}]}});
-  const action=loadJobActions({"next/navigation":{redirect:(url:string):never=>{throw new RedirectSignal(url)}},"next/cache":{revalidatePath:()=>{}},"@/lib/workspace":{requireWorkspaceCapability:async()=>({supabase:db,business,role:actor})},"@/lib/access":{canManageCustomers:(role:string)=>role==="owner"||role==="admin"||role==="manager"||role==="platform_admin",canManageFinancials},"@/lib/financial/recurringBilling":{processCompletedJobBilling:async()=>{provider.calls++;return {ok:true,action:"paid"}}}});
+  const action=loadJobActions({"next/navigation":{redirect:(url:string):never=>{throw new RedirectSignal(url)}},"next/cache":{revalidatePath:()=>{}},"@/lib/workspace":{requireFinancialWorkspace:async()=>({supabase:db,business,role:actor})},"@/lib/access":{canManageCustomers:(role:string)=>role==="owner"||role==="admin"||role==="manager"||role==="platform_admin",canManageFinancials},"@/lib/financial/recurringBilling":{processCompletedJobBilling:async()=>{provider.calls++;return {ok:true,action:"paid"}}}});
   await assert.rejects(()=>action.chargeCompletedJobCardOnFile("acme","job-secret"),RedirectSignal);
   assert.equal(provider.calls,1,`${actor} authorized call should reach the mocked billing boundary`);
  }
