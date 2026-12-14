@@ -7,7 +7,7 @@ import {rentalBundleUsesWeekendPrice} from "@/lib/rentalBundleResolver";
 const money=(cents:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(cents/100);
 type Availability={available:number;capacity:number;limiting:string[];timezone:string;priceCents:number};
 
-export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQuantityChange,cartPrice,cartSavings,changing,bookingHref}:{pkg:PublicRentalPackage;slug?:string|null;start:string;end:string;selectedQuantity?:number;onQuantityChange?:(quantity:number)=>void|Promise<boolean>;cartPrice?:number;cartSavings?:number;changing?:boolean;bookingHref?:string|null}){
+export function PublicRentalPackageCard({pkg,slug,start,end,seasonalOffer,selectedQuantity,onQuantityChange,cartPrice,cartSavings,changing,bookingHref}:{pkg:PublicRentalPackage;slug?:string|null;start:string;end:string;seasonalOffer?:string;selectedQuantity?:number;onQuantityChange?:(quantity:number)=>void|Promise<boolean>;cartPrice?:number;cartSavings?:number;changing?:boolean;bookingHref?:string|null}){
  const [result,setResult]=useState<Availability>();
  const [error,setError]=useState("");
  const [pending,setPending]=useState(false);
@@ -29,7 +29,7 @@ export function PublicRentalPackageCard({pkg,slug,start,end,selectedQuantity,onQ
   setResult(undefined);
   setError("");
   try{
-   const query=new URLSearchParams({id:pkg.id,start,end});
+   const query=new URLSearchParams({id:pkg.id,start,end});if(seasonalOffer)query.set("offer",seasonalOffer);
    const response=await fetch(`/api/public-booking/${encodeURIComponent(slug)}/package-availability?${query}`,{signal:controller.signal});
    const body=await response.json();
    if(!response.ok)throw Error(body.error||"Availability could not be checked.");

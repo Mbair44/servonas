@@ -27,7 +27,7 @@ export type MobileRentalAvailability = { timezone:string; available:boolean; con
  * same reservations, amendment holds, inventory requirements, blackouts, and
  * booking hours, but neither creates a reservation nor changes a hold.
  */
-export async function previewMobileRentalAvailability(db:SupabaseClient,businessId:string,input:{items:Selection[];bundleId?:string;schedule:Schedule},packagePreview=false):Promise<MobileRentalAvailability>{
+export async function previewMobileRentalAvailability(db:SupabaseClient,businessId:string,input:{items:Selection[];bundleId?:string;schedule:Schedule;seasonalOffer?:string},packagePreview=false):Promise<MobileRentalAvailability>{
  const [{data:business,error:businessError},{data:settings,error:settingsError},{data:hours,error:hoursError}]=await Promise.all([
   db.from("businesses").select("id,timezone,industry_profile").eq("id",businessId).maybeSingle(),
   db.from("booking_settings").select("timezone,buffer_minutes,minimum_notice_hours,maximum_days_ahead,rental_duration_minutes,standard_rental_hours,allow_multi_day_rentals,max_rental_days").eq("business_id",businessId).maybeSingle(),
@@ -36,7 +36,7 @@ export async function previewMobileRentalAvailability(db:SupabaseClient,business
  if(businessError||settingsError||hoursError||!business)throw new Error("Rental availability is unavailable.");
  if(business.industry_profile!=="party_rental")throw new Error("Rental booking is not enabled for this workspace.");
  const timezone=settings?.timezone??business.timezone, buffer=Math.max(0,Number(settings?.buffer_minutes??(packagePreview?60:0)));
- const scheduleError=validateRentalSchedule(input.schedule,{minimumNoticeHours:Number(settings?.minimum_notice_hours??0),maximumDaysAhead:Number(settings?.maximum_days_ahead??365),rentalDurationMinutes:Number(settings?.rental_duration_minutes??0),standardRentalHours:Number(settings?.standard_rental_hours??24),allowMultiDayRentals:Boolean(settings?.allow_multi_day_rentals),maxRentalDays:settings?.max_rental_days==null?null:Number(settings.max_rental_days)},timezone);
+ const scheduleError=validateRentalSchedule(input.schedule,{minimumNoticeHours:Number(settings?.minimum_notice_hours??0),maximumDaysAhead:Number(settings?.maximum_days_ahead??365),rentalDurationMinutes:Number(settings?.rental_duration_minutes??0),standardRentalHours:Number(settings?.standard_rental_hours??24),allowMultiDayRentals:input.seasonalOffer?true:Boolean(settings?.allow_multi_day_rentals),maxRentalDays:input.seasonalOffer?null:settings?.max_rental_days==null?null:Number(settings.max_rental_days)},timezone);
  if(scheduleError)return{timezone,available:false,conflicts:[{code:"INVALID_WINDOW",inventoryItemId:null,message:scheduleError}],availability:[]};
  const startsAt=zonedDateTimeToUtc(input.schedule.eventDate,input.schedule.eventStartTime,timezone),endsAt=zonedDateTimeToUtc(input.schedule.pickupDate,input.schedule.pickupTime,timezone);
  if(packagePreview&&(formatBusinessLocalInput(startsAt.toISOString(),timezone)!==`${input.schedule.eventDate}T${input.schedule.eventStartTime}`||formatBusinessLocalInput(endsAt.toISOString(),timezone)!==`${input.schedule.pickupDate}T${input.schedule.pickupTime}`))throw Error("Choose times that exist in the workspace timezone.");
