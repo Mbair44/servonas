@@ -249,6 +249,12 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/jira127_financial_behavioral.sql
+      - name: Jira #127 operation payment summary PostgreSQL behavior
+        if: ${{ always() && steps.migration_rehearsal.outcome == 'success' }}
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql --host=127.0.0.1 --port=54322 --username=postgres --dbname=postgres --set=ON_ERROR_STOP=1 --file=scripts/jira127_operation_summary_behavioral.sql
       - name: Jira #127 overlapping collection transactions
         if: ${{ always() && steps.migration_rehearsal.outcome == 'success' }}
         env:
