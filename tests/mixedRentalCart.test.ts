@@ -76,10 +76,11 @@ test("read-only server preview prices package lines once and reprices dated rent
  assert.equal(weekday.lines.find((line:cart.CartPreviewLine)=>line.kind==="package").savingsCents,1000);
  assert.equal(seen.business,"tenant");
  assert.equal(seen.items?.find(item=>item.inventoryItemId===table)?.quantity,6);
- const weekend=await (await request(selection,"2031-07-11T09:00","2031-07-12T17:00","SAVE")).json();
- assert.equal(weekend.rentalSubtotalCents,52500);
- assert.equal(weekend.totalCents,53000);
- assert.deepEqual(seen.dates,["2031-07-11","2031-07-12"]);
+ const weekend=await (await request(selection,"2031-07-11T09:00","2031-07-11T17:00","SAVE")).json();
+ assert.equal(weekend.rentalSubtotalCents,31000);
+ assert.equal(weekend.totalCents,31500);
+ assert.deepEqual(seen.dates,["2031-07-11","2031-07-11"]);
+ assert.equal((await request(selection,"2031-07-11T09:00","2031-07-12T17:00")).status,400);
 });
 
 test("mixed preview rejects hidden and foreign packages, tampering, and reports combined shortages",async()=>{

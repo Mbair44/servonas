@@ -47,21 +47,20 @@ test("party rental booking uses explicit reserve actions instead of auto-adding 
  assert.doesNotMatch(source,/chooseDate\(value\)[\s\S]*setQuantities/s);
 });
 
-test("party rental booking supports a date range, item-aware calendar, and checkout delivery time selection",async()=>{
+test("party rental booking selects one public date, keeps item-aware availability and delivery times",async()=>{
  const source=await read("components/PartyRentalBookingClient.tsx");
  assert.match(source,/const chooseStart=useCallback\(\(value:string,baseDate=date,rangeEndOverride=endDate\)=>/);
  assert.match(source,/setEndDate\(rangeEndOverride&&rangeEndOverride>=baseDate\?rangeEndOverride:baseDate\);setEndTime\(fullDayEndTime\)/);
- assert.match(source,/function chooseEndDate\(value:string\)/);
- assert.match(source,/if\(startTime\)chooseStart\(startTime,date,next\);/);
- assert.match(source,/function requestRentalPeriod\(\).*return \{endDate,endTime:fullDayEndTime\};/);
+ assert.doesNotMatch(source,/function chooseEndDate\(value:string\)/);
+ assert.match(source,/function requestRentalPeriod\(\)/);
  assert.match(source,/rentalEndDate:period\.endDate,startTime,endTime:period\.endTime/);
  assert.match(source,/function chooseCalendarDay\(value:string\)/);
-  assert.match(source,/if\(date&&endDate>date&&\(value===date\|\|value===endDate\|\|\(value>date&&value<endDate\)\)\)\{applyDate\(value,source,true\);return;\}/);
+ assert.match(source,/applyDate\(value,source,Boolean\(date&&date!==value\)\)/);
  assert.match(source,/if\(hours\)chooseStart\(hours\.start,value,value\)/);
  assert.match(source,/Choose your event date/);
  assert.match(source,/Availability calendar for \$\{availabilityItem\.name\}/);
  assert.match(source,/fullDayEndTime="23:59"/);
- assert.match(source,/Defaults to one day\. Choose a later date only if you want additional days\./);
+ assert.match(source,/Need a multi-day rental\?/);
  assert.match(source,/delivery time is operational only/);
  assert.match(source,/dateStateHydrated/);
  assert.match(source,/catalog-inline-cart-button/);

@@ -1,3 +1,6 @@
+import {CHRISTMAS_MESSAGE} from "@/lib/thanksgivingRentalOffer";
+
+
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import Stripe from "stripe";
@@ -47,8 +50,10 @@ export async function StripeCheckoutSuccess({sessionId,expectedBusinessId,includ
   {includeTenantGoogleTag&&googleAdsBusinessId&&<TenantGoogleAdsTag tagId={googleAdsTagId} scope={googleAdsBusinessId}/>}
   {metaPixelId&&<TenantMetaPixel pixelId={metaPixelId} defaultMeasurementEnabled={metaPixelDefaultMeasurementEnabled}/>}<div className="container"><div className="form-card" style={{maxWidth:720,margin:"0 auto",textAlign:"center"}}>
    <span className="eyebrow">{paid?"Payment received":"Payment verification"}</span><h2>{paid?"Your reservation is confirmed!":"We could not verify payment yet."}</h2>
-   {bookingNumber&&<p className="lead">Confirmation number: <strong>#{bookingNumber}</strong></p>}{prettyDate&&<p className="lead">Rental date: <strong>{prettyDate}</strong></p>}
+
+   {bookingNumber&&<p className="lead">Confirmation number: <strong>#{bookingNumber}</strong></p>}{session?.metadata?.rental_offer==="christmas"?<p className="lead">{CHRISTMAS_MESSAGE}</p>:prettyDate&&<p className="lead">Rental date: <strong>{prettyDate}</strong></p>}
    {paid?<>{bookingId&&bookingConfirmed&&<TenantMetaPixelPurchaseTracker bookingId={bookingId} businessSlug={publicBookingSlug} contentIds={String(session?.metadata?.inventory_item_ids??"").split(",").map(value=>value.trim()).filter(Boolean)} numItems={Math.max(1,Number(session?.metadata?.item_count??0))} value={totalCents>0?totalCents/100:undefined} currency={session?.currency?.toUpperCase()??"USD"}/>} {isInitialOnlineRentalCheckout&&bookingId&&bookingTotalCents!==null&&<GoogleAdsBookingConversion bookingId={bookingId} destination={googleAdsBookingConversionDestination} totalCents={bookingTotalCents} currency="USD" confirmed={bookingConfirmed} confirmationStatusUrl={`/api/public-booking-conversion-status?session_id=${encodeURIComponent(sessionId??"")}`}/>}<p className="lead">Non-refundable deposit paid: <strong>{money(depositCents)}</strong></p>{discountCents>0&&<p className="lead">Promotion discount: <strong>{money(discountCents)}</strong></p>}<p className="muted">Remaining balance: <strong>{money(balanceCents)}</strong>. Keep your confirmation number for your records.</p></>:<p className="muted">Please check your email for a Stripe receipt. Contact {businessName} if you completed payment but still see this message.</p>}
+
    <div className="actions" style={{justifyContent:"center"}}><Link className="button" href={homeHref}>Take me home</Link><Link className="button secondary" href={calendarHref}>View Calendar</Link></div>
   </div></div></main>;
 }

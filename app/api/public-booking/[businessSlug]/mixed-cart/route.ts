@@ -23,6 +23,8 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   selections=parseRentalSelections(body.selections);
   schedule=packagePreviewSchedule(body.start,body.end);
  }catch(error){return send({error:error instanceof Error?error.message:"Check your cart and rental dates."},400);}
+ if(body.offer)return send({error:"Special-offer package checkout is not yet available."},409);
+ if(schedule.eventDate!==schedule.pickupDate)return send({error:"Online booking is available for one rental day. Call or text the business for a multi-day rental."},400);
  const packageIds=selections.filter(line=>line.kind==="package").map(line=>line.id);
  if(!packageIds.length)return send({error:"Choose a package to preview a mixed cart."},400);
  try{

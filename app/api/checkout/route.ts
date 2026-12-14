@@ -24,7 +24,7 @@ import {WEB_BOOKING_SMS_CONSENT_VERSION,webBookingSmsConsentDisclosure} from "@/
 import {resolveTenantCheckoutReturnOrigin} from "@/lib/tenantCheckoutOrigin";
 import {allocateBundleRevenue,resolveRentalBundle} from "@/lib/rentalBundleResolver";
 import {eligibleCustomerAddons} from "@/lib/customerAddonEligibility";
-import {rentalOfferPricingContext,applyRentalOfferPrice} from "@/lib/thanksgivingRentalOffer";
+import {rentalOfferPricingContext,applyRentalOfferPrice,assertPublicRentalPeriod} from "@/lib/thanksgivingRentalOffer";
 import {rentalPowerRequirement} from "@/lib/rentalPower";
 import {rentalPublicPaymentPolicy,rentalPaymentModeFromDepositPercent} from "@/lib/rentalPaymentPolicy";
 import {persistPaymentAllocation,associatePaymentAllocationCheckout} from "@/lib/pricing/persistPaymentAllocation";
@@ -192,6 +192,7 @@ export async function POST(request: Request) {
       ? await supabase.from("businesses").select("id,slug,name").eq("id",publicBooking.business_id).eq("industry_profile","party_rental").eq("is_deleted",false).maybeSingle()
       : {data:null};
     if(!business)return NextResponse.json({error:"This party-rental booking page is unavailable."},{status:404});
+    if(body.offer==="christmas"&&hasText(body.bundleId))return NextResponse.json({error:"Christmas package checkout is not yet available."},{status:409});
     let resolvedBundle:ReturnType<typeof resolveRentalBundle>|null=null;
     let bundleSnapshot:Record<string,unknown>|null=null;
     if(hasText(body.bundleId)){
@@ -320,7 +321,7 @@ export async function POST(request: Request) {
     const requestedOvernight=body.overnight===true;
     const businessRules={standardRentalHours:Number(publicBooking?.standard_rental_hours??24),allowMultiDay:Boolean(publicBooking?.allow_multi_day_rentals),additionalDayPricingType:(publicBooking?.additional_day_pricing_type??"full_price") as "full_price"|"percentage_discount"|"flat_rate",additionalDayDiscountPercent:Number(publicBooking?.additional_day_discount_percent??0),additionalDayFlatRateCents:publicBooking?.additional_day_flat_rate_cents==null?null:Number(publicBooking.additional_day_flat_rate_cents),maxRentalDays:publicBooking?.max_rental_days==null?null:Number(publicBooking.max_rental_days)};
     const requestedOperators=new Map((Array.isArray(body.operators)?body.operators:[]).filter(row=>hasText(row.inventoryItemId)).map(row=>[row.inventoryItemId!.trim(),row.selected===true]));
-    let pricedItems;try{const rentalDays=calculateRentalCalendarDays(body.rentalDate!,body.rentalEndDate!);pricedItems=await Promise.all(orderedItems.map(async item=>{const rules=resolveRentalPricingRules(businessRules,item),offer=rentalOfferPricingContext({offer:body.offer,businessId:business!.id,rentalDate:body.rentalDate!,rentalEndDate:body.rentalEndDate!,item}),price=applyRentalOfferPrice(await resolveRentalDatePrice(supabase,{businessId:business!.id,rentalItemId:item.id,rentalDate:offer?.pricingDate??body.rentalDate!,timeZone:publicBooking?.timezone??"America/Phoenix"}),rentalDays,rules,offer),operator=operatorCharge(item,startInstant,endInstant,item.quantity,requestedOperators.get(item.id));const duration= rentalDurationAdjustment(resolveRentalDurationRules(durationBusinessRules,item),requestedAdditionalHours,requestedOvernight),optionSelections=optionSnapshotsByItem.get(item.id)??[],optionAdjustmentCents=optionSelections.reduce((sum,selection)=>sum+selection.price_adjustment_cents,0);return {...item,...price,operator,...duration,optionSelections,optionAdjustmentCents};}));}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"The rental period is invalid."},{status:400});}
+    let pricedItems;try{for(const item of orderedItems)assertPublicRentalPeriod({offer:body.offer,businessId:business!.id,rentalDate:body.rentalDate!,rentalEndDate:body.rentalEndDate!,item});const rentalDays=calculateRentalCalendarDays(body.rentalDate!,body.rentalEndDate!);pricedItems=await Promise.all(orderedItems.map(async item=>{const rules=resolveRentalPricingRules(businessRules,item),offer=rentalOfferPricingContext({offer:body.offer,businessId:business!.id,rentalDate:body.rentalDate!,rentalEndDate:body.rentalEndDate!,item}),price=applyRentalOfferPrice(await resolveRentalDatePrice(supabase,{businessId:business!.id,rentalItemId:item.id,rentalDate:offer?.pricingDate??body.rentalDate!,timeZone:publicBooking?.timezone??"America/Phoenix"}),rentalDays,rules,offer),operator=operatorCharge(item,startInstant,endInstant,item.quantity,requestedOperators.get(item.id));const duration= rentalDurationAdjustment(resolveRentalDurationRules(durationBusinessRules,item),requestedAdditionalHours,requestedOvernight),optionSelections=optionSnapshotsByItem.get(item.id)??[],optionAdjustmentCents=optionSelections.reduce((sum,selection)=>sum+selection.price_adjustment_cents,0);return {...item,...price,operator,...duration,optionSelections,optionAdjustmentCents};}));}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"The rental period is invalid."},{status:400});}
     const authoritativeItems=pricedItems.map(item=>({id:item.id,quantity:item.quantity,rentalUnitPriceCents:item.totalUnitPriceCents,unitPriceCents:item.totalUnitPriceCents+(item.operator.chargeCents/item.quantity)}));
     if(resolvedBundle&&hasText(body.promoCode)&&!resolvedBundle.allowPromotions)return NextResponse.json({error:"Promo codes do not apply to this bundle."},{status:400});
     const promoItems=resolvedBundle?[{id:body.bundleId!.trim(),quantity:1,rentalUnitPriceCents:resolvedBundle.rentalSubtotalCents,unitPriceCents:resolvedBundle.rentalSubtotalCents}]:authoritativeItems;
@@ -531,9 +532,10 @@ export async function POST(request: Request) {
     const stripe = new Stripe(stripeKey!);
     const checkoutReturnOrigin=resolveTenantCheckoutReturnOrigin({candidateOrigin:request.headers.get("origin"),settings:cancellationPolicy,platformOrigin:siteUrl});
     const successUrl=`${checkoutReturnOrigin.origin}/success?session_id={CHECKOUT_SESSION_ID}`;
+    const christmasCheckout=body.offer==="christmas"&&pricedItems.every(item=>item.christmasExtraDays!==null);
     const cancelUrl=checkoutReturnOrigin.usesTenantDomain
-      ?`${checkoutReturnOrigin.origin}/cancel`
-      :business?`${siteUrl}/book/${encodeURIComponent(body.businessSlug!.trim())}`:`${siteUrl}/book?cart=${orderedItems.map((item) => `${item.id}:${item.quantity}`).join(",")}&cancelled=1`;
+      ?`${checkoutReturnOrigin.origin}/cancel${christmasCheckout?"?offer=christmas":""}`
+      :business?`${siteUrl}/book/${encodeURIComponent(body.businessSlug!.trim())}${christmasCheckout?"?offer=christmas":""}`:`${siteUrl}/book?cart=${orderedItems.map((item) => `${item.id}:${item.quantity}`).join(",")}&cancelled=1`;
     // The payment amount is the finalized deposit; tax is allocated only from
     // the finalized booking total and tax snapshot, never browser values.
     const checkoutPaymentKey=`public-rental-checkout:${booking.booking_id}`;
@@ -555,7 +557,7 @@ export async function POST(request: Request) {
             unit_amount: depositCents,
             product_data: {
               name: `${depositPercent}% Non-Refundable Rental Deposit`,
-              description: `Reserves ${body.rentalDate}. Order total after Servonas promo code: ${new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(totalCents / 100)}.`,
+              description: `Reserves ${christmasCheckout?"December 23–26, 2026":body.rentalDate}. Order total after Servonas promo code: ${new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(totalCents / 100)}.`,
             },
           },
         }],
@@ -567,6 +569,7 @@ export async function POST(request: Request) {
           ...(business?{business_id:business.id}:{}),
           booking_number: String(booking.booking_number),
           rental_date: String(body.rentalDate),
+          ...(christmasCheckout?{rental_offer:"christmas",pickup_date:body.rentalEndDate!}:{}),
           inventory_item_ids: ids.join(","),
           item_count: String(orderedItems.reduce((sum, item) => sum + item.quantity, 0)),
           customer_addon_count:String(addonPayload.reduce((sum,addon)=>sum+addon.quantity,0)),

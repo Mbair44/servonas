@@ -11,6 +11,23 @@ on:
       - main
 
 jobs:
+  christmas-migration-rehearsal:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL 16
+        run: sudo apt-get update && sudo apt-get install -y postgresql-16
+      - name: Rehearse Christmas allocator migration and inventory protection
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16
+          TEST_RENTAL_RECOVERY: "1"
+          TEST_MIXED_PACKAGE_RESERVATION: "1"
+          TEST_MIXED_CHECKOUT_PAYMENT: "1"
+          TEST_MIXED_SHARED_LISTINGS: "1"
+          TEST_CHRISTMAS_EXTENSIONS: "1"
+          TEST_CHRISTMAS_FIXED_PRICING: "1"
+        run: bash scripts/test-assisted-rental-booking-v2.sh
+
   build:
     runs-on: ubuntu-24.04
 

@@ -38,7 +38,7 @@ export async function ensureRentalBookingJob(db:SupabaseClient,bookingId:string)
  }
  const mixed=resolveMixedBookingPresentation(booking.booking_bundle_selections);
  const timeZone=business?.timezone||"America/Phoenix";
- const pickupDate=mixed&&booking.rental_ends_at?dateInTimeZone(new Date(booking.rental_ends_at),timeZone):rentalDate;
+ const pickupDate=booking.rental_ends_at?dateInTimeZone(new Date(booking.rental_ends_at),timeZone):rentalDate;
  const start=zonedDateTimeToUtc(rentalDate,String(booking.event_start_time).slice(0,5),timeZone);
  const end=zonedDateTimeToUtc(pickupDate,String(booking.event_end_time).slice(0,5),timeZone);
  const itemSummary=mixed?mixed.lines.flatMap(line=>[`${line.name} × ${line.quantity}`,rentalLineDescription(line)].filter(Boolean)):items.flatMap(row=>{const item=Array.isArray(row.inventory_items)?row.inventory_items[0]:row.inventory_items,lines=[`${row.item_name_snapshot??item?.name??"Rental item"} × ${row.quantity}`];if(row.operator_selected)lines.push(`Professional Operator: ${row.operator_billable_hours} hour${row.operator_billable_hours===1?"":"s"} × $${(Number(row.operator_hourly_rate_cents??0)/100).toFixed(2)}/hour — $${(Number(row.operator_charge_cents??0)/100).toFixed(2)}`);return lines;});

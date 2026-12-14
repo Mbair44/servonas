@@ -2152,7 +2152,7 @@
   },
   {
     "file": "tests/bookingTaxCheckout.test.ts",
-    "fullName": "extended Christmas checkout persists the reviewed amount and charges only the deposit"
+    "fullName": "Christmas checkout rejects extended dates"
   },
   {
     "file": "tests/bookingTaxCheckout.test.ts",
@@ -2376,23 +2376,23 @@
   },
   {
     "file": "tests/christmasRentalOffer.test.ts",
-    "fullName": "Christmas promotion preselects Dec 23–26 and keeps the Dec 25 price"
+    "fullName": "Christmas uses December 23 pricing and the fixed December 23–26 occupied window"
   },
   {
     "file": "tests/christmasRentalOffer.test.ts",
-    "fullName": "Christmas promotional pricing only applies to the corrected rental window"
+    "fullName": "Christmas date, tenant, product, and expiry restrictions reject manipulation"
+  },
+  {
+    "file": "tests/christmasFlowWiring.test.ts",
+    "fullName": "allocator retains the occupied dates and shifts only the campaign pricing lookups"
   },
   {
     "file": "tests/christmasRentalOffer.test.ts",
-    "fullName": "server promotion context keeps the Dec 23–26 reservation window but prices Dec 25 once"
+    "fullName": "public rentals are single day unless the exact authorized promotion applies"
   },
   {
     "file": "tests/christmasRentalOffer.test.ts",
-    "fullName": "Christmas extensions use the configured holiday base and existing rate rules across weekdays and weekends"
-  },
-  {
-    "file": "tests/christmasRentalOffer.test.ts",
-    "fullName": "extended Christmas line quantities reconcile with the booking total and payment split"
+    "fullName": "White Castle $185 rental produces a $92.50 deposit without altering tax or delivery"
   },
   {
     "file": "tests/completedJobCardCharge.test.ts",
@@ -5276,7 +5276,7 @@
   },
   {
     "file": "tests/partyRentalDateAwareFlow.test.ts",
-    "fullName": "party rental booking supports a date range, item-aware calendar, and checkout delivery time selection"
+    "fullName": "party rental booking selects one public date, keeps item-aware availability and delivery times"
   },
   {
     "file": "tests/partyRentalDateAwareFlow.test.ts",

@@ -147,7 +147,7 @@ function loadDocument(path: string, dependencies: Record<string, unknown>) {
   runInNewContext(ts.transpileModule(fs.readFileSync(path,"utf8"),{
     compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
   }).outputText,{
-    exports,require:(id:string)=>id==="@/lib/rentalSetupService"?setupService:dependencies[id]??require(id),
+    exports,require:(id:string)=>id==="@/lib/rentalSetupService"?setupService:id==="@/lib/thanksgivingRentalOffer"?{CHRISTMAS_MESSAGE:"Delivered Wednesday, Dec 23 · Picked up Saturday, Dec 26 · One-day price"}:dependencies[id]??require(id),
   });
   return exports;
 }
