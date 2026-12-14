@@ -3,9 +3,10 @@ import {runInNewContext} from "node:vm";
 import assert from "node:assert/strict";
 import test from "node:test";
 import ts from "typescript";
+import {mobileRentalBookingDataSchema} from "../packages/shared/src/index.ts";
 
 test("V2 retries recover a committed booking after a job link failure", async () => {
- const input = {idempotencyKey:"request",reviewedQuoteFingerprint:"quote",schedule:{},verifiedDelivery:{},items:[],customer:{},delivery:{}};
+ const input = {idempotencyKey:"00000000-0000-4000-8000-000000000001",reviewedQuoteFingerprint:"quote",schedule:{},verifiedDelivery:{},items:[],customer:{},delivery:{}};
  const business = {timezone:"America/Phoenix",industry_profile:"party_rental"};
  const quote = {lines:[],addons:[],totalCents:12345,taxSnapshot:{calculationId:"manual",settings:{calculationMethod:"manual"},lines:[{id:"delivery",taxable:false,taxCents:0,taxableBasisCents:0}]}};
  let booking: Record<string, any> | null = null;
@@ -24,18 +25,18 @@ test("V2 retries recover a committed booking after a job link failure", async ()
   async rpc(name: string) {
    assert.equal(name,"create_assisted_unpaid_booking_v1");
    reservations++;
-   booking = {id:"booking",booking_number:1,status:"pending_payment",total_cents:12345,assisted_pricing_snapshot:{quoteFingerprint:"quote"}};
-   return {data:[{booking_id:"booking",booking_number:1}]};
+   booking = {id:"00000000-0000-4000-8000-000000000002",booking_number:"123",status:"pending_payment",total_cents:12345,assisted_pricing_snapshot:{quoteFingerprint:"quote"}};
+   return {data:[{booking_id:booking.id,booking_number:"123"}]};
   },
  };
  const modules: Record<string, unknown> = {
-  "@servonas/shared":{mobileRentalBookingRequestSchema:{safeParse:(data:unknown)=>({success:true,data})},mobileRentalBookingDataSchema:{parse:(data:unknown)=>data}},
+  "@servonas/shared":{mobileRentalBookingRequestSchema:{safeParse:(data:unknown)=>({success:true,data})},mobileRentalBookingDataSchema},
   "@/lib/mobileApi":{createMobileAuthorizationContext:async()=>({supabase:db,user:{id:"staff"}}),newMobileRequestId:()=>"request",requireMobileWorkspace:()=>({membershipRole:"owner"})},
   "@/lib/mobileApiResponse":{handleMobileApiError:(error:Error)=>({error:error.message}),mobileSuccess:(data:unknown)=>data},
   "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>db},
   "@/lib/access":{canManageCustomers:()=>true},
-  "@/lib/pricing/manualBookings":{claimManualBookingAllowance:async()=>{claims++;return {allowed:true,usageId:"usage"};},finalizeManualBookingAllowance:async (_db:unknown, args:{bookingId:string})=>{assert.equal(args.bookingId,"booking");consumed++;}},
-  "@/lib/rentalBookingJob":{ensureRentalBookingJob:async (_db:unknown,id:string)=>{jobs.add(id);if(++jobAttempts===1)throw new Error("job link failed");return "job";}},
+  "@/lib/pricing/manualBookings":{claimManualBookingAllowance:async()=>{claims++;return {allowed:true,usageId:"usage"};},finalizeManualBookingAllowance:async (_db:unknown, args:{bookingId:string})=>{assert.equal(args.bookingId,booking?.id);consumed++;}},
+  "@/lib/rentalBookingJob":{ensureRentalBookingJob:async (_db:unknown,id:string)=>{jobs.add(id);if(++jobAttempts===1)throw new Error("job link failed");return "00000000-0000-4000-8000-000000000003";}},
   "@/lib/mobileRentalPreview":{previewMobileRentalQuote:async()=>{assert.equal(++previews,1);return {quote,timezone:"America/Phoenix",availability:{availability:true},delivery:null,taxDisplayMode:"exclusive"};},mobileRentalQuoteFingerprint:()=>"quote"},
  };
  const source = readFileSync(new URL("../app/api/v1/mobile/businesses/[businessId]/bookings/rental/route.ts",import.meta.url),"utf8");
@@ -45,7 +46,8 @@ test("V2 retries recover a committed booking after a job link failure", async ()
  assert.equal((await post()).error,"job link failed");
  const saved = JSON.stringify(booking);
  const recovered = await post();
- assert.equal(recovered.jobId,"job");
+ assert.equal(recovered.jobId,"00000000-0000-4000-8000-000000000003");
+ assert.equal(recovered.bookingNumber,123);
  assert.equal(recovered.duplicate,true);
  assert.equal(recovered.totalCents,12345);
  assert.equal(JSON.stringify(booking),saved);

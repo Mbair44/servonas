@@ -9,6 +9,11 @@ import {mobileRentalQuoteFingerprint,previewMobileRentalQuote} from "@/lib/mobil
 
 export const dynamic="force-dynamic";
 const one=<T,>(value:T|T[]|null|undefined)=>Array.isArray(value)?value[0]??null:value??null;
+const bookingNumber=(value:unknown)=>{
+ const number=typeof value==="number"||typeof value==="string"&&/^[1-9]\d*$/.test(value)?Number(value):NaN;
+ if(!Number.isSafeInteger(number)||number<0)throw new MobileApiError("SERVICE_UNAVAILABLE","The booking reference could not be returned. Retry with the same request key.",503,true);
+ return number;
+};
 
 /**
  * Mobile V2 uses the canonical locked reservation workflow.
@@ -34,7 +39,7 @@ export async function POST(request:Request,{params}:{params:Promise<{businessId:
     if(existing.assisted_pricing_snapshot?.creationMode&&existing.assisted_pricing_snapshot.creationMode!=="create_only")throw new MobileApiError("CONFLICT","This request key belongs to a different booking action.",409);
     if(existing.assisted_pricing_snapshot?.quoteFingerprint!==reviewedFingerprint)throw new MobileApiError("CONFLICT","This request already created a booking with a different quote.",409);
     const jobId=await ensureRentalBookingJob(db,existing.id);
-    return mobileSuccess(mobileRentalBookingDataSchema.parse({bookingId:existing.id,bookingNumber:existing.booking_number,jobId,timezone:business.timezone,status:existing.status,totalCents:Number(existing.total_cents),duplicate:true}),requestId);
+    return mobileSuccess(mobileRentalBookingDataSchema.parse({bookingId:existing.id,bookingNumber:bookingNumber(existing.booking_number),jobId,timezone:business.timezone,status:existing.status,totalCents:Number(existing.total_cents),duplicate:true}),requestId);
    }
   }
   let customer=input.data.customer;
@@ -56,7 +61,7 @@ export async function POST(request:Request,{params}:{params:Promise<{businessId:
     p_bundle_snapshot:finalQuote.bundle?.bundleSnapshot??null,p_selection_snapshot:finalQuote.bundle?.selectionSnapshot??null,
     p_package_price_cents:finalQuote.bundle?.priceCents??null,p_creation_mode:"create_only",p_mobile_quote:finalQuote.bundle?null:details,
    });if(error)throw new MobileApiError(/reserved|unavailable|conflict/i.test(error.message)?"CONFLICT":"SERVICE_UNAVAILABLE",/reserved|unavailable|conflict/i.test(error.message)?"The rental is no longer available.":"The booking could not be created.",/reserved|unavailable|conflict/i.test(error.message)?409:503);
-   const created=one(data as {booking_id:string;booking_number:number}|{booking_id:string;booking_number:number}[]);if(!created?.booking_id)throw new MobileApiError("SERVICE_UNAVAILABLE","Booking could not be created.",503,true);await finalizeManualBookingAllowance(db,{usageId:allowance.usageId,bookingId:created.booking_id});allowance=null;const jobId=await ensureRentalBookingJob(db,created.booking_id);const {data:booking}=await db.from("bookings").select("status,total_cents").eq("business_id",businessId).eq("id",created.booking_id).single();return mobileSuccess(mobileRentalBookingDataSchema.parse({bookingId:created.booking_id,bookingNumber:created.booking_number,jobId,timezone:business.timezone,status:booking?.status??"pending",totalCents:Number(booking?.total_cents??quote.totalCents),duplicate:false}),requestId);
+   const created=one(data as {booking_id:string;booking_number:number|string}|{booking_id:string;booking_number:number|string}[]);if(!created?.booking_id)throw new MobileApiError("SERVICE_UNAVAILABLE","Booking could not be created.",503,true);await finalizeManualBookingAllowance(db,{usageId:allowance.usageId,bookingId:created.booking_id});allowance=null;const jobId=await ensureRentalBookingJob(db,created.booking_id);const {data:booking}=await db.from("bookings").select("status,total_cents").eq("business_id",businessId).eq("id",created.booking_id).single();return mobileSuccess(mobileRentalBookingDataSchema.parse({bookingId:created.booking_id,bookingNumber:bookingNumber(created.booking_number),jobId,timezone:business.timezone,status:booking?.status??"pending",totalCents:Number(booking?.total_cents??quote.totalCents),duplicate:false}),requestId);
   }
   throw new MobileApiError("VALIDATION_FAILED","Review a rental quote before submitting this booking.",400);
  }catch(error){if(allowance)await finalizeManualBookingAllowance(getSupabaseAdmin()!,{usageId:allowance.usageId,failed:true}).catch(()=>undefined);return handleMobileApiError(error,requestId);}

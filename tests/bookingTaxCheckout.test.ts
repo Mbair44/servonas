@@ -155,6 +155,9 @@ test('public checkout rejects manipulated Christmas dates and ordinary multi-day
  for(const request of [{offer:'christmas',rentalDate:'2026-12-23',rentalEndDate:'2026-12-27'},{rentalDate:'2026-12-23',rentalEndDate:'2026-12-26'}]){
   const response=await f.post(request);assert.equal(response.status,400);
  }
+ assert.equal(f.rpcCalls.length,0);assert.equal(f.payments.length,0);
+});
+
 test('a newly quoted Phoenix delivery fee cannot be omitted by a stale accepted total',async()=>{
  const f=checkoutFixture();
  const response=await f.post({acceptedTotalCents:9000,acceptedDepositCents:4500,promoCode:''});
