@@ -21,6 +21,7 @@ test("derives technician dispatch state from active work", () => {
 
 test("rejects invalid backwards job-status transitions", () => {
   assert.equal(canTransitionJob("scheduled", "dispatched"), true);
+  assert.equal(canTransitionJob("dispatched", "completed"), true);
   assert.equal(canTransitionJob("en_route", "arrived"), true);
   assert.equal(canTransitionJob("completed", "en_route"), false);
   assert.deepEqual(availableJobTransitions("completed"), []);

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {parseJobAddonPriceCents} from "../lib/jobAddonPrice";
 
 const migration=readFileSync(new URL("../supabase/migrations/20261015000100_admin_job_addons.sql",import.meta.url),"utf8");
 const actions=readFileSync(new URL("../app/app/[businessSlug]/jobs/actions.ts",import.meta.url),"utf8");
@@ -45,4 +46,13 @@ test("Copper State Bounce generator catalog seed is additive and admin only",()=
  assert.match(migration,/15000/);
  assert.match(migration,/admin_only/);
  assert.match(migration,/on conflict\(business_id,name\) do nothing/);
+});
+
+test("custom add-on prices reject blank and malformed input but allow explicit zero",()=>{
+ assert.equal(parseJobAddonPriceCents(""),null);
+ assert.equal(parseJobAddonPriceCents("  "),null);
+ assert.equal(parseJobAddonPriceCents("1.239"),null);
+ assert.equal(parseJobAddonPriceCents("0"),0);
+ assert.equal(parseJobAddonPriceCents("12.30"),1230);
+ assert.equal(parseJobAddonPriceCents("999999999999999999"),null);
 });

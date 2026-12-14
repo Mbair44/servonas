@@ -23,6 +23,7 @@ import { changeJobStatusWorkflow, JobStatusWorkflowError } from "@/lib/jobs/chan
 import {createServiceJob} from "@/lib/jobs/createServiceJob";
 import {preserveLinkedBookingFinancialSnapshot,restoreStoredPaymentStatus,validateLinkedBookingPricingMode} from "@/lib/linkedBookingFinancialProtection";
 import {saveAuthorizedRentalManifestProgress} from "@/lib/rentalEquipmentManifestServer";
+import {parseJobAddonPriceCents} from "@/lib/jobAddonPrice";
 
 export type JobActionState = { error?: string; warning?: string; fieldErrors?: Record<string, string>; values?: Record<string, string>; technicianIds?: string[] };
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -216,13 +217,32 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   const pricingModeError = validateLinkedBookingPricingMode({ hasLinkedBooking: Boolean(linkedBookingForPricing), pricingMode, role, reason: customPricingReason });
   if (pricingModeError) return { error: pricingModeError, values };
   if (linkedBookingForPricing) payload = preserveLinkedBookingFinancialSnapshot(payload, owned);
+  const statusChanged = payload.status !== owned.status;
+  const editablePayload = statusChanged ? { ...payload, status: owned.status } : payload;
   // Linked rental bookings retain their agreed financial snapshot during a job
   // reschedule. The database trigger owns availability, reservation movement,
   // and the immutable scheduling audit in the same transaction as this update.
-  const { error } = await supabase.from("jobs").update({ ...payload, updated_by: user.id }).eq("id", jobId).eq("business_id", business.id);
+  const { error } = await supabase.from("jobs").update({ ...editablePayload, updated_by: user.id }).eq("id", jobId).eq("business_id", business.id);
   if (error) {
-    console.error("Office job update failed", { code: error.code, businessId: business.id, jobId });
-    return { error: "The job could not be saved.", values };
+    console.error("Office job update failed", {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+      businessId: business.id,
+      jobId,
+    });
+    const databaseMessage = [error.message, error.details].filter(Boolean).join(" ");
+    const userMessage = /arrival_window_order|arrival window/i.test(databaseMessage)
+      ? "The arrival window must end at or after it starts."
+      : /jobs_status_check|invalid.*status/i.test(databaseMessage)
+        ? "Choose a valid job status."
+        : /jobs_payment_status_check|invalid.*payment/i.test(databaseMessage)
+          ? "Choose a valid payment status."
+          : /completed.*invoice|invoice.*completed|billing/i.test(databaseMessage)
+            ? "The job could not be completed because its billing record is not ready."
+            : "The job could not be saved. Please review the fields and try again.";
+    return { error: userMessage, values };
   }
   const booking = linkedBookingForPricing;
   if(booking){
@@ -250,6 +270,15 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
     console.error("Job team update failed", {code:assignmentError.code,message:assignmentError.message,businessId:business.id,jobId});
     revalidatePath(`/app/${slug}/jobs`); revalidatePath(`/app/${slug}/jobs/${jobId}`);
     return { error: `Job details saved. ${jobAssignmentErrorMessage(assignmentError)}`, values, technicianIds:prepared.technicianIds };
+  }
+  if (statusChanged) {
+    try {
+      await changeJobStatusWorkflow({ supabase, businessId: business.id, actorUserId: user.id, jobId, status: String(payload.status), expectedCurrentStatus: String(owned.status) });
+    } catch (error) {
+      const message = error instanceof JobStatusWorkflowError ? error.message : "The job status could not be updated.";
+      console.error("Job status workflow failed during edit", { code: error instanceof JobStatusWorkflowError ? error.code : undefined, message, businessId: business.id, jobId });
+      return { error: message, values, technicianIds: prepared.technicianIds };
+    }
   }
   await Promise.allSettled([
     prepared.technicianId && prepared.technicianId !== owned.assigned_technician_id
@@ -420,8 +449,8 @@ export async function saveJobAddon(slug:string,jobId:string,formData:FormData){
  const {supabase,business,role}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
  if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
- const addonId=text(formData,"addonId")||null,catalogId=text(formData,"catalogId")||null,name=text(formData,"name"),description=text(formData,"description"),quantity=Number(text(formData,"quantity")||"1"),unitPrice=Math.round(Number(text(formData,"unitPrice"))*100),isTaxable=formData.get("isTaxable")==="on";
- if(!name||!Number.isInteger(quantity)||quantity<1||quantity>10000||!Number.isSafeInteger(unitPrice)||unitPrice<0)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Enter a name, a whole quantity, and a valid non-negative price.")}`);
+ const addonId=text(formData,"addonId")||null,catalogId=text(formData,"catalogId")||null,name=text(formData,"name"),description=text(formData,"description"),quantity=Number(text(formData,"quantity")||"1"),unitPrice=parseJobAddonPriceCents(formData.get("unitPrice")),isTaxable=formData.get("isTaxable")==="on";
+ if(!name||!Number.isInteger(quantity)||quantity<1||quantity>10000||unitPrice===null)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Enter a name, a whole quantity, and a valid non-negative price.")}`);
  const {error}=await supabase.rpc("save_job_addon",{p_business_id:business.id,p_job_id:jobId,p_addon_id:addonId,p_catalog_id:catalogId,p_name:name,p_description:description,p_quantity:quantity,p_unit_price_cents:unitPrice,p_is_taxable:isTaxable});
  if(error){console.error("Job add-on save failed",{code:error.code,message:error.message,businessId:business.id,jobId});redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(error.code==="42501"?"You do not have permission to update add-ons.":"The add-on could not be saved.")}`);}
  revalidatePath(`/app/${slug}/jobs/${jobId}`);revalidatePath(`/manage-booking`);redirect(`/app/${slug}/jobs/${jobId}?success=${encodeURIComponent("Add-on saved. No payment was charged.")}`);
@@ -440,8 +469,8 @@ export async function removeJobAddon(slug:string,jobId:string,formData:FormData)
 export async function saveJobAddonCatalog(slug:string,jobId:string,formData:FormData){
  const {supabase,business,role}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
- const name=text(formData,"name"),description=text(formData,"description"),price=Math.round(Number(text(formData,"unitPrice"))*100),taxable=formData.get("isTaxable")==="on";
- if(!name||!Number.isSafeInteger(price)||price<0)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Enter a name and a valid default price.")}`);
+ const name=text(formData,"name"),description=text(formData,"description"),price=parseJobAddonPriceCents(formData.get("unitPrice")),taxable=formData.get("isTaxable")==="on";
+ if(!name||price===null)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Enter a name and a valid default price.")}`);
  const {error}=await supabase.from("job_addon_catalog").insert({business_id:business.id,name,description:description||null,default_unit_price_cents:price,is_taxable:taxable,visibility:"admin_only",is_active:true});
  if(error){console.error("Add-on catalog save failed",{code:error.code,businessId:business.id});redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(error.code==="23505"?"An add-on with that name already exists.":"The saved add-on could not be created.")}`);}
  revalidatePath(`/app/${slug}/jobs`);revalidatePath(`/app/${slug}/jobs/${jobId}`);redirect(`/app/${slug}/jobs/${jobId}?success=${encodeURIComponent("Saved admin-only add-on created.")}`);
