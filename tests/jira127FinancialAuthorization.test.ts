@@ -55,7 +55,38 @@ test("technician invoice creation and pricing are no longer application actions"
   assert.match(actions, /Invoice\+presentation\+requires\+office\+authorization/);
   const technicianPage = await read("app/tech/jobs/[jobId]/page.tsx");
   assert.doesNotMatch(technicianPage, /generateTechnicianInvoice|addTechnicianInvoiceItem|presentTechnicianInvoice/);
-  assert.match(technicianPage, /authorized_amount_cents/);
+  assert.match(technicianPage, /authorizedAmountCents|authorized_amount_cents/);
+});
+
+test("v2 payment contract fails closed and is integrated into native mobile", async () => {
+  const migration = await read("supabase/migrations/20261212000100_jira127_operational_payment_summary_v2.sql");
+  const mobileRoute = await read("app/api/v1/mobile/businesses/[businessId]/jobs/[jobId]/route.ts");
+  const mobileContract = await read("packages/shared/src/mobile-api/contracts.ts");
+  const mobileScreen = await read("apps/mobile/app/(protected)/jobs/[businessId]/[jobId].tsx");
+  for (const state of ["no_payment_required", "fully_paid", "outstanding_balance", "payment_required_before_delivery", "office_attention_required", "financial_state_unavailable"]) assert.match(migration, new RegExp(state));
+  assert.match(migration, /technician_operational_payment_summary_v2/);
+  assert.match(migration, /coalesce\(v_state,'financial_state_unavailable'\)/);
+  assert.match(mobileRoute, /technician_operational_payment_summary_v2/);
+  assert.match(mobileContract, /collectionAuthorized/);
+  assert.match(mobileScreen, /Unable to verify payment/);
+});
+
+test("RLS boundary removes manager financial policies and preserves owner/admin policies", async () => {
+  const migration = await read("supabase/migrations/20261212000100_jira127_operational_payment_summary_v2.sql");
+  assert.match(migration, /drop policy if exists %I/);
+  assert.match(migration, /authorized administrators read invoices/);
+  assert.match(migration, /authorized administrators read payments/);
+  assert.match(migration, /authorized administrators manage estimate fees/);
+  assert.match(migration, /authorized administrators manage customer billing profiles/);
+  assert.match(migration, /drop policy if exists "office manages customer billing profiles"/);
+  assert.match(migration, /drop policy if exists "financial office deletes draft estimate lines"/);
+});
+
+test("permission audit records actor and affected employee", async () => {
+  const migration = await read("supabase/migrations/20261209000800_jira127_collection_permission_workflow.sql");
+  assert.match(migration, /actor_user_id/);
+  assert.match(migration, /'employee',p_employee_id/);
+  assert.match(migration, /employee_collection_permission_(granted|revoked)/);
 });
 
 test("Jira 127 SQL authorization harness uses valid PostgreSQL catalog columns and signatures", async () => {

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import PriceBookForm from "@/components/PriceBookForm";
-import { canManageCustomers } from "@/lib/access";
+import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { formatCents, marginPercent } from "@/lib/financial/priceBook";
 import { requireWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../WorkspaceNav";

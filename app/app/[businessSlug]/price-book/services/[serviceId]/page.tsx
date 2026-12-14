@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ServiceCatalogForm } from "@/components/ServiceCatalogForm";
-import { canManageCustomers } from "@/lib/access";
+import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { requireWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../../WorkspaceNav";
 import { updateCatalogService } from "../../actions";

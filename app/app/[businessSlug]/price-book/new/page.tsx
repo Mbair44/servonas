@@ -1,6 +1,6 @@
 import Link from "next/link";
 import PriceBookForm from "@/components/PriceBookForm";
-import { canManageCustomers } from "@/lib/access";
+import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { requireWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../WorkspaceNav";
 import { createPriceBookItem } from "../actions";

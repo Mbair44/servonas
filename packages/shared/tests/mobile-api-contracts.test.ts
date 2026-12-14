@@ -97,6 +97,7 @@ test("allows primary but not helper lifecycle actions", () => {
       customer: { id: ids.customer, displayName: "Jordan Customer", phone: "+15551234567" },
       service: { id: ids.service, name: "Filter service" }, serviceAddress: "1 Main St",
     },
+    payment: { state: "fully_paid", collectionAuthorized: false, authorizedAmountCents: 0, permittedMethods: [], partialPaymentsAllowed: false, minimumPartialPaymentCents: 0 },
     notes: [],
   };
   assert.equal(jobDetailResponseSchema.safeParse({ data: { ...base, permittedStatusTransitions: [], assignment: { role: "primary", allowedActions: ["transition_status", "add_note"] } }, requestId: ids.request }).success, true);

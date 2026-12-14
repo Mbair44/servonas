@@ -6,10 +6,10 @@
 \set other_tenant_id '12700000-0000-0000-0000-000000000016'
 \set customer_a '12700000-0000-0000-0000-000000000021'
 \set customer_b '12700000-0000-0000-0000-000000000022'
-\set job_a '12700000-0000-0000-0000-000000000031'
+\set job_a '12700000-0000-0000-0000-000000000061'
 \set job_b '12700000-0000-0000-0000-000000000032'
 \set tech_collector '12700000-0000-0000-0000-000000000041'
-\set invoice_partial '12700000-0000-0000-0000-000000000051'
+\set invoice_partial '12700000-0000-0000-0000-000000000061'
 
 begin;
 insert into auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)

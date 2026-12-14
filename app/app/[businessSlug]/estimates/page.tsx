@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { canManageCustomers } from "@/lib/access";
+import { canManageFinancials } from "@/lib/access";
 import { formatCents } from "@/lib/financial/priceBook";
 import { requireWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../WorkspaceNav";
@@ -45,6 +45,7 @@ export default async function EstimatesPage({
   const { businessSlug } = await params;
   const q = await searchParams;
   const { supabase, business, role } = await requireWorkspace(businessSlug);
+  const financialAccess = canManageFinancials(role);
   let query = supabase
     .from("estimates")
     .select(
@@ -195,7 +196,7 @@ export default async function EstimatesPage({
             <h1>Estimates</h1>
             <p>Create, revise, send, and convert customer proposals.</p>
           </div>
-          {canManageCustomers(role) && (
+          {financialAccess && (
             <nav className="employee-primary-actions" aria-label="Estimate actions">
               {business.industry_profile === "lawn_care" && (
                 <Link className="sv-button sv-secondary" href={`${base}/property-measurements`}>
