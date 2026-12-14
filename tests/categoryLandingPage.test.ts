@@ -6,13 +6,16 @@ const read=(path:string)=>readFile(new URL(`../${path}`,import.meta.url),"utf8")
 
 test("custom domains resolve published category pages instead of returning an early 404",async()=>{
  const route=await read("app/sites/domain/[domain]/[promotionSlug]/page.tsx");
+ const renderRoute=route.slice(route.indexOf("export default async function DomainLandingPage"));
  assert.match(route,/from\("category_website_pages"\)/);
  assert.match(route,/eq\("status","published"\)/);
- assert.match(route,/if\(categoryPage\)return/);
- assert.match(route,/if\(!locationPage\)notFound\(\)/);
- assert.ok(route.indexOf("if(categoryPage)return")>route.indexOf("if(promotion)"));
- assert.match(route,/<CategoryLanding/);
- assert.match(route,/publicLandingItems\(categoryPage,items\?\?\[\]\)/);
+ assert.match(renderRoute,/if\(categoryPage\)\{/);
+ assert.match(renderRoute,/if\(!locationPage\)notFound\(\)/);
+ assert.ok(renderRoute.indexOf("if(categoryPage){")>renderRoute.indexOf("if(promotion){"));
+ assert.match(renderRoute,/<CategoryLanding/);
+ assert.match(renderRoute,/publicLandingItems\(categoryPage,items\?\?\[\]\)/);
+ assert.match(renderRoute,/categoryLandingPackages\(categoryPage,await loadPublicRentalPackages\(db,businessId\),items\?\?\[\]\)/);
+ assert.ok(renderRoute.indexOf("if(categoryPage){")<renderRoute.indexOf("if(!locationPage)notFound()"));
 });
 
 test("category landing pages reuse promotion styling and tenant branding only",async()=>{

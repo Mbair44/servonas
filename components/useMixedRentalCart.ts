@@ -15,7 +15,7 @@ export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offe
  const [priceNotice,setPriceNotice]=useState("");
  const previousQuote=useRef<{selection:string;context:string;stage:"cart_estimate";totalCents:number}|null>(null);
  const lock=useRef(false),latest=useRef("");
- const storageKey=`servonas.rental-booking-packages.${slug}`;
+ const storageKey=`servonas.rental-booking-packages.${slug}${offer==="christmas"?".christmas":""}`;
  const hasPackages=Object.values(packages).some(quantity=>quantity>0);
  const bodyFor=(cart:Cart)=>JSON.stringify({start,end,promoCode,offer,selections:cartSelections(cart.rentals,cart.packages,cart.addons)});
  const key=bodyFor({rentals,packages,addons});

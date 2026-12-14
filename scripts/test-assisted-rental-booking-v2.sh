@@ -234,6 +234,10 @@ if [[ "${TEST_RENTAL_RECOVERY:-}" == 1 ]]; then
     if [[ "${TEST_CHRISTMAS_EXTENSIONS:-}" == 1 ]]; then
      sql -f supabase/migrations/20261204001000_christmas_rental_extensions.sql
      sql -f tests/fixtures/christmasRentalExtensions.sql
+     if [[ "${TEST_CHRISTMAS_FIXED_PRICING:-}" == 1 ]]; then
+      sql -f supabase/migrations/20261214190000_christmas_fixed_day_pricing.sql
+      sql -f tests/fixtures/christmasFixedDayPricing.sql
+     fi
     fi
     if [[ "${TEST_MIXED_BOOKING_DOCUMENTS:-}" == 1 ]]; then
      source tests/fixtures/mixedBookingDocuments.sh

@@ -4,6 +4,7 @@ import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import ts from "typescript";
 import {publicRentalPriceFailureMessage} from "../lib/publicRentalPriceError";
+import * as holiday from "../lib/thanksgivingRentalOffer";
 
 const read=(path:string)=>readFileSync(new URL(`../${path}`,import.meta.url),"utf8");
 
@@ -11,10 +12,11 @@ test("a non-extendable catalog item cannot suppress valid Christmas prices",asyn
  const route=ts.transpileModule(read("app/api/public-booking/[businessSlug]/rental-prices/route.ts"),{
   compilerOptions:{module:ts.ModuleKind.CommonJS},
  }).outputText;
- const query={select:()=>query,ilike:()=>query,eq:()=>query,maybeSingle:async()=>({data:{business_id:"tenant"}})};
+ const from=(table:string)=>{let id="";const query={select:()=>query,ilike:()=>query,eq:(field:string,value:string)=>{if(field==="id")id=value;return query;},maybeSingle:async()=>({data:table==="booking_settings"?{business_id:holiday.COPPER_STATE_BOUNCE_BUSINESS_ID}:{name:id==="table"?"Table":"White Castle",category:id==="table"?"Furniture":"Inflatable"}})};return query;};
  const modules:Record<string,unknown>={
   "next/server":{NextResponse:Response},
-  "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>({from:()=>query})},
+  "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>({from})},
+  "@/lib/thanksgivingRentalOffer":holiday,
   "@/lib/publicRentalPriceError":{publicRentalPriceFailureMessage},
   "@/lib/rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string;offer:string;rentalDate:string;rentalEndDate:string})=>{
    assert.equal(input.offer,"christmas");
@@ -33,7 +35,7 @@ test("a non-extendable catalog item cannot suppress valid Christmas prices",asyn
  assert.equal(response.status,200);
  const {prices}=await response.json();
  assert.equal(prices[0].totalUnitPriceCents,18500);
- assert.match(prices[1].error,/limited to one rental day/);
+ assert.match(prices[1].error,/Price unavailable/);
  assert.equal(prices[2].totalUnitPriceCents,19500);
 });
 

@@ -1,62 +1,46 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {COPPER_STATE_BOUNCE_BUSINESS_ID,christmasPricingDate,christmasRentalWindow,qualifiesForChristmasRentalOffer,rentalOfferPricingContext} from "../lib/thanksgivingRentalOffer.ts";
-import {applyRentalDatePrice} from "../lib/rentalPricing.ts";
-import {applyRentalOfferPrice} from "../lib/thanksgivingRentalOffer.ts";
+import {CHRISTMAS_MESSAGE,COPPER_STATE_BOUNCE_BUSINESS_ID,assertPublicRentalPeriod,christmasBookingOpen,christmasPricingDate,christmasRentalWindow,qualifiesForChristmasRentalOffer,rentalOfferPricingContext,applyRentalOfferPrice} from "../lib/thanksgivingRentalOffer.ts";
 import {calculateBookingTax} from "../lib/bookingTax.ts";
 
-const inflatable={name:"Holiday Bounce House",category:"Inflatables"};
+const inflatable={name:"White Castle",category:"Inflatables"};
+const bookingDate=new Date("2026-12-14T18:00:00Z");
+const window={offer:"christmas",businessId:COPPER_STATE_BOUNCE_BUSINESS_ID,rentalDate:"2026-12-23",rentalEndDate:"2026-12-26",item:inflatable,now:bookingDate};
+const rules={standardRentalHours:24,allowMultiDay:false,additionalDayPricingType:"full_price" as const,additionalDayDiscountPercent:0,additionalDayFlatRateCents:null,maxRentalDays:1};
+const datePrice={originalBasePriceCents:18500,dateAdjustedBasePriceCents:18500,appliedDateRuleId:null,appliedDateRuleType:null,appliedDateRuleName:null,rentalDate:"2026-12-23",version:1};
 
-test("Christmas promotion preselects Dec 23–26 and keeps the Dec 25 price",()=>{
+test("Christmas uses December 23 pricing and the fixed December 23–26 occupied window",()=>{
  assert.deepEqual(christmasRentalWindow(),{delivery:"2026-12-23",christmas:"2026-12-25",pickup:"2026-12-26"});
- assert.equal(christmasPricingDate(),"2026-12-25");
+ assert.equal(christmasPricingDate(),"2026-12-23");
+ assert.equal(CHRISTMAS_MESSAGE,"Delivered Wednesday, Dec 23 · Picked up Saturday, Dec 26 · One-day price");
+ const context=rentalOfferPricingContext(window);
+ assert.deepEqual(context,{kind:"christmas",pricingDate:"2026-12-23",includedDays:4});
+ const price=applyRentalOfferPrice(datePrice,4,rules,context);
+ assert.equal(price.totalUnitPriceCents,18500);
+ assert.equal(price.rentalDays,4);
+ assert.equal(price.christmasExtraDays,0);
 });
 
-test("Christmas promotional pricing only applies to the corrected rental window",()=>{
- const input={offer:"christmas",businessId:COPPER_STATE_BOUNCE_BUSINESS_ID,rentalDate:"2026-12-23",rentalEndDate:"2026-12-26",item:inflatable};
- assert.equal(qualifiesForChristmasRentalOffer(input),true);
- assert.equal(qualifiesForChristmasRentalOffer({...input,rentalDate:"2026-12-24"}),false);
- assert.equal(qualifiesForChristmasRentalOffer({...input,rentalEndDate:"2026-12-25"}),false);
- assert.equal(qualifiesForChristmasRentalOffer({...input,offer:undefined}),false);
-});
-
-test("server promotion context keeps the Dec 23–26 reservation window but prices Dec 25 once",()=>{
- const context=rentalOfferPricingContext({offer:"christmas",businessId:COPPER_STATE_BOUNCE_BUSINESS_ID,rentalDate:"2026-12-23",rentalEndDate:"2026-12-26",item:inflatable});
- assert.deepEqual(context,{kind:"christmas",pricingDate:"2026-12-25",includedDays:4});
- // The deliberately distinct holiday price must be used once, not multiplied by four days.
- const price=applyRentalDatePrice({originalBasePriceCents:11000,dateAdjustedBasePriceCents:28750,appliedDateRuleId:"christmas",appliedDateRuleType:"specific_date",appliedDateRuleName:"Christmas",rentalDate:context!.pricingDate,version:1},4,{standardRentalHours:24,allowMultiDay:true,additionalDayPricingType:"percentage_discount",additionalDayDiscountPercent:100,additionalDayFlatRateCents:null,maxRentalDays:null});
- assert.equal(price.totalUnitPriceCents,28750);
- assert.equal(rentalOfferPricingContext({offer:"christmas",businessId:COPPER_STATE_BOUNCE_BUSINESS_ID,rentalDate:"2026-12-24",rentalEndDate:"2026-12-26",item:inflatable}),null);
-});
-
-test("Christmas extensions use the configured holiday base and existing rate rules across weekdays and weekends",()=>{
- const rules={standardRentalHours:24,allowMultiDay:true,additionalDayPricingType:"percentage_discount" as const,additionalDayDiscountPercent:25,additionalDayFlatRateCents:null,maxRentalDays:8};
- const windows=[[23,26,0],[23,27,1],[22,26,1],[22,27,2],[23,28,2],[21,28,4],[23,26,0]];
- for(const [start,end,extra] of windows){
-  const offer=rentalOfferPricingContext({offer:"christmas",businessId:COPPER_STATE_BOUNCE_BUSINESS_ID,rentalDate:`2026-12-${start}`,rentalEndDate:`2026-12-${end}`,item:inflatable});
-  const prices=[28000,36000].map(base=>applyRentalOfferPrice({originalBasePriceCents:11000,dateAdjustedBasePriceCents:base,appliedDateRuleId:"holiday",appliedDateRuleType:"specific_date",appliedDateRuleName:"Christmas",rentalDate:"2026-12-25",version:1},end-start+1,rules,offer));
-  assert.equal(prices[0].christmasExtraDays,extra);
-  assert.equal(prices[0].rentalDays,end-start+1);
-  assert.equal(prices[0].totalUnitPriceCents,28000+extra*21000);
-  assert.equal(prices[0].totalUnitPriceCents*2+prices[1].totalUnitPriceCents,92000+extra*69000);
+test("Christmas date, tenant, product, and expiry restrictions reject manipulation",()=>{
+ assert.equal(qualifiesForChristmasRentalOffer(window),true);
+ for(const change of [{rentalDate:"2026-12-24"},{rentalDate:"2026-12-22"},{rentalEndDate:"2026-12-25"},{rentalEndDate:"2026-12-27"},{businessId:"00000000-0000-0000-0000-000000000000"},{item:{name:"Chair",category:"Furniture"}},{offer:undefined},{now:new Date("2026-12-23T08:00:00Z")}]){
+  assert.equal(qualifiesForChristmasRentalOffer({...window,...change}),false);
  }
+ assert.equal(christmasBookingOpen(COPPER_STATE_BOUNCE_BUSINESS_ID,bookingDate),true);
+ assert.equal(christmasBookingOpen(COPPER_STATE_BOUNCE_BUSINESS_ID,new Date("2026-12-23T08:00:00Z")),false);
 });
 
-test("extended Christmas line quantities reconcile with the booking total and payment split",async()=>{
- const offer=rentalOfferPricingContext({offer:"christmas",businessId:COPPER_STATE_BOUNCE_BUSINESS_ID,rentalDate:"2026-12-22",rentalEndDate:"2026-12-27",item:inflatable});
- const holiday={originalBasePriceCents:11000,dateAdjustedBasePriceCents:28750,appliedDateRuleId:"holiday",appliedDateRuleType:"specific_date" as const,appliedDateRuleName:"Christmas",rentalDate:"2026-12-25",version:1};
- const flat={standardRentalHours:24,allowMultiDay:true,additionalDayPricingType:"flat_rate" as const,additionalDayDiscountPercent:0,additionalDayFlatRateCents:5500,maxRentalDays:7};
- const price=applyRentalOfferPrice(holiday,6,flat,offer);
- assert.equal(price.totalUnitPriceCents,39750);
- assert.throws(()=>applyRentalOfferPrice(holiday,6,{...flat,allowMultiDay:false},offer),/limited/);
- assert.throws(()=>applyRentalOfferPrice(holiday,6,{...flat,maxRentalDays:5},offer),/limited/);
- const quote=await calculateBookingTax({
-  lines:[{id:"bounce",amountCents:price.totalUnitPriceCents*2,taxable:true}],
-  discountCents:0,delivery:{id:"delivery",amountCents:2500,taxable:false},depositPercent:25,exempt:false,
-  settings:{taxEnabled:false,calculationMethod:"manual",displayMode:"exclusive",manualTaxRateBasisPoints:0,defaultInvoiceItemTaxable:true},
- },async()=>{throw new Error("Automatic tax was not expected");});
- assert.equal(quote.subtotalCents,79500);
- assert.equal(quote.totalCents,82000);
- assert.equal(quote.depositCents,20500);
- assert.equal(quote.remainingBalanceCents,61500);
+test("public rentals are single day unless the exact authorized promotion applies",()=>{
+ assert.doesNotThrow(()=>assertPublicRentalPeriod({businessId:COPPER_STATE_BOUNCE_BUSINESS_ID,rentalDate:"2026-12-23",rentalEndDate:"2026-12-23",item:inflatable}));
+ assert.throws(()=>assertPublicRentalPeriod({businessId:COPPER_STATE_BOUNCE_BUSINESS_ID,rentalDate:"2026-12-23",rentalEndDate:"2026-12-24",item:inflatable}),/one rental day/);
+ assert.throws(()=>assertPublicRentalPeriod({...window,rentalEndDate:"2026-12-27"}),/unavailable/);
+});
+
+test("White Castle $185 rental produces a $92.50 deposit without altering tax or delivery",async()=>{
+ const price=applyRentalOfferPrice(datePrice,4,rules,rentalOfferPricingContext(window));
+ const quote=await calculateBookingTax({lines:[{id:"white-castle",amountCents:price.totalUnitPriceCents,taxable:false}],discountCents:0,delivery:{id:"gilbert-delivery",amountCents:0,taxable:false},depositPercent:50,exempt:false,settings:{taxEnabled:false,calculationMethod:"manual",displayMode:"exclusive",manualTaxRateBasisPoints:0,defaultInvoiceItemTaxable:true}},async()=>{throw Error("Automatic tax was not expected");});
+ assert.equal(quote.subtotalCents,18500);
+ assert.equal(quote.totalCents,18500);
+ assert.equal(quote.depositCents,9250);
+ assert.equal(quote.remainingBalanceCents,9250);
 });

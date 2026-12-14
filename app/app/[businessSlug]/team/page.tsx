@@ -43,7 +43,7 @@ export default async function TeamPage({params,searchParams}:{params:Promise<{bu
   {q.success&&<div className="workspace-notice success">{q.success}</div>}{q.error&&<div className="workspace-notice error">{q.error}</div>}
   {q.inviteLink&&<div className="invite-link"><code>{q.inviteLink}</code><CopyInvitationLink url={q.inviteLink}/></div>}
   {error&&<div className="workspace-notice error">The workforce migration must be applied before Team can load.</div>}{(assignmentsError||rolesError)&&<div className="workspace-notice error">Workforce roles could not be loaded. Refresh before changing assignments.</div>}
-  <EmployeeManagementConsole businessSlug={businessSlug} employees={directory} roles={roles??[]} canEdit={canEdit}
+  <EmployeeManagementConsole businessSlug={businessSlug} businessTimezone={business.timezone} employees={directory} roles={roles??[]} canEdit={canEdit}
    numbering={numbering?{autoAssignEnabled:numbering.auto_assign_enabled,prefix:numbering.prefix,startingNumber:Number(numbering.starting_number),nextNumber:Number(numbering.next_number),minimumDigits:Number(numbering.minimum_digits),allowManualOverride:numbering.allow_manual_override}:defaultEmployeeNumbering}
    createAction={createEmployeeAction.bind(null,businessSlug)} inviteAction={inviteTeamMember.bind(null,businessSlug)}
    deactivateAction={setEmployeeActive.bind(null,businessSlug)} pendingInvitations={pendingInvitations.map(invitation=>({id:invitation.id,email:invitation.email,role:invitation.role,technicianAccessRequested:invitation.technician_access_requested,expiresAt:invitation.expires_at,link:`${origin}/invite/accept?token=${invitation.token}`}))}

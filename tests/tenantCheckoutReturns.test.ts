@@ -14,7 +14,7 @@ test("rental Checkout returns only to a verified tenant origin and keeps hosted 
  assert.match(checkout,/successUrl=`\$\{checkoutReturnOrigin\.origin\}\/success\?session_id=\{CHECKOUT_SESSION_ID\}`/);
  assert.match(checkout,/checkoutReturnOrigin\.usesTenantDomain/);
  assert.match(checkout,/\$\{checkoutReturnOrigin\.origin\}\/cancel/);
- assert.match(checkout,/`\$\{siteUrl\}\/book\/\$\{encodeURIComponent\(body\.businessSlug!\.trim\(\)\)\}`/);
+ assert.match(checkout,/`\$\{siteUrl\}\/book\/\$\{encodeURIComponent\(body\.businessSlug!\.trim\(\)\)\}\$\{christmasCheckout\?"\?offer=christmas":""\}`/);
 });
 
 test("custom-domain success verifies the booking tenant while preserving consent-gated conversion delivery",async()=>{

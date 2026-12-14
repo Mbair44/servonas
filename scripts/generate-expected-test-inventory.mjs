@@ -31,6 +31,12 @@ const reviewedReconciliations=[
   replacement:{file:"tests/mobileFulfillmentProjection.test.ts",fullName:"mobile job details remain compatible with the distributed build"},
   disposition:"replaced-by-mainline-compatibility-contract",
   reason:"origin/main PR #1103 removed the mobile query for the not-yet-installed fulfillment relation to preserve Build 10 compatibility; the web employee job detail still renders committed fulfillment instructions."
+ },
+ {
+  previous:{file:"tests/salesPerformance.test.ts",fullName:"tenant managers and Servonas platform admins can see Sales Performance"},
+  replacement:{file:"tests/salesPerformance.test.ts",fullName:"Sales Performance dashboard is limited to owner admin and verified platform-admin roles"},
+  disposition:"replaced-by-Jira-127-financial-authorization-policy",
+  reason:"Jira #127 denies manager financial access by default; the replacement retains owner/admin and verified platform-admin access while asserting manager, staff, and technician denial."
  }
 ];
 const reconciliationByPrevious=new Map(reviewedReconciliations.map(item=>[`${item.previous.file}::${item.previous.fullName}`,item]));

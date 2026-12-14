@@ -16,7 +16,7 @@ async function queryPublicBookingSettings(businessSlug:string){
   for(let attempt=1;attempt<=2;attempt++){
     const { data: settings, error } = await supabase
       .from("booking_settings")
-      .select("business_id,enabled,logo_path,logo_url,brand_color,welcome_message,collect_address,intake_questions,maximum_days_ahead,timezone,buffer_minutes,rental_duration_minutes,standard_rental_hours,allow_multi_day_rentals,additional_day_pricing_type,additional_day_discount_percent,additional_day_flat_rate_cents,max_rental_days,rental_deposit_percent,businesses(name,website_url,industry_profile)")
+      .select("business_id,enabled,logo_path,logo_url,brand_color,welcome_message,collect_address,intake_questions,maximum_days_ahead,timezone,buffer_minutes,rental_duration_minutes,standard_rental_hours,allow_multi_day_rentals,additional_day_pricing_type,additional_day_discount_percent,additional_day_flat_rate_cents,max_rental_days,rental_deposit_percent,businesses(name,phone,website_url,industry_profile)")
       .ilike("public_slug", businessSlug)
       .eq("enabled", true)
       .maybeSingle();
@@ -47,9 +47,10 @@ async function queryPublicBookingData(businessSlug:string,promotionCode?:string,
   if(!supabase)throw publicBookingCacheMiss;
   const settings=await loadPublicBookingSettings(businessSlug);
   if (!settings) throw publicBookingCacheMiss;
-  const businessRelation=settings.businesses as {name?:string;website_url?:string|null;industry_profile?:string|null}|{name?:string;website_url?:string|null;industry_profile?:string|null}[]|null|undefined;
+  const businessRelation=settings.businesses as {name?:string;phone?:string|null;website_url?:string|null;industry_profile?:string|null}|{name?:string;phone?:string|null;website_url?:string|null;industry_profile?:string|null}[]|null|undefined;
   const businessRecord=Array.isArray(businessRelation)?businessRelation[0]:businessRelation;
   const businessName = businessRecord?.name;
+  const businessPhone=businessRecord?.phone??null;
   const isPartyRental = businessRecord?.industry_profile === "party_rental";
   const [{ data: hours }, { data: services }, {data:websiteSettings}] = await Promise.all([
     supabase
@@ -138,7 +139,7 @@ async function queryPublicBookingData(businessSlug:string,promotionCode?:string,
     }
   }
   const metaPixelId=typeof websiteSettings?.meta_pixel_id==="string"&&/^[0-9]{8,24}$/.test(websiteSettings.meta_pixel_id.trim())?websiteSettings.meta_pixel_id.trim():null;
-  return {fullDayRentalMessage:websiteSettings?.full_day_rental_message,cancellationPolicy:websiteSettings,settings,services:services??[],schedule,businessName,bookingLogo,metaPixelId,metaPixelDefaultMeasurementEnabled:Boolean(websiteSettings?.meta_pixel_default_measurement_enabled),isPartyRental,rentalInventory,rentalPackages,rentalCapacity,rentalResourceCapacity,rentalUpsells,rentalOnlinePaymentsReady,rentalBlockedDates,rentalBlockedDatesByItem};
+  return {fullDayRentalMessage:websiteSettings?.full_day_rental_message,cancellationPolicy:websiteSettings,settings,services:services??[],schedule,businessName,businessPhone,bookingLogo,metaPixelId,metaPixelDefaultMeasurementEnabled:Boolean(websiteSettings?.meta_pixel_default_measurement_enabled),isPartyRental,rentalInventory,rentalPackages,rentalCapacity,rentalResourceCapacity,rentalUpsells,rentalOnlinePaymentsReady,rentalBlockedDates,rentalBlockedDatesByItem};
 }
 
 const loadCachedPublicBookingData=unstable_cache(queryPublicBookingData,["public-booking-page"],{revalidate:300,tags:["public-promotion-inventory"]});
