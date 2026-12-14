@@ -6,10 +6,10 @@ import {isCustomerRelevantPriceChange} from "@/lib/mixedRentalPriceChange";
 type Quantities=Record<string,number>;
 type Cart={rentals:Quantities;packages:Quantities;addons:Quantities};
 
-export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offer}:{
- slug:string;start:string;end:string;rentals:Quantities;addons:Quantities;promoCode:string;offer?:string
+export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offer,initialPackageId}:{
+ slug:string;start:string;end:string;rentals:Quantities;addons:Quantities;promoCode:string;offer?:string;initialPackageId?:string
 }){
- const [packages,setPackages]=useState<Quantities>({}),[hydrated,setHydrated]=useState(false);
+ const [packages,setPackages]=useState<Quantities>(()=>initialPackageId?{[initialPackageId]:1}:{}),[hydrated,setHydrated]=useState(false);
  const [quote,setQuote]=useState<{key:string;value:MixedRentalCartPreview}>(),[failure,setFailure]=useState<{key:string;message:string}>();
  const [changeError,setChangeError]=useState(""),[changing,setChanging]=useState(false);
  const [priceNotice,setPriceNotice]=useState("");
@@ -29,9 +29,10 @@ export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offe
  useEffect(()=>{
   try{
    const stored:unknown=JSON.parse(localStorage.getItem(storageKey)??"{}");
-   setPackages(stored&&typeof stored==="object"?Object.fromEntries(Object.entries(stored).slice(0,50).filter(([id,quantity])=>
-    /^[\da-f-]{36}$/i.test(id)&&Number.isInteger(quantity)&&quantity>0&&quantity<=10000)): {});
-  }catch{setPackages({});}
+   const prior=stored&&typeof stored==="object"?Object.fromEntries(Object.entries(stored).slice(0,50).filter(([id,quantity])=>
+    /^[\da-f-]{36}$/i.test(id)&&Number.isInteger(quantity)&&quantity>0&&quantity<=10000)): {};
+   setPackages(initialPackageId?{...prior,[initialPackageId]:1}:prior);
+  }catch{setPackages(initialPackageId?{[initialPackageId]:1}:{});}
   setHydrated(true);
  },[storageKey]);
  useEffect(()=>{if(hydrated)try{localStorage.setItem(storageKey,JSON.stringify(packages));}catch{/* Cart remains available in memory. */}},[hydrated,storageKey,packages]);

@@ -8,6 +8,7 @@ import {mixedCartEquipment,mixedCartSubtotals,mixedResourceShortfalls,parseRenta
 import {resolveRentalItemPrice} from "@/lib/rentalDatePricing";
 import {eligibleCustomerAddons} from "@/lib/customerAddonEligibility";
 import {validateRentalPromo} from "@/lib/discounts";
+import {eligibleSeasonalFurniturePackages,loadSeasonalFurnitureOffer,seasonalPackagePrice} from "@/lib/seasonalFurnitureOffer";
 
 const send=(body:object,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"no-store"}});
 
@@ -23,8 +24,9 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   selections=parseRentalSelections(body.selections);
   schedule=packagePreviewSchedule(body.start,body.end);
  }catch(error){return send({error:error instanceof Error?error.message:"Check your cart and rental dates."},400);}
- if(body.offer)return send({error:"Special-offer package checkout is not yet available."},409);
- if(schedule.eventDate!==schedule.pickupDate)return send({error:"Online booking is available for one rental day. Call or text the business for a multi-day rental."},400);
+ if(body.offer&&body.offer!=="christmas")return send({error:"Special-offer package checkout is unavailable."},409);
+ if(body.offer&&selections.some(line=>line.kind!=="package"))return send({error:"Seasonal mixed carts are unavailable."},409);
+ if(!body.offer&&schedule.eventDate!==schedule.pickupDate)return send({error:"Online booking is available for one rental day. Call or text the business for a multi-day rental."},400);
  const packageIds=selections.filter(line=>line.kind==="package").map(line=>line.id);
  if(!packageIds.length)return send({error:"Choose a package to preview a mixed cart."},400);
  try{
@@ -33,10 +35,18 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   const settings=await loadPublicBookingSettings(businessSlug);
   if(!settings)return send({error:"Booking page not found."},404);
   const businessId=settings.business_id;
+  const seasonalOffer=body.offer?await loadSeasonalFurnitureOffer(db,businessId,body.offer,settings.timezone??"America/Phoenix"):null;
+  if(body.offer&&!seasonalOffer)return send({error:"This seasonal package offer is unavailable."},409);
+  const seasonalSettings=seasonalOffer?await db.from("booking_settings").select("allow_multi_day_rentals,additional_day_pricing_type,additional_day_discount_percent,additional_day_flat_rate_cents").eq("business_id",businessId).single():null;
+  if(seasonalSettings?.error)return send({error:"Seasonal pricing settings could not be verified."},503);
   const packages=new Map((await loadPublicRentalPackages(db,businessId,packageIds)).map(pkg=>[pkg.card.id,pkg]));
   if(packages.size!==packageIds.length)return send({error:"A package in your cart is no longer available. Remove it to continue."},409);
   const equipment=mixedCartEquipment(selections,new Map([...packages].map(([id,pkg])=>[id,pkg.items])));
-  const preview=await previewMobileRentalAvailability(db,businessId,{items:equipment,schedule},true);
+  if(seasonalOffer){
+   const {data:inventory,error}=await db.from("inventory_items").select("id,category").eq("business_id",businessId).eq("active",true).in("id",equipment.map(item=>item.inventoryItemId));
+   if(error||eligibleSeasonalFurniturePackages([...packages.values()],inventory??[]).length!==packages.size)return send({error:"A selected package is not eligible for this seasonal offer."},409);
+  }
+  const preview=await previewMobileRentalAvailability(db,businessId,{items:equipment,schedule,seasonalOffer:seasonalOffer?.code},true);
   const issues=[...new Set(preview.conflicts.map(conflict=>conflict.message))];
   issues.push(...mixedResourceShortfalls(preview.packageResources??[]));
   if(!preview.packageResources?.length&&issues.length===0)issues.push("Equipment availability could not be verified.");
@@ -44,9 +54,9 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   const directIds=new Set(selections.filter(line=>line.kind==="rental").map(line=>line.id));
   const prices=new Map(await Promise.all(equipment.map(async ({inventoryItemId})=>{
    const usedInPackage=[...packages.values()].some(pkg=>pkg.items.some(item=>item.inventoryItemId===inventoryItemId));
-   const input={businessId,rentalItemId:inventoryItemId,rentalDate,rentalEndDate};
+   const input={businessId,rentalItemId:inventoryItemId,rentalDate:seasonalOffer?.pricingDate??rentalDate,rentalEndDate:seasonalOffer?.pricingDate??rentalEndDate};
    const price=await resolveRentalItemPrice(db,{...input,offer:directIds.has(inventoryItemId)?body.offer:undefined});
-   const individual=usedInPackage&&price.rentalDate!==rentalDate
+   const individual=!seasonalOffer&&usedInPackage&&price.rentalDate!==rentalDate
     ? (await resolveRentalItemPrice(db,input)).finalRentalPriceCents
     : price.finalRentalPriceCents;
    return [inventoryItemId,{name:String(price.item.name),individual,direct:price.finalRentalPriceCents}] as const;
@@ -64,7 +74,7 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
     lines.push({...line,name:addon.name,unitPriceCents,subtotalCents:unitPriceCents*line.quantity});
    }else if(line.kind==="package"){
     const pkg=packages.get(line.id)!;
-    const unitPriceCents=pkg.priceForDate(rentalDate);
+    const unitPriceCents=seasonalOffer?seasonalPackagePrice(pkg,seasonalOffer,rentalDate,rentalEndDate,{standardRentalHours:24,allowMultiDay:Boolean(seasonalSettings?.data?.allow_multi_day_rentals),additionalDayPricingType:seasonalSettings?.data?.additional_day_pricing_type??"full_price",additionalDayDiscountPercent:Number(seasonalSettings?.data?.additional_day_discount_percent??0),additionalDayFlatRateCents:seasonalSettings?.data?.additional_day_flat_rate_cents==null?null:Number(seasonalSettings.data.additional_day_flat_rate_cents),maxRentalDays:null}).unitPriceCents:pkg.priceForDate(rentalDate);
     const individual=pkg.items.reduce((sum,item)=>sum+prices.get(item.inventoryItemId)!.individual*item.quantity,0);
     lines.push({...line,name:pkg.card.name,unitPriceCents,subtotalCents:unitPriceCents*line.quantity,savingsCents:publicPackageSavings(individual,unitPriceCents)});
    }else{

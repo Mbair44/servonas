@@ -59,7 +59,7 @@ function normalizedAcceptance(accepted:Acceptance){
   requiresQuote:delivery.requiresQuote,
  }:accepted.quote.delivery;
  const stableSnapshot={
-  settings:record(snapshot.settings),customerExempt:snapshot.customerExempt,
+  settings:record(snapshot.settings),customerExempt:snapshot.customerExempt,seasonalOffer:snapshot.seasonalOffer??null,
   setupService:snapshot.setupService===null?null:record(snapshot.setupService),lines:Array.isArray(snapshot.lines)?(ordered(snapshot.lines,"id") as unknown[]).map((line:unknown)=>{
    const value=record(line);
    return {id:value.id,amountCents:value.amountCents,taxable:value.taxable,taxCode:value.taxCode,taxCents:value.taxCents,discountCents:value.discountCents,discountEligible:value.discountEligible};
@@ -67,7 +67,7 @@ function normalizedAcceptance(accepted:Acceptance){
  };
  const quote={
   businessId:accepted.quote.businessId,currency:accepted.quote.currency,
-  schedule:accepted.quote.schedule,lines,equipment,
+  schedule:accepted.quote.schedule,seasonalOffer:accepted.quote.seasonalOffer,lines,equipment,
   delivery:stableDelivery,discount:accepted.quote.discount,setupService:accepted.quote.setupService,
   subtotalCents:accepted.quote.subtotalCents,rentalSubtotalCents:accepted.quote.rentalSubtotalCents,
   addonSubtotalCents:accepted.quote.addonSubtotalCents,discountCents:accepted.quote.discountCents,

@@ -92,7 +92,7 @@ test("Seating for 24 package setup selections preserve the approved financial ma
 test("server quote resolves tenant packages and eligible accessories and rejects unsupported input",async()=>{
  const tenant="business",id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
  const packageId=id(1),house=id(2),equipmentId=id(3),accessory=id(4);
- let setupScenario=false;
+ let setupScenario=false,seasonalScenario=false;
  const env:Record<string,string|undefined>={};
  const data:Record<string,unknown>={
   business_billing_settings:{tax_enabled:true,default_tax_rate_basis_points:1000},
@@ -108,6 +108,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
    card:{id:packageId,name:"Seating"},items:[{inventoryItemId:equipmentId,quantity:setupScenario?24:4}],revision:"2026-12-03T12:00:00Z",
    allowPromotions:true,priceForDate:()=>9000,
   }]:[]},
+  "./seasonalFurnitureOffer":{loadSeasonalFurnitureOffer:async()=>seasonalScenario?{id:"seasonal",code:"christmas",deliveryDate:"2031-07-11",pickupDate:"2031-07-14",pricingDate:"2031-07-13",includedDays:4}:null,eligibleSeasonalFurniturePackages:(packages:unknown[])=>packages,seasonalPackagePrice:()=>({unitPriceCents:9000})},
   "./mixedRentalCart":cart,"./packageAvailability":schedule,
   "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({available:true,conflicts:[],packageResources:[{required:1,available:1}]})},
   "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({
@@ -171,6 +172,14 @@ test("server quote resolves tenant packages and eligible accessories and rejects
  assert.equal(declined.remainingBalanceCents,5750);
  data.rental_delivery_rules={active:true,categories:[],minimum_rental_subtotal_cents:10000};
  await assert.rejects(exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:true}),/minimum rental order/);
+ seasonalScenario=true;
+ data.rental_delivery_rules={active:true,categories:[],minimum_rental_subtotal_cents:0};
+ const seasonalRequest={...request,start:"2031-07-11T09:00",end:"2031-07-14T17:00",offer:"christmas",promoCode:undefined,selections:[{kind:"package",id:packageId,quantity:1}]};
+ const seasonalQuote=await exports.quoteMixedCheckout!(db,context,seasonalRequest);
+ assert.equal(seasonalQuote.lines[0].unitPriceCents,9000);
+ assert.equal(seasonalQuote.seasonalOffer.code,"christmas");
+ assert.equal(seasonalQuote.snapshot.seasonalOffer.pricingDate,"2031-07-13");
+ await assert.rejects(exports.quoteMixedCheckout!(db,context,{...seasonalRequest,selections:request.selections}),/Seasonal mixed carts are unavailable/);
 });
 
 test("accepted setup uses product eligibility and minimum once, with no repricing",()=>{

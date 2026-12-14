@@ -78,11 +78,11 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     logCheckoutStage("quote_completed",{attemptId,businessId:settings.business_id,durationMs:Date.now()-startedAt});
     if(!quote||typeof quote!=="object")throw Error("Review your checkout quote and try again.");
     const publicSchedule=quote.schedule as Record<string,unknown>|undefined;
-    if(publicSchedule?.eventDate!==publicSchedule?.pickupDate)throw Error("Online booking is available for one rental day. Call or text the business for a multi-day rental.");
+    if(!quote.seasonalOffer&&publicSchedule?.eventDate!==publicSchedule?.pickupDate)throw Error("Online booking is available for one rental day. Call or text the business for a multi-day rental.");
     if (standaloneAllowed) {
       if(!isStandalonePackageQuote(quote.lines))throw Error("The selected package contents could not be verified.");
     }
-    const window={selections,firstName:body.firstName,lastName:body.lastName,email,phone:body.phone,address:verified.streetAddress,city:verified.city,zipCode:verified.postalCode,rentalDate:String((quote.schedule as Record<string,unknown>)?.eventDate),rentalEndDate:String((quote.schedule as Record<string,unknown>)?.pickupDate),startTime:String((quote.schedule as Record<string,unknown>)?.eventStartTime),endTime:String((quote.schedule as Record<string,unknown>)?.pickupTime)};
+    const window={selections,firstName:body.firstName,lastName:body.lastName,email,phone:body.phone,address:verified.streetAddress,city:verified.city,zipCode:verified.postalCode,rentalDate:String((quote.schedule as Record<string,unknown>)?.eventDate),rentalEndDate:String((quote.schedule as Record<string,unknown>)?.pickupDate),startTime:String((quote.schedule as Record<string,unknown>)?.eventStartTime),endTime:String((quote.schedule as Record<string,unknown>)?.pickupTime),...(quote.seasonalOffer&&typeof quote.seasonalOffer==="object"?{seasonalOffer:(quote.seasonalOffer as Record<string,unknown>).code}:{} )};
     const context={businessId:settings.business_id,verifiedCheckoutSessionId:sessionId,expiresAt:action==="quote"?Date.now()+30*60_000:Number(body.expiresAt)};
     if(action==="quote"){
       const token=issueMixedCheckoutIdentity(secret,context,{window,quote,account:accountId});
