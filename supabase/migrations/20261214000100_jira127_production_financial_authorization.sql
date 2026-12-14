@@ -25,7 +25,10 @@ begin
       -- that this function intentionally does not contain. Require its exact
       -- normalized body and invoker SQL attributes; unexpected definitions
       -- must fail the migration rather than silently skip authorization.
-      select regexp_replace(lower(p.prosrc),'[[:space:]]','','g'),l.lanname,p.prosecdef
+      -- PostgreSQL preserves the final statement semicolon in prosrc, while
+      -- PGlite removes it when storing SQL bodies. Strip at most that one
+      -- terminal semicolon after whitespace normalization before comparison.
+      select regexp_replace(regexp_replace(lower(p.prosrc),'[[:space:]]','','g'),';$',''),l.lanname,p.prosecdef
         into wrapper_body,wrapper_language,wrapper_security_definer
       from pg_proc p join pg_language l on l.oid=p.prolang
       where p.oid=function_oid;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import {pathToFileURL} from "node:url";
 import {canManageFinancials} from "../lib/access";
 
 const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
@@ -112,4 +113,41 @@ test("Jira 127 SQL authorization harness uses valid PostgreSQL catalog columns a
   assert.match(postverify, /policyname/);
   assert.doesNotMatch(postverify, /polname/);
   assert.match(postverify, /technician_record_job_payment\(uuid,bigint,text,timestamptz,text,text\)/);
+});
+
+test("financial_collected_payments guard accepts the exact historical PostgreSQL wrapper and verifies delegation", {skip:!process.env.PGLITE_RUNTIME}, async () => {
+  const historical=await read("supabase/migrations/20260916000100_fix_financial_dashboard_and_sales_details.sql");
+  const current=await read("supabase/migrations/20261214000100_jira127_production_financial_authorization.sql");
+  const wrapper=historical.match(/create or replace function public\.financial_collected_payments\(p_business_id uuid\)[\s\S]*?as \$\$([\s\S]*?)\$\$;/i);
+  assert.ok(wrapper,"effective historical SQL wrapper must be present");
+  assert.match(wrapper[1].trim(),/financial_collected_payment_details\(p_business_id\) d;$/i);
+  assert.match(current,/regexp_replace\(regexp_replace\(lower\(p\.prosrc\),'\[\[:space:\]\]','','g'\),';\$',''\)/);
+  assert.match(current,/wrapper_body<>'selectd\.amount_cents,d\.refunded_amount_cents,d\.collected_atfrompublic\.financial_collected_payment_details\(p_business_id\)d'/);
+
+  const {PGlite}=await import(pathToFileURL(process.env.PGLITE_RUNTIME!).href);
+  const db=new PGlite();
+  try{
+    await db.exec(`create function public.financial_collected_payment_details(p_business_id uuid) returns table(amount_cents bigint,refunded_amount_cents bigint,collected_at timestamptz) language plpgsql security invoker as $$ begin if coalesce(current_setting('test.financial_role',true),'') not in ('owner','admin','service_role') then raise exception 'Financial dashboard denied' using errcode='42501'; end if; return; end $$;`);
+    const start=historical.indexOf("create or replace function public.financial_collected_payments(");
+    const end=historical.indexOf("$$;",start)+3;
+    assert.ok(start>=0&&end>start,"historical wrapper DDL bounds must be found");
+    await db.exec(historical.slice(start,end));
+    const result=await db.query(`select l.lanname,p.prosecdef,regexp_replace(regexp_replace(lower(p.prosrc),'[[:space:]]','','g'),';$','') as normalized_body,regexp_replace(lower(p.prosrc),'[[:space:]]','','g') as stored_body from pg_proc p join pg_language l on l.oid=p.prolang where p.oid='public.financial_collected_payments(uuid)'::regprocedure`);
+    const row=result.rows[0] as {lanname:string;prosecdef:boolean;normalized_body:string;stored_body:string}|undefined;
+    assert.ok(row);
+    assert.equal(row.lanname,"sql");
+    assert.equal(row.prosecdef,false);
+    assert.equal(row.normalized_body,"selectd.amount_cents,d.refunded_amount_cents,d.collected_atfrompublic.financial_collected_payment_details(p_business_id)d");
+    assert.ok(row.stored_body===row.normalized_body||row.stored_body===`${row.normalized_body};`,"only an optional terminal semicolon may differ across PostgreSQL-compatible catalog implementations");
+    assert.match(wrapper[1].trim(),/;$/,"historical PostgreSQL function source includes its final SQL statement semicolon");
+    const productionShape=await db.query(`select regexp_replace(regexp_replace(lower($1),'[[:space:]]','','g'),';$','') as normalized_body`,[wrapper[1]]);
+    assert.equal(productionShape.rows[0]?.normalized_body,row.normalized_body,"the PostgreSQL prosrc form with its stored terminal semicolon normalizes to the PGlite body");
+    await db.query(`select set_config('test.financial_role','manager',false)`);
+    await assert.rejects(db.query(`select * from public.financial_collected_payments('00000000-0000-0000-0000-000000000001')`),{code:"42501"});
+    for(const role of ["owner","admin","service_role"]){
+      await db.query(`select set_config('test.financial_role',$1,false)`,[role]);
+      const allowed=await db.query(`select * from public.financial_collected_payments('00000000-0000-0000-0000-000000000001')`);
+      assert.equal(allowed.rows.length,0,`${role} can reach the delegated protected function`);
+    }
+  }finally{await db.close();}
 });
