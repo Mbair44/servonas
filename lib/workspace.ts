@@ -6,6 +6,7 @@ import { assertCanAccess, getEntitlementSummary } from "./entitlements/service";
 import type { CapabilityCode } from "./entitlements/catalog";
 import { EntitlementAccessError, entitlementAccessMessage } from "./entitlements/errors";
 import { cache } from "react";
+import { canManageFinancials } from "./access";
 export const requireWorkspace = cache(async function requireWorkspace(slug: string, options: { suppressPlatformAdminAudit?: boolean } = {}) {
   const sessionSupabase = await createSupabaseServerClient();
   const { data: { user } } = await sessionSupabase.auth.getUser();
@@ -63,6 +64,13 @@ export const requireWorkspace = cache(async function requireWorkspace(slug: stri
   const entitlementSummary = await getEntitlementSummary(sessionSupabase, business.id);
   return { supabase, user, business, role: membership.role as string, isPlatformAdmin: false, entitlementSummary };
 });
+
+/** Financial pages and mutations must authorize before loading financial rows. */
+export async function requireFinancialWorkspace(slug: string) {
+  const context = await requireWorkspace(slug);
+  if (!canManageFinancials(context.role)) redirect(`/app/${encodeURIComponent(slug)}?error=${encodeURIComponent("Financial access is restricted to owners and administrators.")}`);
+  return context;
+}
 
 export async function requireWorkspaceCapability(slug: string, capability: CapabilityCode) {
   const context = await requireWorkspace(slug);

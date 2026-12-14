@@ -1,5 +1,5 @@
 import { WorkspaceNav } from "../WorkspaceNav";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace, requireWorkspace } from "@/lib/workspace";
 import { canManageBusiness, canManageFinancials } from "@/lib/access";
 import { defaultEmployeeNumbering } from "@/lib/employeeNumbering";
 import { stripePaymentsReady } from "@/lib/stripeConnect";
@@ -18,7 +18,8 @@ import {TenantBillingDashboard} from "@/components/TenantBillingDashboard";
 import {startServonasSubscription} from "@/app/onboarding/actions";
 
 export async function SettingsContent({businessSlug,q,section}:{businessSlug:string;q:Record<string,string|undefined>;section:SettingsSection}){
- const {supabase,user,business,role,entitlementSummary}=await requireWorkspace(businessSlug);
+ const context=section==="billing"?await requireFinancialWorkspace(businessSlug):await requireWorkspace(businessSlug);
+ const {supabase,user,business,role,entitlementSummary}=context;
  const editable=canManageBusiness(role);
  const financialAccess=canManageFinancials(role);
  const isPool=hasIndustryCapability(business.industry_profile,"poolServiceLogs");

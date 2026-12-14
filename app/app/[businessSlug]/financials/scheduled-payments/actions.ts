@@ -2,14 +2,14 @@
 
 import {redirect} from "next/navigation";
 import {canManageFinancials as canManageCustomers} from "@/lib/access";
-import {requireWorkspace} from "@/lib/workspace";
+import {requireFinancialWorkspace} from "@/lib/workspace";
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
 
 const destination=(slug:string,kind:"success"|"error",message:string)=>`/app/${slug}/financials/scheduled-payments?${kind}=${encodeURIComponent(message)}`;
 
 /** Manual retry deliberately enters the same idempotent billing function used by the cron worker. */
 export async function retryScheduledPayment(slug:string,bookingId:string){
- const {supabase,business,role}=await requireWorkspace(slug);
+ const {supabase,business,role}=await requireFinancialWorkspace(slug);
  if(!canManageCustomers(role))redirect(destination(slug,"error","You do not have permission to retry payments."));
  const {data:booking}=await supabase.from("bookings").select("id,job_id,status,balance_due_cents,customers(first_name,last_name)").eq("id",bookingId).eq("business_id",business.id).maybeSingle();
  if(!booking?.job_id)redirect(destination(slug,"error","This scheduled payment is unavailable."));

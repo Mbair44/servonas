@@ -5,7 +5,7 @@ import {jobAssignmentErrorMessage} from "@/lib/jobAssignmentErrors";
 import {validateRentalPromo,type DiscountSnapshot} from "@/lib/discounts";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { canManageCustomers } from "@/lib/access";
+import { canManageCustomers, canManageFinancials } from "@/lib/access";
 import { JobNotificationService } from "@/lib/communications/jobNotificationService";
 import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms";
 import { sendInvoiceFinancialEmail } from "@/lib/communications/invoiceEmailService";
@@ -349,7 +349,7 @@ export async function assignJobTechnician(slug: string, jobId: string, formData:
 /** Records a staff-selected acquisition channel for any job, not only pending rentals. */
 export async function updateJobMarketingSource(slug:string,jobId:string,formData:FormData){
  const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"job_management");
- if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+ if(!canManageFinancials(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
  const source=jobMarketingSource(text(formData,"marketingSource"));
  if(!source)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Choose a valid marketing source.")}`);
  const {data:job,error:jobLookupError}=await supabase.from("jobs").select("id").eq("id",jobId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle();

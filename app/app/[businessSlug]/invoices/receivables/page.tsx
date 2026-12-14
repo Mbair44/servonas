@@ -2,14 +2,14 @@ import Link from "next/link";
 import {canManageFinancials as canManageCustomers} from "@/lib/access";
 import {formatCents} from "@/lib/financial/priceBook";
 import {receivableStatus,receivableSummary,type ReceivableRow} from "@/lib/financial/receivables";
-import {requireWorkspace} from "@/lib/workspace";
+import {requireFinancialWorkspace} from "@/lib/workspace";
 import {WorkspaceNav} from "../../WorkspaceNav";
 import {chargeBookingBalanceNow,rescheduleBookingBalance} from "./actions";
 
 const dateLabel=(value:string|null)=>value?new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"}).format(new Date(value.length===10?`${value}T00:00:00Z`:value)):"—";
 const money=(value:number)=>formatCents(value,"USD");
 export default async function ReceivablesPage({params,searchParams}:{params:Promise<{businessSlug:string}>;searchParams:Promise<Record<string,string|undefined>>}){
- const {businessSlug}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug),editable=canManageCustomers(role);
+ const {businessSlug}=await params,q=await searchParams,{supabase,business,role}=await requireFinancialWorkspace(businessSlug),editable=canManageCustomers(role);
  const [invoiceResult,bookingResult,customerResult,jobResult,paymentResult,attemptResult,methodResult]=await Promise.all([
   supabase.from("invoices").select("id,invoice_number,customer_id,job_id,status,grand_total_cents,amount_paid_cents,amount_refunded_cents,balance_due_cents,due_date,is_deleted").eq("business_id",business.id).eq("is_deleted",false).limit(2000),
   supabase.from("bookings").select("id,booking_number,customer_id,job_id,status,total_cents,amount_paid_cents,balance_due_cents,rental_starts_at,rental_ends_at,balance_charge_scheduled_for,final_payment_authorized_at,stripe_payment_method_id").eq("business_id",business.id).limit(2000),

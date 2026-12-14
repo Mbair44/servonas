@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { canManageFinancials } from "@/lib/access";
 import { formatCents } from "@/lib/financial/priceBook";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../WorkspaceNav";
 
 const statuses = [
@@ -44,8 +44,12 @@ export default async function EstimatesPage({
 }) {
   const { businessSlug } = await params;
   const q = await searchParams;
+<<<<<<< HEAD
   const { supabase, business, role } = await requireWorkspace(businessSlug);
   const financialAccess = canManageFinancials(role);
+=======
+  const { supabase, business, role } = await requireFinancialWorkspace(businessSlug);
+>>>>>>> 8ce5c795 (wip: jira127 production acceptance remediation baseline)
   let query = supabase
     .from("estimates")
     .select(

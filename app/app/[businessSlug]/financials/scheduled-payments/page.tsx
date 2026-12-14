@@ -1,7 +1,7 @@
 import Link from "next/link";
 import {canManageFinancials as canManageCustomers} from "@/lib/access";
 import {formatCents} from "@/lib/financial/priceBook";
-import {requireWorkspace} from "@/lib/workspace";
+import {requireFinancialWorkspace} from "@/lib/workspace";
 import {WorkspaceNav} from "../../WorkspaceNav";
 import {retryScheduledPayment} from "./actions";
 
@@ -17,7 +17,7 @@ const statusFor=(booking:any,attempt:any,payment:any)=>{
 };
 
 export default async function ScheduledPaymentsPage({params,searchParams}:{params:Promise<{businessSlug:string}>;searchParams:Promise<{status?:string;success?:string;error?:string}>}){
- const {businessSlug}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug),editable=canManageCustomers(role);
+ const {businessSlug}=await params,q=await searchParams,{supabase,business,role}=await requireFinancialWorkspace(businessSlug),editable=canManageCustomers(role);
  const [bookingsResult,customersResult,invoiceResult,attemptResult,paymentResult,methodsResult]=await Promise.all([
   supabase.from("bookings").select("id,booking_number,customer_id,job_id,status,total_cents,amount_paid_cents,balance_due_cents,balance_charge_scheduled_for,stripe_payment_method_id,rental_starts_at").eq("business_id",business.id).not("balance_charge_scheduled_for","is",null).order("balance_charge_scheduled_for",{ascending:true}).limit(2000),
   supabase.from("customers").select("id,first_name,last_name,company_name").eq("business_id",business.id).limit(3000),
