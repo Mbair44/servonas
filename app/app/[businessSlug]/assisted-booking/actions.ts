@@ -24,11 +24,13 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
  if(!canManageCustomers(role)||business.industry_profile!=="party_rental")return {error:"Not authorized."};
  // Elevated RPC is used only after workspace authorization and explicit tenant validation.
  const db=getSupabaseAdmin();if(!db)return {error:"Booking service is unavailable."};
- let created:{booking_id:string;booking_number:number}|null=null,zeroTotal=false;
+ let created:{booking_id:string;booking_number:number}|null=null,zeroTotal=false,creationMode="payment_link";
  try{
   const {data:inventory,error:inventoryError}=await supabase.from("inventory_items").select("id,name,category,daily_price_cents,allow_quantity,stock_quantity,is_taxable,tax_code,rental_inventory_categories(tax_code)").eq("business_id",business.id).eq("active",true);
   if(inventoryError)throw new Error("Rental inventory could not be loaded.");
   const date=text(form,"rentalDate"),requestKey=text(form,"requestKey"),bundleId=text(form,"bundleId");
+  creationMode=text(form,"creationMode")||"payment_link";
+  if(creationMode!=="payment_link"&&creationMode!=="create_only")throw new Error("Choose a supported booking action.");
   let selectedPackage:Awaited<ReturnType<typeof loadPublicRentalPackages>>[number]|null=null;
   if(bundleId){
    const available=await loadPublicRentalPackages(db,business.id,bundleId);
@@ -120,13 +122,14 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   const allowance=await claimManualBookingAllowance(db,{businessId:business.id,requestKey,actorUserId:user.id});
   if(!allowance.allowed)throw new Error("The Starter plan’s monthly manual booking allowance has been reached. Upgrade to continue creating staff bookings.");
   const details={rentalDate:date,firstName:first,lastName:last,email:reservationEmail,phone,address,city,zip,...amounts,smsConsent:text(form,"smsConsent")==="true",smsDisclosure:webBookingSmsConsentDisclosure(business.name),smsDisclosureVersion:STAFF_BOOKING_SMS_CONSENT_VERSION};
-  const {data,error}=selectedPackage?await db.rpc("create_assisted_bundle_booking_v1",{
-   p_business_id:business.id,p_request_key:requestKey,p_items:pricedLines,p_details:details,p_bundle_id:selectedPackage.card.id,
+  const {data,error}=await db.rpc("create_assisted_unpaid_booking_v1",{
+   p_business_id:business.id,p_request_key:requestKey,p_items:pricedLines,p_details:details,
+   p_bundle_id:selectedPackage?.card.id??null,
    p_line_allocations:(allocatedLines??[]).map(line=>({inventoryItemId:line.inventoryItemId,lineTotalCents:line.lineTotalCents})),
-   p_bundle_snapshot:{id:selectedPackage.card.id,name:selectedPackage.card.name,description:selectedPackage.card.description,weekdayPriceCents:selectedPackage.card.weekdayCents,weekendPriceCents:selectedPackage.card.weekendCents},
-   p_selection_snapshot:{items:pricedLines.map(line=>({inventoryItemId:line.inventoryItemId,quantity:line.quantity})),source:"assisted_staff"},
-   p_weekday_price_cents:packagePrice!,p_upgrade_cents:0,p_addon_cents:0,p_rental_subtotal_cents:packagePrice!,
-  }):await db.rpc("create_assisted_rental_booking",{p_business_id:business.id,p_request_key:requestKey,p_items:pricedLines,p_details:details});
+   p_bundle_snapshot:selectedPackage?{id:selectedPackage.card.id,name:selectedPackage.card.name,description:selectedPackage.card.description,weekdayPriceCents:selectedPackage.card.weekdayCents,weekendPriceCents:selectedPackage.card.weekendCents}:null,
+   p_selection_snapshot:selectedPackage?{items:pricedLines.map(line=>({inventoryItemId:line.inventoryItemId,quantity:line.quantity})),source:"assisted_staff"}:null,
+   p_package_price_cents:packagePrice??null,p_creation_mode:creationMode,p_mobile_quote:null,
+  });
   if(error){await finalizeManualBookingAllowance(db,{usageId:allowance.usageId,failed:true});throw new Error(error.message);}
   created=Array.isArray(data)?data[0]:data;
   if(!created?.booking_id){await finalizeManualBookingAllowance(db,{usageId:allowance.usageId,failed:true});throw new Error("Booking could not be created.");}
@@ -140,6 +143,7 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
  }catch(error){return {error:error instanceof Error?error.message:"Booking could not be created."};}
  try{
   const jobId=await ensureRentalBookingJob(db,created.booking_id);
+  if(creationMode==="create_only")return {url:`/app/${slug}/jobs?success=${encodeURIComponent(`Booking #${created.booking_number} created unpaid. No payment link or customer message was sent. Staff must arrange collection according to the booking terms.`)}`};
   if(zeroTotal){
    await sendRentalBookingConfirmationSms(created.booking_id,jobId);
    return {url:`/app/${slug}/jobs?success=${encodeURIComponent(`Booking #${created.booking_number} is confirmed.${text(form,"smsConsent")==="true"?" Confirmation text sent.":""}`)}`};

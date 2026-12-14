@@ -1,0 +1,5 @@
+Jira #39 forward-only unpaid assisted booking package
+Apply only combined.sql after preflight passes. Original eight and prior two additive migrations are excluded.
+Single migration: 20261213000200_ticket39_assisted_unpaid_booking.sql
+Combined SQL begins with BEGIN and ends with COMMIT.
+Apply only after owner approval; deploy application after postflight passes.

@@ -11,6 +11,7 @@ on:
       - 'scripts/test-jira39-production-bundle.sh'
       - 'scripts/test-jira39-additive-behavior.sh'
       - 'scripts/test-jira39-additive-behavior.sql'
+      - 'scripts/test-jira39-unpaid-booking.sql'
       - 'scripts/normalize-ci-migrations.mjs'
       - 'scripts/assert-jira39-final-schema.sql'
       - 'tests/ciMigrationNormalization.test.mjs'

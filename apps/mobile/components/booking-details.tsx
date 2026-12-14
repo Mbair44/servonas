@@ -1110,6 +1110,7 @@ export function BookingDetails({
             </Text>
           ))}
           <Totals values={draft.rentalQuote} />
+          <Text style={styles.help}>Creating this rental records the full balance as unpaid. No payment is collected or link, email, or text sent by this action. Any later collection requires separate authorization.</Text>
           <Text style={styles.detail}>
             Fingerprint: {draft.rentalQuote.quoteFingerprint.slice(0, 12)}…
           </Text>

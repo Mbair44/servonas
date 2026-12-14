@@ -14,7 +14,7 @@ test("mobile rental booking contract requires a stable idempotency key and a cus
 
 test("mobile booking route reuses locked reservation, tenant entitlement, and job creation services",async()=>{
  const route=await readFile(new URL("../app/api/v1/mobile/businesses/[businessId]/bookings/rental/route.ts",import.meta.url),"utf8");
- for(const marker of ["createMobileAuthorizationContext","requireMobileWorkspace","canManageCustomers","claimManualBookingAllowance","finalizeManualBookingAllowance","create_assisted_rental_booking","ensureRentalBookingJob","p_request_key","p_business_id","business.industry_profile!==\"party_rental\""])assert.ok(route.includes(marker),marker);
+ for(const marker of ["createMobileAuthorizationContext","requireMobileWorkspace","canManageCustomers","claimManualBookingAllowance","finalizeManualBookingAllowance","create_assisted_unpaid_booking_v1","ensureRentalBookingJob","p_request_key","p_business_id","business.industry_profile!==\"party_rental\""])assert.ok(route.includes(marker),marker);
  assert.match(route,/\.eq\("business_id",businessId\)/);
  assert.match(route,/unitPriceCents:line\.unitPriceCents/);
  assert.doesNotMatch(route,/createRentalDepositPaymentRequest|sendRentalBookingConfirmationSms|stripe\./);
@@ -30,8 +30,8 @@ test("mobile booking route holds pricing, availability, and duplicate submission
 
 test("v2 mobile booking revalidates the authoritative quote before invoking the versioned RPC",async()=>{
  const route=await readFile(new URL("../app/api/v1/mobile/businesses/[businessId]/bookings/rental/route.ts",import.meta.url),"utf8");
- for(const marker of ["previewMobileRentalQuote","mobileRentalQuoteFingerprint","reviewedQuoteFingerprint","create_assisted_rental_booking_v2","PRECONDITION_FAILED","quoteFingerprint:fingerprint","quote:finalQuote.quote"])assert.ok(route.includes(marker),marker);
- assert.match(route,/p_quote:details/);assert.match(route,/claimManualBookingAllowance/);
+ for(const marker of ["previewMobileRentalQuote","mobileRentalQuoteFingerprint","reviewedQuoteFingerprint","create_assisted_unpaid_booking_v1","PRECONDITION_FAILED","quoteFingerprint:fingerprint","quote:finalQuote.quote"])assert.ok(route.includes(marker),marker);
+ assert.match(route,/p_mobile_quote:finalQuote.bundle\?null:details/);assert.match(route,/p_creation_mode:"create_only"/);assert.match(route,/claimManualBookingAllowance/);
 });
 
 test("typed mobile booking client reuses the shared booking path and parser",async()=>{
