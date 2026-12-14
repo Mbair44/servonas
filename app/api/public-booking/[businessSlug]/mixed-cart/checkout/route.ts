@@ -77,6 +77,8 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     const quote=await quoteMixedCheckout(db,{businessId:settings.business_id,destination:verified,onlinePaymentsReady:Boolean(accountId),connectedAccountId:accountId??undefined},quoteRequest as never) as Record<string,unknown>;
     logCheckoutStage("quote_completed",{attemptId,businessId:settings.business_id,durationMs:Date.now()-startedAt});
     if(!quote||typeof quote!=="object")throw Error("Review your checkout quote and try again.");
+    const publicSchedule=quote.schedule as Record<string,unknown>|undefined;
+    if(publicSchedule?.eventDate!==publicSchedule?.pickupDate)throw Error("Online booking is available for one rental day. Call or text the business for a multi-day rental.");
     if (standaloneAllowed) {
       if(!isStandalonePackageQuote(quote.lines))throw Error("The selected package contents could not be verified.");
     }

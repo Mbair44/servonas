@@ -1,4 +1,4 @@
-import {applyRentalOfferPrice,rentalOfferPricingContext} from "@/lib/thanksgivingRentalOffer";
+import {applyRentalOfferPrice,rentalOfferPricingContext,assertPublicRentalPeriod} from "@/lib/thanksgivingRentalOffer";
 import {resolveRentalDatePrice} from "@/lib/rentalDatePricing";
 import {NextResponse} from "next/server";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
@@ -14,6 +14,7 @@ export async function POST(request:Request){
   const {data:settings}=await db.from("booking_settings").select("business_id,timezone,standard_rental_hours,allow_multi_day_rentals,additional_day_pricing_type,additional_day_discount_percent,additional_day_flat_rate_cents,max_rental_days").ilike("public_slug",slug).eq("enabled",true).maybeSingle();if(!settings)return NextResponse.json({error:"Promo code not found."},{status:404});
   const ids=[...new Set(requested.map((item:any)=>String(item.inventoryItemId??"")).filter(Boolean))];
   const {data:items}=await db.from("inventory_items").select("id,name,category,daily_price_cents,standard_rental_hours_override,allow_multi_day_override,additional_day_pricing_type_override,additional_day_discount_percent_override,additional_day_flat_rate_cents_override,max_rental_days_override,operator_mode,operator_hourly_rate_cents,operator_default_selected").eq("business_id",settings.business_id).eq("active",true).in("id",ids);if(!items||items.length!==ids.length)return NextResponse.json({error:"One or more selected items are unavailable."},{status:400});
+  for(const item of items)assertPublicRentalPeriod({offer:body.offer,businessId:settings.business_id,rentalDate:String(body.rentalDate),rentalEndDate:String(body.rentalEndDate),item});
   const start=zonedDateTimeToUtc(String(body.rentalDate),String(body.startTime),settings.timezone??"America/Phoenix"),end=zonedDateTimeToUtc(String(body.rentalEndDate),String(body.endTime),settings.timezone??"America/Phoenix"),businessRules={standardRentalHours:Number(settings.standard_rental_hours??24),allowMultiDay:Boolean(settings.allow_multi_day_rentals),additionalDayPricingType:(settings.additional_day_pricing_type??"full_price") as AdditionalDayPricingType,additionalDayDiscountPercent:Number(settings.additional_day_discount_percent??0),additionalDayFlatRateCents:settings.additional_day_flat_rate_cents==null?null:Number(settings.additional_day_flat_rate_cents),maxRentalDays:settings.max_rental_days==null?null:Number(settings.max_rental_days)};
   const byId=new Map(items.map(item=>[item.id,item]));
   const requestedOperators=new Map<string,boolean>((Array.isArray(body.operators)?body.operators:[]).map((entry:any):[string,boolean]=>[String(entry.inventoryItemId??""),entry.selected===true]));

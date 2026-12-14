@@ -11,6 +11,7 @@ import * as setupService from '../lib/rentalSetupService.ts';
 import {attachSetupFinancialSnapshot} from '../lib/financial/setupCheckoutAdapter.ts';
 
 // Execute the real route, replacing only I/O and unrelated rental pricing dependencies.
+
 function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false,persistenceFailure=false,orderWidePromo=false,customerAddon=false,christmas=false,setup=false}={}){
  const diagnosticCalls:unknown[][]=[];
  const writes:Array<{table:string;value:Record<string,any>}>=[],payments:any[]=[],rpcCalls:string[]=[],providerLines:any[]=[];
@@ -22,6 +23,7 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
   rows.inventory_items[0].name="Bounce house";
   Object.assign(rows.booking_items[0],{unit_price_cents:84000,date_pricing_snapshot:{dateAdjustedBasePriceCents:28000,originalBasePriceCents:18500,appliedDateRuleId:"christmas"}});
  }
+
  const noop=async()=>({ok:true});
  const modules:Record<string,unknown>={
   'next/server':{NextResponse:{json:(value:unknown,init?:ResponseInit)=>Response.json(value,init)}},
@@ -45,11 +47,13 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
   '@/lib/googleAddress':{verifyGooglePlace:async()=>({streetAddress:'123 Main',city:'Mesa',postalCode:'85201',state:'AZ',country:'US'})},
   '@/lib/cancellationPolicy':{cancellationPolicyError:()=>null},
   '@/lib/rentalPolicies':{DEFAULT_WEATHER_POLICY:'weather',DEFAULT_RENTAL_WAIVER_POLICY:'waiver'},
+
   '@/lib/rentalDatePricing':{resolveRentalDatePrice:async(_db:unknown,{rentalDate}: {rentalDate:string})=>rentalDate==="2026-12-25"?{dateAdjustedBasePriceCents:28000,originalBasePriceCents:18500,appliedDateRuleId:"christmas",rentalDate}:{dateAdjustedBasePriceCents:setup?9000:18500,originalBasePriceCents:setup?9000:18500,rentalDate}},
   '@/lib/rentalPricing':pricing,
   '@/lib/rentalOperators':{operatorCharge:()=>({chargeCents:0,selected:false})},
   '@/lib/discounts':{validateRentalPromo:async()=>({ok:true,discountCents:5000,code:'SAVE',snapshot:{appliesTo:orderWidePromo?'order':'selected_items'}})},
   '@/lib/deliveryQuote':{quoteBusinessDelivery:async()=>({eligible:true,feeCents:setup?0:10000,taxCents:0,snapshot:{rule:{taxable:false}}}),deliveryQuoteMessage:()=>''},
+
   '@/lib/bookingTime':{zonedDateTimeToUtc:(date:string,time:string)=>new Date(`${date}T${time}:00Z`)},
   '@/lib/bookingFunnel':{ensureCheckoutAttributionSession:async()=>null,recordBookingFunnelEvent:noop,snapshotBookingAttribution:noop,validSessionId:()=>false},
   '@/lib/rentalBookingJob':{ensureRentalBookingJob:async()=>null},
@@ -65,8 +69,10 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
  const exports:any={};const code=ts.transpileModule(readFileSync(new URL('../app/api/checkout/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true}}).outputText;
  runInNewContext(code,{exports,require:(name:string)=>{if(!(name in modules))throw Error(`Unexpected dependency ${name}`);return modules[name];},process:{env:{STRIPE_SECRET_KEY:'test',GOOGLE_MAPS_API_KEY:'test',NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:'test',SETUP_SERVICE_CHECKOUT_ENABLED:setup?'true':'false'}},console});
  const body={businessSlug:'tenant',items:[{inventoryItemId:'rental',quantity:1}],rentalDate:'2026-10-03',rentalEndDate:'2026-10-03',firstName:'Test',lastName:'Customer',email:'test@example.com',phone:'123',address:'123 Main',city:'Mesa',zipCode:'85201',startTime:'09:00',endTime:'17:00',agreementAccepted:true,depositAccepted:true,finalPaymentAccepted:true,weatherPolicyText:'weather',rentalWaiverPolicyText:'waiver',promoCode:'SAVE',googlePlaceId:'place'};
+
  const post=(extra={})=>exports.POST(new Request('https://example.com/api/checkout',{method:'POST',body:JSON.stringify({...body,...extra})})) as Promise<Response>;
  return {post,writes,payments,rpcCalls,providerLines,diagnosticCalls};
+
 }
 test('extended Christmas checkout persists the reviewed amount and charges only the deposit',async()=>{
  const f=checkoutFixture({christmas:true});
@@ -140,4 +146,29 @@ test('gated direct checkout executes setup pricing, persistence, invoice allocat
  assert.equal(saved.balance_due_cents,6900);
  assert.equal(f.payments[0].body.line_items[0].price_data.unit_amount,4500);
  assert.equal(f.payments[0].body.metadata.total_cents,'11400');
+});
+
+test('Christmas White Castle checkout holds Dec 23–26 and opens Stripe for the $92.50 deposit',async()=>{
+ const f=checkoutFixture({christmas:true});
+ const request={offer:'christmas',rentalDate:'2026-12-23',rentalEndDate:'2026-12-26',promoCode:''};
+ const review=await (await f.post(request)).json();
+ assert.equal(review.totalCents,18500);assert.equal(review.depositCents,9250);
+ const response=await f.post({...request,acceptedTotalCents:18500,acceptedDepositCents:9250});
+ assert.equal(response.status,200,JSON.stringify(await response.json()));
+ const allocation=f.rpcPayloads.find(call=>call.name==='create_public_booking_quantities_timed');
+ assert.equal(allocation?.args?.p_rental_date,'2026-12-23');
+ assert.equal(allocation?.args?.p_rental_end_date,'2026-12-26');
+ assert.equal(allocation?.args?.p_items?.[0]?.rentalOffer,'christmas');
+ assert.equal(f.payments[0].body.line_items[0].price_data.unit_amount,9250);
+ assert.equal(f.payments[0].body.metadata.rental_offer,'christmas');
+ assert.equal(f.payments[0].body.metadata.pickup_date,'2026-12-26');
+ assert.match(f.payments[0].body.success_url,/session_id=/);
+});
+
+test('public checkout rejects manipulated Christmas dates and ordinary multi-day requests before inventory allocation',async()=>{
+ const f=checkoutFixture({christmas:true});
+ for(const request of [{offer:'christmas',rentalDate:'2026-12-23',rentalEndDate:'2026-12-27'},{rentalDate:'2026-12-23',rentalEndDate:'2026-12-26'}]){
+  const response=await f.post(request);assert.equal(response.status,400);
+ }
+ assert.equal(f.rpcCalls.length,0);assert.equal(f.payments.length,0);
 });

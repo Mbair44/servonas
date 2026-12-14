@@ -1,3 +1,4 @@
+import {christmasBookingOpen,christmasRentalWindow,isThanksgivingInflatable} from "@/lib/thanksgivingRentalOffer";
 import {notFound} from "next/navigation";
 import Link from "next/link";
 import type {Metadata} from "next";
@@ -41,7 +42,9 @@ export async function generateMetadata({params}:{params:Promise<{domain:string}>
  return {...tenantMetadata({settings:record.settings,fallbackBase:`https://${domain}`,path:"/booking/checkout",title:`Complete Reservation | ${record.site.name}`,description:record.site.heroSubheading,index:false}),icons:record.site.logoUrl?{icon:[{url:record.site.logoUrl}],shortcut:record.site.logoUrl,apple:record.site.logoUrl}:undefined};
 }
 
+
 export default async function CustomDomainBookingCheckoutPage({params,searchParams}:{params:Promise<{domain:string}>;searchParams:Promise<{embed?:string;promotion?:string;sv_at?:string;cartState?:string;dateState?:string;offer?:string;meta_event_id?:string}>}){
+
  const raw=decodeURIComponent((await params).domain),domain=normalizeWebsiteDomain(raw);
  if(!domain)notFound();
  const record=await loadPublishedBusinessWebsiteByDomain(domain,"/sites/domain/[domain]/booking");
@@ -73,7 +76,9 @@ export default async function CustomDomainBookingCheckoutPage({params,searchPara
      <p>Review your party cart, confirm your event details, and finish booking.</p>
     </header>}
 
-    {rentalInventory.length?<PartyRentalBookingClient holidayOffer={query.offer==="christmas"||query.offer==="thanksgiving"?query.offer:undefined} packages={data.rentalPackages} fullDayRentalMessage={data.fullDayRentalMessage} cancellationPolicy={data.cancellationPolicy} businessSlug={bookingSlug} businessName={businessName??"this business"} inventory={rentalInventory} capacityByItem={rentalCapacity} blockedDates={rentalBlockedDates} relatedItems={rentalUpsells} schedule={schedule} timezone={settings.timezone??"America/Phoenix"} standardDurationMinutes={Number(settings.rental_duration_minutes??240)} standardRentalHours={Number(settings.standard_rental_hours??24)} allowMultiDay={Boolean(settings.allow_multi_day_rentals)} additionalDayPricingType={settings.additional_day_pricing_type??"full_price"} additionalDayDiscountPercent={Number(settings.additional_day_discount_percent??0)} additionalDayFlatRateCents={settings.additional_day_flat_rate_cents==null?null:Number(settings.additional_day_flat_rate_cents)} maxRentalDays={settings.max_rental_days==null?null:Number(settings.max_rental_days)} depositPercent={Number(settings.rental_deposit_percent??25)} onlinePaymentsReady={rentalOnlinePaymentsReady} googleMapsApiKey={googleMapsApiKey} initialPromotionCode={query.promotion} attributionSessionId={query.sv_at} initialCheckout catalogUrl="/booking" policyBasePath="" initialCartState={initialCartState} initialDateState={initialDateState}/>:<div className="booking-empty">No rental items are available for online booking yet.</div>}
+
+    {rentalInventory.length?<PartyRentalBookingClient holidayOffer={query.offer==="christmas"&&christmasBookingOpen(settings.business_id)?"christmas":query.offer==="thanksgiving"?"thanksgiving":undefined} packages={query.offer==="christmas"?[]:data.rentalPackages} fullDayRentalMessage={data.fullDayRentalMessage} cancellationPolicy={data.cancellationPolicy} businessSlug={bookingSlug} businessName={businessName??"this business"} contactPhone={data.businessPhone} inventory={query.offer==="christmas"&&christmasBookingOpen(settings.business_id)?rentalInventory.filter(isThanksgivingInflatable):rentalInventory} capacityByItem={rentalCapacity} blockedDates={rentalBlockedDates} relatedItems={rentalUpsells} schedule={schedule} timezone={settings.timezone??"America/Phoenix"} standardDurationMinutes={Number(settings.rental_duration_minutes??240)} standardRentalHours={Number(settings.standard_rental_hours??24)} allowMultiDay={Boolean(settings.allow_multi_day_rentals)} additionalDayPricingType={settings.additional_day_pricing_type??"full_price"} additionalDayDiscountPercent={Number(settings.additional_day_discount_percent??0)} additionalDayFlatRateCents={settings.additional_day_flat_rate_cents==null?null:Number(settings.additional_day_flat_rate_cents)} maxRentalDays={settings.max_rental_days==null?null:Number(settings.max_rental_days)} depositPercent={Number(settings.rental_deposit_percent??25)} onlinePaymentsReady={rentalOnlinePaymentsReady} googleMapsApiKey={googleMapsApiKey} initialPromotionCode={query.promotion} attributionSessionId={query.sv_at} initialCheckout catalogUrl="/booking" policyBasePath="" initialCartState={initialCartState} initialDateState={query.offer==="christmas"&&christmasBookingOpen(settings.business_id)?{...initialDateState,date:christmasRentalWindow().delivery,endDate:christmasRentalWindow().pickup}:initialDateState}/>:<div className="booking-empty">No rental items are available for online booking yet.</div>}
+
    </section>
    {!embedded&&<footer><Link href="/privacy">Privacy Policy</Link> · <Link href="/terms">Terms of Service</Link></footer>}
   </main></>

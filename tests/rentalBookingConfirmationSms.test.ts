@@ -47,6 +47,8 @@ async function sendConfirmation(names: string[], overrides: Record<string, unkno
   };
  } };
  const context = vm.createContext({ exports: {}, console, require(id: string) {
+  if (id === "@/lib/rentalBookingPresentation") return {resolveMixedBookingPresentation:()=>null,mixedBookingMayConfirm:async()=>true,rentalLineDescription:()=>""};
+  if (id === "@/lib/thanksgivingRentalOffer") return {CHRISTMAS_MESSAGE:"Delivered Wednesday, Dec 23 · Picked up Saturday, Dec 26 · One-day price"};
   if (id === "@/lib/bookingManage/tokens") return {createBookingManageToken:async()=>"token"};
   if (id === "@/lib/rentalBookingPresentation") return {
    resolveMixedBookingPresentation: (items: Array<{inventory_items?: {name?: string}|Array<{name?: string}>}>|null|undefined) => {
@@ -65,7 +67,7 @@ async function sendConfirmation(names: string[], overrides: Record<string, unkno
  vm.runInContext(ts.transpileModule(helper, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, context);
  await context.exports.sendRentalBookingConfirmationSms("booking-1", "job-1");
  assert.equal(queries.length, 1);
- assert.match(queries[0], /booking_items\(rental_date,item_name_snapshot,inventory_items\(name\)\)/);
+ assert.match(queries[0], /booking_items\(rental_date,date_pricing_snapshot,item_name_snapshot,inventory_items\(name\)\)/);
  return messages;
 }
 
@@ -97,4 +99,9 @@ test("both durable booking-confirmation paths use the shared helper", () => {
  assert.match(webhook, /sendRentalBookingConfirmationSms\(bookingId,jobId\)/);
  assert.match(checkout, /Invoice-later rental confirmation SMS failed/);
  assert.doesNotMatch(webhook, /sendBookingSms\(bookingId,"confirmation"\)/);
+});
+
+test("Christmas confirmation SMS includes delivery and pickup dates",async()=>{
+ const messages=await sendConfirmation(["White Castle"],{booking_items:[{rental_date:"2026-12-23",date_pricing_snapshot:{christmasExtraDays:0},item_name_snapshot:"White Castle",inventory_items:{name:"White Castle"}}]});
+ assert.match(messages[0].body,/Delivered Wednesday, Dec 23 · Picked up Saturday, Dec 26 · One-day price/);
 });
