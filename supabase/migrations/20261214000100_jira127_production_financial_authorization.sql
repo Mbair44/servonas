@@ -11,18 +11,61 @@ declare
   function_oid oid;
   definition text;
   corrected text;
+  wrapper_body text;
+  wrapper_language text;
+  wrapper_security_definer boolean;
 begin
   foreach signature in array expected loop
     function_oid:=to_regprocedure(signature);
     if function_oid is null then raise exception 'Jira #127 expected financial function signature is missing: %',signature; end if;
     definition:=pg_get_functiondef(function_oid);
-    corrected:=replace(definition, 'array[''owner'',''admin'',''manager'']', 'array[''owner'',''admin'']');
-    corrected:=replace(corrected, 'array[''owner'', ''admin'', ''manager'']', 'array[''owner'', ''admin'']');
+    if signature='public.financial_collected_payments(uuid)' then
+      -- This public contract is a thin SQL wrapper. Authorization is enforced
+      -- by financial_collected_payment_details, so do not rewrite a predicate
+      -- that this function intentionally does not contain. Require its exact
+      -- normalized body and invoker SQL attributes; unexpected definitions
+      -- must fail the migration rather than silently skip authorization.
+      select regexp_replace(lower(p.prosrc),'[[:space:]]','','g'),l.lanname,p.prosecdef
+        into wrapper_body,wrapper_language,wrapper_security_definer
+      from pg_proc p join pg_language l on l.oid=p.prolang
+      where p.oid=function_oid;
+      if wrapper_language<>'sql' or wrapper_security_definer
+         or wrapper_body<>'selectd.amount_cents,d.refunded_amount_cents,d.collected_atfrompublic.financial_collected_payment_details(p_business_id)d' then
+        raise exception 'Jira #127 financial_collected_payments(uuid) definition is not the expected protected SQL wrapper';
+      end if;
+      continue;
+    end if;
+    -- pg_get_functiondef emits explicit ::text casts for text arrays. Match
+    -- that normalized form as well as source-style arrays, while still
+    -- requiring the precise owner/admin/manager predicate below.
+    corrected:=regexp_replace(definition,
+      'array\[[[:space:]]*''owner''(::text)?[[:space:]]*,[[:space:]]*''admin''(::text)?[[:space:]]*,[[:space:]]*''manager''(::text)?[[:space:]]*\]',
+      'array[''owner'',''admin'']','gi');
     if corrected=definition then
       raise exception 'Jira #127 authorization predicate not found in expected function %', signature;
     end if;
+    if lower(corrected) not like '%array[''owner'',''admin'']%'
+       or lower(corrected) ~ 'array\[[^]]*''manager''' then
+      raise exception 'Jira #127 authorization replacement failed closed for %', signature;
+    end if;
+    if position('is_servonas_platform_admin' in lower(definition))>0
+       and position('is_servonas_platform_admin' in lower(corrected))=0 then
+      raise exception 'Jira #127 platform administrator authorization was not preserved for %', signature;
+    end if;
+    if position('service_role' in lower(definition))>0
+       and position('service_role' in lower(corrected))=0 then
+      raise exception 'Jira #127 service-role behavior was not preserved for %', signature;
+    end if;
     execute corrected;
   end loop;
+  -- Verify the delegated RPC reaches the corrected, fail-closed authorizer.
+  select pg_get_functiondef(to_regprocedure('public.financial_collected_payment_details(uuid)')) into definition;
+  if lower(definition) !~ 'array\[[[:space:]]*''owner''(::text)?[[:space:]]*,[[:space:]]*''admin''(::text)?[[:space:]]*\]'
+     or lower(definition) ~ 'array\[[^]]*''manager'''
+     or position('is_servonas_platform_admin' in lower(definition))=0
+     or position('service_role' in lower(definition))=0 then
+    raise exception 'Jira #127 delegated financial payment authorizer is incomplete';
+  end if;
 end $$;
 
 create or replace function public.technician_operational_payment_summary_for_operation_v1(p_operation_id uuid)

@@ -14,6 +14,7 @@ const initializationMigration=readFileSync("supabase/migrations/20261211180000_e
 test("employee profile requires first and last names server-side",()=>{
  assert.equal(validateEmployeeProfile({preferredName:"Taylor",firstName:"",lastName:"Rivera",email:null,profilePhotoUrl:null,hireDate:null,terminationDate:null,isActive:true}),"First name is required.");
  assert.equal(validateEmployeeProfile({preferredName:"Taylor",firstName:"Taylor",lastName:"",email:null,profilePhotoUrl:null,hireDate:null,terminationDate:null,isActive:true}),"Last name is required.");
+ assert.equal(validateEmployeeProfile({preferredName:"",firstName:"",lastName:"Rivera",email:null,profilePhotoUrl:null,hireDate:null,terminationDate:null,isActive:true}),"First name is required.");
 });
 
 test("employee forms expose accessible required identity and invitation fields",()=>{
@@ -40,8 +41,8 @@ test("employee forms use pending-safe submit controls",()=>{
 test("quick-add exposes structured action-state handling for validation and persistence failures",()=>{
  assert.match(workforce,/export async function createEmployeeAction/);
  assert.match(workforce,/An email address is required when inviting/);
- assert.match(workforce,/Employee was created, but workforce roles could not be saved/);
- assert.match(workforce,/Employee profile saved successfully/);
+ assert.match(workforce,/Employee was saved, but workforce roles could not be saved/);
+ assert.match(workforce,/Employee added without login access/);
 });
 
 test("collection permission remains a separate form action",()=>{
@@ -133,13 +134,52 @@ test("technician intent is presented separately from pending workspace role",()=
  assert.match(team,/technician_access_requested/);
  assert.match(console,/technician capability requested/);
  assert.match(detail,/workspace-access invitation/);
- assert.match(detail,/technician capability will be configured after acceptance/);
+ assert.match(detail,/technician capability requested after acceptance/);
+});
+
+test("quick creation validates technician configuration before inserting the employee",()=>{
+ const validation=workforce.indexOf('if(technicianAccess){',workforce.indexOf('export async function createEmployeeAction'));
+ const insertion=workforce.indexOf('.from("employees").insert(',validation);
+ assert.ok(validation>0&&insertion>validation);
+ assert.match(workforce.slice(validation,insertion),/Select the Technician workforce role before requesting technician access/);
+ assert.match(workforce.slice(validation,insertion),/payload.employee_type="technician"/);
+});
+
+test("existing employee invitations show separate technician intent and preserve resend intent",()=>{
+ const detail=readFileSync("app/app/[businessSlug]/team/[employeeId]/page.tsx","utf8");
+ assert.match(detail,/name="employeeId" value=\{employeeId\}/);
+ assert.match(detail,/name="technicianAccess"/);
+ assert.match(console,/Request technician capability after acceptance/);
+ const resend=invitation.slice(invitation.indexOf('export async function resendInvitation'));
+ assert.doesNotMatch(resend,/technician_access_requested:\s*false/);
+});
+
+test("onboarding invitation fact is synchronized without granting access",()=>{
+ const sync=readFileSync("supabase/migrations/20261214180000_employee_invitation_onboarding_sent.sql","utf8");
+ assert.match(sync,/after insert or update of employee_id,accepted_at/);
+ assert.match(sync,/invitation_sent=true/);
+ assert.doesNotMatch(sync,/insert into public\.business_members|insert into public\.technician_profiles/);
+});
+
+test("invitation callback resumes a signed-in user without a new auth session",()=>{
+ const callback=readFileSync("app/auth/invite-callback/page.tsx","utf8");
+ assert.match(callback,/if \(!accessToken && !refreshToken && !code\)/);
+ assert.match(callback,/supabase\.auth\.getUser\(\)/);
+ assert.match(callback,/window\.location\.replace\(next\)/);
+ assert.match(callback,/login\?next=/);
+});
+
+test("Team loads workforce assignments separately and prioritizes active membership",()=>{
+ const team=readFileSync("app/app/[businessSlug]/team/page.tsx","utf8");
+ assert.match(team,/from\("employee_role_assignments"\)/);
+ assert.doesNotMatch(team,/employee_role_assignments!employee_roles_employee_tenant_fk/);
+ assert.match(team,/membership\?"active":invitation\?"invited"/);
 });
 
 test("employee form preserves submitted values and exposes actionable errors",()=>{
  assert.match(form,/useEffect\(\(\)=>\{if\(!state\.values/);
  assert.match(form,/noValidate/);
  assert.match(form,/aria-invalid=\{Boolean\(state\.fieldErrors\?\.firstName&&!editedFields\.firstName\)\}/);
- assert.match(console,/createState\.fieldErrors\?\.email/);
+ assert.match(console,/currentCreateState\.fieldErrors\?\.email/);
  assert.match(console,/noValidate/);
 });

@@ -15,13 +15,14 @@ export default async function AcceptInvite({
   const { data: invite } = admin
     ? await admin
         .from("business_invitations")
-        .select("email, role, expires_at, accepted_at, businesses(name, slug)")
+        .select("email, role, expires_at, accepted_at, revoked_at, businesses(name, slug)")
         .eq("token", query.token)
         .maybeSingle()
     : { data: null };
 
   const invalid =
     !invite ||
+    Boolean(invite.revoked_at) ||
     Boolean(invite.accepted_at) ||
     new Date(invite.expires_at).getTime() <= Date.now();
 

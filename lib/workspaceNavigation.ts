@@ -66,7 +66,7 @@ export function workspaceNavigation(slug:string,options:{poolService?:boolean;pa
    {id:"settings-general",label:"General",href:`${base}/settings`,exact:true},
    {id:"settings-website",label:"Website",href:`${base}/settings/website`},
    {id:"settings-operations",label:"Operations",href:`${base}/settings/operations`},
-   {id:"settings-billing",label:"Billing",href:`${base}/settings/billing`},
+   {id:"settings-billing",label:"Billing",href:`${base}/settings/billing`,visible:options.financialAccess===true},
    {id:"settings-communications",label:"Communications",href:`${base}/settings/communications`},
    {id:"settings-employees",label:"Employees",href:`${base}/settings/employees`},
    {id:"settings-pool-service",label:"Pool Service",href:`${base}/settings/pool-service`,visible:options.poolService===true},

@@ -150,16 +150,61 @@ do $$ begin
      or exists(select 1 from public.price_book_items) or exists(select 1 from public.estimates)
   then raise exception 'manager-only account can read restricted financial rows'; end if;
 end $$;
+do $$ declare v_today date; v_denied boolean;
+begin
+  v_today:=(now() at time zone coalesce((select timezone from public.businesses where id='12700000-0000-0000-0000-000000000001'),'UTC'))::date;
+  v_denied:=false; begin perform public.financial_dashboard_summary('12700000-0000-0000-0000-000000000001',v_today); exception when insufficient_privilege then v_denied:=true; end;
+  if not v_denied then raise exception 'manager invoked financial_dashboard_summary'; end if;
+  v_denied:=false; begin perform public.financial_collected_payment_details('12700000-0000-0000-0000-000000000001'); exception when insufficient_privilege then v_denied:=true; end;
+  if not v_denied then raise exception 'manager invoked financial_collected_payment_details'; end if;
+  v_denied:=false; begin perform public.financial_collected_payments('12700000-0000-0000-0000-000000000001'); exception when insufficient_privilege then v_denied:=true; end;
+  if not v_denied then raise exception 'manager invoked financial_collected_payments'; end if;
+  v_denied:=false; begin perform public.sales_performance_summary('12700000-0000-0000-0000-000000000001',v_today,v_today); exception when insufficient_privilege then v_denied:=true; end;
+  if not v_denied then raise exception 'manager invoked sales_performance_summary'; end if;
+  v_denied:=false; begin perform public.sales_performance_details('12700000-0000-0000-0000-000000000001',v_today,v_today); exception when insufficient_privilege then v_denied:=true; end;
+  if not v_denied then raise exception 'manager invoked sales_performance_details'; end if;
+end $$;
 select set_config('request.jwt.claim.sub',:'owner_id',true);
+do $$ declare v_today date;
+begin
+  v_today:=(now() at time zone coalesce((select timezone from public.businesses where id='12700000-0000-0000-0000-000000000001'),'UTC'))::date;
+  perform public.financial_dashboard_summary('12700000-0000-0000-0000-000000000001',v_today);
+  perform public.financial_collected_payment_details('12700000-0000-0000-0000-000000000001');
+  perform public.financial_collected_payments('12700000-0000-0000-0000-000000000001');
+  perform public.sales_performance_summary('12700000-0000-0000-0000-000000000001',v_today,v_today);
+  perform public.sales_performance_details('12700000-0000-0000-0000-000000000001',v_today,v_today);
+end $$;
 do $$ begin
   if not exists(select 1 from public.invoices where id='12700000-0000-0000-0000-000000000051')
   then raise exception 'owner cannot read financial invoice'; end if;
 end $$;
 select set_config('request.jwt.claim.sub',:'admin_id',true);
+do $$ declare v_today date;
+begin
+  v_today:=(now() at time zone coalesce((select timezone from public.businesses where id='12700000-0000-0000-0000-000000000001'),'UTC'))::date;
+  perform public.financial_dashboard_summary('12700000-0000-0000-0000-000000000001',v_today);
+  perform public.financial_collected_payment_details('12700000-0000-0000-0000-000000000001');
+  perform public.financial_collected_payments('12700000-0000-0000-0000-000000000001');
+  perform public.sales_performance_summary('12700000-0000-0000-0000-000000000001',v_today,v_today);
+  perform public.sales_performance_details('12700000-0000-0000-0000-000000000001',v_today,v_today);
+end $$;
 do $$ begin
   if not exists(select 1 from public.invoices where id='12700000-0000-0000-0000-000000000051')
   then raise exception 'admin cannot read financial invoice'; end if;
 end $$;
+set local role service_role;
+select set_config('request.jwt.claim.role','service_role',true);
+do $$ declare v_today date;
+begin
+  v_today:=(now() at time zone coalesce((select timezone from public.businesses where id='12700000-0000-0000-0000-000000000001'),'UTC'))::date;
+  perform public.financial_dashboard_summary('12700000-0000-0000-0000-000000000001',v_today);
+  perform public.financial_collected_payment_details('12700000-0000-0000-0000-000000000001');
+  perform public.financial_collected_payments('12700000-0000-0000-0000-000000000001');
+  perform public.sales_performance_summary('12700000-0000-0000-0000-000000000001',v_today,v_today);
+  perform public.sales_performance_details('12700000-0000-0000-0000-000000000001',v_today,v_today);
+end $$;
+set local role authenticated;
+select set_config('request.jwt.claim.role','authenticated',true);
 
 -- Owner/admin grant and revoke, plus manager/self-grant denial.
 select set_config('request.jwt.claim.sub',:'owner_id',true);

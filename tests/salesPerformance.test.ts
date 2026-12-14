@@ -3,6 +3,8 @@ import test from "node:test";
 import {readFile} from "node:fs/promises";
 import {allocateCategoryRevenue,bookedAttributionMetrics,bookingValueMetrics,customerCategoryMetrics,type SalesReceipt,comparisonRanges,monthlyAverage,monthlyAverageComparisons,normalizeSalesReceipts,revenueChange,revenueInRange,revenueTrend,salesPerformanceOptions,salesRange,shiftMonth,validSalesDate,type RevenueDay} from "../lib/financial/salesPerformance.ts";
 import {dateInTimeZone} from "../lib/bookingTime.ts";
+import {canManageFinancials} from "../lib/access.ts";
+import {isServonasPlatformAdmin} from "../lib/platformAccess.ts";
 const today="2026-09-14";
 test("normalizes nested JSONB weights returned as arrays or JSON text",()=>{
  const receipts=normalizeSalesReceipts([{date:"2026-09-05",cents:"7500",customerKey:null,weights:JSON.stringify([{category:"Bounce House",cents:"7500"}])}]);
@@ -79,9 +81,14 @@ test("selected custom ranges can switch back to rolling charts",()=>{
  const options=salesPerformanceOptions({salesPeriod:"custom",salesStart:"2026-09-01",salesEnd:today,salesTrend:"24"},today);assert.equal(options.trendWindow,24);assert.equal(options.grouping,"month");
 });
 const migration=()=>readFile(new URL("../supabase/migrations/20260914000600_sales_performance.sql",import.meta.url),"utf8");
-test("tenant managers and Servonas platform admins can see Sales Performance",async()=>{
+test("Sales Performance dashboard is limited to owner admin and verified platform-admin roles",async()=>{
  const dashboard=await readFile(new URL("../app/app/[businessSlug]/page.tsx",import.meta.url),"utf8");
- assert.match(dashboard,/\["owner","admin","manager","platform_admin"\]\.includes\(role\).*<SalesPerformance/);
+ assert.match(dashboard,/canManageFinancials\(role\)&&<SalesPerformance/);
+ assert.match(dashboard,/canManageFinancials\(role\)\?await financialDb\.rpc\("financial_dashboard_summary"/);
+ for(const role of ["owner","admin","platform_admin"])assert.equal(canManageFinancials(role),true,`${role} should retain Sales Performance access`);
+ for(const role of ["manager","staff","technician",null])assert.equal(canManageFinancials(role),false,`${role} must not receive financial access by default`);
+ assert.equal(isServonasPlatformAdmin({email:"verified@servonas.com",email_confirmed_at:"2026-01-01"}),true);
+ assert.equal(isServonasPlatformAdmin({email:"unverified@servonas.com",email_confirmed_at:null}),false);
 });
 test("Sales Performance RPCs authorize the verified platform-admin server path",async()=>{
  const sql=await readFile(new URL("../supabase/migrations/20260915000150_platform_admin_sales_performance.sql",import.meta.url),"utf8");

@@ -3,7 +3,7 @@ import test from "node:test";
 import {activeNavigationGroup,parseExpandedGroups,routeIsActive,visibleNavigation,workspaceNavigation} from "../lib/workspaceNavigation.ts";
 
 test("navigation uses grouped labels without changing routes",()=>{
- const items=workspaceNavigation("acme");
+ const items=workspaceNavigation("acme",{financialAccess:true});
  const customers=items.find(item=>item.id==="customers")!;
  const operations=items.find(item=>item.id==="operations")!;
  const workforce=items.find(item=>item.id==="workforce")!;
@@ -21,6 +21,7 @@ test("navigation uses grouped labels without changing routes",()=>{
   ["Jobs","/app/acme/jobs"],
   ["Services & Pricing","/app/acme/price-book"],
   ["Invoices","/app/acme/invoices"],
+  ["Revenue Reconciliation","/app/acme/financials/reconciliation"],
  ]);
  assert.deepEqual(workforce.children?.map(item=>[item.label,item.href]),[
   ["Team","/app/acme/team"],
@@ -52,6 +53,18 @@ test("navigation uses grouped labels without changing routes",()=>{
  assert.equal(poolSettings.children?.at(-1)?.label,"Pool Service");
  const inventory=items.find(item=>item.id==="assets")?.children?.find(item=>item.id==="inventory");
  assert.equal(inventory?.visible,false);
+});
+
+test("restricted financial navigation remains hidden without changing operational routes",()=>{
+ const items=visibleNavigation(workspaceNavigation("acme"));
+ const operations=items.find(item=>item.id==="operations")!,sales=items.find(item=>item.id==="sales")!,settings=items.find(item=>item.id==="settings")!;
+ assert.deepEqual(operations.children?.map(item=>[item.label,item.href]),[
+  ["Schedule","/app/acme/schedule"],["Dispatch","/app/acme/dispatch"],["Jobs","/app/acme/jobs"],
+ ]);
+ assert.ok(!sales.children?.some(item=>item.id==="estimates"));
+ assert.ok(!settings.children?.some(item=>item.id==="settings-billing"));
+ assert.ok(settings.children?.some(item=>item.href==="/app/acme/settings"));
+ assert.ok(items.some(item=>item.id==="customers"));
 });
 
 test("nested routes activate their item and parent group",()=>{

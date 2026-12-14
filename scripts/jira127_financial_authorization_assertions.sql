@@ -3,8 +3,31 @@
 do $$
 declare
   fn text;
+  signature text;
+  routine oid;
+  expected text[] := array[
+    'public.financial_dashboard_summary(uuid,date)',
+    'public.financial_collected_payment_details(uuid)',
+    'public.financial_collected_payments(uuid)',
+    'public.sales_performance_summary(uuid,date,date)',
+    'public.sales_performance_details(uuid,date,date)'
+  ];
   policies text[];
 begin
+  foreach signature in array expected loop
+    routine:=to_regprocedure(signature);
+    if routine is null then raise exception 'FAIL: expected financial RPC missing: %',signature; end if;
+    if (select prosecdef from pg_proc where oid=routine) then raise exception 'FAIL: financial RPC unexpectedly became SECURITY DEFINER: %',signature; end if;
+    if not has_function_privilege('authenticated',routine,'EXECUTE')
+       or not has_function_privilege('service_role',routine,'EXECUTE') then
+      raise exception 'FAIL: financial RPC grants changed: %',signature;
+    end if;
+  end loop;
+  select pg_get_functiondef(to_regprocedure('public.financial_collected_payments(uuid)')) into fn;
+  if fn not like '%financial_collected_payment_details(p_business_id)%'
+     or fn ilike '%from public.payments%' or fn ilike '%from public.bookings%' then
+    raise exception 'FAIL: financial_collected_payments no longer delegates to its protected details RPC';
+  end if;
   select pg_get_functiondef(p.oid) into fn
   from pg_proc p join pg_namespace n on n.oid=p.pronamespace
   where n.nspname='public' and p.proname='technician_record_job_payment'
