@@ -3,7 +3,7 @@
   "source": "origin/main plus Jira #127 financial authorization and current test identities",
   "baseSha": "1be23000741bff0ada5d0f4dcc88bbd79e0fc347",
   "generatedWith": "Node 24 TAP inventory; merged main and Jira #127 identities with reviewed current test additions",
-  "testCount": 2585
+  "testCount": 2590
 ,
   "tests": [
   {
@@ -10345,6 +10345,26 @@
   {
     "file": "tests/workspaceNavigation.test.ts",
     "fullName": "restricted financial navigation remains hidden without changing operational routes"
+  },
+  {
+    "file": "tests/seasonalFurnitureOffer.test.ts",
+    "fullName": "December 25 package price covers the included four days; extra days use existing policy"
+  },
+  {
+    "file": "tests/seasonalFurnitureOffer.test.ts",
+    "fullName": "checkout identity binds the tenant, seasonal offer, occupied dates, and package price"
+  },
+  {
+    "file": "tests/seasonalFurnitureOffer.test.ts",
+    "fullName": "landing, checkout, and reservation retain the offer and full inventory window"
+  },
+  {
+    "file": "tests/seasonalFurnitureOffer.test.ts",
+    "fullName": "offer lookup is tenant scoped and closes on the configured date"
+  },
+  {
+    "file": "tests/seasonalFurnitureOffer.test.ts",
+    "fullName": "published furniture packages with mixed table and chair components remain eligible"
   }
   ]
 }
