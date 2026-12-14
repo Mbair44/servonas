@@ -60,6 +60,9 @@ begin
   insert into public.employee_role_assignments(business_id,employee_id,workforce_role_id,assigned_by)
   values(v_business,v_membership_employee,v_role,v_owner);
   insert into public.business_members(business_id,user_id,role) values(v_business,v_invited,'staff');
+  -- Membership synchronization must resolve the matching pre-existing,
+  -- unlinked employee by the authenticated profile email.
+  insert into public.business_members(business_id,user_id,role) values(v_business,v_conflict_user,'staff');
   if not exists(select 1 from public.employee_role_assignments where business_id=v_business and employee_id=v_membership_employee and workforce_role_id=v_role and is_active)
      or exists(select 1 from public.employee_role_assignments assignment join public.workforce_roles workforce_role on workforce_role.business_id=assignment.business_id and workforce_role.id=assignment.workforce_role_id where assignment.business_id=v_business and assignment.employee_id=v_membership_employee and workforce_role.role_key='office_staff' and assignment.is_active) then
     raise exception 'workspace membership replaced or supplemented an explicit workforce role';
@@ -90,8 +93,6 @@ begin
   update public.profiles set email='expired-128@example.test' where id=v_expired_user;
 
   delete from public.employee_onboarding where business_id=v_business and employee_id=v_conflict_employee;
-  update public.employees set auth_user_id=v_conflict_user where business_id=v_business and id=v_conflict_employee;
-  insert into public.business_members(business_id,user_id,role) values(v_business,v_conflict_user,'staff');
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,expires_at,accepted_by,accepted_at)
   values('12800000-0000-0000-0000-000000000038',v_business,'conflict-128@example.test','staff','12800000-0000-0000-0000-000000000038',v_owner,v_conflict_employee,now()+interval '7 days',v_conflict_user,now());
   delete from public.employee_onboarding where business_id=v_business and employee_id=v_conflict_employee;

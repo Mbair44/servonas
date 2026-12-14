@@ -108,8 +108,11 @@ from (values
  ('12730000-0000-0000-0000-000000000002'::uuid,'12730000-0000-0000-0000-000000000088'::uuid,'12730000-0000-0000-0000-000000000048'::uuid)
 ) x(business_id,operation_id,profile_id);
 -- Collection authority is separately granted through the parent job primary assignment.
-insert into public.job_assignments(business_id,job_id,technician_id,assignment_role,assigned_by)
-values ('12730000-0000-0000-0000-000000000001','12730000-0000-0000-0000-000000000053','12730000-0000-0000-0000-000000000043','primary','12730000-0000-0000-0000-000000000011');
+set local role authenticated;
+select set_config('request.jwt.claim.role','authenticated',true);
+select set_config('request.jwt.claim.sub','12730000-0000-0000-0000-000000000011',true);
+select public.set_job_primary_technician('12730000-0000-0000-0000-000000000053','12730000-0000-0000-0000-000000000043');
+reset role;
 update public.technician_profiles set is_active=false where id='12730000-0000-0000-0000-000000000045';
 update public.employees set is_active=false where id='12730000-0000-0000-0000-000000000046';
 do $$ begin
@@ -120,6 +123,7 @@ end $$;
 
 -- Independent delivery assignment sees a verified zero obligation without an invoice.
 set local role authenticated;
+select set_config('request.jwt.claim.role','authenticated',true);
 select set_config('request.jwt.claim.sub','12730000-0000-0000-0000-000000000014',true);
 do $$ declare s jsonb; begin
  s:=public.technician_operational_payment_summary_for_operation_v1('12730000-0000-0000-0000-000000000081');

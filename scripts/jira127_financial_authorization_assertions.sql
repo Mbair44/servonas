@@ -5,6 +5,7 @@ declare
   fn text;
   signature text;
   routine oid;
+  expected_security_definer boolean;
   expected text[] := array[
     'public.financial_dashboard_summary(uuid,date)',
     'public.financial_collected_payment_details(uuid)',
@@ -17,12 +18,26 @@ begin
   foreach signature in array expected loop
     routine:=to_regprocedure(signature);
     if routine is null then raise exception 'FAIL: expected financial RPC missing: %',signature; end if;
-    if (select prosecdef from pg_proc where oid=routine) then raise exception 'FAIL: financial RPC unexpectedly became SECURITY DEFINER: %',signature; end if;
+    -- sales_performance_details intentionally runs as its owner so its
+    -- inventory/category joins are not truncated by table RLS. Its internal
+    -- owner/admin/platform/service authorization guard remains mandatory.
+    expected_security_definer:=signature='public.sales_performance_details(uuid,date,date)';
+    if (select prosecdef from pg_proc where oid=routine) is distinct from expected_security_definer then
+      raise exception 'FAIL: financial RPC has unexpected SECURITY DEFINER contract: %',signature;
+    end if;
     if not has_function_privilege('authenticated',routine,'EXECUTE')
        or not has_function_privilege('service_role',routine,'EXECUTE') then
       raise exception 'FAIL: financial RPC grants changed: %',signature;
     end if;
   end loop;
+  select pg_get_functiondef(to_regprocedure('public.sales_performance_details(uuid,date,date)')) into fn;
+  if fn !~* 'array\[[[:space:]]*''owner''(::text)?[[:space:]]*,[[:space:]]*''admin''(::text)?[[:space:]]*\]'
+     or fn ~* 'array\[[^]]*''manager'''
+     or fn not ilike '%is_servonas_platform_admin%'
+     or fn not ilike '%service_role%'
+     or not exists(select 1 from pg_proc where oid=to_regprocedure('public.sales_performance_details(uuid,date,date)') and coalesce(proconfig,'{}') @> array['search_path=public']) then
+    raise exception 'FAIL: SECURITY DEFINER sales_performance_details lacks its internal authorization or fixed search_path';
+  end if;
   select pg_get_functiondef(to_regprocedure('public.financial_collected_payments(uuid)')) into fn;
   if fn not like '%financial_collected_payment_details(p_business_id)%'
      or fn ilike '%from public.payments%' or fn ilike '%from public.bookings%' then

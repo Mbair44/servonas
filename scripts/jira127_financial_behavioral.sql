@@ -42,6 +42,7 @@ insert into public.jobs(id,business_id,customer_id,title,status,created_by,is_de
 (:'job_a'::uuid,:'tenant_a'::uuid,:'customer_a'::uuid,'Synthetic authorized collection','scheduled',:'owner_id'::uuid,false),(:'job_b'::uuid,:'tenant_b'::uuid,:'customer_b'::uuid,'Other tenant job','scheduled',:'other_tenant_id'::uuid,false),(:'job_exact'::uuid,:'tenant_a'::uuid,:'customer_a'::uuid,'Synthetic exact collection','scheduled',:'owner_id'::uuid,false) on conflict (id) do nothing;
 begin;
 set local role authenticated;
+select set_config('request.jwt.claim.role','authenticated',true);
 select set_config('request.jwt.claim.sub',:'owner_id',true);
 select public.set_job_primary_technician(:'job_a'::uuid,:'tech_collector'::uuid);
 commit;
@@ -69,6 +70,7 @@ insert into public.invoices(id,business_id,invoice_number,customer_id,job_id,sta
 values ('12700000-0000-0000-0000-000000000206',:'tenant_a','J127-CONFLICT',:'customer_a','12700000-0000-0000-0000-000000000108','paid','Conflicting paid invoice','USD',1000,1000,0,now(),:'owner_id',:'owner_id');
 begin;
 set local role authenticated;
+select set_config('request.jwt.claim.role','authenticated',true);
 select set_config('request.jwt.claim.sub',:'owner_id',true);
 select public.set_job_primary_technician('12700000-0000-0000-0000-000000000103'::uuid,:'tech_ordinary'::uuid);
 commit;
@@ -76,6 +78,7 @@ commit;
 -- A signed-in employee can receive operational status without collection rights.
 begin;
 set local role authenticated;
+select set_config('request.jwt.claim.role','authenticated',true);
 select set_config('request.jwt.claim.sub',:'ordinary_id',true);
 do $$ declare s jsonb; begin
   s:=public.technician_operational_payment_summary_v2('12700000-0000-0000-0000-000000000031');
@@ -108,6 +111,7 @@ commit;
 -- Authenticated owner payment-state matrix across independent jobs.
 begin;
 set local role authenticated;
+select set_config('request.jwt.claim.role','authenticated',true);
 -- The payment-state matrix covers jobs not assigned to the collector.
 -- Exercise their financial states as the authenticated tenant owner; employee
 -- assignment and collection authorization are asserted above.
@@ -138,6 +142,7 @@ commit;
 -- RLS and direct financial reads under an ordinary employee context.
 begin;
 set local role authenticated;
+select set_config('request.jwt.claim.role','authenticated',true);
 select set_config('request.jwt.claim.sub',:'ordinary_id',true);
 do $$ begin
   if exists(select 1 from public.invoices) then raise exception 'ordinary employee can read invoices'; end if;
@@ -152,6 +157,10 @@ do $$ begin
 end $$;
 do $$ declare v_today date; v_denied boolean;
 begin
+  if current_user<>'authenticated' or auth.role() is distinct from 'authenticated'
+     or auth.uid() is distinct from '12700000-0000-0000-0000-000000000013'::uuid then
+    raise exception 'manager denial assertion is not running as the authenticated manager (db_role=%, jwt_role=%, uid=%)',current_user,auth.role(),auth.uid();
+  end if;
   v_today:=(now() at time zone coalesce((select timezone from public.businesses where id='12700000-0000-0000-0000-000000000001'),'UTC'))::date;
   v_denied:=false; begin perform public.financial_dashboard_summary('12700000-0000-0000-0000-000000000001',v_today); exception when insufficient_privilege then v_denied:=true; end;
   if not v_denied then raise exception 'manager invoked financial_dashboard_summary'; end if;
