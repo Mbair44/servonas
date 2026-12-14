@@ -6,6 +6,8 @@ import vm from "node:vm";
 import ts from "typescript";
 import { canManageFinancials } from "../lib/access";
 import { isServonasPlatformAdmin, platformAdminRole } from "../lib/platformAccess";
+import { loadReconciliationBookings } from "../lib/financial/reconciliationBookings";
+import { reconcileBooking, reconciliationSummary } from "../lib/financial/revenueReconciliation";
 
 const root = path.resolve(process.cwd());
 const business = { id: "business-a", slug: "acme", owner_user_id: "owner", name: "Acme", timezone: "America/Phoenix", industry_profile: null, is_deleted: false };
@@ -117,6 +119,43 @@ test("owner and admin scheduled-payment pages still query and render authorized 
   assert.ok(rendered);
   assert.ok(calls.some(c=>c.kind==="select"&&c.table==="bookings"));
   assert.ok(calls.some(c=>c.kind==="select"&&c.table==="payments"));
+ }
+});
+
+test("owner reconciliation uses authorized batched tenant-scoped relation queries",async()=>{
+ for(const actor of ["owner","admin"]){
+  const calls:any[]=[],{workspace}=workspaceFor(actor,calls,{rows:{
+   bookings:[{id:"booking-1",business_id:business.id,booking_number:"B-1",status:"confirmed",total_cents:12000,amount_paid_cents:0,balance_due_cents:12000,stripe_payment_intent_id:null,stripe_checkout_session_id:null,balance_charge_scheduled_for:null,created_at:"2026-12-10T12:00:00.000Z",customer_id:"customer-1",job_id:"job-1"}],
+   customers:[{id:"customer-1",business_id:business.id,first_name:"Synthetic",last_name:"Customer",company_name:null}],
+   jobs:[{id:"job-1",business_id:business.id,status:"scheduled",starts_at:"2026-12-20T12:00:00.000Z"}],
+   booking_items:[{booking_id:"booking-1",rental_date:"2026-12-20"}],
+   booking_bundle_selections:[],
+  }});
+  const page=loadApplicationModule("app/app/[businessSlug]/financials/reconciliation/page.tsx",{
+   "@/lib/workspace":workspace,"@/lib/access":{canManageFinancials},
+   "@/lib/financial/reconciliationBookings":{loadReconciliationBookings},
+   "@/lib/financial/revenueReconciliation":{reconcileBooking,reconciliationSummary},
+   "@/lib/financial/priceBook":{formatCents:(n:number)=>`$${(n/100).toFixed(2)}`},
+   "@/lib/bookingTime":{dateInTimeZone:()=>"2026-12-14",addDays:(date:string,offset:number)=>{const value=new Date(`${date}T12:00:00Z`);value.setUTCDate(value.getUTCDate()+offset);return value.toISOString().slice(0,10);},zonedDateTimeToUtc:(date:string,time:string)=>new Date(`${date}T${time}:00Z`)},
+   "../../WorkspaceNav":{WorkspaceNav:()=>null},"@/components/MetricInfoTooltip":{MetricInfoTooltip:()=>null},
+   "@/components/ReconciliationResolution":{ReconciliationResolution:()=>null},
+  }).default;
+  const tree=await page({params:Promise.resolve({businessSlug:"acme"}),searchParams:Promise.resolve({})});
+  const serialized=JSON.stringify(tree);
+  assert.match(serialized,/Revenue reconciliation/);
+  assert.doesNotMatch(serialized,/temporarily unavailable/);
+  for(const table of ["bookings","customers","jobs","booking_items","booking_bundle_selections"]){
+   const query=calls.find(call=>call.kind==="select"&&call.table===table);
+   assert.ok(query,`${actor} reconciliation should query ${table}`);
+   assert.ok(query.selection);
+  }
+  const bookingQuery=calls.find(call=>call.kind==="select"&&call.table==="bookings");
+  assert.doesNotMatch(bookingQuery.selection,/customers\(|jobs\(|booking_items\(|booking_bundle_selections\(/);
+  for(const table of ["customers","jobs","booking_bundle_selections"]){
+   const query=calls.find(call=>call.kind==="select"&&call.table===table);
+   assert.ok(query.filters.some(([method,...args]:any[])=>method==="eq"&&args[0]==="business_id"&&args[1]===business.id),`${table} must be tenant scoped`);
+  }
+  assert.equal(calls.filter(call=>call.kind==="select"&&["customers","jobs","booking_items","booking_bundle_selections"].includes(call.table)).length,4,"relation reads are batched, not N+1");
  }
 });
 
