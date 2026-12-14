@@ -6,6 +6,7 @@ import {
   setupServiceSelectionSnapshot,
   readAcceptedRentalSetup,
 } from "../lib/rentalSetupService.ts";
+import {reconcileSetupProductIds} from "../lib/setupSelectionFreshness.ts";
 
 const rule = {
   enabled: true,
@@ -30,6 +31,28 @@ test("per-product selection applies one minimum to paid services", () => {
   assert.equal(both.rawServiceSubtotalCents, 2400);
   assert.equal(both.minimumChargeAdjustmentCents, 0);
   assert.equal(both.feeCents, 2400);
+});
+
+test("approved setup minimum applies once across table and chair quantity thresholds", () => {
+  const cases = [
+    { category: "Tables", quantity: 4, fee: 1500 },
+    { category: "Tables", quantity: 5, fee: 1500 },
+    { category: "Tables", quantity: 6, fee: 1800 },
+    { category: "Chairs", quantity: 10, fee: 1500 },
+    { category: "Chairs", quantity: 30, fee: 1500 },
+    { category: "Chairs", quantity: 40, fee: 2000 },
+  ];
+  for (const [index, scenario] of cases.entries()) {
+    const id = `threshold-${index}`;
+    const quote = quoteSetupServiceSelection(rule, {
+      selectedProductIds: [id],
+      equipment: [{ inventoryItemId: id, category: scenario.category, quantity: scenario.quantity }],
+    });
+    assert.equal(quote.feeCents, scenario.fee, `${scenario.quantity} ${scenario.category}`);
+    assert.equal(quote.minimumChargeAdjustmentCents, Math.max(0, 1500 - scenario.quantity * (scenario.category === "Tables" ? 300 : 50)));
+  }
+  const mixed = quoteSetupServiceSelection(rule, { selectedProductIds: ["table-1", "chair-1"], equipment });
+  assert.equal(mixed.feeCents, 2400);
 });
 
 test("complimentary selections are eligible but exempt from the minimum", () => {
@@ -75,6 +98,15 @@ test("invalid, stale and cross-tenant-like selections fail closed", () => {
   assert.throws(() => quoteSetupServiceSelection(rule, {
     selectedProductIds: ["table-1"], equipment, expectedSelectionFingerprint: `${fingerprint}-stale`,
   }), /stale/);
+});
+
+test("setup choices follow the current physical equipment and do not revive after removal", () => {
+  const partiallyRemoved = reconcileSetupProductIds(["table-1", "chair-1"], ["table-1"]);
+  assert.deepEqual(partiallyRemoved, ["table-1"]);
+  const fullyRemoved = reconcileSetupProductIds(partiallyRemoved, []);
+  assert.deepEqual(fullyRemoved, []);
+  assert.deepEqual(reconcileSetupProductIds(fullyRemoved, ["table-1", "chair-1"]), []);
+  assert.deepEqual(reconcileSetupProductIds(["table-1"], ["table-1"]), ["table-1"]);
 });
 
 test("version 2 snapshots preserve legacy readers and immutable rates", () => {

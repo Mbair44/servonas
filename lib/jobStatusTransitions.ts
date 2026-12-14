@@ -7,7 +7,7 @@ const transitions: Record<JobStatus, readonly JobStatus[]> = {
   pending: ["confirmed", "scheduled", "canceled", "declined"],
   confirmed: ["dispatched", "scheduled", "canceled"],
   scheduled: ["dispatched", "canceled"],
-  dispatched: ["scheduled", "en_route", "canceled"],
+  dispatched: ["scheduled", "en_route", "completed", "canceled"],
   en_route: ["dispatched", "arrived", "canceled"],
   arrived: ["in_progress", "canceled"],
   in_progress: ["completed", "canceled"],

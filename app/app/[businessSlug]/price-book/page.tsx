@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { canManageCustomers } from "@/lib/access";
+import { canManageFinancials } from "@/lib/access";
 import { marginPercent } from "@/lib/financial/priceBook";
 import { requireWorkspace } from "@/lib/workspace";
 import { PriceBookGridManager } from "@/components/PriceBookGridManager";
@@ -15,6 +15,9 @@ export default async function PriceBookPage({
   const { businessSlug } = await params;
   const q = await searchParams;
   const { supabase, business, role } = await requireWorkspace(businessSlug);
+  if (!canManageFinancials(role)) {
+    return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile}/><section className="epic3-content"><div className="workspace-notice error">You do not have access to financial pricing.</div></section></main>;
+  }
   const search = (q.q ?? "").trim().toLowerCase();
   const status = ["active", "inactive", "archived", "all"].includes(q.status ?? "") ? q.status! : "active";
   const category = q.category ?? "";
@@ -41,7 +44,7 @@ export default async function PriceBookPage({
     if (sort === "margin") return (marginPercent(b.default_unit_price_cents, b.internal_cost_cents) ?? -Infinity) - (marginPercent(a.default_unit_price_cents, a.internal_cost_cents) ?? -Infinity);
     return a.name.localeCompare(b.name);
   });
-  const canEdit = canManageCustomers(role);
+  const canEdit = true;
 
   return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile}/><section className="epic3-content">
     <header className="epic3-header"><div><small>Billing foundation</small><h1>Services &amp; Pricing</h1><p>Reusable services, labor, material, and fee pricing.</p></div>{canEdit && <div className="crm-header-actions"><Link className="sv-button sv-secondary" href={`/app/${businessSlug}/price-book/categories`}>Categories</Link><Link className="sv-button" href={`/app/${businessSlug}/price-book/new`}>Add item</Link></div>}</header>

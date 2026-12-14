@@ -10,3 +10,16 @@ export function isStandaloneFurnitureQuote(lines:unknown){
   return line.kind==="rental"&&isStandaloneFurnitureCategory(line.category);
  });
 }
+
+/** A configured package remains one standalone selection even if its canonical
+ * contents include multiple equipment categories. */
+export function isStandalonePackageQuote(lines:unknown){
+ if(!Array.isArray(lines)||lines.length===0)return false;
+ return lines.every(raw=>{
+  if(!raw||typeof raw!=="object")return false;
+  const line=raw as Record<string,unknown>;
+  if(line.kind!=="package")return false;
+  return Array.isArray(line.components)&&line.components.length>0&&line.components.every(component=>
+   Boolean(component&&typeof component==="object"&&typeof (component as Record<string,unknown>).inventoryItemId==="string"));
+ });
+}

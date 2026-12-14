@@ -1,6 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
+import { recordTechnicianPayment } from "./actions";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
@@ -48,6 +49,18 @@ async function authorizedOperation(operationId: string) {
     .maybeSingle();
   if (!assignment) redirect(`/tech/rental-operations/${operationId}?error=This+operation+is+no+longer+assigned+to+your+technician+account`);
   return { supabase, user, operation };
+}
+
+export async function recordRentalOperationPayment(operationId:string,form:FormData){
+  const {operation,supabase,user}=await authorizedOperation(operationId);
+  const path=`/tech/rental-operations/${operationId}`;
+  if(operation.operation_type!=="delivery"||!operation.job_id)redirect(`${path}?error=Payment+collection+is+unavailable`);
+  const {data:technician}=await supabase.from("technician_profiles").select("id").eq("business_id",operation.business_id).eq("member_user_id",user.id).maybeSingle();
+  const {data:lead}=await supabase.from("rental_operation_assignments").select("id").eq("business_id",operation.business_id).eq("operation_id",operationId).eq("technician_id",technician?.id??"").eq("assignment_role","primary").eq("is_active",true).maybeSingle();
+  if(!lead)redirect(`${path}?error=Only+the+assigned+delivery+lead+can+collect`);
+  const {data:permitted}=await supabase.rpc("can_collect_assigned_job_payment",{p_business_id:operation.business_id,p_job_id:operation.job_id});
+  if(!permitted)redirect(`${path}?error=Payment+collection+is+not+authorized`);
+  await recordTechnicianPayment(operation.job_id,form,path);
 }
 
 export async function transitionRentalOperation(operationId: string, formData: FormData) {
