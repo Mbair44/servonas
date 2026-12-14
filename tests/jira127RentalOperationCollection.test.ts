@@ -18,7 +18,7 @@ test("delivery lead collection uses live operation assignment and the existing t
 
 test("rental operation renders v2 status and the existing payment form in place",()=>{
   const page=read("app/tech/rental-operations/[operationId]/page.tsx");
-  assert.match(page,/technician_operational_payment_summary_v2/);
+  assert.match(page,/technician_operational_payment_summary_(?:v2|for_operation_v1)/);
   assert.match(page,/collectionAuthorized/);
   assert.match(page,/TechnicianPaymentForm action=\{recordRentalOperationPayment/);
   assert.match(page,/\{collectionControl\}/);

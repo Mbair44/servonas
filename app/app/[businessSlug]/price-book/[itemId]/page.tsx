@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import PriceBookForm from "@/components/PriceBookForm";
 import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { formatCents, marginPercent } from "@/lib/financial/priceBook";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../WorkspaceNav";
 import { duplicatePriceBookItem, setPriceBookItemArchived, updatePriceBookItem } from "../actions";
 
@@ -15,7 +15,7 @@ export default async function PriceBookItem({
 }) {
   const { businessSlug, itemId } = await params;
   const q = await searchParams;
-  const { supabase, business, role } = await requireWorkspace(businessSlug);
+  const { supabase, business, role } = await requireFinancialWorkspace(businessSlug);
   const [{ data: item }, { data: categories }, { data: services }] = await Promise.all([
     supabase.from("price_book_items").select("*").eq("id", itemId).eq("business_id", business.id).maybeSingle(),
     supabase.from("price_book_categories").select("id,name").eq("business_id", business.id).eq("is_deleted", false).order("sort_order").order("name"),

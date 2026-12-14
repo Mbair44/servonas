@@ -3,7 +3,7 @@ import {dateInTimeZone} from "@/lib/bookingTime";
 import Link from "next/link";
 import { canManageFinancials } from "@/lib/access";
 import { formatCents } from "@/lib/financial/priceBook";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../WorkspaceNav";
 
 const statuses = [
@@ -48,7 +48,7 @@ export default async function InvoicesPage({
 }) {
   const { businessSlug } = await params;
   const q = await searchParams;
-  const { supabase, business, role } = await requireWorkspace(businessSlug);
+  const { supabase, business, role } = await requireFinancialWorkspace(businessSlug);
   if (!canManageFinancials(role)) return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name}/><section className="epic3-content"><div className="workspace-notice error">Financial access is restricted to authorized administrators.</div></section></main>;
   const { data: invoices, error } = await supabase
     .from("invoices")

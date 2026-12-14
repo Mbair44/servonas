@@ -6,12 +6,12 @@ import Link from "next/link";
 import EstimateForm from "@/components/EstimateForm";
 import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { stripePaymentsReady } from "@/lib/stripeConnect";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../WorkspaceNav";
 import { createInvoice,createMixedBookingInvoice,createIndividualSetupInvoice } from "../actions";
 
 export default async function NewInvoice({params,searchParams}:{params:Promise<{businessSlug:string}>;searchParams:Promise<{jobId?:string;review?:string}>}){
-  const {businessSlug}=await params,{jobId,review}=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug);
+  const {businessSlug}=await params,{jobId,review}=await searchParams,{supabase,business,role}=await requireFinancialWorkspace(businessSlug);
   if(!canManageCustomers(role))return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile}/><section className="epic3-content"><div className="workspace-notice error">Permission denied.</div></section></main>;
   const [{data:customers},{data:locations},{data:jobs},{data:priceItems},{data:billingSettings},{data:paymentAccount},{data:sourceJob},{data:sourceBooking}]=await Promise.all([
     supabase.from("customers").select("id,first_name,last_name,company_name,tax_exempt,tax_exemption_reference").eq("business_id",business.id).eq("is_deleted",false).eq("is_active",true).is("merged_into_customer_id",null).order("last_name"),

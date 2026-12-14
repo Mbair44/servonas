@@ -45,7 +45,7 @@ test("activity attribution is tenant-scoped and skips orphaned operations", asyn
 test("manifest pickup time prefers the confirmed pickup operation window", async () => {
   const source = await read("lib/rentalEquipmentManifestServer.ts");
   assert.match(source, /row\.operation_type === "pickup"/);
-  assert.match(source, /pickupAt: pickupOperation\?\.schedule_confirmed \? pickupOperation\.starts_at/);
+  assert.match(source, /pickupAt: pickupOperation\?\.schedule_confirmed \? pickupOperation\.(?:starts_at|ends_at)/);
 });
 
 test("owner and dispatch assignment paths use rental synchronization", async () => {

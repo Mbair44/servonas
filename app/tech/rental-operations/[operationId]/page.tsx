@@ -35,7 +35,7 @@ export default async function RentalOperationPage({params,searchParams}:{params:
   const action=next[operation.status];
   const businessTimezone=business?.timezone;
   const manifest=operation.job_id?await readAuthorizedRentalManifest({businessId:operation.business_id,jobId:operation.job_id}):null;
-  const payment=operation.job_id?normalizeOperationalPaymentSummary((await supabase.rpc("technician_operational_payment_summary_v2",{p_job_id:operation.job_id})).data):normalizeOperationalPaymentSummary(null);
+  const payment=normalizeOperationalPaymentSummary((await supabase.rpc("technician_operational_payment_summary_for_operation_v1",{p_operation_id:operationId})).data);
   const {data:operationAssignment}=await supabase.from("rental_operation_assignments").select("id,assignment_role,technician_profiles!inner(member_user_id)").eq("business_id",operation.business_id).eq("operation_id",operationId).eq("is_active",true).eq("assignment_role","primary").eq("technician_profiles.member_user_id",user.id).limit(1).maybeSingle();
   const canCollect=operation.operation_type==="delivery"&&Boolean(operationAssignment)&&Boolean(operation.job_id)&&payment.collectionAuthorized&&Boolean(payment.authorizedAmountCents&&payment.authorizedAmountCents>0);
   const paymentLabel={no_payment_required:"No payment required",fully_paid:"Payment confirmed",outstanding_balance:"Outstanding balance",payment_required_before_delivery:"Payment required before delivery",office_attention_required:"Office attention required",financial_state_unavailable:"Unable to verify payment — Contact office"} as const;
