@@ -37,7 +37,7 @@ export function MixedRentalCartSummary({selections,packages,quote,error,loading,
    {!!quote.discountCents&&<div className="summary-line"><span>Estimated discount</span><strong>−{money(quote.discountCents)}</strong></div>}
    {!!setupFeeCents&&<div className="summary-line"><span>Setup and teardown estimate</span><strong>{money(setupFeeCents)}</strong></div>}
    <div className="summary-total"><span>Estimated cart total before fees and taxes</span><strong>{money(quote.totalCents+setupFeeCents)}</strong></div>
-   <small>Includes the selected setup estimate. Final tax, delivery, deposit, and remaining balance are confirmed in the authoritative price review. Prices and availability are checked for the current dates; this cart does not hold equipment.</small>
+   <small>{setupFeeCents>0?"Includes the selected setup estimate. ":""}Final tax, delivery, deposit, and remaining balance are confirmed in the authoritative price review. Prices and availability are checked for the current dates; this cart does not hold equipment.</small>
   </div>}
  </section>;
 }
