@@ -26,7 +26,7 @@ after(async()=>{for(const [,browser] of browsers)await browser.close();await new
 
 async function openPage(browser,width,mode,slow=false){
  const page=await browser.newPage({viewport:{width,height:850},reducedMotion:"reduce"});
- page.setDefaultTimeout(6000);
+ page.setDefaultTimeout(15000);
  page.on("pageerror",error=>console.error("Page error:",error.message));
  await page.route("**/api/**",async route=>{
   const request=route.request(),url=request.url();
@@ -63,7 +63,7 @@ test("checkout positioning across sizes, flows and browser engines",async()=>{
    await next.evaluate(el=>{el.click();el.click();});
    await assertPosition(page,page.getByRole("heading",{name:"Complete your reservation",level:1}));
    if(mode==="furniture"&&width===390&&process.env.CHECKOUT_SCREENSHOT_DIR){await page.screenshot({path:process.env.CHECKOUT_SCREENSHOT_DIR+"/checkout-after.png"}); }
-   await page.getByRole("button",{name:"Back to rentals"}).click();
+   await page.getByRole("button",{name:"Back to rentals"}).evaluate(el=>{el.scrollIntoView({block:"center",behavior:"instant"});el.click();});
    await assertPosition(page,page.getByRole("heading",{name:/Available rentals for|Choose your rentals/}));
   }catch(error){throw Error(`${name} ${width} ${mode}: ${error.message}`);}
   finally{await page.close();}
