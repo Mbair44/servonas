@@ -1,5 +1,5 @@
 import {approveElectricalCoverage} from "../electricalApproval";
-import {electricalOperations} from "@/lib/electricalOperations";
+import {electricalOperations,electricalPickupOperations} from "@/lib/electricalOperations";
 import {SetupAmendmentProposalPanel} from "@/components/SetupAmendmentProposalPanel";
 import {eligibleSetupProducts,readAcceptedRentalSetup} from "@/lib/rentalSetupService";
 import { RentalEquipmentManifestSection } from "@/components/RentalEquipmentManifestSection";
@@ -123,7 +123,8 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
         <h2>Price & payment</h2><dl><div><dt>Subtotal</dt><dd>{money(job.subtotal)}</dd></div><div><dt>Tax</dt><dd>{money(job.tax_amount)}</dd></div><div><dt>Discount</dt><dd>−{money(job.discount_amount)}</dd></div><div><dt>Total</dt><dd><strong>{money(job.total_amount)}</strong></dd></div><div><dt>Payment</dt><dd>{job.payment_status.replaceAll("_", " ")}</dd></div><div><dt>Source</dt><dd>{job.booking_source || "Unknown"}</dd></div></dl>
       </section>
       {deliveryBooking?.electrical_snapshot&&<section className="workspace-panel"><h2>Electrical setup</h2>
-       <ul>{electricalOperations(deliveryBooking.electrical_snapshot as never).map((line,index)=><li key={index}>{line}</li>)}</ul>
+       <h3>Delivery and setup</h3><ul>{electricalOperations(deliveryBooking.electrical_snapshot as never).map((line,index)=><li key={index}>{line}</li>)}</ul>
+       <h3>Pickup collection</h3><ul>{electricalPickupOperations(deliveryBooking.electrical_snapshot as never).map((line,index)=><li key={index}>{line}</li>)}</ul>
        {canManageCustomers(role)&&deliveryBooking.electrical_snapshot?.generatorSelected&&deliveryBooking.electrical_snapshot?.assessment==="sufficient"&&!deliveryBooking.electrical_snapshot?.approval&&
         <form action={approveElectricalCoverage.bind(null,businessSlug,jobId,deliveryBooking.id)}><button className="sv-button">Approve verified generator coverage</button></form>}
        </section>}

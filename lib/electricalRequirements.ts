@@ -1,5 +1,5 @@
 export type ElectricalState="unknown"|"nonpowered"|"powered";
-export type DeviceSpec={count:number;voltage:number|null;amps:number|null;runningWatts:number|null;startingWatts:number|null;startingAmps?:number|null};
+export type DeviceSpec={kind?:"blower"|"other";count:number;voltage:number|null;amps:number|null;runningWatts:number|null;startingWatts:number|null;startingAmps?:number|null};
 export type CircuitSpec={voltage:number;amps:number;outlets:number;surgeAmps?:number|null};
 export type PowerProfile={state:ElectricalState;devices:DeviceSpec[];customer_instructions?:string|null;internal_instructions?:string|null};
 export type GeneratorProfile={running_watts:number|null;surge_watts:number|null;voltage:number|null;circuits:CircuitSpec[]};

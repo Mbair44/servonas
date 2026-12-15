@@ -290,7 +290,6 @@ export async function POST(request: Request) {
       if(generatorError||!generatorAddon)return NextResponse.json({error:"A priced generator is not available for this booking. Please choose another power option."},{status:409});
       customerAddonQuantities.set(generatorAddon.id,1);
     }
-    if(customerAddonQuantities.size&&resolvedBundle)return NextResponse.json({error:"Catalog add-ons are not available for this reservation."},{status:400});
     type EligibleCatalogAddon={id:string;is_power_generator?:boolean;default_unit_price_cents:number;is_taxable:boolean;max_customer_quantity:number};
     let electrical=await loadElectricalSnapshot(supabase,business.id,requestedItems,["electricity","unsure","generator_request"].includes(String(body.powerNeed))?body.powerNeed!:null);
     const eligibleCatalogAddons:EligibleCatalogAddon[]=customerAddonQuantities.size?await eligibleCustomerAddons(supabase,{businessId:business.id,powerState:electrical.state,allowGenerator:true,generatorQuantities:Object.fromEntries(customerAddonQuantities),equipment:requestedItems,endDate:body.rentalEndDate,rentalItemIds:requestedItems.map(item=>item.inventoryItemId),date:body.rentalDate!,startTime:body.startTime!,endTime:body.endTime!}) as EligibleCatalogAddon[]:[];
@@ -466,10 +465,15 @@ export async function POST(request: Request) {
     const addonPayload=selectedCatalogAddons.map(selection=>{const line=taxCalculation.snapshot.lines.find(item=>item.id===`customer_addon:${selection.catalogId}`);return {catalogId:selection.catalogId,quantity:selection.quantity,taxCents:line?.taxCents??0,taxRateBasisPoints:taxSettings.calculationMethod==="manual"&&line?.taxable?taxSettings.manualTaxRateBasisPoints:0};});
     const requestKey=hasText(body.customerAddonRequestKey)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.customerAddonRequestKey)?body.customerAddonRequestKey:null;
     const themedBannerRequestKey=hasText(body.themedBannerRequestKey)&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.themedBannerRequestKey)?body.themedBannerRequestKey:null;
-    const { data, error: bookingError } = resolvedBundle?await supabase.rpc("create_bundle_booking",{
+    const { data, error: bookingError } = resolvedBundle?await supabase.rpc(addonPayload.length?"create_bundle_booking_with_accessories":"create_bundle_booking",{
       p_business_id:business.id,p_bundle_id:body.bundleId!.trim(),p_items:requestedItems,p_line_allocations:bundleLineAllocations,
       p_details:{rentalDate:body.rentalDate,rentalEndDate:body.rentalEndDate,firstName:body.firstName!.trim(),lastName:body.lastName!.trim(),email:body.email!.trim(),phone:body.phone!.trim(),startTime:body.startTime,endTime:body.endTime,address:body.address!.trim(),city:body.city,zipCode:body.zipCode!.trim(),notes:bookingNotes},
       p_bundle_snapshot:bundleSnapshot,p_selection_snapshot:{groups:body.bundleSelections?.groupItems??{},addons:body.bundleSelections?.addonItems??[],items:requestedItems},p_weekday_price_cents:resolvedBundle.basePriceCents,p_upgrade_cents:resolvedBundle.upgradeCents,p_addon_cents:resolvedBundle.addonCents,p_rental_subtotal_cents:resolvedBundle.rentalSubtotalCents,
+      ...(addonPayload.length?{p_accessories:{
+       electrical:{state:electrical.state},
+       lines:selectedCatalogAddons.map(s=>({kind:"addon",id:s.catalogId,quantity:s.quantity,unitPriceCents:s.addon!.default_unit_price_cents})),
+       snapshot:{lines:addonPayload.map(a=>({id:`addon:${a.catalogId}`,taxCents:a.taxCents}))}
+      }}:{}),
     }):addonPayload.length?await supabase.rpc("create_public_booking_with_customer_addons",{...reservationDetails,p_customer_addons:addonPayload,p_addon_tax_rate_basis_points:0,p_request_key:requestKey}):await supabase.rpc("create_public_booking_quantities_timed",reservationDetails);
     if (bookingError) {
       const message = bookingError.message || "Could not create the reservation.";

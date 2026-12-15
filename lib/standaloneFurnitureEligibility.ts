@@ -15,9 +15,10 @@ export function isStandaloneFurnitureQuote(lines:unknown){
  * contents include multiple equipment categories. */
 export function isStandalonePackageQuote(lines:unknown){
  if(!Array.isArray(lines)||lines.length===0)return false;
- return lines.every(raw=>{
+ return lines.some(raw=>raw&&typeof raw==="object"&&(raw as Record<string,unknown>).kind==="package")&&lines.every(raw=>{
   if(!raw||typeof raw!=="object")return false;
   const line=raw as Record<string,unknown>;
+  if(line.kind==="addon"||line.kind==="banner")return true;
   if(line.kind!=="package")return false;
   return Array.isArray(line.components)&&line.components.length>0&&line.components.every(component=>
    Boolean(component&&typeof component==="object"&&typeof (component as Record<string,unknown>).inventoryItemId==="string"));

@@ -198,6 +198,7 @@ export const mobileEndBreakResponseSchema = mobileSuccessEnvelopeSchema(mobileEn
 
 export const jobDetailDataSchema = z.object({
   electrical: z.array(z.string()).optional(),
+  electricalPickup: z.array(z.string()).optional(),
   workspace: workspaceSchema,
   job: z.object({
     id: uuidSchema,

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import ts from "typescript";
+import {electricalSnapshot,assessGenerator,type DeviceSpec} from "../lib/electricalRequirements.ts";
 import * as cart from "../lib/mixedRentalCart.ts";
 import * as schedule from "../lib/packageAvailability.ts";
 import * as finance from "../lib/mixedCheckoutFinance.ts";
@@ -17,7 +18,7 @@ const packageId="00000000-0000-4000-8000-000000000002";
 const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 
-export function tenantFixture(options:{discount?:boolean;discountCents?:number;taxLines?:Record<string,number>;depositPercent?:number;setupPricesByCategory?:Record<string,number>;setupMinimum?:number;deliveryError?:Error}={}){
+export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:any[];seasonal?:boolean;discount?:boolean;discountCents?:number;taxLines?:Record<string,number>;depositPercent?:number;setupPricesByCategory?:Record<string,number>;setupMinimum?:number;deliveryError?:Error}={}){
  const data:Record<string,unknown>={
   business_billing_settings:{tax_enabled:Boolean(options.taxLines),tax_calculation_method:"automatic",default_tax_rate_basis_points:0,default_invoice_item_taxable:true},
   booking_settings:{rental_deposit_percent:options.depositPercent??50},customers:null,
@@ -39,7 +40,20 @@ export function tenantFixture(options:{discount?:boolean;discountCents?:number;t
   "./packageAvailability":schedule,
   "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({available:true,conflicts:[],packageResources:[{required:1,available:1}]})},
   "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({item:{name:input.rentalItemId===table?"Tables":"Chairs",category:input.rentalItemId===table?"Tables":"Chairs",is_taxable:Boolean(options.taxLines),category_id:null},finalRentalPriceCents:input.rentalItemId===table?300:50})},
-  "./customerAddonEligibility":{eligibleCustomerAddons:async()=>[]},
+  "./electricalConfiguration":{loadElectricalSnapshot:async(_db:unknown,_tenant:string,equipment:any[],answer:string|null,generator?:any)=>{
+   const device:DeviceSpec={kind:"blower",count:1,voltage:120,amps:5,startingAmps:10,runningWatts:600,startingWatts:1200};
+   const snapshot=electricalSnapshot(equipment.map(e=>({id:e.inventoryItemId,profile:{state:options.powered&&e.inventoryItemId===chair?"powered":"nonpowered",devices:options.powered&&e.inventoryItemId===chair?[device]:[]}})),equipment,Boolean(generator),answer);
+   if(generator){
+    const specifications={running_watts:10000,surge_watts:20000,voltage:120,circuits:[{voltage:120,amps:40,outlets:10,surgeAmps:80}]};
+    snapshot.generator={catalogId:generator.id,quantity:generator.quantity,specifications};
+    snapshot.assessment=assessGenerator(snapshot,specifications,generator.quantity);
+   }
+   return snapshot;
+  },publicElectricalSnapshot:(s:unknown)=>s},
+  "./themedBannerEligibility":{loadBannerMatches:async()=>options.banners??[]},
+  "./customerAddonEligibility":{eligibleCustomerAddons:async(_db:unknown,input:any)=>(options.addons??[]).filter(a=>!a.is_power_generator||input.powerState==="powered")},
+  "./seasonalFurnitureOffer":{loadSeasonalFurnitureOffer:async()=>options.seasonal?{id:"offer",code:"christmas",deliveryDate:"2031-07-11",pickupDate:"2031-07-14",pricingDate:"2031-07-13",includedDays:4}:null,
+   eligibleSeasonalFurniturePackages:(packages:any[])=>packages,seasonalPackagePrice:()=>({unitPriceCents:9000})},
   "./discounts":{validateRentalPromo:async()=>options.discount?{ok:true,discountCents:options.discountCents??1140,discountId:"fixture-coupon",snapshot:{appliesTo:"order"}}:null},
   "./promotionEligibility":{loadPromotionEligibility:async()=>({eligibleIds:new Set<string>()})},
   "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>{if(options.deliveryError)throw options.deliveryError;return {eligible:true,feeCents:0};}},
@@ -118,4 +132,46 @@ test("package setup payment modes derive from the authoritative deposit setting"
   const quote=await fixture.quote(fixture.db,{businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true},base);
   assert.equal(quote.totalCents,10206);assert.equal(quote.depositCents,deposit);assert.equal(quote.remainingBalanceCents,balance);
  }
+});
+
+test("package and mixed checkout bind compatible generator and banner charges to tax and deposit",async()=>{
+ const generatorId="00000000-0000-4000-8000-000000000005";
+ const bannerId="00000000-0000-4000-8000-000000000006";
+ for(const mixed of [false,true]){
+  const fixture=tenantFixture({powered:true,addons:[{id:generatorId,name:"Generator",is_power_generator:true,default_unit_price_cents:2000,is_taxable:true,max_customer_quantity:2}],
+   banners:[{id:bannerId,inventoryItemId:chair,name:"Banner",unitPriceCents:500,isTaxable:true}],
+   taxLines:{[`addon:${generatorId}`]:160,[`banner:${bannerId}:${chair}`]:40}});
+  const quote=await fixture.quote(fixture.db,{businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true},{
+   start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",
+   selections:[{kind:"package",id:packageId,quantity:1},...(mixed?[{kind:"rental",id:table,quantity:1}]:[]),{kind:"addon",id:generatorId,quantity:1}],
+   themedBannerSelections:[{inventoryItemId:chair,bannerId}]
+  });
+  assert.equal(quote.electrical.deviceCount,24);
+  assert.equal(quote.electrical.generator.catalogId,generatorId);
+  assert.equal(quote.electrical.assessment,"sufficient");
+  assert.equal(quote.taxCents,200);
+  assert.equal(quote.totalCents,11700+(mixed?300:0));
+  assert.equal(quote.depositCents,Math.round(quote.totalCents/2));
+ }
+});
+
+test("furniture-only package cannot select a generator or incompatible banner",async()=>{
+ const generatorId="00000000-0000-4000-8000-000000000005";
+ const fixture=tenantFixture({addons:[{id:generatorId,is_power_generator:true,default_unit_price_cents:2000,max_customer_quantity:1}]});
+ const context={businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true};
+ const request={start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",selections:[{kind:"package",id:packageId,quantity:1},{kind:"addon",id:generatorId,quantity:1}]};
+ await assert.rejects(fixture.quote(fixture.db,context,request));
+ await assert.rejects(fixture.quote(fixture.db,context,{...request,selections:request.selections.slice(0,1),themedBannerSelections:[{inventoryItemId:chair,bannerId:generatorId}]}));
+});
+
+test("Christmas fixed-date package checkout retains offer with accessories",async()=>{
+ const addonId="00000000-0000-4000-8000-000000000007";
+ const fixture=tenantFixture({seasonal:true,addons:[{id:addonId,name:"Accessory",default_unit_price_cents:500,is_taxable:false,max_customer_quantity:1}]});
+ const quote=await fixture.quote(fixture.db,{businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true},{
+  start:"2031-07-11T09:00",end:"2031-07-14T17:00",email:"fixture@example.test",offer:"christmas",
+  selections:[{kind:"package",id:packageId,quantity:1},{kind:"addon",id:addonId,quantity:1}]
+ });
+ assert.equal(quote.seasonalOffer.code,"christmas");
+ assert.equal(quote.rentalSubtotalCents,9000);
+ assert.equal(quote.addonSubtotalCents,500);
 });

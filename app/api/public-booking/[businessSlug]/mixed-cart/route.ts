@@ -26,7 +26,7 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   schedule=packagePreviewSchedule(body.start,body.end);
  }catch(error){return send({error:error instanceof Error?error.message:"Check your cart and rental dates."},400);}
  if(body.offer&&body.offer!=="christmas")return send({error:"Special-offer package checkout is unavailable."},409);
- if(body.offer&&selections.some(line=>line.kind!=="package"))return send({error:"Seasonal mixed carts are unavailable."},409);
+ if(body.offer&&selections.some(line=>line.kind==="rental"))return send({error:"Seasonal mixed carts are unavailable."},409);
  if(!body.offer&&schedule.eventDate!==schedule.pickupDate)return send({error:"Online booking is available for one rental day. Call or text the business for a multi-day rental."},400);
  const packageIds=selections.filter(line=>line.kind==="package").map(line=>line.id);
  if(!packageIds.length)return send({error:"Choose a package to preview a mixed cart."},400);
@@ -63,7 +63,7 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
    return [inventoryItemId,{name:String(price.item.name),individual,direct:price.finalRentalPriceCents}] as const;
   })));
   const electrical=publicElectricalSnapshot(await loadElectricalSnapshot(db,businessId,equipment));
-  const addons=await eligibleCustomerAddons(db,{businessId,powerState:electrical.state,rentalItemIds:equipment.map(item=>item.inventoryItemId),date:rentalDate,startTime:schedule.eventStartTime,endTime:schedule.pickupTime});
+  const addons=await eligibleCustomerAddons(db,{businessId,powerState:electrical.state,rentalItemIds:equipment.map(item=>item.inventoryItemId),date:rentalDate,endDate:rentalEndDate,startTime:schedule.eventStartTime,endTime:schedule.pickupTime,equipment,allowGenerator:true,generatorQuantities:Object.fromEntries(selections.filter(l=>l.kind==="addon").map(l=>[l.id,l.quantity]))});
   const lines:CartPreviewLine[]=[];
   for(const line of selections){
    if(line.kind==="addon"){

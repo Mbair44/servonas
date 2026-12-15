@@ -1,12 +1,12 @@
 import {savePublicAddonDescription} from "@/app/app/[businessSlug]/rental-inventory/publicDescriptionActions";
 import {saveElectricalProfile,saveGeneratorProfile} from "@/app/app/[businessSlug]/rental-inventory/electricalActions";
-export function ElectricalProfileEditor({slug,items,profiles,generators,generatorProfiles,catalog}:{slug:string;items:{id:string;name:string;power_outlets_required:number|null}[];profiles:any[];generators:{id:string;name:string}[];generatorProfiles:any[];catalog:{id:string;name:string;public_description:string|null}[]}){
+export function ElectricalProfileEditor({slug,items,profiles,generators,generatorProfiles,catalog}:{slug:string;items:{id:string;name:string;power_outlets_required:number|null}[];profiles:any[];generators:{id:string;name:string}[];generatorProfiles:any[];catalog:{id:string;name:string;description:string|null;public_description:string|null}[]}){
  return <details className="workspace-panel"><summary>Electrical specifications</summary>
  <p>Leave unverified specifications blank. Device counts are per rental unit. Instructions are stored separately for customers and employees.</p>
  {items.map(item=>{const p=profiles.find(x=>x.inventory_item_id===item.id);return <form className="rental-inventory-form-grid" key={item.id} action={saveElectricalProfile.bind(null,slug,item.id)}>
  <h3>{item.name}</h3><label>Power state<select name="state" defaultValue={p?.state??(item.power_outlets_required==null?"unknown":item.power_outlets_required===0?"nonpowered":"powered")}>
  <option value="unknown">Unknown</option><option value="nonpowered">Confirmed nonpowered</option><option value="powered">Powered</option></select></label>
- <label>Devices (JSON array of count, voltage, amps, runningWatts, startingWatts, startingAmps)<textarea name="devices" defaultValue={JSON.stringify(p?.devices??[],null,2)}/></label>
+ <label>Devices (JSON array of kind: blower or other, count, voltage, amps, runningWatts, startingWatts, startingAmps)<textarea name="devices" defaultValue={JSON.stringify(p?.devices??[],null,2)}/></label>
  <label>Customer instructions<textarea name="customerInstructions" defaultValue={p?.customer_instructions??""}/></label>
  <label>Internal instructions<textarea name="internalInstructions" defaultValue={p?.internal_instructions??""}/></label>
  <button className="sv-button">Save electrical configuration</button></form>;})}
@@ -18,6 +18,7 @@ export function ElectricalProfileEditor({slug,items,profiles,generators,generato
  <button className="sv-button">Save generator specifications</button></form>;})}
  {catalog.map(c=><form key={c.id} action={savePublicAddonDescription.bind(null,slug,c.id)}>
  <label>Public description for {c.name}<textarea name="publicDescription" maxLength={1000} defaultValue={c.public_description??""}/></label>
- <button className="sv-button">Save public description</button></form>)}
+ <label>Internal description for {c.name}<textarea name="internalDescription" maxLength={4000} defaultValue={c.description??""}/></label>
+ <button className="sv-button">Save descriptions</button></form>)}
  </details>;
 }

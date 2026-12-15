@@ -39,7 +39,7 @@ function normalizedAcceptance(accepted:Acceptance){
  const snapshot=record(accepted.quote.snapshot);
  const lines=Array.isArray(accepted.quote.lines)?accepted.quote.lines.map(line=>{
   const value=record(line);
-  return {kind:value.kind,id:value.id,quantity:value.quantity,unitPriceCents:value.unitPriceCents,revision:value.revision,
+  return {kind:value.kind,id:value.id,inventoryItemId:value.inventoryItemId,quantity:value.quantity,unitPriceCents:value.unitPriceCents,revision:value.revision,
    ...(Array.isArray(value.components)?{components:(ordered(value.components,"inventoryItemId") as unknown[]).map((component:unknown)=>{
     const part=record(component);
     return {inventoryItemId:part.inventoryItemId,quantity:part.quantity,listUnitPriceCents:part.listUnitPriceCents};

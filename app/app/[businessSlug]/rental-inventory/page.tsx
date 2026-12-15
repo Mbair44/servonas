@@ -90,7 +90,7 @@ export default async function RentalInventoryPage({params,searchParams}:{params:
   supabase.from("rental_power_profiles").select("*").eq("business_id",business.id),
   supabase.from("rental_generator_profiles").select("*").eq("business_id",business.id),
   supabase.from("job_addon_catalog").select("id,name").eq("business_id",business.id).eq("is_power_generator",true),
-  supabase.from("job_addon_catalog").select("id,name,public_description").eq("business_id",business.id).eq("customer_visible",true)
+  supabase.from("job_addon_catalog").select("id,name,description,public_description").eq("business_id",business.id).eq("customer_visible",true)
  ]):[{data:[]},{data:[]},{data:[]},{data:[]}];
  const categoryRows=(categories??[]) as RentalCategory[],canEdit=canManageBusiness(role),active=items?.filter(item=>item.active)??[],units=active.reduce((sum,item)=>sum+item.stock_quantity,0),upsellsByItem=new Map((items??[]).map(item=>[item.id,(upsells??[]).filter(row=>row.source_item_id===item.id).map(row=>row.suggested_item_id)])),blockedDatesByItem=new Map((items??[]).map(item=>[item.id,(blockedItemDates??[]).filter(row=>row.inventory_item_id===item.id)]));
  const includedInventoryByItem=new Map((items??[]).map(item=>[item.id,(inventoryRequirements??[]).filter(row=>row.listing_inventory_item_id===item.id).map(row=>row.resource_inventory_item_id)]));
