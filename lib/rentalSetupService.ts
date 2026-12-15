@@ -136,6 +136,15 @@ export function quoteSetupServiceSelection(
   };
 }
 
+export function eligibleSetupProducts(rule: SetupServiceRule, equipment: readonly SetupServiceEquipment[]) {
+  return equipment.flatMap(row => {
+    const hasOverride = Object.hasOwn(rule.productOverrides ?? {}, row.inventoryItemId);
+    const rate = hasOverride ? rule.productOverrides![row.inventoryItemId] : rule.pricesByCategory[row.category];
+    if (!rule.enabled || !row.inventoryItemId.trim() || !validQuantity(row.quantity) || !cents(rate)) return [];
+    return quoteSetupServiceSelection(rule, { selectedProductIds: [row.inventoryItemId], equipment: [row] }).selectedProducts;
+  });
+}
+
 export function setupServiceSelectionSnapshot(rule: SetupServiceRule, quote: SetupServiceSelectionQuote) {
   return {
     version: 2, serviceId: RENTAL_SETUP_SERVICE_ID, offered: true, eligible: quote.eligible, selected: quote.selected,
