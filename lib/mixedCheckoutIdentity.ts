@@ -66,7 +66,7 @@ function normalizedAcceptance(accepted:Acceptance){
   }):snapshot.lines,
  };
  const quote={
-  businessId:accepted.quote.businessId,currency:accepted.quote.currency,
+  businessId:accepted.quote.businessId,electrical:accepted.quote.electrical,currency:accepted.quote.currency,
   schedule:accepted.quote.schedule,seasonalOffer:accepted.quote.seasonalOffer,lines,equipment,
   delivery:stableDelivery,discount:accepted.quote.discount,setupService:accepted.quote.setupService,
   subtotalCents:accepted.quote.subtotalCents,rentalSubtotalCents:accepted.quote.rentalSubtotalCents,

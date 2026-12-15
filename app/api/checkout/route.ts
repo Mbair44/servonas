@@ -1,3 +1,5 @@
+import {loadBannerMatches} from "@/lib/themedBannerEligibility";
+import {loadElectricalSnapshot,saveBookingElectricalSnapshot} from "@/lib/electricalConfiguration";
 import {calculateBookingTax} from "@/lib/bookingTax";
 import {bookingTaxProvider,logInactiveBookingTaxSettings} from "@/lib/bookingTaxProvider";
 import {resolveRentalStripeTaxCode} from "@/lib/stripeTaxCodes";
@@ -113,7 +115,7 @@ export async function POST(request: Request) {
 
       if (!hasText(body.businessSlug)) return NextResponse.json({error:"The booking page could not be identified."},{status:400});
       const destination={address:body.address,city:body.city,zipCode:body.zipCode,formattedAddress:body.address};
-      const mixedBody={...body,setupSelected:body.setupSelected===undefined?undefined:body.setupSelected===true||body.setupSelected==="true",start:`${body.rentalDate}T${body.startTime}`,end:`${body.rentalEndDate}T${body.endTime}`,action:"quote",destination};
+      const mixedBody={powerNeed:body.powerNeed,...body,setupSelected:body.setupSelected===undefined?undefined:body.setupSelected===true||body.setupSelected==="true",start:`${body.rentalDate}T${body.startTime}`,end:`${body.rentalEndDate}T${body.endTime}`,action:"quote",destination};
       const cookie=request.headers.get("cookie")??"";
       const postMixed=(payload:Record<string,unknown>)=>mixedCheckoutPost(new Request(request.url,{
         method:"POST",headers:{"content-type":"application/json",cookie,"x-checkout-attempt-id":attemptId},body:JSON.stringify(payload),
@@ -289,17 +291,23 @@ export async function POST(request: Request) {
       customerAddonQuantities.set(generatorAddon.id,1);
     }
     if(customerAddonQuantities.size&&resolvedBundle)return NextResponse.json({error:"Catalog add-ons are not available for this reservation."},{status:400});
-    type EligibleCatalogAddon={id:string;default_unit_price_cents:number;is_taxable:boolean;max_customer_quantity:number};
-    const eligibleCatalogAddons:EligibleCatalogAddon[]=customerAddonQuantities.size?await eligibleCustomerAddons(supabase,{businessId:business.id,rentalItemIds:requestedItems.map(item=>item.inventoryItemId),date:body.rentalDate!,startTime:body.startTime!,endTime:body.endTime!}) as EligibleCatalogAddon[]:[];
+    type EligibleCatalogAddon={id:string;is_power_generator?:boolean;default_unit_price_cents:number;is_taxable:boolean;max_customer_quantity:number};
+    let electrical=await loadElectricalSnapshot(supabase,business.id,requestedItems,["electricity","unsure","generator_request"].includes(String(body.powerNeed))?body.powerNeed!:null);
+    const eligibleCatalogAddons:EligibleCatalogAddon[]=customerAddonQuantities.size?await eligibleCustomerAddons(supabase,{businessId:business.id,powerState:electrical.state,allowGenerator:true,generatorQuantities:Object.fromEntries(customerAddonQuantities),equipment:requestedItems,endDate:body.rentalEndDate,rentalItemIds:requestedItems.map(item=>item.inventoryItemId),date:body.rentalDate!,startTime:body.startTime!,endTime:body.endTime!}) as EligibleCatalogAddon[]:[];
     const eligibleCatalogAddonById=new Map<string,EligibleCatalogAddon>(eligibleCatalogAddons.map(addon=>[addon.id,addon]));
     const selectedCatalogAddons=[...customerAddonQuantities].map(([catalogId,quantity])=>({catalogId,quantity,addon:eligibleCatalogAddonById.get(catalogId)}));
     if(selectedCatalogAddons.some(selection=>!selection.addon||quantityExceeds(selection.quantity,selection.addon.max_customer_quantity)))return NextResponse.json({error:"One or more selected add-ons are no longer available. Review your booking and try again."},{status:409});
-    type EligibleThemedBanner={id:string;default_unit_price_cents:number;is_taxable:boolean;compatible_inventory_item_id:string};
-    const {data:themedBannerRows,error:themedBannerError}=requestedThemedBanners.length?await supabase.from("rental_themed_banners").select("id,job_addon_catalog!inner(default_unit_price_cents,is_taxable,is_active,customer_visible,visibility),rental_themed_banner_compatible_inventory!inner(inventory_item_id)").eq("business_id",business.id).in("id",[...new Set(requestedThemedBanners.map(item=>item.bannerId!))]):{data:[],error:null};
-    if(themedBannerError)return NextResponse.json({error:"Themed banner availability could not be verified. Please try again."},{status:503});
-    const eligibleThemedBanners:EligibleThemedBanner[]=(themedBannerRows??[]).flatMap((row:any)=>{const catalog=row.job_addon_catalog,compatibility=Array.isArray(row.rental_themed_banner_compatible_inventory)?row.rental_themed_banner_compatible_inventory:[row.rental_themed_banner_compatible_inventory];return catalog?.is_active&&catalog?.customer_visible&&catalog?.visibility==="public_future"?compatibility.filter(Boolean).map((entry:any)=>({id:row.id,default_unit_price_cents:Number(catalog.default_unit_price_cents),is_taxable:Boolean(catalog.is_taxable),compatible_inventory_item_id:entry.inventory_item_id})):[];});
-    const themedBannerById=new Map(eligibleThemedBanners.map(item=>[item.id,item]));
-    const selectedThemedBanners=requestedThemedBanners.map(selection=>({...selection,banner:themedBannerById.get(selection.bannerId!)}));
+    const chosenGenerator=selectedCatalogAddons.find(selection=>selection.addon?.is_power_generator);
+    if(chosenGenerator){
+      if(selectedCatalogAddons.filter(s=>s.addon?.is_power_generator).length!==1)
+       return NextResponse.json({error:"Choose one available generator."},{status:400});
+      electrical=await loadElectricalSnapshot(supabase,business.id,requestedItems,["electricity","unsure","generator_request"].includes(String(body.powerNeed))?body.powerNeed!:null,{id:chosenGenerator.catalogId,quantity:chosenGenerator.quantity});
+    }
+    const bannerMatches=requestedThemedBanners.length?await loadBannerMatches(supabase,business.id,requestedItems.map(item=>item.inventoryItemId),body.rentalDate!):[];
+    const selectedThemedBanners=requestedThemedBanners.map(selection=>{
+      const match=bannerMatches.find(b=>b.id===selection.bannerId&&b.inventoryItemId===selection.inventoryItemId);
+      return {...selection,banner:match?{compatible_inventory_item_id:match.inventoryItemId,default_unit_price_cents:match.unitPriceCents,is_taxable:match.isTaxable}:undefined};
+    });
     if(selectedThemedBanners.some(selection=>!selection.banner||selection.banner.compatible_inventory_item_id!==selection.inventoryItemId))return NextResponse.json({error:"One or more themed banners are no longer compatible with the selected rentals."},{status:409});
 
     const {data:configuredOptions,error:optionsError}=await supabase.from("inventory_item_booking_options").select("id,inventory_item_id,name,required,inventory_item_booking_option_choices(id,label,price_adjustment_cents)").eq("business_id",business!.id).in("inventory_item_id",ids);
@@ -489,6 +497,11 @@ export async function POST(request: Request) {
     const snapshots=await Promise.all(pricedItems.map(item=>supabase.from("booking_items").update({tax_snapshot:taxCalculation.snapshot.lines.find(line=>line.id===item.id),operator_selected:item.operator.selected,operator_mode_snapshot:item.operator.mode,operator_hourly_rate_cents:item.operator.selected?item.operator.rateCents:null,operator_billable_hours:item.operator.selected?item.operator.hours:null,operator_charge_cents:item.operator.chargeCents,option_selections:item.optionSelections,option_adjustment_cents:item.optionAdjustmentCents,standard_rental_hours_snapshot:resolveRentalDurationRules(durationBusinessRules,item).standardRentalHours,additional_hours:item.additionalHours,overnight_selected:item.overnight,duration_adjustment_cents:item.durationAdjustmentCents}).eq("id",bookingItemByInventoryId.get(item.id)!)));
     if(snapshots.some(result=>result.error)){await supabase.from("bookings").update({status:"expired"}).eq("id",booking.booking_id);await supabase.from("booking_items").update({status:"expired"}).eq("booking_id",booking.booking_id);return NextResponse.json({error:"The reservation could not be finalized. Please try again."},{status:500});}
     const {data:createdBooking}=business?await supabase.from("bookings").select("customer_id").eq("id",booking.booking_id).eq("business_id",business.id).single():{data:null};
+    try { await saveBookingElectricalSnapshot(supabase,business.id,booking.booking_id,electrical); } catch {
+      await supabase.from("bookings").update({status:"expired"}).eq("id",booking.booking_id).eq("business_id",business.id);
+      await supabase.from("booking_items").update({status:"expired"}).eq("booking_id",booking.booking_id);
+      return NextResponse.json({error:"Electrical requirements could not be saved. Please try again."},{status:503});
+    }
     await supabase.from("bookings").update({power_outlets_required:powerRequirement.hasUnconfiguredItems?null:powerRequirement.totalOutlets,power_requirements_unconfigured:powerRequirement.hasUnconfiguredItems,power_instructions:powerRequirement.instructions.join("\n")||null,power_selection:powerSelection,generator_coverage_confirmed:false}).eq("id",booking.booking_id).eq("business_id",business.id);
     if(business){
       const {error:consentError}=await supabase.rpc("record_web_booking_sms_consent",{p_booking_id:booking.booking_id,p_granted:smsConsent,p_disclosure:disclosure,p_disclosure_version:WEB_BOOKING_SMS_CONSENT_VERSION});

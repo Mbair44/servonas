@@ -1,3 +1,4 @@
+import {snapshotReminder,type ElectricalSnapshot} from "@/lib/electricalRequirements";
 import {CHRISTMAS_MESSAGE} from "@/lib/thanksgivingRentalOffer";
 import { readAcceptedRentalSetup } from "@/lib/rentalSetupService";
 import {mixedBookingMayConfirm,mixedBookingBalance,rentalLineDescription,resolveMixedBookingPresentation} from "@/lib/rentalBookingPresentation";
@@ -10,7 +11,7 @@ const clock=(value:string)=>{const [h,m]=value.slice(0,5).split(":").map(Number)
 
 export async function sendRentalBookingConfirmationEmail(bookingId:string,jobId:string){
  const db=getSupabaseAdmin();if(!db)return {ok:false,error:"Supabase is unavailable."};
- const {data:booking,error}=await db.from("bookings").select("business_id,status,amount_paid_cents,refunded_cents,tax_snapshot,booking_bundle_selections(rental_subtotal_cents,bundle_snapshot,selection_snapshot),cancellation_policy_text_snapshot,booking_number,event_start_time,event_end_time,delivery_address,delivery_city,delivery_state,delivery_zip,delivery_fee_cents,deposit_cents,balance_due_cents,total_cents,businesses(name,email),customers(first_name,email),booking_items(rental_date,date_pricing_snapshot,quantity,item_name_snapshot,operator_selected,operator_billable_hours,operator_hourly_rate_cents,operator_charge_cents,inventory_items(name))").eq("id",bookingId).maybeSingle();
+ const {data:booking,error}=await db.from("bookings").select("business_id,status,amount_paid_cents,refunded_cents,electrical_snapshot,tax_snapshot,booking_bundle_selections(rental_subtotal_cents,bundle_snapshot,selection_snapshot),cancellation_policy_text_snapshot,booking_number,event_start_time,event_end_time,delivery_address,delivery_city,delivery_state,delivery_zip,delivery_fee_cents,deposit_cents,balance_due_cents,total_cents,businesses(name,email),customers(first_name,email),booking_items(rental_date,date_pricing_snapshot,quantity,item_name_snapshot,operator_selected,operator_billable_hours,operator_hourly_rate_cents,operator_charge_cents,inventory_items(name))").eq("id",bookingId).maybeSingle();
  if(error||!booking)return {ok:false,error:"Booking details are unavailable."};
  const mixed=resolveMixedBookingPresentation(booking.booking_bundle_selections);
  if(mixed&&!await mixedBookingMayConfirm(db,booking.business_id,bookingId,booking.status))return {ok:true,skipped:true};
@@ -23,6 +24,8 @@ export async function sendRentalBookingConfirmationEmail(bookingId:string,jobId:
  const itemLines=mixed?mixed.lines.flatMap(line=>[`${line.name} × ${line.quantity} — ${money(line.totalCents)}`,rentalLineDescription(line)].filter(Boolean)):items.flatMap(row=>{const item=Array.isArray(row.inventory_items)?row.inventory_items[0]:row.inventory_items,lines=[`${row.item_name_snapshot??item?.name??"Rental item"} × ${row.quantity}`];if(row.operator_selected)lines.push(`Professional Operator: ${row.operator_billable_hours} hour${row.operator_billable_hours===1?"":"s"} × ${money(row.operator_hourly_rate_cents)}/hour — ${money(row.operator_charge_cents)}`);return lines;});
  const setup=readAcceptedRentalSetup(booking.tax_snapshot);
  const setupLines=setup?.selected?[`${setup.name}: ${money(setup.feeCents)}`, ...(setup.description?[setup.description]:[])]:[];
+ const electricalInstruction=snapshotReminder(booking.electrical_snapshot as ElectricalSnapshot|null);
+ if(electricalInstruction)setupLines.push(electricalInstruction);
  const deliveryAddress=[booking.delivery_address,booking.delivery_city,[booking.delivery_state,booking.delivery_zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
  const lines=[`Hi ${customer.first_name||"there"},`,`🎉 You’re booked! Your ${business?.name||"rental"} reservation is confirmed for ${date}.`,`Confirmation: #${booking.booking_number}`,christmas?CHRISTMAS_MESSAGE:null,`Event time: ${clock(booking.event_start_time)}–${clock(booking.event_end_time)}`,deliveryAddress?`Delivery address: ${deliveryAddress}`:null,Number(booking.delivery_fee_cents)>0?`Delivery fee: ${money(booking.delivery_fee_cents)}`:"Delivery: Included",`Your rental:`,...itemLines,...setupLines,`Reservation total: ${money(booking.total_cents)}`,Number(collected)>0?`${mixed?"Payment received":"Deposit paid"}: ${money(collected)}`:"No deposit was required.",Number(booking.balance_due_cents)>0?`Remaining balance: ${money(booking.balance_due_cents)}`:"Remaining balance: Paid in full."].filter((line):line is string=>Boolean(line));
  if(booking.cancellation_policy_text_snapshot)lines.push(...booking.cancellation_policy_text_snapshot.split("\n\n"));

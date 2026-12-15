@@ -20,11 +20,12 @@ import {attachSetupFinancialSnapshot} from "./financial/setupCheckoutAdapter";
 import {rentalPaymentModeFromDepositPercent} from "./rentalPaymentPolicy";
 import {safeCheckoutErrorCode,safeProviderErrorDetails} from "./checkoutObservability";
 import {eligibleSeasonalFurniturePackages,loadSeasonalFurnitureOffer,seasonalPackagePrice} from "./seasonalFurnitureOffer";
+import {loadElectricalSnapshot,publicElectricalSnapshot} from "./electricalConfiguration";
 import type {RentalPricingRules} from "./rentalPricing";
 
 type QuoteRequest={
  selections:unknown;start:string;end:string;promoCode?:string;email:string;
- setupSelected?:boolean;
+ powerNeed?:unknown;setupSelected?:boolean;
  setupProductIds?:string[];
  options?:unknown[];operators?:unknown[];themedBanners?:unknown[];themedBannerSelections?:unknown;additionalHours?:number;overnight?:boolean;offer?:string;
 };
@@ -47,7 +48,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
 },request:QuoteRequest){
  let stage="request_validation";
  try {
- if(Object.keys(request).some(key=>!["selections","start","end","promoCode","email","setupSelected","setupProductIds","options","operators","themedBanners","themedBannerSelections","additionalHours","overnight","offer"].includes(key)))
+ if(Object.keys(request).some(key=>!["selections","start","end","promoCode","email","setupSelected","setupProductIds","options","operators","themedBanners","themedBannerSelections","additionalHours","overnight","offer","powerNeed"].includes(key)))
   throw Error("The mixed checkout request contains unsupported fields.");
  if([request.options,request.operators,request.themedBanners].some(value=>value!==undefined&&(!Array.isArray(value)||value.length>0))||request.themedBannerSelections||
   request.additionalHours||request.overnight||(request.offer&&request.offer!=="christmas"))
@@ -70,6 +71,9 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  if(request.offer&&!seasonalOffer)throw Error("This seasonal package offer is unavailable.");
  const equipment=mixedCartEquipment(selections,new Map([...packages].map(([id,pkg])=>[id,pkg.items])));
  const ids=equipment.map(item=>item.inventoryItemId);
+ const answer=typeof request.powerNeed==="string"&&["electricity","unsure","generator_request"].includes(request.powerNeed)?request.powerNeed:null;
+ const electrical=publicElectricalSnapshot(await loadElectricalSnapshot(db,businessId,equipment,answer));
+ if(answer==="generator_request")throw Error("Generator availability requires office review.");
  stage="inventory_and_delivery";
  const [availability,billing,customer,deliverySettings,bookingSettings,options,delivery]=await Promise.all([
   previewMobileRentalAvailability(db,businessId,{items:equipment,schedule,seasonalOffer:seasonalOffer?.code},true),
@@ -100,7 +104,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const authoritativeCategories=new Map((categoryRows.data??[]).map(row=>[row.id,String(row.name??"").trim()]));
  if([...rentals.values()].some(price=>price.item.operator_mode==="required"||(price.item.operator_mode==="optional"&&price.item.operator_default_selected===true)))
   throw Error("A rental requires an operator selection that is unsupported in mixed checkout.");
- const addons=selections.some(line=>line.kind==="addon")?await eligibleCustomerAddons(db,{businessId,rentalItemIds:ids,date:schedule.eventDate,startTime:schedule.eventStartTime,endTime:schedule.pickupTime}):[];
+ const addons=selections.some(line=>line.kind==="addon")?await eligibleCustomerAddons(db,{businessId,powerState:electrical.state,rentalItemIds:ids,date:schedule.eventDate,startTime:schedule.eventStartTime,endTime:schedule.pickupTime}):[];
  const lines=selections.map(selection=>{
   const pkg=selection.kind==="package"?packages.get(selection.id):undefined;
   const rental=selection.kind==="rental"?rentals.get(selection.id):undefined;
@@ -208,7 +212,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  }
  if(setupSnapshot)Object.assign(tax.snapshot,{setupService:setupSnapshot});
  if(seasonalOffer)Object.assign(tax.snapshot,{seasonalOffer:{id:seasonalOffer.id,code:seasonalOffer.code,deliveryDate:seasonalOffer.deliveryDate,pickupDate:seasonalOffer.pickupDate,pricingDate:seasonalOffer.pricingDate,includedDays:seasonalOffer.includedDays}});
- return {businessId,currency:"USD" as const,schedule,seasonalOffer:seasonalOffer?{id:seasonalOffer.id,code:seasonalOffer.code,deliveryDate:seasonalOffer.deliveryDate,pickupDate:seasonalOffer.pickupDate,pricingDate:seasonalOffer.pricingDate,includedDays:seasonalOffer.includedDays}:null,lines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...paymentQuote,
+ return {businessId,electrical,currency:"USD" as const,schedule,seasonalOffer:seasonalOffer?{id:seasonalOffer.id,code:seasonalOffer.code,deliveryDate:seasonalOffer.deliveryDate,pickupDate:seasonalOffer.pickupDate,pricingDate:seasonalOffer.pricingDate,includedDays:seasonalOffer.includedDays}:null,lines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...paymentQuote,
   rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
   paymentAllocation:mixedCheckoutPaymentAllocation(paymentQuote)};
  } catch(error){

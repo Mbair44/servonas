@@ -65,7 +65,7 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     if(typeof normalizedSetupProductIds==="string"){
       try{normalizedSetupProductIds=JSON.parse(normalizedSetupProductIds);}catch{throw Error("Per-product setup selection is unavailable.");}
     }
-    const quoteRequest={selections,start,end,promoCode,email,setupSelected,setupProductIds:normalizedSetupProductIds,options,operators,themedBanners,themedBannerSelections,additionalHours,overnight,offer};
+    const quoteRequest={powerNeed:body.powerNeed,selections,start,end,promoCode,email,setupSelected,setupProductIds:normalizedSetupProductIds,options,operators,themedBanners,themedBannerSelections,additionalHours,overnight,offer};
     const {data:account,error:accountError}=await db.from("business_payment_accounts")
       .select("provider_account_id,charges_enabled,payouts_enabled,onboarding_status").eq("business_id",settings.business_id).eq("provider","stripe").maybeSingle();
     if(accountError)throw Error("The payment account could not be verified.");

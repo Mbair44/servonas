@@ -1,0 +1,72 @@
+export type ElectricalState="unknown"|"nonpowered"|"powered";
+export type DeviceSpec={count:number;voltage:number|null;amps:number|null;runningWatts:number|null;startingWatts:number|null;startingAmps?:number|null};
+export type CircuitSpec={voltage:number;amps:number;outlets:number;surgeAmps?:number|null};
+export type PowerProfile={state:ElectricalState;devices:DeviceSpec[];customer_instructions?:string|null;internal_instructions?:string|null};
+export type GeneratorProfile={running_watts:number|null;surge_watts:number|null;voltage:number|null;circuits:CircuitSpec[]};
+export type ElectricalItem={id:string;name?:string;power_outlets_required?:number|null;power_instructions?:string|null;profile?:PowerProfile|null};
+export type EquipmentQuantity={inventoryItemId:string;quantity:number};
+export type ElectricalSnapshot={items:Array<{id:string;name:string;quantity:number;state:ElectricalState;devices:DeviceSpec[];customerInstructions:string|null;internalInstructions?:string|null}>;state:ElectricalState;deviceCount:number;assessment:"sufficient"|"insufficient"|"unknown";generatorSelected:boolean;customerAnswer:string|null;officeReview:boolean;approval?:unknown;generator?:{catalogId:string;quantity:number;specifications:GeneratorProfile|null}};
+
+export function optionalPositiveNumber(raw:unknown):number|null {
+ if(raw===null||raw===undefined||String(raw).trim()==="")return null;
+ const n=Number(raw);
+ if(!Number.isFinite(n)||n<=0)throw Error("Enter a positive number or leave blank.");
+ return n;
+}
+export function electricalSnapshot(items:ElectricalItem[],equipment:EquipmentQuantity[],generatorSelected=false,customerAnswer:string|null=null):ElectricalSnapshot {
+ const byId=new Map(items.map(i=>[i.id,i]));
+ const resolved=equipment.filter(e=>e.quantity>0).map(e=>{
+  const item=byId.get(e.inventoryItemId),legacy=item?.power_outlets_required;
+  const profile=item?.profile;
+  const state=profile?.state??(legacy==null?"unknown":legacy===0?"nonpowered":"powered");
+  // Legacy outlets do not establish device count or electrical load.
+  return {id:e.inventoryItemId,name:item?.name??"Rental",quantity:e.quantity,state,
+   devices:state==="powered"?(profile?.devices??[]).map(d=>({...d})):[],
+   customerInstructions:state==="powered"?(profile?.customer_instructions??item?.power_instructions??null):null,
+   internalInstructions:profile?.internal_instructions??null};
+ });
+ const state=resolved.some(i=>i.state==="powered")?"powered":resolved.some(i=>i.state==="unknown")?"unknown":"nonpowered";
+ return {items:resolved,state,deviceCount:resolved.reduce((n,i)=>n+i.quantity*i.devices.reduce((s,d)=>s+d.count,0),0),
+  assessment:"unknown",generatorSelected,customerAnswer:state==="nonpowered"?null:customerAnswer,
+  officeReview:resolved.some(i=>i.state==="unknown"||i.state==="powered"&&(!i.devices.length||i.devices.some(d=>!d.voltage||!d.amps||!d.runningWatts||!d.startingWatts)))||generatorSelected};
+}
+/** Prove a feasible allocation with simultaneous startup. If a conservative
+ * allocation cannot be proven, retain the review state. */
+export function assessGenerator(snapshot:ElectricalSnapshot,generator:GeneratorProfile|null,quantity:number):ElectricalSnapshot["assessment"] {
+ if(snapshot.state!=="powered"||snapshot.items.some(i=>i.state==="unknown")||!generator||!Number.isSafeInteger(quantity)||quantity<1)return "unknown";
+ const devices=snapshot.items.filter(i=>i.state==="powered").flatMap(i=>i.devices.map(d=>({...d,count:d.count*i.quantity})));
+ if(!devices.length||snapshot.items.some(i=>i.state==="powered"&&!i.devices.length)||
+  devices.some(d=>!d.voltage||!d.amps||!d.runningWatts||!d.startingWatts||!d.startingAmps||!Number.isSafeInteger(d.count)||d.count<1)||
+  !generator.running_watts||!generator.surge_watts||!generator.voltage||!generator.circuits.length||
+  generator.circuits.some(c=>!c.voltage||!c.amps||!c.surgeAmps||!Number.isSafeInteger(c.outlets)||c.outlets<1))return "unknown";
+ if(devices.some(d=>d.voltage!==generator.voltage))return "insufficient";
+ const count=devices.reduce((n,d)=>n+d.count,0),run=devices.reduce((n,d)=>n+d.count*d.runningWatts!,0),
+  start=devices.reduce((n,d)=>n+d.count*d.startingWatts!,0);
+ const circuits=generator.circuits.filter(c=>c.voltage===generator.voltage);
+ if(!circuits.length||run>generator.running_watts*quantity||start>generator.surge_watts*quantity||
+  count>circuits.reduce((n,c)=>n+c.outlets,0)*quantity)return "insufficient";
+ if(count>1000||quantity>100)return "unknown";
+ const units=Array.from({length:quantity},()=>({run:generator.running_watts!,start:generator.surge_watts!,
+  circuits:circuits.map(c=>({amps:c.amps,surge:c.surgeAmps!,outlets:c.outlets}))}));
+ for(const d of [...devices].sort((a,b)=>b.startingWatts!-a.startingWatts!)){
+  for(let n=0;n<d.count;n++){
+   let placed=false;
+   for(const unit of units){
+    if(unit.run<d.runningWatts!||unit.start<d.startingWatts!)continue;
+    const circuit=unit.circuits.find(c=>c.outlets>=1&&c.amps>=d.amps!&&c.surge>=d.startingAmps!);
+    if(!circuit)continue;
+    unit.run-=d.runningWatts!;unit.start-=d.startingWatts!;
+    circuit.amps-=d.amps!;circuit.surge-=d.startingAmps!;circuit.outlets--;placed=true;break;
+   }
+   if(!placed)return "unknown";
+  }
+ }
+ return "sufficient";
+}
+export function snapshotReminder(s:ElectricalSnapshot|null|undefined):string {
+ if(!s||s.state==="nonpowered")return "";
+ if(s.generatorSelected&&s.assessment==="sufficient"&&s.approval)return "";
+ const instructions=[...new Set(s.items.filter(i=>i.state==="powered").map(i=>i.customerInstructions).filter((v):v is string=>Boolean(v?.trim())))];
+ if(s.generatorSelected||s.state==="unknown"||s.items.some(i=>i.state==="unknown"))return "Our office will confirm electrical requirements and generator coverage before your event.";
+ return instructions.length?instructions.join(" "):"Please confirm suitable electrical power with our office before your event.";
+}

@@ -6,6 +6,7 @@ import {packagePreviewSchedule} from "@/lib/packageAvailability";
 import {previewMobileRentalAvailability} from "@/lib/mobileRentalPreview";
 import {mixedCartEquipment,mixedCartSubtotals,mixedResourceShortfalls,parseRentalSelections,type CartPreviewLine,type MixedRentalCartPreview} from "@/lib/mixedRentalCart";
 import {resolveRentalItemPrice} from "@/lib/rentalDatePricing";
+import {loadElectricalSnapshot,publicElectricalSnapshot} from "@/lib/electricalConfiguration";
 import {eligibleCustomerAddons} from "@/lib/customerAddonEligibility";
 import {validateRentalPromo} from "@/lib/discounts";
 import {eligibleSeasonalFurniturePackages,loadSeasonalFurnitureOffer,seasonalPackagePrice} from "@/lib/seasonalFurnitureOffer";
@@ -61,7 +62,8 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
     : price.finalRentalPriceCents;
    return [inventoryItemId,{name:String(price.item.name),individual,direct:price.finalRentalPriceCents}] as const;
   })));
-  const addons=await eligibleCustomerAddons(db,{businessId,rentalItemIds:equipment.map(item=>item.inventoryItemId),date:rentalDate,startTime:schedule.eventStartTime,endTime:schedule.pickupTime});
+  const electrical=publicElectricalSnapshot(await loadElectricalSnapshot(db,businessId,equipment));
+  const addons=await eligibleCustomerAddons(db,{businessId,powerState:electrical.state,rentalItemIds:equipment.map(item=>item.inventoryItemId),date:rentalDate,startTime:schedule.eventStartTime,endTime:schedule.pickupTime});
   const lines:CartPreviewLine[]=[];
   for(const line of selections){
    if(line.kind==="addon"){
@@ -94,8 +96,8 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
     else promoError=promo.error;
    }
   }
-  const eligibleAddons=addons.map((addon:any)=>({id:addon.id,name:addon.name,description:addon.description??null,imageUrl:addon.image_url??null,unitPriceCents:Number(addon.default_unit_price_cents),maxQuantity:Math.max(1,Number(addon.max_customer_quantity??1)),isPowerGenerator:addon.is_power_generator===true}));
-  return send({lines,rentalSubtotalCents,addonSubtotalCents,discountCents,totalCents:rentalSubtotalCents+addonSubtotalCents-discountCents,available:issues.length===0,issues,promoError,eligibleAddons,equipment} satisfies MixedRentalCartPreview);
+  const eligibleAddons=addons.map((addon:any)=>({id:addon.id,name:addon.name,description:addon.public_description??null,imageUrl:addon.image_url??null,unitPriceCents:Number(addon.default_unit_price_cents),maxQuantity:Math.max(1,Number(addon.max_customer_quantity??1)),isPowerGenerator:addon.is_power_generator===true}));
+  return send({electrical,lines,rentalSubtotalCents,addonSubtotalCents,discountCents,totalCents:rentalSubtotalCents+addonSubtotalCents-discountCents,available:issues.length===0,issues,promoError,eligibleAddons,equipment} satisfies MixedRentalCartPreview);
  }catch(error){
   if(error instanceof Error&&/^(Choose |The cart exceeds|This rental is limited)/.test(error.message))return send({error:error.message},400);
   console.error("Mixed rental cart preview failed",{businessSlug,error});

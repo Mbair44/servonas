@@ -32,7 +32,7 @@ async function loadAuthorizedRentalManifest(scope: AuthorizedJob) {
   }
   const [allocations, banners, generators, progress] = await Promise.all([
     db.from("booking_inventory_reservations").select("booking_item_id,listing_inventory_item_id,resource_inventory_item_id,quantity,resource_name_snapshot")
-      .eq("business_id", scope.businessId).eq("booking_id", booking.id),
+      .eq("business_id", scope.businessId).eq("booking_id", booking.id).not("booking_item_id","is",null),
     db.from("booking_themed_banner_reservations").select("banner_id,catalog_id,quantity,name_snapshot")
       .eq("business_id", scope.businessId).eq("booking_id", booking.id),
     db.from("job_addons").select("catalog_id,name_snapshot,quantity,job_addon_catalog!inner(is_power_generator,image_url)")
