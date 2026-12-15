@@ -11,10 +11,14 @@ test('critical booking release gate covers manual, public, and mobile paths',()=
  const mobileApi=read('app/api/v1/mobile/businesses/[businessId]/jobs/[jobId]/route.ts');
  const setupHotfix=read('supabase/migrations/20261204000700_harden_rental_setup_pricing_save.sql');
  const setupTest=read('scripts/test-rental-setup-authorization.sh');
+ const unpaidMigration=read('supabase/migrations/20261213000200_ticket39_assisted_unpaid_booking.sql');
 
  // Manual booking must use the tenant-scoped canonical reservation path and
  // persist authoritative tax, delivery, deposit, and payment-request inputs.
- assert.match(manual,/create_assisted_rental_booking/);
+ assert.match(manual,/create_assisted_unpaid_booking_v1/);
+ assert.match(unpaidMigration,/create_assisted_rental_booking\(/);
+ assert.match(unpaidMigration,/create_assisted_bundle_booking_v1\(/);
+ assert.match(unpaidMigration,/balance_due_cents=b\.total_cents/);
  for(const field of ['taxSnapshot','delivery','deposit','requestKey','pricedLines'])assert.match(manual,new RegExp(field));
  assert.match(manual,/finalizeManualBookingAllowance/);
 

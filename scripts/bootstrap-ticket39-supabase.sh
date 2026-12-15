@@ -83,7 +83,7 @@ superseded_ticket39_copies=(
   20261210000600_ticket39_setup_amendment_evidence.sql
   20261210000700_ticket39_amendment_evidence_write_paths.sql
 )
-for production_migration in "${production_migrations[@]}" "${superseded_ticket39_copies[@]}" "${post_bundle_migrations[@]}"; do
+for production_migration in "${production_migrations[@]}" "${superseded_ticket39_copies[@]}" "${post_bundle_migrations[@]}" 20261213000200_ticket39_assisted_unpaid_booking.sql; do
   [[ -f "$repo_root/supabase/migrations/$production_migration" ]] || { echo "Expected Jira #39 migration missing: $production_migration" >&2; exit 1; }
   rm -f "$work_root/supabase/migrations/$production_migration"
   [[ ! -e "$work_root/supabase/migrations/$production_migration" ]] || { echo "Failed to exclude Jira #39 migration: $production_migration" >&2; exit 1; }

@@ -57,6 +57,6 @@ test("mobile assisted package previews use the canonical package resolver and al
  const submit=readFileSync(new URL("../app/api/v1/mobile/businesses/[businessId]/bookings/rental/route.ts",import.meta.url),"utf8");
  const catalog=readFileSync(new URL("../lib/mobileBookingCatalog.ts",import.meta.url),"utf8");
  assert.match(preview,/loadPublicRentalPackages/);assert.match(preview,/allocateBundleRevenue/);assert.match(preview,/bundleId/);
- assert.match(submit,/create_assisted_bundle_booking_v1/);assert.match(submit,/bundleSnapshot/);
+ assert.match(submit,/create_assisted_unpaid_booking_v1/);assert.match(submit,/p_creation_mode:"create_only"/);assert.match(submit,/bundleSnapshot/);
  assert.match(catalog,/packages/);
 });

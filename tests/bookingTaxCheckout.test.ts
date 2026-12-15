@@ -157,3 +157,15 @@ test('public checkout rejects manipulated Christmas dates and ordinary multi-day
  }
  assert.equal(f.rpcCalls.length,0);assert.equal(f.payments.length,0);
 });
+
+test('a newly quoted Phoenix delivery fee cannot be omitted by a stale accepted total',async()=>{
+ const f=checkoutFixture();
+ const response=await f.post({acceptedTotalCents:9000,acceptedDepositCents:4500,promoCode:''});
+ const review=await response.json();
+ assert.equal(response.status,200);
+ assert.equal(review.requiresPriceReview,true);
+ assert.equal(review.deliveryFeeCents,10000);
+ assert.equal(review.totalCents,review.subtotalCents-review.discountCents+review.deliveryFeeCents+review.taxCents);
+ assert.equal(review.remainingBalanceCents,review.totalCents-review.depositCents);
+ assert.equal(f.rpcCalls.length,0);assert.equal(f.payments.length,0);
+});

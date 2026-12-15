@@ -41,7 +41,7 @@ export function AssistedRentalBookingForm({slug,items,packages=[],customers,addo
  return <form className="booking-settings-form" onChange={()=>setQuote(undefined)} onSubmit={async event=>{
   event.preventDefault();if(submitting.current)return;
   submitting.current=true;setPending(true);setError('');
-  const form=new FormData(event.currentTarget);let navigating=false;
+  const form=new FormData(event.currentTarget,event.nativeEvent.submitter);let navigating=false;
   try{const result=await createEmergencyAssistedBooking(slug,form);if(result.error)setError(result.error);else if(result.quote)setQuote(result.quote);else if(result.url){navigating=true;router.push(result.url);return;}}
   catch{setError('Could not complete the booking. Your entries are preserved; retry to continue the same request.');}
   finally{if(!navigating){submitting.current=false;setPending(false);}}
@@ -84,7 +84,11 @@ export function AssistedRentalBookingForm({slug,items,packages=[],customers,addo
   <label className="toggle-row"><input name="overrideDeposit" value="true" type="checkbox" checked={depositOverride} onChange={e=>{setDeposit(depositValue||'0');setDepositOverride(e.target.checked);}}/>Override deposit</label>
   {quote&&<p className="wide">Quoted subtotal {money(quote.subtotalCents)} · Remaining balance {money(quote.remainingBalanceCents)}</p>}
   {error&&<p className="workspace-notice error wide" role="alert">{error}</p>}
-  <button className="button" disabled={pending||!lines.length||!rows.length||rows.some(row=>!row.id)}>{pending?'Checking booking…':!quote?'Review quote':zeroTotal?'Create & Confirm Booking':'Create & Send Payment Link'}</button>
+  {quote&&<p className="wide">Create Booking records the full amount as unpaid. It does not collect payment or send a link, email, or text. No automatic collection is scheduled by this action. Any later collection requires the applicable booking terms and authorization.</p>}
+  {!quote?<button className="button" name="creationMode" value="payment_link" disabled={pending||!lines.length||!rows.length||rows.some(row=>!row.id)}>Review quote</button>:<>
+   <button className="button secondary" name="creationMode" value="create_only" disabled={pending||!lines.length||!rows.length||rows.some(row=>!row.id)}>{pending?"Creating…":"Create Booking — Unpaid"}</button>
+   <button className="button" name="creationMode" value="payment_link" disabled={pending||!lines.length||!rows.length||rows.some(row=>!row.id)}>{pending?"Checking booking…":zeroTotal?"Create & Confirm Booking":"Create & Send Payment Link"}</button>
+  </>}
   <Link href={`/app/${slug}/jobs`}>Cancel</Link>
  </form>;
 }
