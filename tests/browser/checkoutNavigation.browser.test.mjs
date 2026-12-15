@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import {after,before,test} from "node:test";
+import {createServer} from "node:http";
+import {readFile} from "node:fs/promises";
+import {build} from "esbuild";
+import {chromium,webkit} from "playwright-core";
+
+let server,origin,browsers=[];
+before(async()=>{
+ const result=await build({entryPoints:["tests/browser/checkoutNavigationHarness.tsx"],bundle:true,platform:"browser",format:"iife",jsx:"automatic",define:{"process.env.NODE_ENV":'"test"',"process.env":"{}"},outfile:"/tmp/checkout-bundle.js",write:false});
+ const css=await readFile("app/globals.css");
+ server=createServer((req,res)=>{
+  if(req.url==="/bundle.js"){res.setHeader("content-type","text/javascript");res.end(result.outputFiles.find(file=>file.path.endsWith(".js")).contents);}
+  else if(req.url==="/globals.css"){res.setHeader("content-type","text/css");res.end(css);}
+  else{res.setHeader("content-type","text/html");res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/globals.css"></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>');}
+ });
+ await new Promise(done=>server.listen(0,"127.0.0.1",done));
+ origin=`http://127.0.0.1:${server.address().port}`;
+ for(const [name,engine,options] of [["Chromium",chromium,{channel:"chrome"}],["WebKit",webkit,{}]]){
+  try{browsers.push([name,await engine.launch({headless:true,...options})]);}
+  catch(error){if(process.env.CHECKOUT_REQUIRE_BROWSERS==="1")throw error;console.warn(`${name} unavailable: ${error.message.split("\n")[0]}`);}
+ }
+ assert.ok(browsers.length,"At least one browser is required");
+});
+after(async()=>{for(const [,browser] of browsers)await browser.close();await new Promise(done=>server?.close(done));});
+
+async function openPage(browser,width,mode,slow=false){
+ const page=await browser.newPage({viewport:{width,height:850},reducedMotion:"reduce"});
+ page.setDefaultTimeout(6000);
+ page.on("pageerror",error=>console.error("Page error:",error.message));
+ await page.route("**/api/**",async route=>{
+  const request=route.request(),url=request.url();
+  let payload={};
+  if(url.includes("/setup-service"))payload={enabled:false,standalonePackageCheckoutEnabled:true,mixedCheckoutEnabled:true};
+  else if(url.includes("/mixed-cart")){
+   if(slow)await new Promise(done=>setTimeout(done,250));
+   const body=request.postDataJSON(),lines=(body.selections??[]).map(line=>({...line,name:line.kind==="package"?"Package":"Table",unitPriceCents:10000,subtotalCents:10000*line.quantity}));
+   payload={lines,rentalSubtotalCents:10000,addonSubtotalCents:0,discountCents:0,totalCents:10000,available:true,issues:[],eligibleAddons:[],equipment:[]};
+  }else if(url.includes("/rental-prices"))payload={prices:[{rentalItemId:"20000000-0000-4000-8000-000000000001",baseUnitPriceCents:1000,totalUnitPriceCents:1000}]};
+  else if(url.includes("smart-upsells"))payload={categories:[],available:[]};
+  await route.fulfill({json:payload});
+ });
+ if(mode==="multiple")await page.addInitScript(()=>localStorage.setItem("servonas.rental-booking-packages.test",JSON.stringify({"10000000-0000-4000-8000-000000000002":1})));
+ await page.goto(`${origin}/?mode=${mode}`);
+ return page;
+}
+async function assertPosition(page,heading){
+ await heading.waitFor();
+ await page.waitForFunction(el=>{const r=el.getBoundingClientRect(),h=document.querySelector(".sv-header").getBoundingClientRect();return document.activeElement===el&&r.top>=h.bottom-1&&r.top<=h.bottom+40;},await heading.elementHandle());
+ const geometry=await heading.evaluate(el=>({top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,viewport:innerHeight,header:document.querySelector(".sv-header").getBoundingClientRect().bottom,focused:document.activeElement===el}));
+ assert.ok(geometry.top>=geometry.header-1&&geometry.top<=geometry.header+40,heading.toString()+" "+JSON.stringify(geometry));
+ assert.ok(geometry.bottom<geometry.viewport&&geometry.focused,JSON.stringify(geometry));
+}
+
+test("checkout positioning across sizes, flows and browser engines",async()=>{
+ for(const [name,browser] of browsers)for(const width of [375,390,430,768,1280,1440])for(const mode of ["furniture","inflatable","rental","multiple","mixed","christmas"]){
+  const page=await openPage(browser,width,mode,mode==="christmas");
+  try{
+   const next=page.getByRole("button",{name:mode==="rental"?"Continue to checkout":"Continue with package booking",exact:true}).first();
+   await next.waitFor({state:"visible"});
+   await next.evaluate(el=>el.scrollIntoView({block:"end",behavior:"instant"}));
+   if(mode==="furniture"&&width===390&&process.env.CHECKOUT_SCREENSHOT_DIR)await page.screenshot({path:process.env.CHECKOUT_SCREENSHOT_DIR+"/checkout-before.png"});
+   await next.evaluate(el=>{el.click();el.click();});
+   await assertPosition(page,page.getByRole("heading",{name:"Complete your reservation",level:1}));
+   if(mode==="furniture"&&width===390&&process.env.CHECKOUT_SCREENSHOT_DIR){await page.screenshot({path:process.env.CHECKOUT_SCREENSHOT_DIR+"/checkout-after.png"}); }
+   await page.getByRole("button",{name:"Back to rentals"}).click();
+   await assertPosition(page,page.getByRole("heading",{name:/Available rentals for|Choose your rentals/}));
+  }catch(error){throw Error(`${name} ${width} ${mode}: ${error.message}`);}
+  finally{await page.close();}
+ }
+});
+
+test("editing fields keeps position and native validation reveals the first invalid field",async()=>{
+ const page=await openPage(browsers[0][1],390,"furniture");
+ try{
+  await page.getByRole("button",{name:"Continue with package booking"}).click();
+  const field=page.locator('input[name="firstName"]');
+  await field.evaluate(el=>{el.focus({preventScroll:true});el.scrollIntoView({block:"center",behavior:"instant"});});
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+  const before=await page.evaluate(()=>scrollY);
+  await page.keyboard.insertText("Alexandra");
+  await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+  assert.equal(await page.evaluate(()=>scrollY),before);
+  await page.locator(".rental-checkout").evaluate(form=>form.requestSubmit());
+  const invalid=page.locator(".rental-checkout input:invalid").first();
+  await invalid.waitFor();
+  const box=await invalid.boundingBox();
+  assert.ok(box&&box.y>=70&&box.y<850,JSON.stringify(box));
+ }finally{await page.close();}
+});
