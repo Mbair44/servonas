@@ -100,10 +100,11 @@ test("party rental booking blocks empty checkout and uses a storefront-style par
  assert.match(source,/if\(!date\)\{setBookingError\("Choose your event date before viewing your booking\."\);setShowCheckout\(false\);focusDatePicker\("date_first"\);return;\}/);
  assert.match(source,/if\(!currentSelection\.length\)\{setBookingError\("Add at least one rental to your booking before checking out\."\);/);
  assert.match(source,/const findSuggestedUpsells=useCallback\(\(options\?:\{ignoreDismissed\?:boolean\}\)=>/);
- assert.match(source,/const \[showCheckout,setShowCheckout\]=useState\(false\),\[partyNotice,setPartyNotice\]=useState\(""\),\[checkoutNavigationCount,setCheckoutNavigationCount\]=useState\(0\);/);
+ assert.match(source,/const \[showCheckout,setShowCheckout\]=useState\(false\),\[partyNotice,setPartyNotice\]=useState\(""\)/);
  assert.match(source,/const \[selectedUpsellIds,setSelectedUpsellIds\]=useState<string\[\]>\(\[\]\);/);
- assert.match(source,/function focusReservationHeading\(\)\{let attempts=0;if\(checkoutFocusFrameRef\.current!==null\)cancelAnimationFrame\(checkoutFocusFrameRef\.current\);const focusCheckout=\(\)=>\{const heading=checkoutHeadingRef\.current;if\(!heading\)\{if\(attempts<12\)\{attempts\+=1;checkoutFocusFrameRef\.current=requestAnimationFrame\(focusCheckout\);\}\s*return;\}checkoutFocusFrameRef\.current=null;window\.setTimeout\(\(\)=>heading\.focus\(\{preventScroll:true\}\),120\);/);
- assert.match(source,/useEffect\(\(\)=>\{if\(!showCheckout\)return;focusReservationHeading\(\);return\(\)=>\{if\(checkoutFocusFrameRef\.current!==null\)\{cancelAnimationFrame\(checkoutFocusFrameRef\.current\);checkoutFocusFrameRef\.current=null;\}\};\},\[checkoutNavigationCount,showCheckout\]\);/);
+ assert.match(source,/const checkoutNavigation=useCheckoutNavigation\(\)/);
+ assert.match(source,/checkoutNavigation\.request\("checkout"\)/);
+ assert.match(source,/ref=\{checkoutNavigation\.checkoutRef\}/);
  assert.match(source,/const resolveAbsoluteUrl=\(value:string\)=>\{if\(typeof window==="undefined"\)return value;try\{return new URL\(value,window\.location\.origin\)\.toString\(\);\}catch\{return value;\}\};/);
  assert.match(source,/function persistBookingState\(nextQuantities=quantities,nextDate=date,nextEndDate=endDate,nextStartTime=startTime,nextEndTime=endTime\)\{if\(typeof window==="undefined"\)return;window\.localStorage\.setItem\(bookingCartStateKey\(businessSlug\),JSON\.stringify\(nextQuantities\)\);window\.localStorage\.setItem\(bookingDateStateKey\(businessSlug\),JSON\.stringify\(\{date:nextDate,endDate:nextEndDate,startTime:nextStartTime,endTime:nextEndTime\}\)\);\}/);
  assert.match(source,/function showReservationPage\(itemCount:number,nextQuantities=quantities\)/);
