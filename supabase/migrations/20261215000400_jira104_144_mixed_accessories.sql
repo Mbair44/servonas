@@ -30,7 +30,12 @@ begin
   insert into public.job_addons(business_id,booking_id,catalog_id,origin,name_snapshot,description_snapshot,quantity,
    unit_price_cents,is_taxable,tax_rate_basis_points,subtotal_cents,tax_cents,total_cents)
   values(p_business,p_booking,catalog.id,'customer_checkout',catalog.name,catalog.public_description,
-   (line->>'quantity')::int,catalog.default_unit_price_cents,catalog.is_taxable,0,line_total,line_tax,line_total+line_tax)
+   (line->>'quantity')::int,catalog.default_unit_price_cents,catalog.is_taxable,
+   case when catalog.is_taxable and p_quote#>>'{snapshot,settings,calculationMethod}'='manual'
+       and coalesce((p_quote#>>'{snapshot,settings,taxEnabled}')::boolean,false)
+       and not coalesce((p_quote#>>'{snapshot,customerExempt}')::boolean,false)
+     then coalesce((p_quote#>>'{snapshot,settings,manualTaxRateBasisPoints}')::integer,0) else 0 end,
+   line_total,line_tax,line_total+line_tax)
   returning id into addon_id;
   insert into public.booking_charge_lines(business_id,booking_id,job_addon_id,line_type,name_snapshot,description_snapshot,
    quantity,unit_price_cents,subtotal_cents,tax_cents,total_cents)
@@ -64,89 +69,39 @@ begin
 end $$;
 revoke all on function public.attach_jira104_checkout_accessories(uuid,uuid,jsonb) from public,anon,authenticated;
 
-create or replace function public.accept_mixed_checkout_quote(p_business uuid,p_request uuid,p_window jsonb,p_quote jsonb,p_account text)
-returns public.mixed_checkout_payment_state language plpgsql security definer set search_path=pg_catalog,public as $$
+-- Patch the effective production RPC in place. This preserves setup-service,
+-- seasonal pricing, tax, payment and idempotency logic added by earlier work.
+do $migration$
 declare
- saved public.mixed_checkout_payment_state;
- reserved record;
- fingerprint text;
- direct jsonb; packages jsonb; line jsonb; catalog public.job_addon_catalog%rowtype;
- addon_id uuid; line_tax bigint; line_total bigint; banner_requests jsonb;
- subtotal bigint; tax bigint; discount bigint; delivery bigint; total bigint; deposit bigint; balance bigint;
+ definition text := pg_get_functiondef('public.accept_mixed_checkout_quote(uuid,uuid,jsonb,jsonb,text)'::regprocedure);
+ kind_anchor constant text := 'coalesce(x->>''kind'','''') not in (''rental'',''package'')';
+ kind_replacement constant text := 'coalesce(x->>''kind'','''') not in (''rental'',''package'',''addon'',''banner'')';
+ reservation_anchor constant text := 'select * into strict reserved from public.reserve_mixed_package_booking(p_business,p_request,p_window,direct,packages);';
+ kind_count integer;
+ reservation_count integer;
 begin
- if p_business is null or p_request is null or jsonb_typeof(p_quote->'lines') is distinct from 'array'
-   or p_quote->>'currency' is distinct from 'USD' or p_quote->>'businessId' is distinct from p_business::text
-   or p_quote#>>'{schedule,eventDate}' is distinct from p_window->>'rentalDate'
-   or p_quote#>>'{schedule,pickupDate}' is distinct from p_window->>'rentalEndDate'
-   or p_quote#>>'{schedule,eventStartTime}' is distinct from p_window->>'startTime'
-   or p_quote#>>'{schedule,pickupTime}' is distinct from p_window->>'endTime' then
-  raise exception 'Accepted checkout quote does not match this rental.' using errcode='22023';
+ kind_count := (length(definition)-length(replace(definition,kind_anchor,'')))/length(kind_anchor);
+ reservation_count := (length(definition)-length(replace(definition,reservation_anchor,'')))/length(reservation_anchor);
+ if kind_count<>1 or reservation_count<>1 then
+  raise exception 'Unexpected effective mixed checkout anchors. Review production function before applying.';
  end if;
- -- The accepted provider snapshot is retained verbatim. Provider response
- -- identifiers and timing can vary when a server reconstructs the same quote.
- fingerprint:=encode(sha256(convert_to(jsonb_build_array(p_business,p_window,
-  (p_quote-'snapshot'),p_quote#>'{snapshot,settings}',p_quote#>'{snapshot,customerExempt}',
-  (select jsonb_agg(line-'providerDetails' order by ordinal)
-   from jsonb_array_elements(p_quote#>'{snapshot,lines}') with ordinality as x(line,ordinal)),p_account)::text,'UTF8')),'hex');
- perform pg_advisory_xact_lock(hashtextextended(p_business::text||':mixed:'||p_request::text,0));
- select * into saved from public.mixed_checkout_payment_state s where s.business_id=p_business and s.request_id=p_request;
- if found then
-  if saved.quote_fingerprint<>fingerprint then raise exception 'This request already has a different accepted quote.' using errcode='40001'; end if;
-  return saved;
+ if position('attach_jira104_checkout_accessories' in definition)>0 then
+  raise exception 'Mixed checkout accessory attachment is already present; inspect migration state before applying.';
  end if;
- if exists(select 1 from public.mixed_package_reservation_requests r where r.business_id=p_business and r.request_id=p_request) then
-  raise exception 'An earlier reservation requires reconciliation before it can be paid.' using errcode='40001';
+ if position('Accepted setup service does not reconcile.' in definition)=0
+   or position('rental_setup_service:' in definition)=0
+   or position('paymentAllocation' in definition)=0
+   or position('fingerprint:=encode(sha256' in definition)=0
+   or position('stripe_key' in definition)=0
+   or position('seasonalOffer' in definition)=0 then
+  raise exception 'Effective mixed checkout function is missing expected setup, payment, idempotency, or seasonal safeguards.';
  end if;
- subtotal:=(p_quote->>'subtotalCents')::bigint; tax:=(p_quote->>'taxCents')::bigint;
- discount:=(p_quote->>'discountCents')::bigint; delivery:=(p_quote->>'deliveryFeeCents')::bigint;
- total:=(p_quote->>'totalCents')::bigint; deposit:=(p_quote->>'depositCents')::bigint; balance:=(p_quote->>'remainingBalanceCents')::bigint;
- if not coalesce(least(subtotal,tax,discount,delivery,total,deposit,balance)>=0
-  and tax<=total and discount<=subtotal+delivery and deposit+balance=total
-  and total=subtotal+delivery-discount+case when p_quote#>>'{snapshot,settings,displayMode}'='inclusive' then 0 else tax end
-  and (deposit=0 or (p_account is not null and p_account ~ '^acct_[A-Za-z0-9]+$'
-    and (p_quote#>>'{paymentAllocation,expectedPaymentCents}')::bigint=deposit
-    and p_quote#>>'{paymentAllocation,currency}'='USD'
-    and p_quote#>>'{paymentAllocation,flow}'='public_rental_checkout'
-    and p_quote#>>'{paymentAllocation,taxSplitStatus}'='available'
-    and (p_quote#>>'{paymentAllocation,eligibleTaxCents}')::bigint=round(deposit::numeric*tax/nullif(total,0))
-    and (p_quote#>>'{paymentAllocation,eligibleChargeCents}')::bigint=deposit-round(deposit::numeric*tax/nullif(total,0)))),false)
-  or subtotal is null or tax is null or discount is null or delivery is null
-  or total is null or deposit is null or balance is null then
-  raise exception 'Accepted checkout amounts do not reconcile.' using errcode='22023';
- end if;
- -- Promotions remain subject to the existing redemption boundary.
- if p_quote->>'discount' is not null or discount<>0 or exists(
-  select 1 from jsonb_array_elements(p_quote->'lines') x
-  where coalesce(x->>'kind','') not in ('rental','package','addon','banner')
-    or not coalesce((x->>'quantity')::int>0 and (x->>'unitPriceCents')::int>=0,false)
- ) then raise exception 'Unsupported mixed checkout selections.' using errcode='22023'; end if;
- if subtotal is distinct from (select sum((x->>'quantity')::bigint*(x->>'unitPriceCents')::bigint) from jsonb_array_elements(p_quote->'lines') x)
-  or jsonb_typeof(p_quote#>'{snapshot,lines}') is distinct from 'array'
-  or tax is distinct from (select sum((x->>'taxCents')::bigint) from jsonb_array_elements(p_quote#>'{snapshot,lines}') x) then
-   raise exception 'Accepted line totals do not reconcile.' using errcode='22023';
- end if;
- select coalesce(jsonb_agg(jsonb_build_object('inventoryItemId',x->>'id','quantity',x->'quantity','unitPriceCents',x->'unitPriceCents') order by x->>'id'),'[]')
- into direct from jsonb_array_elements(p_quote->'lines') x where x->>'kind'='rental';
- select coalesce(jsonb_agg(jsonb_build_object('id',x->>'id','quantity',x->'quantity','revision',x->>'revision','unitPriceCents',x->'unitPriceCents') order by x->>'id'),'[]')
- into packages from jsonb_array_elements(p_quote->'lines') x where x->>'kind'='package';
- if coalesce(p_quote#>>'{seasonalOffer,code}','')<>coalesce(p_window->>'seasonalOffer','') then
-  raise exception 'Seasonal offer context does not match the accepted quote.' using errcode='22023'; end if;
- select * into strict reserved from public.reserve_mixed_package_booking(p_business,p_request,p_window,direct,packages);
- if p_window->>'seasonalOffer' is not null then
-  update public.booking_bundle_selections set bundle_snapshot=bundle_snapshot||jsonb_build_object('seasonalOffer',p_quote->'seasonalOffer')
-   where business_id=p_business and booking_id=reserved.booking_id;
- end if;
- perform public.attach_jira104_checkout_accessories(p_business,reserved.booking_id,p_quote);
- update public.bookings set subtotal_cents=subtotal,tax_cents=tax,discount_cents=discount,delivery_fee_cents=delivery,
-  total_cents=total,deposit_cents=deposit,balance_due_cents=balance,tax_snapshot=p_quote->'snapshot'
-  where id=reserved.booking_id and business_id=p_business and status='pending_payment';
- if not found then raise exception 'Reservation is no longer payable.' using errcode='40001'; end if;
- insert into public.mixed_checkout_payment_state(booking_id,business_id,request_id,accepted_quote,quote_fingerprint,account_id,stripe_key,status)
- values(reserved.booking_id,p_business,p_request,p_quote,fingerprint,p_account,'mixed-rental-checkout:'||reserved.booking_id,
-  case when deposit=0 then 'invoice_later' else 'ready' end) returning * into saved;
- return saved;
+ definition := replace(definition,kind_anchor,kind_replacement);
+ definition := replace(definition,reservation_anchor,
+  reservation_anchor||E'\n perform public.attach_jira104_checkout_accessories(p_business,reserved.booking_id,p_quote);');
+ execute definition;
 end;
-$$;
+$migration$;
 
 -- The existing checkout verifier expects booking-item ownership for equipment.
 -- Generator ownership is verified separately against the same reservation ledger.

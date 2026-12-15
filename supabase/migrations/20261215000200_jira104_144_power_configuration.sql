@@ -1,3 +1,4 @@
+begin;
 -- Electrical configuration is optional. Existing inventory remains unchanged.
 create table public.rental_power_profiles (
  business_id uuid not null references public.businesses(id) on delete cascade,
@@ -159,6 +160,13 @@ begin
     and other.status in ('pending_payment','paid','confirmed')
     and x.rental_starts_at<b.rental_ends_at+make_interval(mins=>buffer_minutes)
     and x.rental_ends_at+make_interval(mins=>buffer_minutes)>b.rental_starts_at;
+  if exists(select 1 from public.booking_amendment_inventory_holds h
+    join public.booking_amendments a on a.id=h.amendment_id and a.business_id=new.business_id
+    where h.business_id=new.business_id and h.resource_inventory_item_id=r.resource_inventory_item_id
+     and a.status in ('pending_payment','payment_processing') and a.expires_at>clock_timestamp()
+     and h.rental_starts_at<b.rental_ends_at+make_interval(mins=>buffer_minutes)
+     and h.rental_ends_at+make_interval(mins=>buffer_minutes)>b.rental_starts_at)
+  then raise exception 'Generator inventory is held for an active amendment'; end if;
   if reserved+r.quantity_required*new.quantity>r.stock_quantity then raise exception 'Generator is already reserved'; end if;
   insert into public.booking_inventory_reservations(business_id,booking_id,job_addon_id,listing_inventory_item_id,
    resource_inventory_item_id,quantity,revenue_allocation_weight,rental_starts_at,rental_ends_at)
@@ -246,3 +254,4 @@ language sql immutable set search_path=public as $$
 $$;
 alter table public.rental_generator_profiles add constraint valid_generator_circuit_specs
  check(public.valid_generator_circuits(circuits));
+commit;
