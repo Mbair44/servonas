@@ -48,9 +48,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Install Chrome for browser regressions
-        run: pnpm exec playwright-core install --with-deps chrome
+        run: pnpm exec playwright-core install --with-deps chrome webkit
 
-      - name: Employee dialog browser regressions
+      - name: Employee dialog and checkout browser regressions
+        env:
+          CHECKOUT_REQUIRE_BROWSERS: "1"
         run: pnpm test:browser
 
       - name: Install PostgreSQL 16 harness binaries
