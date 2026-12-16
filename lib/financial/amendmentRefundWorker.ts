@@ -1,3 +1,4 @@
+export const AMENDMENT_REFUND_EXECUTION_ENABLED=false;
 export type AmendmentRefundProvider={
  refunds:{create(input:{payment_intent:string;amount:number;metadata:Record<string,string>},options:{idempotencyKey:string}):Promise<{id:string;status?:string}>};
 };
@@ -7,6 +8,8 @@ export type AmendmentRefundWorkerDeps={
 };
 
 export async function processAmendmentRefundIntent(deps:AmendmentRefundWorkerDeps,input:{businessId:string;intentId:string}){
+ // Jira #116 keeps all provider dispatch disabled until separately authorized.
+ if(!AMENDMENT_REFUND_EXECUTION_ENABLED)return {status:"manual_review" as const,reason:"execution_disabled"};
  const claim=await deps.db.rpc("claim_booking_amendment_refund_intent",{p_business_id:input.businessId,p_intent_id:input.intentId});
  if(claim.error)throw new Error("Refund intent claim failed.");
  const intent=Array.isArray(claim.data)?claim.data[0]:claim.data;

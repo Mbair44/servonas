@@ -16,6 +16,7 @@ const statuses = [
   "void",
   "uncollectible",
   "refunded",
+  "partially_refunded",
 ] as const;
 const pageSize = 25;
 const sortKeys = [
@@ -53,7 +54,7 @@ export default async function InvoicesPage({
   const { data: invoices, error } = await supabase
     .from("invoices")
     .select(
-      "id,invoice_number,title,status,grand_total_cents,balance_due_cents,currency,issue_date,due_date,created_at,customers!invoices_customer_fk(first_name,last_name,company_name,email)",
+      "id,invoice_number,title,status,grand_total_cents,amount_paid_cents,amount_refunded_cents,balance_due_cents,currency,issue_date,due_date,created_at,customers!invoices_customer_fk(first_name,last_name,company_name,email)",
     )
     .eq("business_id", business.id)
     .eq("is_deleted", false)
@@ -84,6 +85,7 @@ export default async function InvoicesPage({
       : invoice.customers;
     return {
       ...invoice,
+      status: Number(invoice.amount_paid_cents)>0&&Number(invoice.amount_refunded_cents)>=Number(invoice.amount_paid_cents)?"refunded":Number(invoice.amount_refunded_cents)>0?"partially_refunded":invoice.status,
       customer,
       customerName:
         customer?.company_name ||

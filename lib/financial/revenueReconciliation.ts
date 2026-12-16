@@ -1,6 +1,6 @@
 export type ReconciliationPayment={id:string;provider:"stripe"|"offline";status:string;amountCents:number;refundedCents:number;refundLedgerCents?:number;stripeReference?:string|null;method?:string|null};
 export type ReconciliationInvoice={id:string;status:string;totalCents:number;balanceCents:number};
-export type ReconciliationBooking={id:string;status:string;totalCents:number;amountPaidCents:number;balanceDueCents:number;stripePaymentIntentId?:string|null;stripeCheckoutSessionId?:string|null;scheduledChargeAt?:string|null;jobStatus?:string|null;payments:ReconciliationPayment[];invoices:ReconciliationInvoice[]};
+export type ReconciliationBooking={id:string;status:string;totalCents:number;amountPaidCents:number;amountRefundedCents?:number;balanceDueCents:number;stripePaymentIntentId?:string|null;stripeCheckoutSessionId?:string|null;scheduledChargeAt?:string|null;jobStatus?:string|null;payments:ReconciliationPayment[];invoices:ReconciliationInvoice[]};
 export type ReconciliationIssue={code:string;message:string};
 export type ReconciliationResult={expectedCents:number;collectedCents:number;stripeCollectedCents:number;manualCollectedCents:number;refundedCents:number;outstandingCents:number;differenceCents:number;status:"reconciled"|"outstanding_expected"|"needs_review"|"overpaid"|"stripe_mismatch"|"refund_mismatch";issues:ReconciliationIssue[]};
 const activePayment=(payment:ReconciliationPayment)=>["succeeded","partially_refunded","refunded"].includes(payment.status);
@@ -12,7 +12,7 @@ export function reconcileBooking(input:ReconciliationBooking):ReconciliationResu
  const manualCollectedCents=payments.filter(p=>p.provider==="offline").reduce((sum,p)=>sum+p.amountCents-p.refundedCents,0);
  const isCanceled=canceled(input.status),storedOutstandingCents=Math.max(0,input.balanceDueCents),outstandingCents=isCanceled?0:storedOutstandingCents,expectedCents=isCanceled?collectedCents:input.totalCents,differenceCents=expectedCents-collectedCents-outstandingCents,issues:ReconciliationIssue[]=[];
  if(isCanceled&&storedOutstandingCents>0)issues.push({code:"canceled_balance",message:"Canceled booking still has a collectible balance."});
- if(payments.length&&input.amountPaidCents!==ledgerNet)issues.push({code:"ledger_mismatch",message:"Booking amount paid does not agree with its payment ledger."});
+ if(payments.length&&(input.amountRefundedCents==null?input.amountPaidCents!==ledgerNet:input.amountPaidCents!==ledgerGross||input.amountRefundedCents!==refundedCents))issues.push({code:"ledger_mismatch",message:"Booking amount paid does not agree with its payment ledger."});
  if(payments.some(p=>p.provider==="stripe"&&!p.stripeReference))issues.push({code:"stripe_reference_missing",message:"Stripe payment is missing a stored Stripe reference."});
  if(payments.some(p=>p.refundLedgerCents!=null&&p.refundLedgerCents!==p.refundedCents))issues.push({code:"refund_mismatch",message:"Payment refund total does not agree with its refund records."});
  const seen=new Set<string>();if(payments.some(p=>p.provider==="stripe"&&p.stripeReference&&(seen.has(p.stripeReference)||!seen.add(p.stripeReference))))issues.push({code:"duplicate_stripe",message:"Multiple payment records use the same Stripe transaction."});
