@@ -23,6 +23,22 @@ const parts=[
 ];
 const delivery={id:"delivery",amountCents:2500,taxable:true};
 
+test("restricted mixed setup estimates use only direct quantities, including overlapping package items",()=>{
+ const selections=[{kind:"package" as const,id:"package",quantity:2},{kind:"rental" as const,id:"table",quantity:4},{kind:"rental" as const,id:"chair",quantity:24}];
+ const equipment=cart.mixedCartEquipment(selections,new Map([["package",[{inventoryItemId:"table",quantity:2}]]]));
+ assert.deepEqual(equipment,[{inventoryItemId:"table",quantity:8},{inventoryItemId:"chair",quantity:24}]);
+ const direct=cart.mixedCartSetupEquipment(selections,equipment,true);
+ assert.deepEqual(direct,[{inventoryItemId:"table",quantity:4},{inventoryItemId:"chair",quantity:24}]);
+ const rule={enabled:true,name:"Furniture setup",description:null,minimumChargeCents:1500,pricesByCategory:{Tables:300,Chairs:50}};
+ const quote=setupService.quoteSetupServiceSelection(rule,{selectedProductIds:["table","chair"],equipment:direct.map(row=>({...row,category:row.inventoryItemId==="table"?"Tables":"Chairs"}))});
+ assert.equal(quote.feeCents,2400);
+ assert.equal(quote.minimumChargeAdjustmentCents,0);
+ assert.equal(setupService.quoteSetupServiceSelection(rule,{selectedProductIds:["table"],equipment:direct.map(row=>({...row,category:row.inventoryItemId==="table"?"Tables":"Chairs"}))}).feeCents,1500);
+ assert.deepEqual(cart.mixedCartSetupEquipment(selections.filter(line=>line.kind!=="package"),direct,true),direct);
+ assert.deepEqual(cart.mixedCartSetupEquipment(selections.filter(line=>line.kind==="package"),equipment,true),[]);
+ assert.deepEqual(cart.mixedCartSetupEquipment(selections,equipment,false),equipment);
+});
+
 test("mixed-tax package is charged once alongside direct rentals and one delivery",async()=>{
  const packageLines=mixedPackageTaxLines("seating",9000,parts,true);
  const quote=await calculateMixedCheckoutFinance({lines:[{id:"house",amountCents:19500,taxable:true},
@@ -93,7 +109,7 @@ test("Seating for 24 package setup selections preserve the approved financial ma
 test("server quote resolves tenant packages and eligible accessories and rejects unsupported input",async()=>{
  const tenant="business",id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
  const packageId=id(1),house=id(2),equipmentId=id(3),accessory=id(4);
- let setupScenario=false,seasonalScenario=false,perProductSetup=false,staleCategory=false;
+ let setupScenario=false,seasonalScenario=false,perProductSetup=false,staleCategory=false,restrictPackageSetup=false;
  const env:Record<string,string|undefined>={};
  const data:Record<string,unknown>={
   business_billing_settings:{tax_enabled:true,default_tax_rate_basis_points:1000},
@@ -127,7 +143,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./rentalSetupService":setupService,
   "./rentalPaymentPolicy":{rentalPaymentModeFromDepositPercent:(percent:number)=>percent===0?{kind:"invoice_later"}:percent===100?{kind:"full_payment"}:{kind:"percentage_deposit",percent}},
   "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>env.SETUP_SERVICE_CHECKOUT_ENABLED==="true",setupServicePerProductSelectionEnabledForBusiness:()=>perProductSetup},
-  "./packageSetupRestriction":{packageSetupTemporarilyUnavailable:()=>false,PACKAGE_SETUP_UNAVAILABLE_MESSAGE:"Setup and teardown services for this package are temporarily unavailable online. Please contact us for assistance."},
+  "./packageSetupRestriction":{packageSetupTemporarilyUnavailable:()=>restrictPackageSetup,PACKAGE_SETUP_UNAVAILABLE_MESSAGE:"Setup and teardown services for this package are temporarily unavailable online. Please contact us for assistance."},
   "./rentalDeliveryRules":deliveryRules,
   "./pricing/paymentAllocation":{combinedEligibleAllocation},
   "./financial/setupCheckoutAdapter":setupAdapter,
@@ -200,7 +216,36 @@ test("server quote resolves tenant packages and eligible accessories and rejects
  await assert.rejects(byProduct([id(99)]),/does not match the current cart/);
  await assert.rejects(byProduct([house,house]),/does not match the current cart/);
  await assert.rejects(exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:false,setupProductIds:[house]}),/does not match the current cart/);
+ restrictPackageSetup=true;
+ data.business_billing_settings={tax_enabled:true,tax_calculation_method:"manual",default_tax_rate_basis_points:1000};
+ (data.rental_setup_service_settings as Record<string,unknown>).taxable=true;
+ const mixedDirect=[{kind:"rental",id:house,quantity:4},{kind:"rental",id:equipmentId,quantity:24},{kind:"package",id:packageId,quantity:1}];
+ const restrictedBase=await byProduct([],mixedDirect);
+ const restrictedBoth=await byProduct([house,equipmentId],mixedDirect);
+ assert.deepEqual(restrictedBoth.setupService.selectedProducts.map((row:{quantity:number})=>row.quantity),[4,24]);
+ assert.equal(restrictedBoth.setupService.feeCents,2400);
+ assert.equal(restrictedBoth.totalCents-restrictedBase.totalCents,2640);
+ assert.equal(restrictedBoth.taxCents-restrictedBase.taxCents,240);
+ assert.equal(restrictedBoth.depositCents,restrictedBase.depositCents);
+ assert.equal(restrictedBoth.remainingBalanceCents-restrictedBase.remainingBalanceCents,2640);
+ const doubledPackage=await byProduct([house,equipmentId],[...mixedDirect.slice(0,2),{kind:"package",id:packageId,quantity:2}]);
+ assert.equal(doubledPackage.setupService.feeCents,2400);
+ const moreDirectChairs=await byProduct([house,equipmentId],[mixedDirect[0],{kind:"rental",id:equipmentId,quantity:48},mixedDirect[2]]);
+ assert.equal(moreDirectChairs.setupService.feeCents,3600);
+ const removedDirectChairs=await byProduct([house],[mixedDirect[0],mixedDirect[2]]);
+ assert.equal(removedDirectChairs.setupService.feeCents,1500);
+ await assert.rejects(byProduct([equipmentId],[mixedDirect[0],mixedDirect[2]]),/does not match the current cart/);
+ await assert.rejects(byProduct([equipmentId],[{kind:"package",id:packageId,quantity:1}]),/temporarily unavailable/);
+ restrictPackageSetup=false;
+ (data.rental_setup_service_settings as Record<string,unknown>).taxable=false;
+ data.business_billing_settings={tax_enabled:false};
  perProductSetup=false;
+ restrictPackageSetup=true;
+ const restrictedOrderLevel=await exports.quoteMixedCheckout!(db,context,{...selection,selections:mixedDirect,setupSelected:true});
+ assert.equal(restrictedOrderLevel.setupService.feeCents,2400);
+ assert.deepEqual(restrictedOrderLevel.setupService.quantities,{Tables:4,Chairs:24});
+ await assert.rejects(exports.quoteMixedCheckout!(db,context,{...selection,selections:[{kind:"package",id:packageId,quantity:1}],setupSelected:true}),/temporarily unavailable/);
+ restrictPackageSetup=false;
  staleCategory=false;
  const declined=await exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:false});
  assert.equal(declined.setupService.selected,false);

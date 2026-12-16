@@ -64,6 +64,13 @@ export function mixedCartEquipment(selections:RentalSelection[],packages:Map<str
  return [...quantities].map(([inventoryItemId,quantity])=>({inventoryItemId,quantity}));
 }
 
+/** Package contents remain in inventory and rental pricing, but a tenant's
+ * package setup restriction leaves only separately selected rentals eligible. */
+export function mixedCartSetupEquipment(selections:RentalSelection[],equipment:{inventoryItemId:string;quantity:number}[],restrictPackageSetup:boolean){
+ if(!restrictPackageSetup)return equipment;
+ return selections.filter(line=>line.kind==="rental").map(line=>({inventoryItemId:line.id,quantity:line.quantity}));
+}
+
 export function mixedResourceShortfalls(resources:{name:string;required:number;available:number}[]){
  return resources.filter(item=>item.required>item.available).map(item=>`${item.name}: cart needs ${item.required}, ${item.available} available.`);
 }
