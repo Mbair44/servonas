@@ -7,7 +7,7 @@ import {MixedRentalCartSummary} from "../components/MixedRentalCartSummary";
 import {CheckoutPriceSummary} from "../components/CheckoutPriceSummary";
 import {CheckoutSetupCharge,CheckoutDepositBasis} from "../components/CheckoutSetupBreakdown";
 import {packageCheckoutDisplayTotal,packageQuoteSetupFields,readSetupSelection} from "../lib/packageCheckoutDisplay";
-import {reconcileSetupProductIds,setupSelectionReadyToReconcile} from "../lib/setupSelectionFreshness";
+import {reconcileSetupProductIds,reconcileRestrictedSetupSelection,setupSelectionReadyToReconcile} from "../lib/setupSelectionFreshness";
 
 (globalThis as unknown as {React:typeof React}).React=React;
 
@@ -38,13 +38,15 @@ test("setup choices survive pending quotes and unrelated equipment removal, then
  assert.deepEqual(reconcileSetupProductIds(selected,[],true),[]);
 });
 
-test("restored package setup remains selected until the customer explicitly removes restricted setup",()=>{
+test("restored package-only furniture clears stale setup after cart hydration",()=>{
  const selected=[tableId];
  const readiness={selectionHydrated:true,cartHydrated:true,packagesHydrated:false,packageCartActive:false,packageQuoteReady:false,packageSetupRestricted:false};
  assert.equal(setupSelectionReadyToReconcile(readiness),false);
  assert.equal(setupSelectionReadyToReconcile({...readiness,packagesHydrated:true,packageCartActive:true}),false);
- assert.equal(setupSelectionReadyToReconcile({...readiness,packagesHydrated:true,packageCartActive:true,packageQuoteReady:true,packageSetupRestricted:true}),false);
- assert.deepEqual(selected,[tableId]);
+ assert.equal(setupSelectionReadyToReconcile({...readiness,packagesHydrated:true,packageCartActive:true,packageSetupRestricted:true}),true);
+ assert.deepEqual(reconcileRestrictedSetupSelection({selectedProductIds:selected,setupSelected:true,currentEquipmentIds:[],packageSetupRestricted:true}),{productIds:[],setupSelected:false});
+ assert.deepEqual(reconcileRestrictedSetupSelection({selectedProductIds:[tableId,chairId],setupSelected:true,currentEquipmentIds:[tableId],packageSetupRestricted:true}),{productIds:[tableId],setupSelected:true});
+ assert.deepEqual(reconcileRestrictedSetupSelection({selectedProductIds:selected,setupSelected:true,currentEquipmentIds:[tableId],packageSetupRestricted:false}),{productIds:selected,setupSelected:true});
  assert.equal(setupSelectionReadyToReconcile({...readiness,packagesHydrated:true,packageCartActive:true,packageQuoteReady:true}),true);
  assert.deepEqual(reconcileSetupProductIds(selected,[tableId,chairId]),selected);
  assert.deepEqual(reconcileSetupProductIds(selected,[chairId]),[]);
