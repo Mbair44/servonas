@@ -30,6 +30,8 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
   'next/server':{NextResponse:{json:(value:unknown,init?:ResponseInit)=>Response.json(value,init)}},
   stripe:class{checkout={sessions:{create:async(body:unknown,options:unknown)=>{payments.push({body,options});return {id:'cs_test',url:'https://checkout.stripe.com/test'};}}};},
   '@/lib/thanksgivingRentalOffer':holiday,
+  '@/lib/themedBannerEligibility':{loadBannerMatches:async()=>[]},
+  '@/lib/electricalConfiguration':{loadElectricalSnapshot:async()=>({state:'unknown',items:[]}),saveBookingElectricalSnapshot:async()=>undefined},
   '@/lib/rentalDeliveryRules':deliveryRules,
   '@/lib/rentalSetupService':setupService,
   '@/lib/setupCheckoutGate':{setupServiceCheckoutEnabledForBusiness:()=>setup,setupServicePerProductSelectionEnabledForBusiness:()=>setup},
