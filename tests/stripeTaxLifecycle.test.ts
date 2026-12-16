@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {markNewBookingTaxLifecycle} from "../lib/taxLifecycle/accepted.ts";
 import {matchTaxLines,postTaxJob,TaxReviewError,type TaxJob} from "../lib/taxLifecycle/worker.ts";
 
+process.env.STRIPE_TAX_LIFECYCLE_RECOGNITION="final_payment";
 const snapshot={calculationId:"taxcalc_1",providerMetadata:{connectedAccountId:"acct_123"},settings:{calculationMethod:"automatic",displayMode:"exclusive"},lines:[
  {id:"rental",amountCents:8000,taxCents:664,providerDetails:{}},
  {id:"setup",amountCents:1800,taxCents:0,providerDetails:{}},
@@ -22,7 +23,7 @@ test("transaction lines must match accepted amounts, references and tax",()=>{
  assert.throws(()=>matchTaxLines(expected,[{id:"tax_li",reference:"rental",amount:8000,amount_tax:0}]),TaxReviewError);
 });
 const job:TaxJob={id:"j",business_id:"b",booking_id:"booking",connected_account_id:"acct_123",kind:"booking",reference:"servonas:booking:booking",calculation_id:"taxcalc_1",original_job_id:null,lease_token:"lease",payload:markNewBookingTaxLifecycle(snapshot,"final_payment","2026-12-16T00:00:00Z").taxLifecycle as TaxJob["payload"]};
-function dbFor(account:string,original?:unknown){return {from:(table:string)=>({select:()=>({eq:()=>({eq:()=>({maybeSingle:async()=>({data:table==="business_payment_accounts"?{provider_account_id:account}:original,error:null})})})})})} as any;}
+function dbFor(account:string,original?:unknown){return {rpc:async()=>({data:true,error:null}),from:(table:string)=>({select:()=>({eq:()=>({eq:()=>({maybeSingle:async()=>({data:table==="business_payment_accounts"?{provider_account_id:account}:original,error:null})})})})})} as any;}
 test("posts once using stable connected-account idempotency and validates lines",async()=>{
  let options:any;const stripe={tax:{transactions:{createFromCalculation:async(_:unknown,o:unknown)=>{options=o;return {id:"tax_1",reference:job.reference,type:"transaction",currency:"usd"};},listLineItems:async function*(){yield {id:"l1",reference:"rental",amount:8000,amount_tax:664};yield {id:"l2",reference:"setup",amount:1800,amount_tax:0};}}}} as any;
  assert.equal(await postTaxJob(job,dbFor("acct_123"),stripe),"tax_1");
