@@ -36,11 +36,15 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261211
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261211000400_ticket39_setup_amendment_proposals.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261215000600_jira39_unpaid_setup_commit.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261213000200_ticket39_assisted_unpaid_booking.sql" >/dev/null
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261216000100_jira8_forward_tax_lifecycle.sql" >/dev/null
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261216121628_jira8_final_payment_tax_recognition.sql" >/dev/null
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261216121108_jira39_paid_setup_atomic_commit.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/docs/jira39-release2-production-package/post-migration.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/scripts/assert-jira39-final-schema.sql" >/dev/null
 DB_URL="$DB_URL" bash "$repo_root/scripts/test-jira39-additive-behavior.sh"
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/scripts/test-jira39-unpaid-booking.sql"
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/scripts/test-jira39-invoiced-amendment.sql"
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/scripts/test-jira39-paid-amendment.sql"
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 select 'exact Jira #39 production bundle applied successfully' as result;
 SQL
