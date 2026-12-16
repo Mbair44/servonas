@@ -1,6 +1,6 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {loadPublicRentalPackages} from "./publicRentalPackages";
-import {mixedCartEquipment,parseRentalSelections,mixedResourceShortfalls} from "./mixedRentalCart";
+import {mixedCartEquipment,mixedCartSetupEquipment,parseRentalSelections,mixedResourceShortfalls} from "./mixedRentalCart";
 import {packagePreviewSchedule} from "./packageAvailability";
 import {previewMobileRentalAvailability} from "./mobileRentalPreview";
 import {resolveRentalItemPrice} from "./rentalDatePricing";
@@ -55,10 +55,12 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   request.additionalHours||request.overnight||(request.offer&&request.offer!=="christmas"))
   throw Error("Product options, operators, themed banners, extended-hours selections and special event offers are unavailable in mixed checkout.");
  if(request.setupSelected!==undefined&&typeof request.setupSelected!=="boolean")throw Error("Invalid setup selection.");
- if(packageSetupTemporarilyUnavailable(context.businessId)&&(request.setupSelected===true||Array.isArray(request.setupProductIds)&&request.setupProductIds.length>0))throw Error(PACKAGE_SETUP_UNAVAILABLE_MESSAGE);
+ const selections=parseRentalSelections(request.selections),schedule=packagePreviewSchedule(request.start,request.end);
+ const packageSetupRestricted=packageSetupTemporarilyUnavailable(context.businessId);
+ if(packageSetupRestricted&&!selections.some(line=>line.kind==="rental")&&
+  (request.setupSelected===true||Array.isArray(request.setupProductIds)&&request.setupProductIds.length>0))throw Error(PACKAGE_SETUP_UNAVAILABLE_MESSAGE);
  if(request.setupProductIds!==undefined&&(!setupServicePerProductSelectionEnabledForBusiness(context.businessId)||!Array.isArray(request.setupProductIds)||request.setupProductIds.some(id=>typeof id!=="string")))throw Error("Per-product setup selection is unavailable.");
  if(request.setupSelected&&!setupServiceCheckoutEnabledForBusiness(context.businessId))throw Error("Setup service checkout is not enabled.");
- const selections=parseRentalSelections(request.selections),schedule=packagePreviewSchedule(request.start,request.end);
  const {businessId,destination}=context;
  const packageIds=selections.filter(line=>line.kind==="package").map(line=>line.id);
  if(!packageIds.length)throw Error("Choose a package for mixed checkout.");
@@ -72,9 +74,12 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  if(request.offer&&!seasonalOffer)throw Error("This seasonal package offer is unavailable.");
  const equipment=mixedCartEquipment(selections,new Map([...packages].map(([id,pkg])=>[id,pkg.items])));
  const ids=equipment.map(item=>item.inventoryItemId);
+ const setupEligibleEquipment=mixedCartSetupEquipment(selections,equipment,packageSetupRestricted);
+ const setupEligibleIds=new Set(setupEligibleEquipment.map(item=>item.inventoryItemId));
+ if(packageSetupRestricted&&request.setupSelected===true&&!setupEligibleEquipment.length)throw Error(PACKAGE_SETUP_UNAVAILABLE_MESSAGE);
  if(request.setupProductIds!==undefined){
   const selectedIds=new Set(request.setupProductIds);
-  if(selectedIds.size!==request.setupProductIds.length||request.setupProductIds.some(id=>!ids.includes(id))||
+  if(selectedIds.size!==request.setupProductIds.length||request.setupProductIds.some(id=>!setupEligibleIds.has(id))||
    (selectedIds.size>0&&request.setupSelected!==true))throw Error("Setup selection does not match the current cart.");
  }
  const answer=typeof request.powerNeed==="string"&&["electricity","unsure","generator_request"].includes(request.powerNeed)?request.powerNeed:null;
@@ -188,7 +193,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   :{data:null,error:null};
  if(setupError)throw Error("Setup pricing could not be verified.");
  const setupRule=setupSettings?{enabled:Boolean(setupSettings.enabled),name:String(setupSettings.service_name),description:setupSettings.service_description??null,minimumChargeCents:Number(setupSettings.minimum_charge_cents??0),pricesByCategory:setupSettings.prices_by_category??{},productOverrides:setupSettings.product_overrides??{}}:undefined;
- const setupEquipment=request.setupProductIds===undefined?equipment:equipment.filter(item=>request.setupProductIds!.includes(item.inventoryItemId));
+ const setupEquipment=request.setupProductIds===undefined?setupEligibleEquipment:setupEligibleEquipment.filter(item=>request.setupProductIds!.includes(item.inventoryItemId));
  const setupQuantities=setupModule.groupSetupQuantities(setupEquipment.map(item=>({
   id:item.inventoryItemId,category:setupCategory(item.inventoryItemId),quantity:item.quantity,
  })),setupRule?.productOverrides);
