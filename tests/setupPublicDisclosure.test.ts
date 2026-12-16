@@ -9,7 +9,7 @@ const client=readFileSync("components/PartyRentalBookingClient.tsx","utf8");
 
 test("public setup disclosure reads the tenant's configured minimum and description",async()=>{
  const queried:string[]=[];
- const db={from:(table:string)=>({select:(columns:string)=>{queried.push(`${table}:${columns}`);return {eq:()=>({maybeSingle:async()=>({data:{enabled:true,service_name:"Furniture service",service_description:"Staff place and later collect selected furniture.",minimum_charge_cents:2375}})})};}})};
+ const db={from:(table:string)=>({select:(columns:string)=>{queried.push(`${table}:${columns}`);return {eq:()=>({maybeSingle:async()=>({data:{enabled:true,allow_package_setup:true,service_name:"Furniture service",service_description:"Staff place and later collect selected furniture.",minimum_charge_cents:2375}})})};}})};
  const exports:Record<string,any>={};
  const modules:Record<string,unknown>={
   "next/server":{NextResponse:{json:(value:unknown,options?:{headers?:HeadersInit})=>Response.json(value,{headers:options?.headers})}},
@@ -21,8 +21,8 @@ test("public setup disclosure reads the tenant's configured minimum and descript
  runInNewContext(ts.transpileModule(endpoint,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:(name:string)=>modules[name]});
  const response=await exports.GET(new Request("https://example.test/api/public-booking/tenant-42/setup-service"),{params:Promise.resolve({businessSlug:"tenant-42"})});
  assert.equal(response.status,200);
- assert.deepEqual(await response.json(),{enabled:true,name:"Furniture service",description:"Staff place and later collect selected furniture.",minimumChargeCents:2375,perProductSelectionEnabled:true,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:false});
- assert.ok(queried.includes("rental_setup_service_settings:enabled,service_name,service_description,minimum_charge_cents"));
+ assert.deepEqual(await response.json(),{enabled:true,name:"Furniture service",description:"Staff place and later collect selected furniture.",minimumChargeCents:2375,allowPackageSetup:true,perProductSelectionEnabled:true,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:false});
+ assert.ok(queried.includes("rental_setup_service_settings:enabled,service_name,service_description,minimum_charge_cents,allow_package_setup"));
  assert.equal(response.headers.get("cache-control"),"no-store");
 });
 

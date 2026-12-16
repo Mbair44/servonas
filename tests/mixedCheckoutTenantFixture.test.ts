@@ -13,18 +13,20 @@ import * as deliveryRules from "../lib/rentalDeliveryRules.ts";
 import {combinedEligibleAllocation} from "../lib/pricing/paymentAllocation.ts";
 import * as setupAdapter from "../lib/financial/setupCheckoutAdapter.ts";
 import * as checkoutObservability from "../lib/checkoutObservability.ts";
+import * as packageSetupRestriction from "../lib/packageSetupRestriction.ts";
 
 const tenant="00000000-0000-4000-8000-000000000001";
 const packageId="00000000-0000-4000-8000-000000000002";
+const secondPackageId="00000000-0000-4000-8000-000000000020";
 const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 
-export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:any[];seasonal?:boolean;discount?:boolean;discountCents?:number;taxLines?:Record<string,number>;depositPercent?:number;setupPricesByCategory?:Record<string,number>;setupMinimum?:number;deliveryError?:Error}={}){
+export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:any[];seasonal?:boolean;discount?:boolean;discountCents?:number;taxLines?:Record<string,number>;depositPercent?:number;setupPricesByCategory?:Record<string,number>;setupMinimum?:number;allowPackageSetup?:boolean;deliveryError?:Error}={}){
  const data:Record<string,unknown>={
   business_billing_settings:{tax_enabled:Boolean(options.taxLines),tax_calculation_method:"automatic",default_tax_rate_basis_points:0,default_invoice_item_taxable:true,default_stripe_tax_code:"txcd_99999999",default_service_stripe_tax_code:"txcd_20020018",default_addon_stripe_tax_code:"txcd_99999999",default_delivery_stripe_tax_code:"txcd_10000000"},
   booking_settings:{rental_deposit_percent:options.depositPercent??50},customers:null,
   delivery_fee_settings:{delivery_taxable:false},rental_delivery_rules:null,
-  rental_setup_service_settings:{enabled:true,service_name:"Setup and teardown",minimum_charge_cents:options.setupMinimum??1500,prices_by_category:options.setupPricesByCategory??{Tables:300,Chairs:50},product_overrides:{}},
+  rental_setup_service_settings:{enabled:true,allow_package_setup:options.allowPackageSetup??true,service_name:"Setup and teardown",minimum_charge_cents:options.setupMinimum??1500,prices_by_category:options.setupPricesByCategory??{Tables:300,Chairs:50},product_overrides:{}},
   inventory_item_booking_options:[],
  };
  const db={from(tableName:string){
@@ -36,7 +38,10 @@ export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:a
   return query;
  }} as any;
  const modules:Record<string,unknown>={
-  "./publicRentalPackages":{loadPublicRentalPackages:async(_db:unknown,business:string)=>business===tenant?[{card:{id:packageId,name:"Seating for 24"},items:[{inventoryItemId:table,quantity:4},{inventoryItemId:chair,quantity:24}],revision:"rev-seating-24",allowPromotions:true,priceForDate:()=>9000}]:[]},
+  "./publicRentalPackages":{loadPublicRentalPackages:async(_db:unknown,business:string,ids:string[])=>business===tenant?[
+   {card:{id:packageId,name:"Seating for 24"},items:[{inventoryItemId:table,quantity:4},{inventoryItemId:chair,quantity:24}],revision:"rev-seating-24",allowPromotions:true,priceForDate:()=>9000},
+   {card:{id:secondPackageId,name:"Extra tables"},items:[{inventoryItemId:table,quantity:2}],revision:"rev-extra-tables",allowPromotions:true,priceForDate:()=>5000},
+  ].filter(pkg=>ids.includes(pkg.card.id)):[]},
   "./mixedRentalCart":cart,
   "./packageAvailability":schedule,
   "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({available:true,conflicts:[],packageResources:[{required:1,available:1}]})},
@@ -62,7 +67,7 @@ export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:a
   "./stripeTaxCodes":{...stripeTaxCodes,resolveRentalStripeTaxCode:()=>({taxCode:"txcd_99999999"})},
   "./rentalSetupService":setup,
   "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>true,setupServicePerProductSelectionEnabledForBusiness:()=>true},
-  "./packageSetupRestriction":{packageSetupTemporarilyUnavailable:()=>false,PACKAGE_SETUP_UNAVAILABLE_MESSAGE:"Setup and teardown services for this package are temporarily unavailable online. Please contact us for assistance."},
+  "./packageSetupRestriction":packageSetupRestriction,
   "./rentalDeliveryRules":deliveryRules,
   "./financial/setupCheckoutAdapter":setupAdapter,
   "./rentalPaymentPolicy":{rentalPaymentModeFromDepositPercent:(percent:number)=>percent===0?{kind:"invoice_later"}:percent===100?{kind:"full_payment"}:{kind:"percentage_deposit",percent}},
@@ -106,6 +111,33 @@ test("authoritative package quote prices each setup selection and excludes it fr
   assert.equal(quote.depositCents,scenario.deposit,scenario.name);
   assert.equal(quote.remainingBalanceCents,scenario.balance,scenario.name);
  }
+});
+
+test("enabled package setup combines multiple packages, quantities and overlapping direct rentals once",async()=>{
+ const fixture=tenantFixture({taxLines:{[`rental_setup_service:product:${table}`]:480,[`rental_setup_service:product:${chair}`]:240}});
+ const quote=await fixture.quote(fixture.db,{businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true},{
+  start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",setupSelected:true,setupProductIds:[table,chair],
+  selections:[{kind:"package",id:packageId,quantity:2},{kind:"package",id:secondPackageId,quantity:3},{kind:"rental",id:table,quantity:2}],
+ });
+ assert.deepEqual(quote.setupService.selectedProducts.map((row:any)=>[row.inventoryItemId,row.quantity]),[[table,16],[chair,48]]);
+ assert.equal(quote.setupService.rawServiceSubtotalCents,7200);
+ assert.equal(quote.setupService.minimumChargeAdjustmentCents,0);
+ assert.equal(quote.taxCents,720);
+ assert.equal(quote.totalCents,41520);
+ assert.equal(quote.depositCents,16800);
+ assert.equal(quote.remainingBalanceCents,24720);
+});
+
+test("disabled package setup retains direct-only eligibility and one minimum",async()=>{
+ const fixture=tenantFixture({allowPackageSetup:false});
+ const context={businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true};
+ const request={start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",setupSelected:true,setupProductIds:[table],
+  selections:[{kind:"package",id:packageId,quantity:2},{kind:"rental",id:table,quantity:2}]};
+ const quote=await fixture.quote(fixture.db,context,request);
+ assert.equal(quote.setupService.selectedProducts[0].quantity,2);
+ assert.equal(quote.setupService.rawServiceSubtotalCents,600);
+ assert.equal(quote.setupService.minimumChargeAdjustmentCents,900);
+ await assert.rejects(fixture.quote(fixture.db,context,{...request,selections:[{kind:"package",id:packageId,quantity:2}]}),/temporarily unavailable/);
 });
 
 test("authoritative quote failure carries a safe stage for production diagnostics",async()=>{

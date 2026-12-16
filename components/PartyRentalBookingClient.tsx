@@ -34,7 +34,7 @@ import {reconcileRestrictedSetupSelection,setupSelectionReadyToReconcile} from "
 import {packageQuoteSetupFields} from "@/lib/packageCheckoutDisplay";
 import {CheckoutPriceSummary} from "./CheckoutPriceSummary";
 import {CheckoutSetupCharge,CheckoutDepositBasis} from "./CheckoutSetupBreakdown";
-import {PACKAGE_SETUP_UNAVAILABLE_MESSAGE,packageSetupTemporarilyUnavailableForSlug} from "@/lib/packageSetupRestriction";
+import {PACKAGE_SETUP_UNAVAILABLE_MESSAGE,packageSetupRestricted as isPackageSetupRestricted} from "@/lib/packageSetupRestriction";
 import {packageQuoteAmountsReady} from "@/lib/packageQuoteReview";
 import {useCheckoutNavigation,positionFirstInvalidCheckoutField} from "@/lib/checkoutNavigation";
 import {isPublicElectricalSnapshot,type PublicElectricalSnapshot} from "@/lib/electricalRequirements";
@@ -83,10 +83,10 @@ const rentalDimensions=(item:Item)=>{const parts=[finiteNumber(item.length_ft)!>
 
 export default function PartyRentalBookingClient({fullDayRentalMessage,cancellationPolicy,businessSlug,businessName,contactPhone,inventory,packages=[],capacityByItem,blockedDates=[],relatedItems={},schedule,timezone="America/Phoenix",standardRentalHours=24,allowMultiDay=false,additionalDayPricingType="full_price",additionalDayDiscountPercent=0,additionalDayFlatRateCents=null,maxRentalDays=null,depositPercent=25,onlinePaymentsReady:stripeReady=false,googleMapsApiKey,initialItemId,initialPackageId,seasonalWindow,attributionSessionId,initialPromotionCode,initialCheckout=false,checkoutUrl,catalogUrl,policyBasePath,initialCartState,initialDateState,thanksgivingOffer=false,holidayOffer=thanksgivingOffer?"thanksgiving":undefined}:{fullDayRentalMessage?:string|null;cancellationPolicy?:(import("@/lib/cancellationPolicy").CancellationPolicy&{weather_policy_text?:string;rental_waiver_policy_text?:string})|null;businessSlug:string;businessName:string;contactPhone?:string|null;inventory:Item[];packages?:PublicRentalPackage[];capacityByItem:Capacity;blockedDates?:string[];relatedItems?:Record<string,string[]>;schedule:Schedule;timezone?:string;standardDurationMinutes?:number;standardRentalHours?:number;allowMultiDay?:boolean;additionalDayPricingType?:AdditionalDayPricingType;additionalDayDiscountPercent?:number;additionalDayFlatRateCents?:number|null;maxRentalDays?:number|null;depositPercent?:number;onlinePaymentsReady?:boolean;googleMapsApiKey?:string;initialItemId?:string;initialPackageId?:string;seasonalWindow?:{deliveryDate:string;pickupDate:string};attributionSessionId?:string;initialPromotionCode?:string;initialCheckout?:boolean;checkoutUrl?:string;catalogUrl?:string;policyBasePath?:string;initialCartState?:Record<string,number>;initialDateState?:{date?:string;endDate?:string;startTime?:string;endTime?:string};thanksgivingOffer?:boolean;holidayOffer?:"thanksgiving"|"christmas"}){
  const [updatedQuote,setUpdatedQuote]=useState<BookingFinalQuote|null>(null);
- const [setupService,setSetupService]=useState<{enabled:boolean;name:string;description:string|null;minimumChargeCents:number;perProductSelectionEnabled?:boolean;mixedCheckoutEnabled?:boolean;standalonePackageCheckoutEnabled?:boolean}>({enabled:false,name:"Setup and teardown",description:null,minimumChargeCents:0});
+ const [setupService,setSetupService]=useState<{enabled:boolean;name:string;description:string|null;minimumChargeCents:number;allowPackageSetup:boolean;configurationLoaded:boolean;perProductSelectionEnabled?:boolean;mixedCheckoutEnabled?:boolean;standalonePackageCheckoutEnabled?:boolean}>({enabled:false,name:"Setup and teardown",description:null,minimumChargeCents:0,allowPackageSetup:false,configurationLoaded:false});
  const [setupFeeCents,setSetupFeeCents]=useState(0);
  const [setupQuote,setSetupQuote]=useState<{key?:string;eligible?:boolean;selectedProducts?:Array<{inventoryItemId:string;quantity:number;unitRateCents:number}>;eligibleProducts?:Array<{inventoryItemId:string;quantity:number;unitRateCents:number}>;minimumChargeAdjustmentCents?:number}>({});
- useEffect(()=>{fetch(`/api/public-booking/${encodeURIComponent(businessSlug)}/setup-service`,{cache:"no-store"}).then(r=>r.json()).then(v=>setSetupService({enabled:Boolean(v.enabled),name:String(v.name??""),description:v.description??null,minimumChargeCents:Number(v.minimumChargeCents??0),perProductSelectionEnabled:Boolean(v.perProductSelectionEnabled),mixedCheckoutEnabled:Boolean(v.mixedCheckoutEnabled),standalonePackageCheckoutEnabled:Boolean(v.standalonePackageCheckoutEnabled)})).catch(()=>setSetupService({enabled:false,name:"Setup and teardown",description:null,minimumChargeCents:0,perProductSelectionEnabled:false,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:false}));},[businessSlug]);
+ useEffect(()=>{setSetupService(current=>({...current,configurationLoaded:false}));fetch(`/api/public-booking/${encodeURIComponent(businessSlug)}/setup-service`,{cache:"no-store"}).then(r=>r.json()).then(v=>setSetupService({enabled:Boolean(v.enabled),name:String(v.name??""),description:v.description??null,minimumChargeCents:Number(v.minimumChargeCents??0),allowPackageSetup:v.allowPackageSetup===true,configurationLoaded:true,perProductSelectionEnabled:Boolean(v.perProductSelectionEnabled),mixedCheckoutEnabled:Boolean(v.mixedCheckoutEnabled),standalonePackageCheckoutEnabled:Boolean(v.standalonePackageCheckoutEnabled)})).catch(()=>setSetupService({enabled:false,name:"Setup and teardown",description:null,minimumChargeCents:0,allowPackageSetup:false,configurationLoaded:true,perProductSelectionEnabled:false,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:false}));},[businessSlug]);
 
  const checkoutInFlight=useRef(false);
  const customerAddonCheckoutRequestKey=useRef<string|null>(null);
@@ -207,7 +207,7 @@ const selected=inventory.filter(item=>(quantities[item.id]??0)>0);
   <label><input type="radio" name="power-need" checked={powerNeed==="unsure"} onChange={()=>choosePowerAnswer("unsure")}/> I’m not sure</label>
  </fieldset>:null;
 
- const packageSetupRestricted=packageCartActive&&packageSetupTemporarilyUnavailableForSlug(businessSlug);
+ const packageSetupRestricted=packageCartActive&&setupService.enabled&&isPackageSetupRestricted(setupService.allowPackageSetup);
  const directSetupIds=new Set(selected.filter(item=>(quantities[item.id]??0)>0).map(item=>item.id));
  const restrictedSetupSelection=packageSetupRestricted&&(
   selectedSetupProductIds.some(id=>!directSetupIds.has(id))||
@@ -317,12 +317,12 @@ const selectedCount=selected.reduce((count,item)=>count+(quantities[item.id]??0)
    return()=>controller.abort();
  },[businessSlug,packageCartActive,mixed.quote?.equipment,setupRentalItems,setupItems,setupSelectionKey,setupService.enabled,setupService.perProductSelectionEnabled,selectedSetupProductIds,mixed.quote]);
  useEffect(()=>{
-   if(!setupSelectionReadyToReconcile({selectionHydrated:setupSelectionHydratedSlug===businessSlug,cartHydrated:cartStateHydrated,packagesHydrated:mixed.hydrated,packageCartActive,packageQuoteReady:Boolean(mixed.quote),packageSetupRestricted:packageSetupRestricted&&directSetupIds.size===0}))return;
+   if(!setupService.configurationLoaded||!setupSelectionReadyToReconcile({selectionHydrated:setupSelectionHydratedSlug===businessSlug,cartHydrated:cartStateHydrated,packagesHydrated:mixed.hydrated,packageCartActive,packageQuoteReady:Boolean(mixed.quote),packageSetupRestricted:packageSetupRestricted&&directSetupIds.size===0}))return;
    const currentIds=(JSON.parse(setupRentalItems) as Array<{id:string}>).map(item=>item.id);
    const reconciled=reconcileRestrictedSetupSelection({selectedProductIds:selectedSetupProductIds,setupSelected,currentEquipmentIds:currentIds,packageSetupRestricted});
    if(reconciled.productIds.length!==selectedSetupProductIds.length)setSelectedSetupProductIds(reconciled.productIds);
    if(reconciled.setupSelected!==setupSelected)setSetupSelected(reconciled.setupSelected);
- },[businessSlug,cartStateHydrated,directSetupIds.size,packageCartActive,packageSetupRestricted,mixed.hydrated,mixed.quote?.equipment,selectedSetupProductIds,setupRentalItems,setupSelected,setupSelectionHydratedSlug,mixed.quote]);
+ },[businessSlug,cartStateHydrated,directSetupIds.size,packageCartActive,packageSetupRestricted,mixed.hydrated,mixed.quote?.equipment,selectedSetupProductIds,setupRentalItems,setupSelected,setupSelectionHydratedSlug,setupService.configurationLoaded,mixed.quote]);
 
  useEffect(()=>{if(setupService.perProductSelectionEnabled)setSetupSelected(selectedSetupProductIds.length>0);},[selectedSetupProductIds,setupService.perProductSelectionEnabled]);
  const displayedTotal=total;
