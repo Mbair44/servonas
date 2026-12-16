@@ -108,7 +108,7 @@ export default function PartyRentalBookingClient({fullDayRentalMessage,cancellat
   return {date,endDate:end,startTime:valid?period.startTime:hours?.start??"",
    endTime:hours?fullDayEndTime:""};
  };
- const {draft,hydrated:bookingDraftHydrated,refreshVersion,handoffPending,markHandoff,ensureCurrent,setDate,setEndDate,setStartTime,setEndTime,
+ const {draft,hydrated:bookingDraftHydrated,refreshVersion,handoffPending,ensureCurrent,setDate,setEndDate,setStartTime,setEndTime,
   setQuantities,setPackages,setCustomerAddonQuantities,setThemedBannerSelections,setStaleAddonSelections,
   setStaleBannerSelections,setAccessoryNames,setOperatorSelections,setOptionSelections,setSetupSelected,
   setSelectedSetupProductIds,setPowerAnswer}=useBookingDraft({
@@ -510,9 +510,12 @@ function showReservationPage(itemCount:number,nextQuantities=quantities){
   if(holidayOffer)nextUrl.searchParams.set("offer",holidayOffer);
   for(const [key,value] of Object.entries(attribution))if(value&&!nextUrl.searchParams.has(key))nextUrl.searchParams.set(key,value);
   trackMetaServerEvent(businessSlug,"InitiateCheckout",metaParams,metaEventId,nextUrl.toString());
-  markHandoff();
-  window.parent.postMessage({type:"servonas:open-booking-page",url:nextUrl.toString()},"*");
-  return;
+  // Use the click's user activation for top-level navigation. Arbitrary hosts
+  // may embed the booking without listening for Servonas messages.
+  const link=document.createElement("a");
+  link.href=nextUrl.toString();link.target="_top";
+  document.body.appendChild(link);link.click();link.remove();
+  // If the host disallows top navigation, keep checkout usable in the frame.
  }
  trackMetaBrowserAndServerEvent(businessSlug,"InitiateCheckout",metaParams,metaEventId);
  checkoutNavigation.request("checkout");
@@ -739,7 +742,7 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
     <div className="promo-code-box"><label><span>Promo code</span><input value={promoCode} onChange={event=>setPromoCode(event.target.value)}/></label><button type="button" className="button secondary" disabled={!promoCode.trim()} onClick={()=>applyPromo()}>Apply</button>{activePromoCode&&<button type="button" className="text-button" onClick={()=>{setActivePromoCode("");setPromoCode("");}}>Remove promo</button>}</div>
     {accessoryGateNotice}
     {packageCheckoutAllowed
-     ?<button type="button" className="button" disabled={!checkoutEntryAllowed||handoffPending||mixed.loading||mixed.changing||restrictedSetupSelection} onClick={()=>{if(!ensureCurrent()||handoffPending)return;if(!checkoutEntryAllowed){if(unresolvedForNavigation)setBookingError(accessoryResolutionMessage);return;}if(checkoutTransitionRef.current)return;checkoutTransitionRef.current=true;setBookingError("");checkoutNavigation.request("checkout");setShowCheckout(true);}}>Continue with package booking</button>
+     ?<button type="button" className="button" disabled={!checkoutEntryAllowed||handoffPending||mixed.loading||mixed.changing||restrictedSetupSelection} onClick={()=>showReservationPage(selectedCount)}>Continue with package booking</button>
      :<p className="rental-package-checkout-note" role="status">{selected.length||Object.values(customerAddonQuantities).some(quantity=>quantity>0)?"Package checkout cannot be combined with individual rentals or add-ons yet. Your cart and setup selections are preserved; remove the unsupported items to continue.":"Online package checkout is unavailable. Your cart and setup selections are preserved. Contact the rental business to book these items."}</p>}
    </section>}
 
