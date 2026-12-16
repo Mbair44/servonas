@@ -6,7 +6,7 @@ import {isServonasPlatformAdmin} from "@/lib/platformAccess";
 const path="/app/admin/tax-lifecycle";
 export async function updateTaxLifecycle(form:FormData){
  const db=await createSupabaseServerClient(),{data:{user}}=await db.auth.getUser();
- if(!isServonasPlatformAdmin(user))redirect("/app");
+ if(!await isServonasPlatformAdmin(user))redirect("/app");
  const value=(key:string)=>String(form.get(key)??"").trim();
  const action=value("action"),reason=value("reason"),businessId=value("businessId");
  const errorRedirect=(message:string):never=>redirect(path+"?error="+encodeURIComponent(message));

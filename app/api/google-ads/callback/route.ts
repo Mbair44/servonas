@@ -91,7 +91,7 @@ export async function GET(request: NextRequest) {
   const redirectUrl = destination(saved.businessSlug, "error", "Google Ads reconnect must be completed by the Servonas user who started it. Please reconnect again.",saved.returnTo).toString();
   return saved.popup ? popupResponse(redirectUrl, false, "Google Ads reconnect must be completed by the Servonas user who started it. Please reconnect again.") : NextResponse.redirect(redirectUrl);
  }
- const isPlatformAdmin = isServonasPlatformAdmin(user);
+ const isPlatformAdmin = await isServonasPlatformAdmin(user);
  const { data: business } = await supabase.from("businesses").select("owner_user_id").eq("id", saved.businessId).maybeSingle();
  const { data: membership } = await supabase.from("business_members").select("role").eq("business_id", saved.businessId).eq("user_id", user.id).maybeSingle();
  const resolvedRole = isPlatformAdmin

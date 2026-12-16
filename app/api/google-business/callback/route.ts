@@ -56,7 +56,7 @@ export async function GET(request:Request){
  }
  log("google_business_state_validation_completed",{googleBusinessCallbackId:callbackId,platformRequestId:requestId,stateFound:true,stateExpired:null,stateConsumed:null,businessId:saved.businessId,businessSlug:saved.businessSlug,userId:null,createdAt:null,expiresAt:null,validationPassed:true});
  log("google_business_callback_workspace_resolution_started",{googleBusinessCallbackId:callbackId,platformRequestId:requestId,businessId:saved.businessId,businessSlug:saved.businessSlug});
- const supabase=await createSupabaseServerClient(),{data:{user}}=await supabase.auth.getUser(),platformAdminAccess=isServonasPlatformAdmin(user);
+ const supabase=await createSupabaseServerClient(),{data:{user}}=await supabase.auth.getUser(),platformAdminAccess=await isServonasPlatformAdmin(user);
  const workspaceDb=platformAdminAccess?getSupabaseAdmin():supabase,{data:stateBusiness}=workspaceDb?await workspaceDb.from("businesses").select("id,owner_user_id").eq("id",saved.businessId).eq("slug",saved.businessSlug).eq("is_deleted",false).maybeSingle():{data:null};
  if(!stateBusiness){
   const redirectDestination=destination(saved.businessSlug,"error","Google authorization is not permitted for this workspace.");

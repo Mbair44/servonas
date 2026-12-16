@@ -9,7 +9,7 @@ export async function requirePlatformAdminSession() {
   const supabase = await createSupabaseServerClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/app/admin/businesses");
-  if (!isServonasPlatformAdmin(user)) redirect("/app");
+  if (!await isServonasPlatformAdmin(user)) redirect("/app");
   const admin = getSupabaseAdmin();
   if (!admin) throw new Error("Platform administration is unavailable.");
   return { supabase, admin, user };

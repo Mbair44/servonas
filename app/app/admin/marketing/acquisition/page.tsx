@@ -16,7 +16,7 @@ export default async function AcquisitionReport({ searchParams }: { searchParams
   const q = await searchParams;
   const s = await createSupabaseServerClient();
   const { data: { user } } = await s.auth.getUser();
-  if (!isServonasPlatformAdmin(user)) redirect("/app");
+  if (!await isServonasPlatformAdmin(user)) redirect("/app");
   const db = getSupabaseAdmin();
   if (!db) return <main className="admin-entitlements"><p>Private analytics access is not configured.</p></main>;
   const range = q.range === "today" || q.range === "last_30_days" || q.range === "custom" ? q.range : "last_7_days";

@@ -1,14 +1,11 @@
+import { hasPlatformAdminSession } from "@/lib/platformAdminSession";
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
-function authorized(request: Request) {
-  const configuredKey = process.env.ADMIN_ACCESS_KEY;
-  const suppliedKey = request.headers.get("x-admin-key");
-  return Boolean(configuredKey && suppliedKey && suppliedKey === configuredKey);
-}
+
 
 export async function POST(request: Request) {
-  if (!authorized(request)) return NextResponse.json({ error: "Invalid admin key." }, { status: 401 });
+  if (!await hasPlatformAdminSession()) return NextResponse.json({ error: "Platform administrator access required." }, { status: 401 });
   const supabase = getSupabaseAdmin();
   if (!supabase) return NextResponse.json({ error: "Supabase admin access is not configured." }, { status: 503 });
 
@@ -38,7 +35,7 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  if (!authorized(request)) return NextResponse.json({ error: "Invalid admin key." }, { status: 401 });
+  if (!await hasPlatformAdminSession()) return NextResponse.json({ error: "Platform administrator access required." }, { status: 401 });
   const supabase = getSupabaseAdmin();
   if (!supabase) return NextResponse.json({ error: "Supabase admin access is not configured." }, { status: 503 });
   const id = new URL(request.url).searchParams.get("id");

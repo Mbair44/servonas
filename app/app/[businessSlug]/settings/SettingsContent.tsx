@@ -58,7 +58,7 @@ export async function SettingsContent({businessSlug,q,section}:{businessSlug:str
   {q.error&&<div className="workspace-notice error">{q.error}</div>}{q.success&&<div className="workspace-notice success">{q.success}</div>}
   {section!=="communications"&&section!=="pool-service"&&<SettingsDashboard section={section}
    business={business} timezone={business.timezone} editable={editable} entitlement={entitlement}
-   canDelete={isServonasPlatformAdmin(user)}
+   canDelete={await isServonasPlatformAdmin(user)}
    endpointDefaults={endpointDefaults} technicians={technicians??[]} endpointOverrides={endpointOverrides??[]}
    routingPolicy={routingPolicy} numbering={employeeNumbering} payment={payment} invoicePaymentOptions={invoicePaymentOptions}
    automaticTaxReadiness={automaticTaxReadiness}

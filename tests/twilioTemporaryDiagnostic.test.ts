@@ -5,13 +5,13 @@ import {createRequire} from "node:module";
 import vm from "node:vm";
 import ts from "typescript";
 import {renderToStaticMarkup} from "react-dom/server";
-import {isServonasPlatformAdmin} from "../lib/platformAccess.ts";
+
 
 const require=createRequire(import.meta.url);
 const source=readFileSync(new URL("../app/app/admin/twilio/TemporaryDiagnostic.tsx",import.meta.url),"utf8");
 const account="fake-tenant-account-not-a-twilio-sid",brand="BN6de154c8ebffa68df5e874630d4846dd",service="MG75c5f096e1531a4bfd072ecb405244f8",product="BU"+"a".repeat(32);
 const campaign={sid:"QE"+"b".repeat(32),brand_registration_sid:brand,messaging_service_sid:service,campaign_id:"CKZW1Z5",campaign_status:"VERIFIED",auth_token:"NEVER_OUTPUT",email:"PRIVATE"};
-function fixture(user:unknown={email:"admin@servonas.com",email_confirmed_at:"confirmed"},failTrust=false,missingAccount=false){
+function fixture(user:unknown={id:"approved-admin",email:"admin@servonas.com",email_confirmed_at:"confirmed"},failTrust=false,missingAccount=false){
  const calls:string[]=[],vaultCalls:unknown[]=[],accountReads:string[]=[];
  const context=vm.createContext({exports:{},AbortSignal,require:(id:string)=>{
   if(id==="server-only")return {};
@@ -27,7 +27,7 @@ function fixture(user:unknown={email:"admin@servonas.com",email_confirmed_at:"co
     }};
    }
   })};
-  if(id==="@/lib/platformAccess")return {isServonasPlatformAdmin};
+  if(id==="@/lib/platformAccess")return {isServonasPlatformAdmin:async (actor:{id?:string}|null)=>actor?.id==="approved-admin"};
   if(id==="@/lib/supabaseServer")return {createSupabaseServerClient:async()=>({auth:{getUser:async()=>({data:{user}})}})};
   if(id==="@/lib/twilio/subaccountWebhookSecrets")return {getSubaccountWebhookSecretResolver:()=>({getSubaccountAuthToken:async(identity:unknown)=>{vaultCalls.push(identity);return "VAULT_TOKEN";}})};
   if(id==="@/lib/twilio/twilioHttp")return {getSubaccountTwilioHttpClient:(sid:string,token:string)=>{
@@ -78,7 +78,7 @@ test("inaccessible Trust Hub cannot leak provider errors or hide campaign and ph
 });
 test("page keeps diagnostic behind existing admin and fixed business gates",()=>{
  const page=readFileSync(new URL("../app/app/admin/twilio/page.tsx",import.meta.url),"utf8");
- assert.ok(page.indexOf('if(!isServonasPlatformAdmin(user))redirect("/app")')<page.indexOf('<TemporaryDiagnostic'));
+ assert.ok(page.indexOf('if(!await isServonasPlatformAdmin(user))redirect("/app")')<page.indexOf('<TemporaryDiagnostic'));
  assert.match(page,/business.id==="cb25acc0-3623-4c06-9041-89a88f4ad6ed"&&<TemporaryDiagnostic run=\{query.diagnostic==="1"\}/);
  assert.match(source,/import "server-only"/);
  assert.doesNotMatch(source,/\.insert\(|\.update\(|\.delete\(|syncPhase3\(/);

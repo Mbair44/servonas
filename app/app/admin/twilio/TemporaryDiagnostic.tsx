@@ -18,7 +18,7 @@ const matching=(row:Row)=>row.brand_registration_sid===brandSid&&row.messaging_s
 
 export async function readTemporaryDiagnostic(){
  const session=await createSupabaseServerClient(),{data:{user}}=await session.auth.getUser();
- if(!isServonasPlatformAdmin(user))throw new Error("Unauthorized");
+ if(!await isServonasPlatformAdmin(user))throw new Error("Unauthorized");
  const db=getSupabaseAdmin();
  if(!db)throw new Error("Tenant account storage unavailable");
  const {data:account,error:accountError}=await db.from("business_twilio_accounts").select("twilio_subaccount_sid").eq("business_id",businessId).maybeSingle();

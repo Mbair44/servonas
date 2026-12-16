@@ -12,7 +12,7 @@ import TemporaryCopperStateBounceRelink from "./TemporaryCopperStateBounceRelink
 export const dynamic="force-dynamic";
 export default async function TwilioAdmin({searchParams}:{searchParams:Promise<{error?:string;diagnostic?:string;relink?:string}>}){
  const session=await createSupabaseServerClient(),{data:{user}}=await session.auth.getUser();
- if(!user)redirect("/login?next=/app/admin/twilio");if(!isServonasPlatformAdmin(user))redirect("/app");
+ if(!user)redirect("/login?next=/app/admin/twilio");if(!await isServonasPlatformAdmin(user))redirect("/app");
  let business;try{business=await smsTestBusiness();}catch(error){return <main className="workspace-panel"><h1>Twilio SMS test</h1><p>{error instanceof Error?error.message:"Configuration unavailable."}</p></main>;}
  const readiness=await verifyTenantReadiness(business.id),db=getSupabaseAdmin()!,query=await searchParams;
  const [attempts,usage,inbound]=await Promise.all([

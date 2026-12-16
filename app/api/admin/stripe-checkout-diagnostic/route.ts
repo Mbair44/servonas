@@ -41,7 +41,7 @@ function allowedByRateLimit(userId: string) {
 export async function POST(request: Request) {
   const sessionClient = await createSupabaseServerClient();
   const { data: { user } } = await sessionClient.auth.getUser();
-  if (!user || !isServonasPlatformAdmin(user)) return response({ error: "Unauthorized" }, 401);
+  if (!user || !await isServonasPlatformAdmin(user)) return response({ error: "Unauthorized" }, 401);
   if (!stripeCheckoutDiagnosticsEnabled()) return response({ error: "Diagnostics are disabled" }, 404);
   if (!allowedByRateLimit(user.id)) return response({ error: "Too many diagnostic requests" }, 429);
 

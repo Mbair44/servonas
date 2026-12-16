@@ -7,7 +7,7 @@ import { isServonasPlatformAdmin } from "@/lib/platformAccess";
 export default async function MetaAdsAdminPage() {
   const session = await createSupabaseServerClient();
   const { data: { user } } = await session.auth.getUser();
-  if (!isServonasPlatformAdmin(user)) redirect("/app");
+  if (!await isServonasPlatformAdmin(user)) redirect("/app");
   const admin = getSupabaseAdmin();
   if (!admin) return <main className="admin-entitlements"><p>Private analytics access is not configured.</p></main>;
   const [{ data: connections }, { data: syncEvents }, { data: businesses }] = await Promise.all([

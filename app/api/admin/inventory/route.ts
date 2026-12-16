@@ -1,11 +1,8 @@
+import { hasPlatformAdminSession } from "@/lib/platformAdminSession";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
-function authorized(request: NextRequest) {
-  const expected = process.env.ADMIN_ACCESS_KEY;
-  const provided = request.headers.get("x-admin-key");
-  return Boolean(expected && provided && provided === expected);
-}
+
 
 function cleanText(value: unknown, maxLength = 500) {
   return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
@@ -27,8 +24,8 @@ function parsePriceCents(value: unknown) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!authorized(request)) {
-    return NextResponse.json({ error: "Invalid admin key." }, { status: 401 });
+  if (!await hasPlatformAdminSession()) {
+    return NextResponse.json({ error: "Platform administrator access required." }, { status: 401 });
   }
 
   const supabase = getSupabaseAdmin();
@@ -98,8 +95,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  if (!authorized(request)) {
-    return NextResponse.json({ error: "Invalid admin key." }, { status: 401 });
+  if (!await hasPlatformAdminSession()) {
+    return NextResponse.json({ error: "Platform administrator access required." }, { status: 401 });
   }
 
   const supabase = getSupabaseAdmin();
@@ -152,8 +149,8 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  if (!authorized(request)) {
-    return NextResponse.json({ error: "Invalid admin key." }, { status: 401 });
+  if (!await hasPlatformAdminSession()) {
+    return NextResponse.json({ error: "Platform administrator access required." }, { status: 401 });
   }
 
   const supabase = getSupabaseAdmin();

@@ -8,7 +8,7 @@ import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 const value=(formData:FormData,key:string)=>String(formData.get(key)??"").trim();
 export async function manageEntitlement(formData:FormData){
  const supabase=await createSupabaseServerClient(),{data:{user}}=await supabase.auth.getUser();
- if(!isServonasPlatformAdmin(user))redirect("/app");
+ if(!await isServonasPlatformAdmin(user))redirect("/app");
  if(value(formData,"confirmation")!=="CONFIRM")redirect("/app/admin/entitlements?error="+encodeURIComponent("Type CONFIRM before applying an access change."));
  const action=value(formData,"action"),ends=value(formData,"endsAt");
  const {error}=action==="grant_pilot"?await supabase.rpc("grant_pilot_entitlement_admin",{p_business_id:value(formData,"businessId"),p_reason:value(formData,"reason")}):await supabase.rpc("manage_business_entitlement",{
@@ -22,7 +22,7 @@ export async function manageEntitlement(formData:FormData){
 
 export async function updateTrialPeriod(formData:FormData){
  const supabase=await createSupabaseServerClient(),{data:{user}}=await supabase.auth.getUser();
- if(!isServonasPlatformAdmin(user))redirect("/app");
+ if(!await isServonasPlatformAdmin(user))redirect("/app");
  const back="/app/admin/trials",businessId=value(formData,"businessId"),entitlementId=value(formData,"entitlementId");
  if(value(formData,"confirmation")!=="CONFIRM")redirect(`${back}?error=${encodeURIComponent("Type CONFIRM before changing a trial date.")}`);
  const end=value(formData,"trialEndsAt"),reason=value(formData,"reason");
