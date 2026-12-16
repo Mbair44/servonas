@@ -66,7 +66,7 @@ test("checkout diagnostics retain only safe provider codes and status",()=>{
 test("authorized standalone carts and enabled mixed carts are accepted by composition",()=>{
   assert.equal(packageCheckoutAuthorization({packageCount:1,rentalCount:0,addonCount:0,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:true}).allowed,true);
   assert.equal(packageCheckoutAuthorization({packageCount:1,rentalCount:1,addonCount:0,mixedCheckoutEnabled:true,standalonePackageCheckoutEnabled:false}).allowed,true);
-  assert.equal(packageCheckoutAuthorization({packageCount:1,rentalCount:0,addonCount:1,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:true}).allowed,false);
+  assert.equal(packageCheckoutAuthorization({packageCount:1,rentalCount:0,addonCount:1,mixedCheckoutEnabled:false,standalonePackageCheckoutEnabled:true}).allowed,true);
 });
 
 test("checkout dispatch delegates package authorization to the tenant-aware handler",async()=>{

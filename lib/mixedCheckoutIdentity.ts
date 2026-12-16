@@ -39,7 +39,7 @@ function normalizedAcceptance(accepted:Acceptance){
  const snapshot=record(accepted.quote.snapshot);
  const lines=Array.isArray(accepted.quote.lines)?accepted.quote.lines.map(line=>{
   const value=record(line);
-  return {kind:value.kind,id:value.id,quantity:value.quantity,unitPriceCents:value.unitPriceCents,revision:value.revision,
+  return {kind:value.kind,id:value.id,inventoryItemId:value.inventoryItemId,quantity:value.quantity,unitPriceCents:value.unitPriceCents,revision:value.revision,
    ...(Array.isArray(value.components)?{components:(ordered(value.components,"inventoryItemId") as unknown[]).map((component:unknown)=>{
     const part=record(component);
     return {inventoryItemId:part.inventoryItemId,quantity:part.quantity,listUnitPriceCents:part.listUnitPriceCents};
@@ -66,7 +66,7 @@ function normalizedAcceptance(accepted:Acceptance){
   }):snapshot.lines,
  };
  const quote={
-  businessId:accepted.quote.businessId,currency:accepted.quote.currency,
+  businessId:accepted.quote.businessId,electrical:accepted.quote.electrical,currency:accepted.quote.currency,
   schedule:accepted.quote.schedule,seasonalOffer:accepted.quote.seasonalOffer,lines,equipment,
   delivery:stableDelivery,discount:accepted.quote.discount,setupService:accepted.quote.setupService,
   subtotalCents:accepted.quote.subtotalCents,rentalSubtotalCents:accepted.quote.rentalSubtotalCents,

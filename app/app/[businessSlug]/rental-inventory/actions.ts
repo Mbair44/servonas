@@ -31,7 +31,7 @@ export async function saveGeneratorSettings(slug:string,data:FormData){
  const {supabase,business}=await context(slug),price=parseCurrencyToCents(text(data,"price")),description=text(data,"description")||null;
  if(price===null||price<0||price>2147483647)redirect(path(slug,"error","Enter a valid generator price."));
  if(description&&description.length>1000)redirect(path(slug,"error","Keep the generator description under 1,000 characters."));
- const {error}=await supabase.from("job_addon_catalog").update({default_unit_price_cents:price,description,is_taxable:data.get("isTaxable")==="on",is_active:data.get("active")==="on",customer_visible:data.get("active")==="on",visibility:"public_future",max_customer_quantity:1,compatibility_required:false,updated_at:new Date().toISOString()}).eq("business_id",business.id).eq("is_power_generator",true);
+ const {error}=await supabase.from("job_addon_catalog").update({default_unit_price_cents:price,description,is_taxable:data.get("isTaxable")==="on",is_active:data.get("active")==="on",customer_visible:data.get("active")==="on",visibility:"public_future",compatibility_required:false,updated_at:new Date().toISOString()}).eq("business_id",business.id).eq("is_power_generator",true);
  if(error)redirect(path(slug,"error","Generator settings could not be saved. Apply the paid generator add-on migration first."));
  revalidatePath(`/app/${slug}/rental-inventory`);revalidatePath(`/book/${slug}`);redirect(path(slug,"success","Generator settings saved."));
 }
@@ -165,7 +165,7 @@ export async function archiveRentalItem(slug:string,itemId:string){
 
 export async function saveRentalPowerRequirements(slug:string,itemId:string,data:FormData){
  const {supabase,business}=await context(slug),raw=text(data,"powerOutletsRequired"),outlets=Number(raw),instructions=text(data,"powerInstructions")||null;
- if(!Number.isInteger(outlets)||outlets<0||outlets>100)redirect(path(slug,"error","Electrical outlets required must be a whole number from 0 to 100."));
+ if(raw===""||!Number.isInteger(outlets)||outlets<0||outlets>100)redirect(path(slug,"error","Electrical outlets required must be a whole number from 0 to 100."));
  const {error}=await supabase.from("inventory_items").update({power_outlets_required:outlets,power_instructions:instructions}).eq("id",itemId).eq("business_id",business.id);
  if(error)redirect(path(slug,"error","Power requirements could not be saved. Apply the rental power requirements migration first."));
  revalidatePath(`/app/${slug}/rental-inventory`);revalidatePath(`/book/${slug}`);redirect(path(slug,"success","Electrical requirements saved."));
@@ -189,7 +189,7 @@ export async function saveThemedBanner(slug:string,data:FormData){
    const {error:bannerError}=await supabase.from("rental_themed_banners").update({physical_quantity:quantity,available_from:availableFrom,available_until:availableUntil,updated_at:new Date().toISOString()}).eq("id",bannerId).eq("business_id",business.id);
    if(bannerError)throw new Error("Banner availability could not be saved.");
   }else{
-   const {data:catalog,error:catalogError}=await supabase.from("job_addon_catalog").insert({business_id:business.id,name,description,default_unit_price_cents:price,is_taxable:data.get("isTaxable")==="on",image_url:imageUrl,is_active:data.get("active")==="on",customer_visible:data.get("active")==="on",visibility:"public_future",max_customer_quantity:1,compatibility_required:false}).select("id").single();
+   const {data:catalog,error:catalogError}=await supabase.from("job_addon_catalog").insert({business_id:business.id,name,description,default_unit_price_cents:price,is_taxable:data.get("isTaxable")==="on",image_url:imageUrl,is_active:data.get("active")==="on",customer_visible:data.get("active")==="on",visibility:"public_future",compatibility_required:false}).select("id").single();
    if(catalogError||!catalog)throw new Error(catalogError?.code==="23505"?"A banner with that name already exists.":"Banner details could not be saved. Apply the themed-banner migration first.");
    resolvedCatalogId=catalog.id;
    const {data:banner,error:bannerError}=await supabase.from("rental_themed_banners").insert({business_id:business.id,catalog_id:catalog.id,physical_quantity:quantity,available_from:availableFrom,available_until:availableUntil}).select("id").single();
