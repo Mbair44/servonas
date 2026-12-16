@@ -51,6 +51,57 @@ test('Stripe adapter sends discounted amounts, connected account, and reads all 
  const r=await calculateBookingTax(fixture(),p);assert.equal(r.taxCents,1080);assert.deepEqual(options,{stripeAccount:'acct_tenant'});
  assert.deepEqual((request as {line_items:unknown}).line_items,[{reference:'rental',amount:13500,tax_behavior:'exclusive'}]);
 });
+test('Stripe zero-tax reasons allow legitimate outcomes and reject non-collection',async()=>{
+ let reason:string|undefined;
+ let topLevelReason:string|undefined;
+ const client={tax:{calculations:{create:async()=>({id:'c',tax_amount_exclusive:0,tax_amount_inclusive:0,tax_breakdown:[],expires_at:123}),listLineItems:async function*(){yield {reference:'rental',amount_tax:0,taxability_reason:topLevelReason,tax_breakdown:reason?[{taxability_reason:reason}]:[]};}}}};
+ const p=bookingTaxProvider('acct_tenant',{line1:'123 Main',city:'Mesa',state:'AZ',postal_code:'85201',country:'US'},'exclusive',()=>client as never);
+ await assert.rejects(p([{id:'rental',amountCents:10000,taxable:true}]),/zero booking tax without a supported non-taxable or exemption reason/);
+ topLevelReason='not_subject_to_tax';
+ await assert.rejects(p([{id:'rental',amountCents:10000,taxable:true}]),/zero booking tax without a supported non-taxable or exemption reason/);
+ for(const validReason of ['not_subject_to_tax','customer_exempt','product_exempt','product_exempt_holiday','zero_rated','reverse_charge','portion_product_exempt','standard_rated','reduced_rated','portion_standard_rated','taxable_basis_reduced','proportionally_rated']){
+  reason=validReason;
+  const result=await p([{id:'rental',amountCents:10000,taxable:true}]);
+  assert.equal(result.lines[0].taxCents,0,validReason);
+ }
+ for(const invalidReason of ['not_collecting','not_supported','future_unknown_reason']){
+  reason=invalidReason;
+  await assert.rejects(p([{id:'rental',amountCents:10000,taxable:true}]),/zero booking tax without a supported non-taxable or exemption reason/,invalidReason);
+ }
+});
+test('setup checkout zero-tax evidence accepts legitimate zero tax and rejects Stripe not_collecting',async()=>{
+ let setupReason='not_subject_to_tax';
+ const submitted:Array<Array<{reference:string;amount:number;tax_behavior:string;tax_code?:string}>>=[];
+ const client={tax:{calculations:{
+  create:async(body:any)=>{submitted.push(body.line_items);return {id:'setup-calc',tax_amount_exclusive:830,tax_amount_inclusive:0,tax_breakdown:[],expires_at:123};},
+  listLineItems:async function*(){
+   yield {reference:'rental',amount_tax:830,tax_breakdown:[{taxability_reason:'standard_rated'}]};
+   yield {reference:'rental_setup_service:product:rental',amount_tax:0,tax_breakdown:[{taxability_reason:setupReason}]};
+  },
+ }}};
+ const input={lines:[{id:'rental',amountCents:10000,taxable:true},{id:'rental_setup_service:product:rental',amountCents:2000,taxable:true}],
+  discountCents:0,delivery:{id:'delivery',amountCents:5000,taxable:false},settings:{...settings},exempt:false,depositPercent:50,
+  depositExcludedLineIds:new Set(['rental_setup_service:product:rental'])};
+ const calculate=()=>calculateBookingTax(input,bookingTaxProvider('acct_test',{line1:'1 Main',city:'Gilbert',state:'AZ',postal_code:'85296',country:'US'},'exclusive',()=>client as never));
+ setupReason='not_collecting';
+ await assert.rejects(calculate(),/zero booking tax without a supported non-taxable or exemption reason/);
+ setupReason='not_subject_to_tax';
+ const quote=await calculate();
+ assert.deepEqual(submitted.at(-1)?.map(line=>line.reference),['rental','rental_setup_service:product:rental']);
+ assert.equal(quote.taxCents,830);
+ assert.equal(quote.totalCents,17830);
+ assert.equal(quote.depositCents,7915);
+ assert.equal(quote.remainingBalanceCents,9915);
+ assert.equal(quote.depositCents+quote.remainingBalanceCents,quote.totalCents);
+});
+test('setup deposit excludes setup and includes delivery once',async()=>{
+ const input={...fixture(),lines:[{id:'rental',amountCents:10000,taxable:false},{id:'setup',amountCents:2000,taxable:false}],delivery:{id:'delivery',amountCents:5000,taxable:false},discountCents:0,depositExcludedLineIds:new Set(['setup'])};
+ const result=await calculateBookingTax(input,provider);
+ assert.equal(result.totalCents,17000);
+ assert.equal(result.depositCents,7500);
+ assert.equal(result.remainingBalanceCents,9500);
+ assert.equal(result.depositCents+result.remainingBalanceCents,result.totalCents);
+});
 test('checkout persistence/payment wiring uses one final calculation before payment',()=>{
  const route=readFileSync(new URL('../app/api/checkout/route.ts',import.meta.url),'utf8');
  assert.match(route,/tax_cents:taxCents,total_cents:totalCents/);assert.match(route,/unit_amount: depositCents/);
