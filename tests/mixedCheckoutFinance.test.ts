@@ -93,11 +93,12 @@ test("Seating for 24 package setup selections preserve the approved financial ma
 test("server quote resolves tenant packages and eligible accessories and rejects unsupported input",async()=>{
  const tenant="business",id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
  const packageId=id(1),house=id(2),equipmentId=id(3),accessory=id(4);
- let setupScenario=false,seasonalScenario=false;
+ let setupScenario=false,seasonalScenario=false,perProductSetup=false,staleCategory=false;
  const env:Record<string,string|undefined>={};
  const data:Record<string,unknown>={
   business_billing_settings:{tax_enabled:true,default_tax_rate_basis_points:1000},
   booking_settings:{rental_deposit_percent:25},customers:null,delivery_fee_settings:{delivery_taxable:true},inventory_item_booking_options:[],rental_setup_service_settings:{enabled:true,service_name:"Furniture setup",minimum_charge_cents:1500,prices_by_category:{Tables:300,Chairs:50}},
+  rental_inventory_categories:[{id:id(7),name:"Tables",tax_code:null},{id:id(8),name:"Chairs",tax_code:null}],
  };
  const db={from(table:string){
   const q={then(resolve: (...args: any[]) => any){resolve({data:data[table],error:null});}};
@@ -113,7 +114,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./mixedRentalCart":cart,"./packageAvailability":schedule,
   "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({available:true,conflicts:[],packageResources:[{required:1,available:1}]})},
   "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({
-   item:{name:input.rentalItemId,category:input.rentalItemId===house?"Tables":"Chairs",is_taxable:input.rentalItemId===house},finalRentalPriceCents:setupScenario?0:input.rentalItemId===house?19500:2500,
+   item:{name:input.rentalItemId,category:staleCategory?"Legacy category text":input.rentalItemId===house?"Tables":"Chairs",category_id:input.rentalItemId===house?id(7):id(8),is_taxable:input.rentalItemId===house},finalRentalPriceCents:setupScenario?0:input.rentalItemId===house?19500:2500,
   })},
   "./customerAddonEligibility":{eligibleCustomerAddons:async()=>[{id:accessory,name:"Accessory",max_customer_quantity:1,default_unit_price_cents:1000,is_taxable:false}]},
   "./themedBannerEligibility":{loadBannerMatches:async()=>[]},
@@ -125,7 +126,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./stripeTaxCodes":{...stripeTaxCodes,resolveRentalStripeTaxCode:()=>({taxCode:null})},
   "./rentalSetupService":setupService,
   "./rentalPaymentPolicy":{rentalPaymentModeFromDepositPercent:(percent:number)=>percent===0?{kind:"invoice_later"}:percent===100?{kind:"full_payment"}:{kind:"percentage_deposit",percent}},
-  "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>env.SETUP_SERVICE_CHECKOUT_ENABLED==="true"},
+  "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>env.SETUP_SERVICE_CHECKOUT_ENABLED==="true",setupServicePerProductSelectionEnabledForBusiness:()=>perProductSetup},
   "./packageSetupRestriction":{packageSetupTemporarilyUnavailable:()=>false,PACKAGE_SETUP_UNAVAILABLE_MESSAGE:"Setup and teardown services for this package are temporarily unavailable online. Please contact us for assistance."},
   "./rentalDeliveryRules":deliveryRules,
   "./pricing/paymentAllocation":{combinedEligibleAllocation},
@@ -167,6 +168,40 @@ test("server quote resolves tenant packages and eligible accessories and rejects
  assert.equal(purchased.totalCents,13900);
  assert.equal(purchased.depositCents,5750);
  assert.equal(purchased.remainingBalanceCents,8150);
+ perProductSetup=true;
+ staleCategory=true;
+ const byProduct=async(selectedIds:string[],cart=selection.selections)=>exports.quoteMixedCheckout!(db,context,{...selection,selections:cart,setupSelected:selectedIds.length>0,setupProductIds:selectedIds});
+ const tablesOnly=await byProduct([house]);
+ assert.equal(tablesOnly.setupService.feeCents,1500);
+ assert.equal(tablesOnly.setupService.minimumChargeAdjustmentCents,300);
+ assert.equal(tablesOnly.setupService.selectedProducts[0].category,"Tables");
+ assert.equal(tablesOnly.depositCents,5750);
+ const chairsOnly=await byProduct([equipmentId]);
+ assert.equal(chairsOnly.setupService.feeCents,1500);
+ assert.equal(chairsOnly.setupService.minimumChargeAdjustmentCents,300);
+ const both=await byProduct([house,equipmentId]);
+ assert.equal(both.setupService.feeCents,2400);
+ assert.equal(both.setupService.minimumChargeAdjustmentCents,0);
+ assert.equal(both.setupService.invoiceLineAllocations.reduce((sum:number,line:{grossCents:number})=>sum+line.grossCents,0),2400);
+ const doubled=await byProduct([house,equipmentId],[{kind:"rental",id:house,quantity:4},{kind:"package",id:packageId,quantity:2}]);
+ assert.equal(doubled.setupService.selectedProducts.find((product:{inventoryItemId:string})=>product.inventoryItemId===equipmentId).quantity,48);
+ assert.equal(doubled.setupService.feeCents,3600);
+ assert.notEqual(doubled.setupService.selectionFingerprint,both.setupService.selectionFingerprint);
+ const overlapping=await byProduct([equipmentId],[{kind:"rental",id:equipmentId,quantity:2},{kind:"package",id:packageId,quantity:1}]);
+ assert.equal(overlapping.setupService.selectedProducts[0].quantity,26);
+ assert.equal(overlapping.setupService.feeCents,1500);
+ const setupSettings=data.rental_setup_service_settings as {product_overrides?:Record<string,number|null>};
+ setupSettings.product_overrides={[equipmentId]:0};
+ const complimentary=await byProduct([house,equipmentId]);
+ assert.equal(complimentary.setupService.feeCents,1500);
+ assert.equal(complimentary.setupService.selectedProducts.find((product:{inventoryItemId:string})=>product.inventoryItemId===equipmentId).overrideMode,"complimentary");
+ delete setupSettings.product_overrides;
+ await assert.rejects(byProduct([house],[{kind:"package",id:packageId,quantity:1}]),/does not match the current cart/);
+ await assert.rejects(byProduct([id(99)]),/does not match the current cart/);
+ await assert.rejects(byProduct([house,house]),/does not match the current cart/);
+ await assert.rejects(exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:false,setupProductIds:[house]}),/does not match the current cart/);
+ perProductSetup=false;
+ staleCategory=false;
  const declined=await exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:false});
  assert.equal(declined.setupService.selected,false);
  assert.equal(declined.setupService.feeCents,0);

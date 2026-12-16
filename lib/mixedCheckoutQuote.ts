@@ -72,6 +72,11 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  if(request.offer&&!seasonalOffer)throw Error("This seasonal package offer is unavailable.");
  const equipment=mixedCartEquipment(selections,new Map([...packages].map(([id,pkg])=>[id,pkg.items])));
  const ids=equipment.map(item=>item.inventoryItemId);
+ if(request.setupProductIds!==undefined){
+  const selectedIds=new Set(request.setupProductIds);
+  if(selectedIds.size!==request.setupProductIds.length||request.setupProductIds.some(id=>!ids.includes(id))||
+   (selectedIds.size>0&&request.setupSelected!==true))throw Error("Setup selection does not match the current cart.");
+ }
  const answer=typeof request.powerNeed==="string"&&["electricity","unsure","generator_request"].includes(request.powerNeed)?request.powerNeed:null;
  const baseElectrical=await loadElectricalSnapshot(db,businessId,equipment,answer);
  const generatorSelections=selections.filter(line=>line.kind==="addon");
@@ -112,6 +117,10 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   :{data:[],error:null};
  if(categoryRows.error)throw Error("Rental categories could not be verified.");
  const authoritativeCategories=new Map((categoryRows.data??[]).map(row=>[row.id,String(row.name??"").trim()]));
+ const setupCategory=(id:string)=>{
+  const item=rentals.get(id)?.item;
+  return String((item?.category_id?authoritativeCategories.get(item.category_id):null)??item?.category??"");
+ };
  if([...rentals.values()].some(price=>price.item.operator_mode==="required"||(price.item.operator_mode==="optional"&&price.item.operator_default_selected===true)))
   throw Error("A rental requires an operator selection that is unsupported in mixed checkout.");
  const lines=selections.map(selection=>{
@@ -181,7 +190,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const setupRule=setupSettings?{enabled:Boolean(setupSettings.enabled),name:String(setupSettings.service_name),description:setupSettings.service_description??null,minimumChargeCents:Number(setupSettings.minimum_charge_cents??0),pricesByCategory:setupSettings.prices_by_category??{},productOverrides:setupSettings.product_overrides??{}}:undefined;
  const setupEquipment=request.setupProductIds===undefined?equipment:equipment.filter(item=>request.setupProductIds!.includes(item.inventoryItemId));
  const setupQuantities=setupModule.groupSetupQuantities(setupEquipment.map(item=>({
-  id:item.inventoryItemId,category:String(rentals.get(item.inventoryItemId)?.item.category??""),quantity:item.quantity,
+  id:item.inventoryItemId,category:setupCategory(item.inventoryItemId),quantity:item.quantity,
  })),setupRule?.productOverrides);
  const setupFee=setupModule.calculateSetupServiceFee(setupRule,setupQuantities);
  if(request.setupSelected&&!setupFee.eligible)throw Error("Setup and teardown is unavailable for the selected rentals.");
@@ -189,7 +198,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const perProductSetup = request.setupSelected && perProductGateEnabled
   ? setupModule.quoteSetupServiceSelection(setupRule,{
     selectedProductIds:request.setupProductIds ?? setupEquipment.map(item=>item.inventoryItemId),
-    equipment:setupEquipment.map(item=>({inventoryItemId:item.inventoryItemId,category:String(rentals.get(item.inventoryItemId)?.item.category??""),quantity:item.quantity})),
+    equipment:setupEquipment.map(item=>({inventoryItemId:item.inventoryItemId,category:setupCategory(item.inventoryItemId),quantity:item.quantity})),
     packageRevision:selections.filter(line=>line.kind==="package").map(line=>packages.get(line.id)?.revision).filter(Boolean).join(",")||null,
     packageComposition:selections.filter(line=>line.kind==="package").map(line=>({id:line.id,quantity:line.quantity,revision:packages.get(line.id)?.revision,components:packages.get(line.id)?.items})),
    }) : null;
