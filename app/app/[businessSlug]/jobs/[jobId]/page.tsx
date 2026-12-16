@@ -47,7 +47,7 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
   if (!job) notFound();
   const [{data:addons},{data:addonCatalog},{data:rawRentalOperations}]=await Promise.all([
     supabase.from("job_addons").select("id,catalog_id,name_snapshot,description_snapshot,quantity,unit_price_cents,is_taxable,tax_cents,total_cents").eq("business_id",business.id).eq("job_id",jobId).order("created_at"),
-    supabase.from("job_addon_catalog").select("id,name,description,default_unit_price_cents,is_taxable").eq("business_id",business.id).eq("visibility","admin_only").eq("is_active",true).order("name"),
+    supabase.from("job_addon_catalog").select("id,name,description,default_unit_price_cents,is_taxable,tax_code").eq("business_id",business.id).eq("visibility","admin_only").eq("is_active",true).order("name"),
     deliveryBooking?.id ? supabase.from("rental_operations").select("id,operation_type,status,starts_at,ends_at,schedule_confirmed,customer_event_starts_at,customer_event_ends_at,rental_operation_assignments!rental_operation_assignments_operation_id_fkey(id,technician_id,assignment_role,is_active,assignment_source)").eq("business_id",business.id).eq("booking_id",deliveryBooking.id).order("operation_type") : Promise.resolve({data: []}),
   ]);
   const {data:setupBookingItems}=deliveryBooking&&["owner","admin"].includes(role)&&getSupabaseAdmin()?await getSupabaseAdmin()!.from("booking_items").select("inventory_item_id,item_name_snapshot,quantity,inventory_items(id,name,category)").eq("booking_id",deliveryBooking.id):{data:[]};

@@ -1,4 +1,5 @@
 import type {BusinessTaxSettings} from './financial/tax.ts';
+import {TaxClassificationConfigurationError,validStripeTaxCode} from './stripeTaxCodes.ts';
 
 export type BookingTaxLine={id:string;amountCents:number;taxable:boolean;taxCode?:string|null;discountEligible?:boolean};
 export type BookingTaxProvider=(lines:BookingTaxLine[])=>Promise<{calculationId:string;lines:Array<{id:string;taxCents:number;metadata?:unknown}>;metadata?:unknown}>;
@@ -19,6 +20,7 @@ export async function calculateBookingTax(input:{lines:BookingTaxLine[];discount
  const taxable=lines.filter(line=>settings.taxEnabled&&!input.exempt&&line.taxable&&line.amountCents>0);
  let result:Awaited<ReturnType<BookingTaxProvider>>|null=null;
  if(settings.calculationMethod==='automatic'&&taxable.length){
+  for(const line of taxable){if(!line.taxCode||!validStripeTaxCode(line.taxCode))throw new TaxClassificationConfigurationError(line.id,"Configure the appropriate Stripe Tax code for this component or explicitly mark it non-taxable in tenant settings.");}
   result=await provider(taxable);
   if(!result.calculationId||result.lines.length!==taxable.length)throw new Error('Automatic tax response is incomplete.');
  }

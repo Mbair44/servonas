@@ -12,7 +12,7 @@ import {createHash} from "node:crypto";
 import {loadAutomaticTaxPreviewConfiguration} from "@/lib/automaticTaxPreview";
 import {calculateBookingTax} from "@/lib/bookingTax";
 import {resolveGoogleAddress} from "@/lib/googleAddress";
-import {resolveRentalStripeTaxCode} from "@/lib/stripeTaxCodes";
+import {resolveRentalStripeTaxCode,resolveStripeTaxClassification,resolveCatalogAddonTaxClassification} from "@/lib/stripeTaxCodes";
 import {resolveRentalDatePrice} from "@/lib/rentalDatePricing";
 import {quoteSetupServiceSelection,setupServiceSelectionSnapshot} from "@/lib/rentalSetupService";
 import {loadPublicRentalPackages} from "@/lib/publicRentalPackages";
@@ -62,8 +62,8 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   const [{data:settings,error:settingsError},{data:deliverySettings,error:deliveryError},{data:catalog,error:addonError},{data:setupSettings,error:setupError},tax]=await Promise.all([
    db.from("booking_settings").select("timezone,rental_deposit_percent").eq("business_id",business.id).maybeSingle(),
    db.from("delivery_fee_settings").select("delivery_taxable").eq("business_id",business.id).maybeSingle(),
-   db.from("job_addon_catalog").select("id,default_unit_price_cents,is_taxable").eq("business_id",business.id).eq("is_active",true).eq("visibility","admin_only"),
-   db.from("rental_setup_service_settings").select("enabled,service_name,service_description,minimum_charge_cents,prices_by_category,product_overrides").eq("business_id",business.id).maybeSingle(),
+   db.from("job_addon_catalog").select("id,name,default_unit_price_cents,is_taxable,tax_code").eq("business_id",business.id).eq("is_active",true).eq("visibility","admin_only"),
+   db.from("rental_setup_service_settings").select("enabled,service_name,service_description,minimum_charge_cents,prices_by_category,product_overrides,taxable,tax_code").eq("business_id",business.id).maybeSingle(),
    loadAutomaticTaxPreviewConfiguration(db as any,business.id,async()=>{
     const result=await resolveGoogleAddress({line1:address,city,region:"",postalCode:zip,countryCode:"US"});
     const value=result.status==="verified"?result.normalizedAddress:null;
@@ -92,14 +92,17 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
    const addon=catalog?.find(row=>row.id===catalogId);
    if(!addon||seenAddons.has(catalogId)||!Number.isInteger(quantity)||quantity<1||quantity>10000)throw new Error("One or more selected add-ons are unavailable.");
    seenAddons.add(catalogId);
-   return {id:`addon:${catalogId}`,amountCents:addon.default_unit_price_cents*quantity,taxable:addon.is_taxable};
+   const classification=resolveCatalogAddonTaxClassification({name:addon.name,taxable:Boolean(addon.is_taxable),taxCode:addon.tax_code,defaultAddonTaxCode:tax.defaultAddonTaxCode,automaticTax:tax.settings.taxEnabled&&tax.settings.calculationMethod==="automatic"&&!exempt});
+   return {id:`addon:${catalogId}`,amountCents:addon.default_unit_price_cents*quantity,...classification};
   });
   const setupRule=setupSettings?.enabled?{enabled:true,name:String(setupSettings.service_name),description:setupSettings.service_description??null,minimumChargeCents:Number(setupSettings.minimum_charge_cents??0),pricesByCategory:setupSettings.prices_by_category??{},productOverrides:setupSettings.product_overrides??{}}:undefined;
   const setupQuote=quoteSetupServiceSelection(setupRule,{selectedProductIds:setupProductIds,equipment:pricedLines.map(line=>{const item=inventory!.find(row=>row.id===line.inventoryItemId)!;return {inventoryItemId:item.id,category:String(item.category??""),quantity:line.quantity};})});
   if(setupProductIds.length&&!setupQuote.selected)throw new Error("Setup and teardown is unavailable for the selected rentals.");
   const discount=assistedMoneyCents(text(form,"discount")),delivery=assistedMoneyCents(text(form,"delivery"));
-  const setupTaxLines=setupQuote.selected?[...setupQuote.selectedProducts.map(product=>({id:`rental_setup_service:product:${product.inventoryItemId}`,amountCents:product.quantity*product.unitRateCents,taxable:true,discountEligible:true})),...(setupQuote.minimumChargeAdjustmentCents?[{id:"rental_setup_service:minimum",amountCents:setupQuote.minimumChargeAdjustmentCents,taxable:true,discountEligible:true}]:[])]:[];
-  const calculated=await calculateBookingTax({lines:[...rentalLines,...addonLines,...setupTaxLines],discountCents:discount,delivery:{id:"delivery",amountCents:delivery,taxable:deliverySettings?.delivery_taxable??false},settings:tax.settings,exempt,depositPercent:Number(settings?.rental_deposit_percent??25)},tax.provider);
+  const setupClassification=setupQuote.selected?resolveStripeTaxClassification({component:"Setup and teardown",taxable:tax.setupClassification.taxable,defaultTaxable:tax.settings.defaultInvoiceItemTaxable,serviceTaxCode:tax.setupClassification.taxCode,serviceDefaultTaxCode:tax.defaultServiceTaxCode,automaticTax:tax.settings.taxEnabled&&tax.settings.calculationMethod==="automatic"&&!exempt,requireServiceCode:true}):null;
+  const setupTaxLines=setupQuote.selected&&setupClassification?[...setupQuote.selectedProducts.map(product=>({id:`rental_setup_service:product:${product.inventoryItemId}`,amountCents:product.quantity*product.unitRateCents,taxable:setupClassification.taxable,taxCode:setupClassification.taxCode,discountEligible:true})),...(setupQuote.minimumChargeAdjustmentCents?[{id:"rental_setup_service:minimum",amountCents:setupQuote.minimumChargeAdjustmentCents,taxable:setupClassification.taxable,taxCode:setupClassification.taxCode,discountEligible:true}]:[])]:[];
+  const deliveryClassification=resolveStripeTaxClassification({component:"Delivery",taxable:deliverySettings?.delivery_taxable??false,defaultTaxable:tax.settings.defaultInvoiceItemTaxable,deliveryDefaultTaxCode:tax.defaultDeliveryTaxCode,automaticTax:tax.settings.taxEnabled&&tax.settings.calculationMethod==="automatic"&&!exempt&&delivery>0});
+  const calculated=await calculateBookingTax({lines:[...rentalLines,...addonLines,...setupTaxLines],discountCents:discount,delivery:{id:"delivery",amountCents:delivery,taxable:deliveryClassification.taxable,taxCode:deliveryClassification.taxCode},settings:tax.settings,exempt,depositPercent:Number(settings?.rental_deposit_percent??25)},tax.provider);
   const setupAcceptedLines=calculated.snapshot.lines.filter(line=>line.id.startsWith("rental_setup_service:"));
   const setupPrincipalCents=setupAcceptedLines.reduce((sum,line)=>sum+line.amountCents,0),setupTaxCents=setupAcceptedLines.reduce((sum,line)=>sum+line.taxCents,0);
   const configuredDepositPercent=Math.max(0,Math.min(100,Number(settings?.rental_deposit_percent??25)));

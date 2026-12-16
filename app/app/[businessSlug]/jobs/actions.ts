@@ -23,6 +23,7 @@ import {createServiceJob} from "@/lib/jobs/createServiceJob";
 import {preserveLinkedBookingFinancialSnapshot,restoreStoredPaymentStatus,validateLinkedBookingPricingMode} from "@/lib/linkedBookingFinancialProtection";
 import {saveAuthorizedRentalManifestProgress} from "@/lib/rentalEquipmentManifestServer";
 import {parseJobAddonPriceCents} from "@/lib/jobAddonPrice";
+import {validStripeTaxCode} from "@/lib/stripeTaxCodes";
 
 export type JobActionState = { error?: string; warning?: string; fieldErrors?: Record<string, string>; values?: Record<string, string>; technicianIds?: string[] };
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -468,9 +469,12 @@ export async function removeJobAddon(slug:string,jobId:string,formData:FormData)
 export async function saveJobAddonCatalog(slug:string,jobId:string,formData:FormData){
  const {supabase,business,role}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
- const name=text(formData,"name"),description=text(formData,"description"),price=parseJobAddonPriceCents(formData.get("unitPrice")),taxable=formData.get("isTaxable")==="on";
+ const name=text(formData,"name"),description=text(formData,"description"),price=parseJobAddonPriceCents(formData.get("unitPrice")),taxable=formData.get("isTaxable")==="on",taxCode=text(formData,"taxCode")||null;
  if(!name||price===null)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Enter a name and a valid default price.")}`);
- const {error}=await supabase.from("job_addon_catalog").insert({business_id:business.id,name,description:description||null,default_unit_price_cents:price,is_taxable:taxable,visibility:"admin_only",is_active:true});
+ if(!validStripeTaxCode(taxCode))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Choose a classification from the Stripe Tax picker or clear the override.")}`);
+ const {data:taxSettings}=await supabase.from("business_billing_settings").select("tax_enabled,tax_calculation_method,default_addon_stripe_tax_code").eq("business_id",business.id).maybeSingle();
+ if(taxable&&taxSettings?.tax_enabled&&taxSettings?.tax_calculation_method==="automatic"&&!taxCode&&!taxSettings.default_addon_stripe_tax_code)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Set an add-on Stripe Tax classification before saving this taxable catalog item.")}`);
+ const {error}=await supabase.from("job_addon_catalog").insert({business_id:business.id,name,description:description||null,default_unit_price_cents:price,is_taxable:taxable,tax_code:taxCode,visibility:"admin_only",is_active:true});
  if(error){console.error("Add-on catalog save failed",{code:error.code,businessId:business.id});redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(error.code==="23505"?"An add-on with that name already exists.":"The saved add-on could not be created.")}`);}
  revalidatePath(`/app/${slug}/jobs`);revalidatePath(`/app/${slug}/jobs/${jobId}`);redirect(`/app/${slug}/jobs/${jobId}?success=${encodeURIComponent("Saved admin-only add-on created.")}`);
 }

@@ -13,6 +13,7 @@ import * as schedule from "../lib/packageAvailability.ts";
 import {combinedEligibleAllocation} from "../lib/pricing/paymentAllocation.ts";
 import * as setupAdapter from "../lib/financial/setupCheckoutAdapter.ts";
 import * as checkoutObservability from "../lib/checkoutObservability.ts";
+import * as stripeTaxCodes from "../lib/stripeTaxCodes.ts";
 
 const manual={taxEnabled:true,calculationMethod:"manual" as const,displayMode:"exclusive" as const,manualTaxRateBasisPoints:1000,defaultInvoiceItemTaxable:true};
 const unused:BookingTaxProvider=async()=>{throw Error("Unexpected automatic-tax call");};
@@ -121,7 +122,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./promotionEligibility":{loadPromotionEligibility:async()=>({eligibleIds:new Set([house])})},
   "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>({eligible:true,feeCents:2500})},
   "./bookingTaxProvider":{},"./mixedCheckoutFinance":finance,
-  "./stripeTaxCodes":{resolveRentalStripeTaxCode:()=>({taxCode:null})},
+  "./stripeTaxCodes":{...stripeTaxCodes,resolveRentalStripeTaxCode:()=>({taxCode:null})},
   "./rentalSetupService":setupService,
   "./rentalPaymentPolicy":{rentalPaymentModeFromDepositPercent:(percent:number)=>percent===0?{kind:"invoice_later"}:percent===100?{kind:"full_payment"}:{kind:"percentage_deposit",percent}},
   "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>env.SETUP_SERVICE_CHECKOUT_ENABLED==="true"},

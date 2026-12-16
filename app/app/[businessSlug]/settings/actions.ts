@@ -243,12 +243,27 @@ export async function updateTaxSettings(slug:string,formData:FormData){
  const defaultTaxRateBasisPoints=Math.round(Number(defaultTaxRate||0)*100);
  const taxCalculationMethod=text(formData,"taxCalculationMethod")==="automatic"?"automatic":"manual";
  const defaultStripeTaxCode=text(formData,"defaultStripeTaxCode")||null;
+ const defaultAddonStripeTaxCode=text(formData,"defaultAddonStripeTaxCode")||null;
+ const defaultServiceStripeTaxCode=text(formData,"defaultServiceStripeTaxCode")||null;
+ const defaultDeliveryStripeTaxCode=text(formData,"defaultDeliveryStripeTaxCode")||null;
  if(!Number.isFinite(defaultTaxRateBasisPoints)||defaultTaxRateBasisPoints<0||defaultTaxRateBasisPoints>10000)redirect(taxResult(slug,"error","Enter a valid manual tax rate between 0% and 100%."));
- if(!validStripeTaxCode(defaultStripeTaxCode))redirect(taxResult(slug,"error","Choose a valid Stripe Tax code beginning with txcd_."));
+ if(!validStripeTaxCode(defaultStripeTaxCode)||!validStripeTaxCode(defaultAddonStripeTaxCode)||!validStripeTaxCode(defaultServiceStripeTaxCode)||!validStripeTaxCode(defaultDeliveryStripeTaxCode))redirect(taxResult(slug,"error","Choose a classification from the Stripe Tax picker, or clear the optional override."));
  if(taxCalculationMethod==="automatic"){
   const {data:paymentAccount}=await supabase.from("business_payment_accounts").select("provider_account_id,onboarding_status,charges_enabled,payouts_enabled,disabled_reason,last_provider_error,capabilities").eq("business_id",business.id).eq("provider","stripe").maybeSingle();
   const readiness=stripeAutomaticTaxReadiness(paymentAccount??null);
   if(readiness.status!=="ready")redirect(taxResult(slug,"error",readiness.message));
+  const [{data:rentals,error:rentalError},{data:categories,error:categoryError},{data:addons,error:addonError},{data:setup,error:setupError},{data:delivery,error:deliveryError}]=await Promise.all([
+   supabase.from("inventory_items").select("id,name,category_id,is_taxable,tax_code").eq("business_id",business.id).eq("active",true),
+   supabase.from("rental_inventory_categories").select("id,tax_code").eq("business_id",business.id),
+   supabase.from("job_addon_catalog").select("id,name,is_taxable,tax_code,is_active,customer_visible,visibility").eq("business_id",business.id).eq("is_active",true).eq("customer_visible",true).eq("visibility","public_future"),
+   supabase.from("rental_setup_service_settings").select("enabled,taxable,tax_code").eq("business_id",business.id).maybeSingle(),
+   supabase.from("delivery_fee_settings").select("enabled,delivery_taxable").eq("business_id",business.id).maybeSingle(),
+  ]);
+  if(rentalError||categoryError||addonError||setupError||deliveryError)redirect(taxResult(slug,"error","Published product, delivery, and add-on tax readiness could not be verified. Try again."));
+  const categoryCodes=new Map((categories??[]).map((row:any)=>[row.id,row.tax_code]));
+  const hasCode=(value:unknown)=>typeof value==="string"&&value.trim().length>0&&validStripeTaxCode(value);
+  const missing=[...(rentals??[]).filter((item:any)=>(item.is_taxable??(formData.get("defaultInvoiceItemTaxable")!=="false"))&&!hasCode(item.tax_code)&&!hasCode(categoryCodes.get(item.category_id))&&!hasCode(defaultStripeTaxCode)).map((item:any)=>item.name),...(addons??[]).filter((item:any)=>item.is_taxable&&!hasCode(item.tax_code)&&!hasCode(defaultAddonStripeTaxCode)).map((item:any)=>item.name),...(setup?.enabled&&(setup.taxable??(formData.get("defaultInvoiceItemTaxable")!=="false"))&&!hasCode(setup.tax_code)&&!hasCode(defaultServiceStripeTaxCode)?["Setup and teardown"]:[]),...(delivery?.enabled&&delivery?.delivery_taxable&&!hasCode(defaultDeliveryStripeTaxCode)?["Delivery"]:[])];
+  if(missing.length)redirect(taxResult(slug,"error",`Automatic tax cannot be enabled yet. Configure a classification for: ${missing.slice(0,6).join(", ")}${missing.length>6?`, and ${missing.length-6} more`:""}.`));
  }
  const {error}=await supabase.from("business_billing_settings").upsert({
   business_id:business.id,
@@ -258,6 +273,9 @@ export async function updateTaxSettings(slug:string,formData:FormData){
   tax_display_mode:text(formData,"taxDisplayMode")==="inclusive"?"inclusive":"exclusive",
   default_invoice_item_taxable:text(formData,"defaultInvoiceItemTaxable")!=="false",
   default_stripe_tax_code:defaultStripeTaxCode,
+  default_addon_stripe_tax_code:defaultAddonStripeTaxCode,
+  default_service_stripe_tax_code:defaultServiceStripeTaxCode,
+  default_delivery_stripe_tax_code:defaultDeliveryStripeTaxCode,
   updated_at:new Date().toISOString(),
  },{onConflict:"business_id"});
  if(error){
