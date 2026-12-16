@@ -12,6 +12,7 @@ test("rental inventory exposes customer generator pricing controls",()=>{
  assert.match(page,/is_power_generator/);
  assert.match(actions,/export async function saveGeneratorSettings/);
  assert.match(actions,/default_unit_price_cents:price/);
- assert.match(actions,/customer_visible:data\.get\("active"\)===\"on\"/);
+ assert.match(actions,/active=data\.get\("active"\)===\"on\"/);
+ assert.match(actions,/is_active:active,customer_visible:active/);
  assert.match(actions,/\.eq\("is_power_generator",true\)/);
 });

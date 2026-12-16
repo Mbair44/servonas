@@ -130,10 +130,10 @@ async function finalizeAndSendInvoice(
     if(error||!snapshotEvent)return {ok:false,error:"This invoice requires review against the accepted rental booking."};
   }else{
     const [{data:lines},{data:fees},{data:customer},{data:billingSettings},{data:paymentAccount},{data:billingAddress}] = await Promise.all([
-      supabase.from("invoice_line_items").select("id,name_snapshot,quantity,unit_price_cents,is_taxable,discount_type,discount_value,tax_code_snapshot").eq("invoice_id",invoiceId).eq("business_id",business.id).order("sort_order"),
+      supabase.from("invoice_line_items").select("id,name_snapshot,quantity,unit_price_cents,is_taxable,discount_type,discount_value,tax_code_snapshot,service_id,job_addon_id").eq("invoice_id",invoiceId).eq("business_id",business.id).order("sort_order"),
       supabase.from("invoice_fees").select("amount_cents").eq("invoice_id",invoiceId).eq("business_id",business.id).order("sort_order"),
       supabase.from("customers").select("id,tax_exempt,tax_exemption_reference").eq("id",invoice.customer_id).eq("business_id",business.id).eq("is_deleted",false).maybeSingle(),
-      supabase.from("business_billing_settings").select("tax_enabled,default_tax_rate_basis_points,tax_calculation_method,tax_display_mode,default_invoice_item_taxable").eq("business_id",business.id).maybeSingle(),
+      supabase.from("business_billing_settings").select("tax_enabled,default_tax_rate_basis_points,tax_calculation_method,tax_display_mode,default_invoice_item_taxable,default_stripe_tax_code,default_addon_stripe_tax_code,default_service_stripe_tax_code").eq("business_id",business.id).maybeSingle(),
       supabase.from("business_payment_accounts").select("provider_account_id,onboarding_status,charges_enabled,payouts_enabled,disabled_reason,last_provider_error,capabilities").eq("business_id",business.id).eq("provider","stripe").maybeSingle(),
       supabase.from("customer_addresses").select("street_address,unit,city,state,postal_code,country").eq("business_id",business.id).eq("customer_id",invoice.customer_id).eq("address_type","billing").eq("is_active",true).order("is_primary",{ascending:false}).limit(1).maybeSingle(),
     ]);
@@ -157,6 +157,9 @@ async function finalizeAndSendInvoice(
     try{
       taxComputation=await calculateInvoiceTotalsForBusiness({
         settings:taxSettings,
+        businessDefaultTaxCode:billingSettings?.default_stripe_tax_code??null,
+        businessDefaultAddonTaxCode:billingSettings?.default_addon_stripe_tax_code??null,
+        businessDefaultServiceTaxCode:billingSettings?.default_service_stripe_tax_code??null,
         customer:customer??null,
         paymentAccount:paymentAccount??null,
         jobServiceLocation:jobLocation as InvoiceTaxAddressRecord|null|undefined,
@@ -170,6 +173,7 @@ async function finalizeAndSendInvoice(
           unitPriceCents:Number(line.unit_price_cents),
           taxable:Boolean(line.is_taxable),
           taxCode:line.tax_code_snapshot??null,
+          taxCodeScope:line.service_id?"service":line.job_addon_id?"addon":"rental",
           discount:{type:line.discount_type as "none"|"fixed"|"percentage",value:Number(line.discount_value)} as Discount,
         })),
         feesCents:(fees??[]).map((fee)=>Number(fee.amount_cents)),
@@ -315,7 +319,10 @@ async function calculateInvoiceTotalsForBusiness(input: {
   invoiceServiceLocation?: InvoiceTaxAddressRecord | null;
   customerBillingAddress?: InvoiceTaxAddressRecord | null;
   currency: string;
-  lines: Array<{ id?: string; name: string; quantity: string; unitPriceCents: number; taxable: boolean; taxCode?: string | null; discount?: Discount }>;
+  lines: Array<{ id?: string; name: string; quantity: string; unitPriceCents: number; taxable: boolean; taxCode?: string | null;taxCodeScope?:"rental"|"addon"|"service"; discount?: Discount }>;
+  businessDefaultTaxCode?:string|null;
+  businessDefaultAddonTaxCode?:string|null;
+  businessDefaultServiceTaxCode?:string|null;
   feesCents?: number[];
   documentDiscount?: Discount;
   deposit?: Discount;
@@ -380,6 +387,9 @@ async function calculateInvoiceTotalsForBusiness(input: {
     deposit:input.deposit,
     amountPaidCents:input.amountPaidCents,
     amountRefundedCents:input.amountRefundedCents,
+    businessDefaultTaxCode:input.businessDefaultTaxCode,
+    businessDefaultAddonTaxCode:input.businessDefaultAddonTaxCode,
+    businessDefaultServiceTaxCode:input.businessDefaultServiceTaxCode,
   });
   return {
     totals: provider.totals,
@@ -415,7 +425,7 @@ async function prepare(data:FormData,context:Awaited<ReturnType<typeof requireWo
     customerId?context.supabase.from("customers").select("id,tax_exempt,tax_exemption_reference").eq("id",customerId).eq("business_id",context.business.id).eq("is_deleted",false).maybeSingle():Promise.resolve({data:null}),
     locationId?context.supabase.from("service_locations").select("id,customer_id,street_address,unit,city,state,postal_code,country").eq("id",locationId).eq("business_id",context.business.id).eq("is_deleted",false).maybeSingle():Promise.resolve({data:null}),
     jobId?context.supabase.from("jobs").select("id,customer_id,service_location_id").eq("id",jobId).eq("business_id",context.business.id).eq("is_deleted",false).maybeSingle():Promise.resolve({data:null}),
-    context.supabase.from("business_billing_settings").select("tax_enabled,default_tax_rate_basis_points,tax_calculation_method,tax_display_mode,default_invoice_item_taxable").eq("business_id",context.business.id).maybeSingle(),
+    context.supabase.from("business_billing_settings").select("tax_enabled,default_tax_rate_basis_points,tax_calculation_method,tax_display_mode,default_invoice_item_taxable,default_stripe_tax_code,default_addon_stripe_tax_code,default_service_stripe_tax_code").eq("business_id",context.business.id).maybeSingle(),
     customerId?context.supabase.from("customer_addresses").select("street_address,unit,city,state,postal_code,country").eq("customer_id",customerId).eq("business_id",context.business.id).eq("address_type","billing").eq("is_active",true).order("is_primary",{ascending:false}).limit(1).maybeSingle():Promise.resolve({data:null}),
     context.supabase.from("business_payment_accounts").select("provider_account_id,onboarding_status,charges_enabled,payouts_enabled,disabled_reason,last_provider_error,capabilities").eq("business_id",context.business.id).eq("provider","stripe").maybeSingle(),
   ]);
@@ -436,7 +446,7 @@ async function prepare(data:FormData,context:Awaited<ReturnType<typeof requireWo
     const price=parseCurrencyToCents(line.unitPrice),cost=parseCurrencyToCents(line.internalCost||"0");
     const lineDiscount=discount(line.discountType,line.discountValue||"0");
     if(!line.name.trim()||price===null||cost===null||!lineDiscount)errors.lines=`Correct line ${index+1}.`;
-    return {id:line.priceBookItemId||`line_${index+1}`,name:line.name.trim(),currency:"USD",quantity:line.quantity,unitPriceCents:price??-1,taxable:line.taxable,discount:lineDiscount??undefined,taxCode:line.taxCode?.trim()||null};
+    return {id:line.priceBookItemId||`line_${index+1}`,name:line.name.trim(),currency:"USD",quantity:line.quantity,unitPriceCents:price??-1,taxable:line.taxable,discount:lineDiscount??undefined,taxCode:line.taxCode?.trim()||null,taxCodeScope:line.serviceId?"service" as const:"rental" as const};
   });
   const feeCents=fees.map((fee,index)=>{const amount=parseCurrencyToCents(fee.amount);if(!fee.name.trim()||amount===null)errors.fees=`Correct fee ${index+1}.`;return amount??-1;});
   const rawDocumentDiscountType=text(data,"documentDiscountType");
@@ -468,6 +478,9 @@ async function prepare(data:FormData,context:Awaited<ReturnType<typeof requireWo
     try{
       const calculation=await calculateInvoiceTotalsForBusiness({
         settings:taxSettings,
+        businessDefaultTaxCode:billingSettings?.default_stripe_tax_code??null,
+        businessDefaultAddonTaxCode:billingSettings?.default_addon_stripe_tax_code??null,
+        businessDefaultServiceTaxCode:billingSettings?.default_service_stripe_tax_code??null,
         customer:customer??null,
         paymentAccount:paymentAccount??null,
         jobServiceLocation:jobLocation as InvoiceTaxAddressRecord|null|undefined,

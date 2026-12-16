@@ -1,4 +1,4 @@
-export type BannerChoice={id:string;catalogId:string;name:string;description:string|null;imageUrl:string|null;unitPriceCents:number;inventoryItemId:string;isTaxable:boolean};
+export type BannerChoice={id:string;catalogId:string;name:string;description:string|null;imageUrl:string|null;unitPriceCents:number;inventoryItemId:string;isTaxable:boolean;taxCode:string|null};
 export function bannerMatches(rows:any[],inventoryIds:string[],date:string):BannerChoice[]{
  const selected=new Set(inventoryIds);
  return rows.flatMap(row=>{
@@ -8,12 +8,12 @@ export function bannerMatches(rows:any[],inventoryIds:string[],date:string):Bann
   const links=Array.isArray(row.rental_themed_banner_compatible_inventory)?row.rental_themed_banner_compatible_inventory:[row.rental_themed_banner_compatible_inventory];
   return links.filter((link:any)=>link&&selected.has(link.inventory_item_id)).map((link:any)=>({
    id:row.id,catalogId:catalog.id,name:catalog.name,description:catalog.public_description??null,imageUrl:catalog.image_url??null,
-   unitPriceCents:Number(catalog.default_unit_price_cents),isTaxable:Boolean(catalog.is_taxable),inventoryItemId:link.inventory_item_id
+   unitPriceCents:Number(catalog.default_unit_price_cents),isTaxable:Boolean(catalog.is_taxable),taxCode:catalog.tax_code??null,inventoryItemId:link.inventory_item_id
   }));
  });
 }
 export async function loadBannerMatches(db:any,businessId:string,ids:string[],date:string){
- const {data,error}=await db.from("rental_themed_banners").select("id,available_from,available_until,job_addon_catalog!inner(id,name,public_description,image_url,default_unit_price_cents,is_taxable,is_active,customer_visible,visibility),rental_themed_banner_compatible_inventory!inner(inventory_item_id)")
+ const {data,error}=await db.from("rental_themed_banners").select("id,available_from,available_until,job_addon_catalog!inner(id,name,public_description,image_url,default_unit_price_cents,is_taxable,tax_code,is_active,customer_visible,visibility),rental_themed_banner_compatible_inventory!inner(inventory_item_id)")
  .eq("business_id",businessId).or(`available_from.is.null,available_from.lte.${date}`).or(`available_until.is.null,available_until.gte.${date}`);
  if(error)throw Error("Banner compatibility could not be verified.");
  return bannerMatches(data??[],ids,date);

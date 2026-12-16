@@ -4,6 +4,7 @@ import type { InvoiceTaxAddress } from "./invoiceTaxAddress.ts";
 import { calculateInvoiceDocumentWithTax } from "./tax.ts";
 import type { Discount } from "./calculations.ts";
 import {assertStripeZeroTaxReason} from "../stripeTaxability.ts";
+import {resolveStripeTaxClassification} from "../stripeTaxCodes.ts";
 
 export type AutomaticTaxReadinessStatus =
   | "unavailable_no_stripe"
@@ -101,6 +102,7 @@ export async function calculateStripeTaxForInvoice(input: {
     unitPriceCents: number;
     taxable: boolean;
     taxCode?: string | null;
+    taxCodeScope?:"rental"|"addon"|"service";
     discount?: Discount;
   }>;
   feesCents?: number[];
@@ -108,16 +110,20 @@ export async function calculateStripeTaxForInvoice(input: {
   deposit?: Discount;
   amountPaidCents?: number;
   amountRefundedCents?: number;
+  businessDefaultTaxCode?:string|null;
+  businessDefaultAddonTaxCode?:string|null;
+  businessDefaultServiceTaxCode?:string|null;
 }, getClient:typeof stripeClient=stripeClient): Promise<{
   totals: ReturnType<typeof calculateInvoiceDocumentWithTax>;
   lineResults: StripeTaxLineResult[];
   taxSnapshot: InvoiceTaxSnapshot;
 }> {
-  const taxableLines = input.lines.filter((line) => line.taxable);
+  const classifiedLines=input.lines.map(line=>{const scope=line.taxCodeScope??"rental";const classification=resolveStripeTaxClassification({component:line.name,taxable:line.taxable,defaultTaxable:input.settings.defaultInvoiceItemTaxable,serviceTaxCode:scope==="service"?line.taxCode:null,itemTaxCode:scope!=="service"?line.taxCode:null,addonDefaultTaxCode:scope==="addon"?input.businessDefaultAddonTaxCode:null,serviceDefaultTaxCode:scope==="service"?input.businessDefaultServiceTaxCode:null,businessDefaultTaxCode:scope==="rental"?input.businessDefaultTaxCode:null,automaticTax:input.settings.taxEnabled&&input.settings.calculationMethod==="automatic"&&!input.customer?.taxExempt,requireServiceCode:scope==="service"});return {...line,taxable:classification.taxable,taxCode:classification.taxCode};});
+  const taxableLines = classifiedLines.filter((line) => line.taxable);
   if (!taxableLines.length) {
     const totals = calculateInvoiceDocumentWithTax({
       currency: input.currency,
-      lines: input.lines.map((line) => ({
+      lines: classifiedLines.map((line) => ({
         currency: input.currency,
         quantity: line.quantity,
         unitPriceCents: line.unitPriceCents,
@@ -138,7 +144,7 @@ export async function calculateStripeTaxForInvoice(input: {
       },
       providerMetadata: { address_source: input.address.source, no_taxable_lines: true },
       taxSourceAddressSnapshot: input.address.snapshot,
-      providerLineResults: input.lines.map(() => ({
+      providerLineResults: classifiedLines.map(() => ({
         taxCents: 0,
         taxRateBasisPoints: 0,
         taxProviderMetadata: {},
@@ -147,7 +153,7 @@ export async function calculateStripeTaxForInvoice(input: {
     });
     return {
       totals,
-      lineResults: input.lines.map(() => ({
+      lineResults: classifiedLines.map(() => ({
         taxCents: 0,
         taxRateBasisPoints: 0,
         taxProviderMetadata: {},
@@ -220,7 +226,7 @@ export async function calculateStripeTaxForInvoice(input: {
   const taxableReferences=taxableLines.map((line,index)=>line.id??`line_${index+1}`);
   assertCompleteStripeTaxLineResults({references:taxableReferences,results:lineResultMap,
     expectedTaxCents:calculation.tax_amount_exclusive+calculation.tax_amount_inclusive});
-  const lineResults = input.lines.map((line, index) => line.taxable
+  const lineResults = classifiedLines.map((line, index) => line.taxable
     ? lineResultMap.get(line.id ?? `line_${index + 1}`)!
     : {
         taxCents: 0,
@@ -230,7 +236,7 @@ export async function calculateStripeTaxForInvoice(input: {
       });
   const totals = calculateInvoiceDocumentWithTax({
     currency: input.currency,
-    lines: input.lines.map((line, index) => ({
+    lines: classifiedLines.map((line, index) => ({
       currency: input.currency,
       quantity: line.quantity,
       unitPriceCents: line.unitPriceCents,

@@ -24,13 +24,13 @@ test("the Tax Code picker searches Stripe catalog entries and clearing an item r
  assert.deepEqual(resolveRentalStripeTaxCode({itemTaxCode:null,categoryTaxCode:"txcd_category",businessDefaultTaxCode:"txcd_business"}),{taxCode:"txcd_category",source:"category"});
 });
 
-test("delivery remains a separate tax line and never receives an inherited rental code",async()=>{
- const result=await calculateBookingTax({lines:[{id:"rental",amountCents:10000,taxable:true,taxCode:resolveRentalStripeTaxCode({businessDefaultTaxCode:"txcd_99999999"}).taxCode}],discountCents:0,delivery:{id:"delivery",amountCents:2500,taxable:true},settings:{taxEnabled:true,calculationMethod:"automatic",displayMode:"exclusive",manualTaxRateBasisPoints:0,defaultInvoiceItemTaxable:true},exempt:false,depositPercent:50},async lines=>{
+test("taxable delivery uses its own classification instead of inheriting the rental code",async()=>{
+ const result=await calculateBookingTax({lines:[{id:"rental",amountCents:10000,taxable:true,taxCode:resolveRentalStripeTaxCode({businessDefaultTaxCode:"txcd_99999999"}).taxCode}],discountCents:0,delivery:{id:"delivery",amountCents:2500,taxable:true,taxCode:"txcd_10000000"},settings:{taxEnabled:true,calculationMethod:"automatic",displayMode:"exclusive",manualTaxRateBasisPoints:0,defaultInvoiceItemTaxable:true},exempt:false,depositPercent:50},async lines=>{
   assert.equal(lines[0]?.taxCode,"txcd_99999999");
-  assert.equal(lines[1]?.taxCode,undefined);
+  assert.equal(lines[1]?.taxCode,"txcd_10000000");
   return {calculationId:"calculation",lines:lines.map(line=>({id:line.id,taxCents:0}))};
  });
- assert.equal(result.snapshot.lines.find(line=>line.id==="delivery")?.taxCode,undefined);
+ assert.equal(result.snapshot.lines.find(line=>line.id==="delivery")?.taxCode,"txcd_10000000");
 });
 
 test("checkout and bulk actions preserve inheritance precedence and tenant isolation",async()=>{

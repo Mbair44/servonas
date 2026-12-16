@@ -2,6 +2,7 @@
 
 import {useActionState,useMemo,useState} from "react";
 import type {RentalSetupSaveState} from "@/app/app/[businessSlug]/booking/actions";
+import {StripeTaxCodeInput} from "@/components/StripeTaxCodeInput";
 
 type Product={id:string;name:string;category:string|null;image_url?:string|null};
 type Props={disabled:boolean;action:(state:RentalSetupSaveState,formData:FormData)=>Promise<RentalSetupSaveState>;settings:any;products:Product[];categories:string[]};
@@ -21,6 +22,9 @@ export function RentalSetupServiceEditor({disabled,action,settings,products,cate
    <label>Service name<input name="setupName" defaultValue={settings?.service_name??"Table & Chair Setup and Teardown"} disabled={disabled}/></label>
    <label>Minimum setup charge<span className="currency-input"><b>$</b><input name="setupMinimum" inputMode="decimal" type="number" min="0" step="0.01" defaultValue={dollars(settings?.minimum_charge_cents)} disabled={disabled}/></span></label>
    <label className="wide">Customer-facing description<textarea name="setupDescription" rows={2} defaultValue={settings?.service_description??""} disabled={disabled}/></label>
+  <label>Setup and teardown tax treatment<select name="setupTaxable" defaultValue={settings?.taxable==null?"inherit":String(settings.taxable)} disabled={disabled}><option value="inherit">Use business default invoice item taxability</option><option value="true">Taxable</option><option value="false">Non-taxable</option></select></label>
+  <StripeTaxCodeInput name="setupTaxCode" defaultValue={settings?.tax_code} label="Setup and teardown Stripe Tax code" listId="setup-service-stripe-tax-codes"/>
+  <p className="wide">Choose tax treatment and a Stripe classification based on professional tax guidance. Taxable automatic-tax setup requires an explicit service code. It does not inherit the rental equipment code, and a blank code does not mean non-taxable.</p>
   </section>
   <section className="rental-setup-section"><div className="rental-setup-section-title"><div><h3>Category pricing</h3><p>Unchecked categories are ineligible. A $0.00 eligible category is complimentary.</p></div></div>
    <div className="rental-setup-table category-table"><div className="rental-setup-row heading"><span>Category</span><span>Setup eligibility</span><span>Price per physical unit</span></div>{categories.map(name=>{const eligible=own(prices,name);return <div className="rental-setup-row" key={name}><strong>{name}</strong><label className="rental-setup-select"><select name={`setupCategoryMode_${name}`} defaultValue={eligible?"eligible":"ineligible"} disabled={disabled}><option value="eligible">Eligible</option><option value="ineligible">Ineligible</option></select></label><label className="currency-input"><b>$</b><input name={`setupPrice_${name}`} inputMode="decimal" type="number" min="0" step="0.01" defaultValue={eligible?dollars(prices[name]):""} placeholder="0.00" disabled={disabled}/></label></div>})}</div>

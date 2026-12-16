@@ -1,8 +1,8 @@
 import {loadBannerMatches} from "@/lib/themedBannerEligibility";
 import {loadElectricalSnapshot,saveBookingElectricalSnapshot} from "@/lib/electricalConfiguration";
-import {calculateBookingTax} from "@/lib/bookingTax";
+import {calculateBookingTax,type BookingTaxLine} from "@/lib/bookingTax";
 import {bookingTaxProvider,logInactiveBookingTaxSettings} from "@/lib/bookingTaxProvider";
-import {resolveRentalStripeTaxCode} from "@/lib/stripeTaxCodes";
+import {resolveRentalStripeTaxCode,resolveStripeTaxClassification,resolveCatalogAddonTaxClassification,TaxClassificationConfigurationError} from "@/lib/stripeTaxCodes";
 import {bookingTaxLineDiagnostics} from "@/lib/bookingTaxDiagnostics";
 import type {BusinessTaxSettings} from "@/lib/financial/tax";
 import {resolveRentalDatePrice} from "@/lib/rentalDatePricing";
@@ -290,7 +290,7 @@ export async function POST(request: Request) {
       if(generatorError||!generatorAddon)return NextResponse.json({error:"A priced generator is not available for this booking. Please choose another power option."},{status:409});
       customerAddonQuantities.set(generatorAddon.id,1);
     }
-    type EligibleCatalogAddon={id:string;is_power_generator?:boolean;default_unit_price_cents:number;is_taxable:boolean;max_customer_quantity:number};
+    type EligibleCatalogAddon={id:string;name:string;tax_code?:string|null;is_power_generator?:boolean;default_unit_price_cents:number;is_taxable:boolean;max_customer_quantity:number};
     let electrical=await loadElectricalSnapshot(supabase,business.id,requestedItems,["electricity","unsure","generator_request"].includes(String(body.powerNeed))?body.powerNeed!:null);
     const eligibleCatalogAddons:EligibleCatalogAddon[]=customerAddonQuantities.size?await eligibleCustomerAddons(supabase,{businessId:business.id,powerState:electrical.state,allowGenerator:true,generatorQuantities:Object.fromEntries(customerAddonQuantities),equipment:requestedItems,endDate:body.rentalEndDate,rentalItemIds:requestedItems.map(item=>item.inventoryItemId),date:body.rentalDate!,startTime:body.startTime!,endTime:body.endTime!}) as EligibleCatalogAddon[]:[];
     const eligibleCatalogAddonById=new Map<string,EligibleCatalogAddon>(eligibleCatalogAddons.map(addon=>[addon.id,addon]));
@@ -305,7 +305,7 @@ export async function POST(request: Request) {
     const bannerMatches=requestedThemedBanners.length?await loadBannerMatches(supabase,business.id,requestedItems.map(item=>item.inventoryItemId),body.rentalDate!):[];
     const selectedThemedBanners=requestedThemedBanners.map(selection=>{
       const match=bannerMatches.find(b=>b.id===selection.bannerId&&b.inventoryItemId===selection.inventoryItemId);
-      return {...selection,banner:match?{compatible_inventory_item_id:match.inventoryItemId,default_unit_price_cents:match.unitPriceCents,is_taxable:match.isTaxable}:undefined};
+      return {...selection,banner:match?{compatible_inventory_item_id:match.inventoryItemId,name:match.name,tax_code:match.taxCode,default_unit_price_cents:match.unitPriceCents,is_taxable:match.isTaxable}:undefined};
     });
     if(selectedThemedBanners.some(selection=>!selection.banner||selection.banner.compatible_inventory_item_id!==selection.inventoryItemId))return NextResponse.json({error:"One or more themed banners are no longer compatible with the selected rentals."},{status:409});
     if(bannerMatches.some(banner=>themedBannerByInventory.get(banner.inventoryItemId)===banner.id&&customerAddonQuantities.has(banner.catalogId)))return NextResponse.json({error:"A banner can only be selected once through the compatible themed banner picker."},{status:400});
@@ -336,26 +336,32 @@ export async function POST(request: Request) {
     const promo=hasText(body.promoCode)&&business?await validateRentalPromo(supabase,{businessId:business.id,code:body.promoCode,email:body.email,items:promoItems,deliveryFeeCents:deliveryQuote?.feeCents??0}):null;
     if(promo&&!promo.ok)return NextResponse.json({error:promo.error},{status:400});
 
+    const notifyCheckoutTaxFailure=async(error:unknown)=>{try{await supabase.from("business_notifications").upsert({business_id:business.id,type:"checkout_tax_failure",category:"system",title:"Customer checkout could not verify sales tax",body:"A customer checkout stopped before booking or payment because automatic tax could not be verified. Review Stripe Tax readiness and the classifications for the selected products, add-ons, and services.",priority:"urgent",action_label:"Review tax settings",action_url:`/app/${business.slug}/settings?section=sales-tax`,dedupe_key:`checkout-tax-failure:${business.id}:${new Date().toISOString().slice(0,13)}`,metadata:{operation:"automatic_booking_tax",errorType:(error as {type?:unknown})?.type??"unknown"}},{onConflict:"business_id,dedupe_key",ignoreDuplicates:true});}catch{/* Notification failure never changes fail-closed checkout result. */}};
     const [{data:billing,error:billingError},{data:taxCustomer,error:customerTaxError},{data:deliverySettings,error:deliverySettingsError}]=await Promise.all([
-      supabase.from("business_billing_settings").select("tax_enabled,tax_calculation_method,tax_display_mode,default_tax_rate_basis_points,default_invoice_item_taxable,default_stripe_tax_code").eq("business_id",business.id).maybeSingle(),
+      supabase.from("business_billing_settings").select("tax_enabled,tax_calculation_method,tax_display_mode,default_tax_rate_basis_points,default_invoice_item_taxable,default_stripe_tax_code,default_addon_stripe_tax_code,default_service_stripe_tax_code,default_delivery_stripe_tax_code").eq("business_id",business.id).maybeSingle(),
       supabase.from("customers").select("id,tax_exempt").eq("business_id",business.id).eq("is_deleted",false).ilike("email",body.email!.trim().replace(/[\\%_]/g,character=>"\\"+character)).maybeSingle(),
       supabase.from("delivery_fee_settings").select("delivery_taxable").eq("business_id",business.id).maybeSingle(),
     ]);
-    if(billingError||customerTaxError||deliverySettingsError)return NextResponse.json({error:"Tax settings could not be verified. Please try again."},{status:503});
+    if(billingError||customerTaxError||deliverySettingsError){await notifyCheckoutTaxFailure(billingError??customerTaxError??deliverySettingsError);return NextResponse.json({error:"We couldn’t verify sales tax for this selection. No booking or payment was created. Please contact the business to complete your booking."},{status:503});}
     const taxSettings:BusinessTaxSettings={taxEnabled:Boolean(billing?.tax_enabled),calculationMethod:billing?.tax_calculation_method==="automatic"?"automatic":"manual",displayMode:billing?.tax_display_mode==="inclusive"?"inclusive":"exclusive",manualTaxRateBasisPoints:Number(billing?.default_tax_rate_basis_points??0),defaultInvoiceItemTaxable:billing?.default_invoice_item_taxable??true};
     const operatorTotalCents=pricedItems.reduce((sum,item)=>sum+item.operator.chargeCents,0);
     const bundleLineAllocations=resolvedBundle?allocateBundleRevenue(pricedItems.map(item=>({inventoryItemId:item.id,quantity:item.quantity,listUnitPriceCents:item.totalUnitPriceCents})),resolvedBundle.rentalSubtotalCents):null;
     const allocationByItem=new Map(bundleLineAllocations?.map(line=>[line.inventoryItemId,line.lineTotalCents]));
     const rentalTaxLines=pricedItems.map(item=>{const resolved=resolveRentalStripeTaxCode({itemTaxCode:item.tax_code,categoryTaxCode:(item.rental_inventory_categories as {tax_code?:string|null}|null)?.tax_code,businessDefaultTaxCode:billing?.default_stripe_tax_code});return {id:item.id,amountCents:allocationByItem.get(item.id)??(item.totalUnitPriceCents+item.optionAdjustmentCents+item.durationAdjustmentCents)*item.quantity+item.operator.chargeCents,taxable:item.is_taxable??taxSettings.defaultInvoiceItemTaxable,taxCode:resolved.taxCode,taxCodeSource:resolved.source,discountEligible:!promo?.ok||promo.snapshot.appliesTo==="order"||promo.eligibleItemIds?.has(resolvedBundle?body.bundleId!.trim():item.id)!==false};});
-    const customerAddonTaxLines=selectedCatalogAddons.map(selection=>({id:`customer_addon:${selection.catalogId}`,amountCents:selection.quantity*Number(selection.addon!.default_unit_price_cents),taxable:Boolean(selection.addon!.is_taxable),taxCode:null,discountEligible:false}));
-    const themedBannerTaxLines=selectedThemedBanners.map(selection=>({id:`themed_banner:${selection.bannerId}:${selection.inventoryItemId}`,amountCents:Number(selection.banner!.default_unit_price_cents),taxable:Boolean(selection.banner!.is_taxable),taxCode:null,discountEligible:false}));
-    const taxLines=[...rentalTaxLines,...customerAddonTaxLines,...themedBannerTaxLines];
+    const automaticTax=taxSettings.taxEnabled&&taxSettings.calculationMethod==="automatic"&&!taxCustomer?.tax_exempt;
+    let customerAddonTaxLines,themedBannerTaxLines,deliveryClassification;
+    try{
+      deliveryClassification=resolveStripeTaxClassification({component:"Delivery",taxable:deliverySettings?.delivery_taxable??false,defaultTaxable:taxSettings.defaultInvoiceItemTaxable,deliveryDefaultTaxCode:billing?.default_delivery_stripe_tax_code,automaticTax:false});
+      customerAddonTaxLines=selectedCatalogAddons.map(selection=>{const classification=resolveCatalogAddonTaxClassification({name:selection.addon!.name,taxable:Boolean(selection.addon!.is_taxable),taxCode:selection.addon!.tax_code,defaultAddonTaxCode:billing?.default_addon_stripe_tax_code,automaticTax});return {id:`customer_addon:${selection.catalogId}`,amountCents:selection.quantity*Number(selection.addon!.default_unit_price_cents),...classification,discountEligible:false};});
+      themedBannerTaxLines=selectedThemedBanners.map(selection=>{const classification=resolveCatalogAddonTaxClassification({name:selection.banner!.name,taxable:Boolean(selection.banner!.is_taxable),taxCode:selection.banner!.tax_code,defaultAddonTaxCode:billing?.default_addon_stripe_tax_code,automaticTax});return {id:`themed_banner:${selection.bannerId}:${selection.inventoryItemId}`,amountCents:Number(selection.banner!.default_unit_price_cents),...classification,discountEligible:false};});
+    }catch(error){if(error instanceof TaxClassificationConfigurationError){await notifyCheckoutTaxFailure(error);return NextResponse.json({error:"We couldn’t verify sales tax for this selection. No booking or payment was created. Please contact the business to complete your booking."},{status:503});}throw error;}
+    const taxLines:BookingTaxLine[]=[...rentalTaxLines,...customerAddonTaxLines,...themedBannerTaxLines];
     const setupSelected=body.setupSelected===true||body.setupSelected==="true"||(typeof body.setupProductIds==="string"&&body.setupProductIds!=="[]")||(Array.isArray(body.setupProductIds)&&body.setupProductIds.length>0);
     const setupResponded=setupSelected||body.setupSelected===false||body.setupSelected==="false";
     const {data:setupSettings,error:setupError}=setupResponded&&process.env.SETUP_SERVICE_CHECKOUT_ENABLED==="true"
       ?await supabase.from("rental_setup_service_settings").select("*").eq("business_id",business.id).maybeSingle()
       :{data:null,error:null};
-    if(setupError)return NextResponse.json({error:"Setup pricing could not be verified."},{status:503});
+    if(setupError){await notifyCheckoutTaxFailure(setupError);return NextResponse.json({error:"We couldn’t verify sales tax for this selection. No booking or payment was created. Please contact the business to complete your booking."},{status:503});}
     const perProductSetup=setupServicePerProductSelectionEnabledForBusiness(business.id);
     const setupProductIds=typeof body.setupProductIds==="string"?JSON.parse(body.setupProductIds):body.setupProductIds;
     if(setupProductIds!==undefined&&(!perProductSetup||!Array.isArray(setupProductIds)||setupProductIds.some(id=>typeof id!=="string")))return NextResponse.json({error:"Per-product setup selection is unavailable."},{status:403});
@@ -367,9 +373,12 @@ export async function POST(request: Request) {
     const setupFee=calculateSetupServiceFee(setupRule,setupQuantities);
     if(setupSelected&&!setupFee.eligible)return NextResponse.json({error:"Setup and teardown is not available for the selected rentals."},{status:409});
     if(setupSelected&&setupFee.eligible){
-      const setupProductLines=setupItems.map(item=>{const override=setupRule?.productOverrides?.[item.id];const category=String(item.category??(item.rental_inventory_categories as {name?:string}|null)?.name??"");const rate=Object.hasOwn(setupRule?.productOverrides??{},item.id)?override:(setupRule?.pricesByCategory as Record<string,number>)[category];return {id:`${RENTAL_SETUP_SERVICE_ID}:product:${item.id}`,amountCents:item.quantity*Number(rate??0),taxable:taxSettings.defaultInvoiceItemTaxable,taxCode:null,discountEligible:true};}).filter(line=>line.amountCents>=0);
+      let setupClassification;
+      try{setupClassification=resolveStripeTaxClassification({component:"Setup and teardown",taxable:setupSettings?.taxable,defaultTaxable:taxSettings.defaultInvoiceItemTaxable,serviceTaxCode:setupSettings?.tax_code,serviceDefaultTaxCode:billing?.default_service_stripe_tax_code,automaticTax,requireServiceCode:true});}
+      catch(error){if(error instanceof TaxClassificationConfigurationError){await notifyCheckoutTaxFailure(error);return NextResponse.json({error:"We couldn’t verify sales tax for this selection. No booking or payment was created. Please contact the business to complete your booking."},{status:503});}throw error;}
+      const setupProductLines=setupItems.map(item=>{const override=setupRule?.productOverrides?.[item.id];const category=String(item.category??(item.rental_inventory_categories as {name?:string}|null)?.name??"");const rate=Object.hasOwn(setupRule?.productOverrides??{},item.id)?override:(setupRule?.pricesByCategory as Record<string,number>)[category];return {id:`${RENTAL_SETUP_SERVICE_ID}:product:${item.id}`,amountCents:item.quantity*Number(rate??0),taxable:setupClassification.taxable,taxCode:setupClassification.taxCode,discountEligible:true};}).filter(line=>line.amountCents>=0);
       const rawSetup=setupProductLines.reduce((sum,line)=>sum+line.amountCents,0),minimumAdjustment=Math.max(0,setupFee.feeCents-rawSetup);
-      taxLines.push(...setupProductLines);if(minimumAdjustment>0)taxLines.push({id:`${RENTAL_SETUP_SERVICE_ID}:minimum`,amountCents:minimumAdjustment,taxable:taxSettings.defaultInvoiceItemTaxable,taxCode:null,discountEligible:true});
+      taxLines.push(...setupProductLines);if(minimumAdjustment>0)taxLines.push({id:`${RENTAL_SETUP_SERVICE_ID}:minimum`,amountCents:minimumAdjustment,taxable:setupClassification.taxable,taxCode:setupClassification.taxCode,discountEligible:true});
     }
     const {data:deliveryRuleRows,error:deliveryRuleError}=await supabase.from("rental_delivery_rules").select("*").eq("business_id",business.id).eq("active",true).order("updated_at",{ascending:false});
     if(deliveryRuleError&&deliveryRuleError.code!=="42P01")return NextResponse.json({error:"Rental delivery rules could not be verified."},{status:503});
@@ -388,7 +397,7 @@ export async function POST(request: Request) {
         lines:taxLines,
         discountCents:promo?.ok?promo.discountCents:0,
         discountIncludesDelivery:promo?.ok&&promo.snapshot.appliesTo==="order",
-        delivery:{id:"delivery",amountCents:deliveryFeeOverride??deliveryQuote?.feeCents??0,taxable:deliverySettings?.delivery_taxable??false},
+        delivery:{id:"delivery",amountCents:deliveryFeeOverride??deliveryQuote?.feeCents??0,taxable:deliveryClassification.taxable,taxCode:deliveryClassification.taxCode},
         settings:taxSettings,exempt:Boolean(taxCustomer?.tax_exempt),depositPercent:onlinePaymentsReady?depositPercent:0,
       },async lines=>{
         const enteredAddress=verifiedDestination?null:await resolveGoogleAddress({line1:body.address!,city:body.city!,region:"",postalCode:body.zipCode!,countryCode:"US"});
@@ -411,7 +420,9 @@ export async function POST(request: Request) {
         errorType:(error as {type?:unknown})?.type??null,
         errorMessage:error instanceof Error?error.message:String(error),
       });
-      return NextResponse.json({error:"Booking tax could not be calculated. Please try again."},{status:503});
+      await notifyCheckoutTaxFailure(error);
+      const customerMessage="We couldn’t verify sales tax for this selection. No booking or payment was created. Please contact the business to complete your booking.";
+      return NextResponse.json({error:error instanceof TaxClassificationConfigurationError?customerMessage:"We couldn’t confirm the total for this booking. No booking or payment was created. Please contact the business or try again later."},{status:503});
     }
     if(deliveryRule){
       const rentalIds=new Set(rentalTaxLines.map(line=>line.id));

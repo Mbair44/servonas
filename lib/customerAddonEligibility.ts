@@ -21,7 +21,7 @@ export function isEligibleAddon(addon:{id:string;is_power_generator?:boolean;com
 export async function eligibleCustomerAddons(db:any,input:CustomerAddonEligibilityInput,diagnostics?:CustomerAddonEligibilityDiagnostics){
  if(diagnostics)diagnostics.generatorAvailability="not_checked";
  if(!input.businessId||!input.date||!input.startTime||!input.endTime||!input.rentalItemIds.length)return [];
- const {data:catalog,error}=await db.from("job_addon_catalog").select("id,business_id,name,description,public_description,image_url,default_unit_price_cents,is_taxable,max_customer_quantity,inventory_item_id,compatibility_required,customer_visible,visibility,is_power_generator").eq("business_id",input.businessId).eq("is_active",true).eq("customer_visible",true);
+ const {data:catalog,error}=await db.from("job_addon_catalog").select("id,business_id,name,description,public_description,image_url,default_unit_price_cents,is_taxable,tax_code,max_customer_quantity,inventory_item_id,compatibility_required,customer_visible,visibility,is_power_generator").eq("business_id",input.businessId).eq("is_active",true).eq("customer_visible",true);
  if(error){if(diagnostics)diagnostics.generatorAvailability="unverified";return [];}
  const generatorCatalog=(catalog??[]).filter((row:any)=>row.is_power_generator);
  if(diagnostics)diagnostics.generatorAvailability=generatorCatalog.length?"unavailable":"not_configured";

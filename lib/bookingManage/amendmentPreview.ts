@@ -10,6 +10,7 @@ import {amendmentFinancialConsequences} from "@/lib/bookingManage/amendmentFinan
 import {bookingTaxProvider} from "@/lib/bookingTaxProvider";
 import type {BookingTaxProvider} from "@/lib/bookingTax";
 import {allocateSetupAmendmentDiscount,type SavedTaxLine} from "@/lib/bookingManage/setupDiscountAllocation";
+import {resolveStripeTaxClassification} from "@/lib/stripeTaxCodes";
 
 type Db=any;
 export async function previewBookingItemAmendment(db:Db,input:{businessId:string;bookingId:string;items:RentalItemAddition[];setupProductIds?:string[];actor?:{userId:string;role:"owner"|"admin"|"manager"|"staff"|"customer"};complimentaryReason?:string},taxProviderFactory:typeof bookingTaxProvider=bookingTaxProvider){
@@ -21,7 +22,7 @@ export async function previewBookingItemAmendment(db:Db,input:{businessId:string
   db.from("booking_settings").select("timezone,rental_deposit_percent,standard_rental_hours,allow_multi_day_rentals,additional_day_pricing_type,additional_day_discount_percent,additional_day_flat_rate_cents,max_rental_days").eq("business_id",input.businessId).maybeSingle(),
   ids.length?db.from("inventory_items").select("id,name,image_url,daily_price_cents,allow_quantity,standard_rental_hours_override,allow_multi_day_override,additional_day_pricing_type_override,additional_day_discount_percent_override,additional_day_flat_rate_cents_override,max_rental_days_override").eq("business_id",input.businessId).in("id",ids).eq("active",true):Promise.resolve({data:[],error:null}),
   ids.length?db.from("inventory_item_booking_options").select("id,inventory_item_id,name,required,inventory_item_booking_option_choices(id,label,price_adjustment_cents)").eq("business_id",input.businessId).in("inventory_item_id",ids):Promise.resolve({data:[],error:null}),
-  db.from("rental_setup_service_settings").select("enabled,service_name,service_description,minimum_charge_cents,prices_by_category,product_overrides").eq("business_id",input.businessId).maybeSingle(),
+  db.from("rental_setup_service_settings").select("enabled,service_name,service_description,minimum_charge_cents,prices_by_category,product_overrides,taxable,tax_code").eq("business_id",input.businessId).maybeSingle(),
  ]);if(!settings||itemError||optionsError||!items||items.length!==ids.length)throw new Error("One or more selected rentals are unavailable.");
  const tz=settings.timezone??"America/Phoenix",date=(value:string)=>{const parts=new Intl.DateTimeFormat("en-US",{timeZone:tz,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(value));const p=new Map(parts.map(x=>[x.type,x.value]));return `${p.get("year")}-${p.get("month")}-${p.get("day")}`;};
  const days=calculateRentalCalendarDays(date(booking.rental_starts_at),date(booking.rental_ends_at)),byId=new Map(items.map((item:any)=>[item.id,item]));
@@ -49,9 +50,12 @@ export async function previewBookingItemAmendment(db:Db,input:{businessId:string
   const lines=Array.isArray(proposedTaxSnapshot.lines)?proposedTaxSnapshot.lines:[];
   const previousSetup=lines.filter((line:any)=>String(line.id??"").startsWith("rental_setup_service:")||line.id==="rental_setup_service") as SavedTaxLine[];
   const retained=lines.filter((line:any)=>!String(line.id??"").startsWith("rental_setup_service:")&&line.id!=="rental_setup_service") as SavedTaxLine[];
-  const taxable=Boolean(taxSettings?.defaultInvoiceItemTaxable),taxEnabled=Boolean(taxSettings?.taxEnabled)&&!proposedTaxSnapshot.customerExempt;
-  const setupLines=setupAmendment.proposed.selectedProducts.map(product=>({id:`rental_setup_service:product:${product.inventoryItemId}`,amountCents:product.quantity*product.unitRateCents,taxable,taxCode:null,discountEligible:true}));
-  if(setupAmendment.proposed.minimumChargeAdjustmentCents>0)setupLines.push({id:"rental_setup_service:minimum",amountCents:setupAmendment.proposed.minimumChargeAdjustmentCents,taxable,taxCode:null,discountEligible:true});
+  const {data:billingTax,error:billingTaxError}=await db.from("business_billing_settings").select("default_service_stripe_tax_code").eq("business_id",input.businessId).maybeSingle();
+  if(billingTaxError)throw new Error("Setup tax classification could not be verified.");
+  const classification=resolveStripeTaxClassification({component:"Setup and teardown",taxable:setupSettings?.taxable,defaultTaxable:Boolean(taxSettings?.defaultInvoiceItemTaxable),serviceTaxCode:setupSettings?.tax_code,serviceDefaultTaxCode:billingTax?.default_service_stripe_tax_code,automaticTax:Boolean(taxSettings?.taxEnabled)&&taxSettings?.calculationMethod==="automatic"&&!proposedTaxSnapshot.customerExempt,requireServiceCode:true});
+  const taxable=classification.taxable,taxEnabled=Boolean(taxSettings?.taxEnabled)&&!proposedTaxSnapshot.customerExempt;
+  const setupLines=setupAmendment.proposed.selectedProducts.map(product=>({id:`rental_setup_service:product:${product.inventoryItemId}`,amountCents:product.quantity*product.unitRateCents,taxable,taxCode:classification.taxCode,discountEligible:true}));
+  if(setupAmendment.proposed.minimumChargeAdjustmentCents>0)setupLines.push({id:"rental_setup_service:minimum",amountCents:setupAmendment.proposed.minimumChargeAdjustmentCents,taxable,taxCode:classification.taxCode,discountEligible:true});
   const allocation=allocateSetupAmendmentDiscount({retained,previousSetup,proposedSetup:setupLines,savedDiscountCents:discount,snapshot});
   discount=allocation.revisedDiscountCents;
   if(snapshot){snapshot={...snapshot,discountCents:discount,...(snapshot.appliesTo==="order"?{eligibleSubtotalCents:allocation.retained.filter(line=>line.discountEligible!==false).reduce((sum,line)=>sum+line.amountCents+line.discountCents,0)+setupLines.reduce((sum,line)=>sum+line.amountCents,0)}:{})};}

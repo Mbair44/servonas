@@ -6,13 +6,13 @@ import {bookingTaxProvider} from '../lib/bookingTaxProvider.ts';
 import type {BusinessTaxSettings} from '../lib/financial/tax.ts';
 
 const settings:BusinessTaxSettings={taxEnabled:true,calculationMethod:'automatic',manualTaxRateBasisPoints:620,displayMode:'exclusive',defaultInvoiceItemTaxable:true};
-const fixture=()=>({lines:[{id:'rental',amountCents:18500,taxable:true}],discountCents:5000,delivery:{id:'delivery',amountCents:10000,taxable:false},settings:{...settings},exempt:false,depositPercent:50});
+const fixture=()=>({lines:[{id:'rental',amountCents:18500,taxable:true,taxCode:'txcd_99999999'}],discountCents:5000,delivery:{id:'delivery',amountCents:10000,taxable:false,taxCode:'txcd_99999999'},settings:{...settings},exempt:false,depositPercent:50});
 // Provider rate is deliberately different from the configured manual rate.
 const provider:BookingTaxProvider=async lines=>({calculationId:'taxcalc_test',lines:lines.map(line=>({id:line.id,taxCents:Math.round(line.amountCents*.08),metadata:{jurisdiction:'fixture'}}))});
 test('production regression: automatic provider receives $135 rental and no taxable delivery',async()=>{
  let received:unknown;
  const result=await calculateBookingTax(fixture(),async lines=>{received=lines;return provider(lines);});
- assert.deepEqual(received,[{id:'rental',amountCents:13500,taxable:true,discountCents:5000}]);
+ assert.deepEqual(received,[{id:'rental',amountCents:13500,taxable:true,taxCode:'txcd_99999999',discountCents:5000}]);
  assert.equal(result.taxableSubtotalCents,13500);assert.equal(result.taxCents,1080);
  assert.equal(result.totalCents,24580);assert.equal(result.depositCents,12290);assert.equal(result.remainingBalanceCents,12290);
  assert.equal(result.snapshot.lines[1].taxCents,0);assert.equal(result.snapshot.calculationId,'taxcalc_test');
@@ -41,7 +41,7 @@ test('rejects extra results and duplicate tax references',async()=>{
  await assert.rejects(calculateBookingTax(input,provider),/Duplicate booking tax lines/);
 });
 test('manual inclusive tax is extracted, not charged twice',async()=>{const input=fixture();input.settings.calculationMethod='manual';input.settings.displayMode='inclusive';const r=await calculateBookingTax(input,provider);assert.equal(r.totalCents,23500);assert.equal(r.taxCents,Math.round(13500*620/10620));});
-test('mixed eligibility discounts allocate all cents once',async()=>{const input=fixture();input.lines=[{id:'a',amountCents:101,taxable:true},{id:'b',amountCents:102,taxable:false}];input.discountCents=101;input.delivery.amountCents=0;const r=await calculateBookingTax(input,provider);assert.equal(r.snapshot.lines.reduce((sum,line)=>sum+line.discountCents,0),101);assert.equal(r.taxableSubtotalCents,51);});
+test('mixed eligibility discounts allocate all cents once',async()=>{const input=fixture();input.lines=[{id:'a',amountCents:101,taxable:true,taxCode:'txcd_99999999'},{id:'b',amountCents:102,taxable:false,taxCode:''}];input.discountCents=101;input.delivery.amountCents=0;const r=await calculateBookingTax(input,provider);assert.equal(r.snapshot.lines.reduce((sum,line)=>sum+line.discountCents,0),101);assert.equal(r.taxableSubtotalCents,51);});
 test('pay later has zero deposit and full final balance',async()=>{const input=fixture();input.depositPercent=0;const r=await calculateBookingTax(input,provider);assert.equal(r.depositCents,0);assert.equal(r.remainingBalanceCents,r.totalCents);});
 test('changing settings for later quotes does not mutate saved snapshots',async()=>{const input=fixture();const r=await calculateBookingTax(input,provider);const saved=JSON.stringify(r);input.settings.manualTaxRateBasisPoints=900;await calculateBookingTax(input,provider);assert.equal(JSON.stringify(r),saved);});
 test('Stripe adapter sends discounted amounts, connected account, and reads all result pages',async()=>{
@@ -49,7 +49,7 @@ test('Stripe adapter sends discounted amounts, connected account, and reads all 
  const client={tax:{calculations:{create:async (body:unknown,opts:unknown)=>{request=body;options=opts;return {id:'c',tax_amount_exclusive:1080,tax_amount_inclusive:0,tax_breakdown:[],expires_at:123};},listLineItems:async function*(){yield {reference:'rental',amount_tax:1080,tax_breakdown:[{jurisdiction:'fixture'}]};}}}};
  const p=bookingTaxProvider('acct_tenant',{line1:'123 Main',city:'Mesa',state:'AZ',postal_code:'85201',country:'US'},'exclusive',()=>client as never);
  const r=await calculateBookingTax(fixture(),p);assert.equal(r.taxCents,1080);assert.deepEqual(options,{stripeAccount:'acct_tenant'});
- assert.deepEqual((request as {line_items:unknown}).line_items,[{reference:'rental',amount:13500,tax_behavior:'exclusive'}]);
+ assert.deepEqual((request as {line_items:unknown}).line_items,[{reference:'rental',amount:13500,tax_behavior:'exclusive',tax_code:'txcd_99999999'}]);
 });
 test('Stripe zero-tax reasons allow legitimate outcomes and reject non-collection',async()=>{
  let reason:string|undefined;
@@ -79,7 +79,7 @@ test('setup checkout zero-tax evidence accepts legitimate zero tax and rejects S
    yield {reference:'rental_setup_service:product:rental',amount_tax:0,tax_breakdown:[{taxability_reason:setupReason}]};
   },
  }}};
- const input={lines:[{id:'rental',amountCents:10000,taxable:true},{id:'rental_setup_service:product:rental',amountCents:2000,taxable:true}],
+ const input={lines:[{id:'rental',amountCents:10000,taxable:true,taxCode:'txcd_99999999'},{id:'rental_setup_service:product:rental',amountCents:2000,taxable:true,taxCode:'txcd_10000000'}],
   discountCents:0,delivery:{id:'delivery',amountCents:5000,taxable:false},settings:{...settings},exempt:false,depositPercent:50,
   depositExcludedLineIds:new Set(['rental_setup_service:product:rental'])};
  const calculate=()=>calculateBookingTax(input,bookingTaxProvider('acct_test',{line1:'1 Main',city:'Gilbert',state:'AZ',postal_code:'85296',country:'US'},'exclusive',()=>client as never));
