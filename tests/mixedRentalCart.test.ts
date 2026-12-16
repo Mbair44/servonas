@@ -36,6 +36,8 @@ function handler({visible=true,available=10,businessId="tenant"}={}){
  const code=ts.transpileModule(read("app/api/public-booking/[businessSlug]/mixed-cart/route.ts"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const exports:{POST?: (...args: any[]) => any}={};
  const modules:Record<string,unknown>={
+  "@/lib/electricalConfiguration":{loadElectricalSnapshot:async()=>({state:"nonpowered",items:[]}),publicElectricalSnapshot:(value:unknown)=>value},
+  "@/lib/seasonalFurnitureOffer":{loadSeasonalFurnitureOffer:async()=>null,eligibleSeasonalFurniturePackages:()=>[],seasonalPackagePrice:()=>0},
   "next/server":{NextResponse:{json:(data:object,options:{status:number})=>Response.json(data,options)}},
   "@/app/book/[businessSlug]/loadPublicBookingData":{loadPublicBookingSettings:async()=>({business_id:businessId})},
   "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>({})},

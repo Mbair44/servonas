@@ -80,7 +80,7 @@ test("standalone checkout remains furniture-only",async()=>{
   const {readFile}=await import("node:fs/promises");
   const route=await readFile(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");
   assert.match(route,/isStandalonePackageQuote\(quote\.lines\)/);
-  assert.match(route,/selections\.length>0&&selections\.every\(line=>line\.kind==="package"\)/);
+  assert.match(route,/selections\.length>0&&selections\.some\(line=>line\.kind==="package"\)&&selections\.every\(line=>line\.kind!=="rental"\)/);
 });
 
 test("package-contained inflatable does not authorize a separately selected mixed cart",()=>{

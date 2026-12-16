@@ -26,5 +26,5 @@ test("cart changes discard stale promo quotes and revalidate the active code",as
  assert.match(client,/selected\.map\(item=>\[item\.id,quantities\[item\.id\],priced\(item\)\.totalUnitPriceCents,operatorPricing\(item\)\.chargeCents\]\)/);
  assert.match(client,/\[promoQuoteKey,promoAttempt,dateStateHydrated/);
  assert.match(client,/current=false;controller\.abort\(\)/);
- assert.match(client,/submitting\|\|promoPending\|\|\(date&&datePriceStatus!=="ready"\)/);
+ assert.match(client,/packageCheckoutAmountsReady&&deliveryStatus!=="error"&&deliveryStatus!=="calculating"&&!promoPending/);
 });

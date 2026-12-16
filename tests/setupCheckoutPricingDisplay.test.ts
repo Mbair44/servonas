@@ -8,7 +8,7 @@ const checkout = fs.readFileSync("app/api/checkout/route.ts", "utf8");
 const quote = fs.readFileSync("app/api/public-booking/[businessSlug]/setup-service/quote/route.ts", "utf8");
 
 test("checkout exposes setup pricing and server-derived quote totals", () => {
-  assert.match(client, /BookingFinalQuote=\{subtotalCents:number;discountCents:number;deliveryFeeCents:number;taxCents:number;totalCents:number/);
+  assert.match(client, /BookingFinalQuote=\{expiresAt:number;quoteToken\?:string;subtotalCents:number;discountCents:number;deliveryFeeCents:number;taxCents:number;totalCents:number/);
   assert.match(client, /confirmedTotal|updatedQuote/);
   // Setup selection is now part of the authorized setup-service contract; the server gate still controls eligibility.
   assert.match(client, /name="setupSelected"/);

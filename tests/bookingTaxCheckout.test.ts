@@ -10,6 +10,7 @@ import * as deliveryRules from '../lib/rentalDeliveryRules.ts';
 import * as setupService from '../lib/rentalSetupService.ts';
 import {attachSetupFinancialSnapshot} from '../lib/financial/setupCheckoutAdapter.ts';
 import * as stripeTaxCodes from '../lib/stripeTaxCodes.ts';
+import * as quoteTokens from '../lib/checkoutQuoteToken.ts';
 
 // Execute the real route, replacing only I/O and unrelated rental pricing dependencies.
 
@@ -28,6 +29,7 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
 
  const noop=async()=>({ok:true});
  const modules:Record<string,unknown>={
+  '@/lib/taxLifecycle/accepted':{markNewBookingTaxLifecycle:(snapshot:unknown)=>snapshot},
   '@/lib/checkoutTaxNotification':{notifyCheckoutTaxReview:async()=>null},
   'next/server':{NextResponse:{json:(value:unknown,init?:ResponseInit)=>Response.json(value,init)}},
   stripe:class{checkout={sessions:{create:async(body:unknown,options:unknown)=>{payments.push({body,options});return {id:'cs_test',url:'https://checkout.stripe.com/test'};}}};},
@@ -57,7 +59,8 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
   '@/lib/rentalPricing':pricing,
   '@/lib/rentalOperators':{operatorCharge:()=>({chargeCents:0,selected:false})},
   '@/lib/discounts':{validateRentalPromo:async()=>({ok:true,discountCents:5000,code:'SAVE',snapshot:{appliesTo:orderWidePromo?'order':'selected_items'}})},
-  '@/lib/deliveryQuote':{quoteBusinessDelivery:async()=>({eligible:true,feeCents:setup||christmas?0:10000,taxCents:0,snapshot:{rule:{taxable:false}}}),deliveryQuoteMessage:()=>''},
+  '@/lib/deliveryQuote':{quoteBusinessDelivery:async()=>({eligible:true,feeCents:setup||christmas?0:10000,taxCents:0,snapshot:{rule:{taxable:false}}}),quoteBusinessDeliveryReadOnly:async()=>({eligible:true,feeCents:setup||christmas?0:10000,taxCents:0,snapshot:{rule:{taxable:false}}}),deliveryQuoteMessage:()=>''},
+  '@/lib/checkoutQuoteToken':quoteTokens,
 
   '@/lib/bookingTime':{zonedDateTimeToUtc:(date:string,time:string)=>new Date(`${date}T${time}:00Z`)},
   '@/lib/bookingFunnel':{ensureCheckoutAttributionSession:async()=>null,recordBookingFunnelEvent:noop,snapshotBookingAttribution:noop,validSessionId:()=>false},
@@ -72,13 +75,32 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
   '@/lib/financial/setupCheckoutAdapter':{attachSetupFinancialSnapshot},
  };
  const exports:any={};const code=ts.transpileModule(readFileSync(new URL('../app/api/checkout/route.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true}}).outputText;
- runInNewContext(code,{exports,require:(name:string)=>{if(!(name in modules))throw Error(`Unexpected dependency ${name}`);return modules[name];},process:{env:{STRIPE_SECRET_KEY:'test',GOOGLE_MAPS_API_KEY:'test',NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:'test',SETUP_SERVICE_CHECKOUT_ENABLED:setup?'true':'false'}},console});
+ runInNewContext(code,{exports,Buffer,require:(name:string)=>{if(!(name in modules))throw Error(`Unexpected dependency ${name}`);return modules[name];},process:{env:{CHECKOUT_IDENTITY_SECRET:'test-secret-'.repeat(4),STRIPE_SECRET_KEY:'test',GOOGLE_MAPS_API_KEY:'test',NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:'test',SETUP_SERVICE_CHECKOUT_ENABLED:setup?'true':'false'}},console});
  const body={businessSlug:'tenant',items:[{inventoryItemId:'rental',quantity:1}],rentalDate:'2026-10-03',rentalEndDate:'2026-10-03',firstName:'Test',lastName:'Customer',email:'test@example.com',phone:'123',address:'123 Main',city:'Mesa',zipCode:'85201',startTime:'09:00',endTime:'17:00',agreementAccepted:true,depositAccepted:true,finalPaymentAccepted:true,weatherPolicyText:'weather',rentalWaiverPolicyText:'waiver',promoCode:'SAVE',googlePlaceId:'place'};
 
  const post=(extra={})=>exports.POST(new Request('https://example.com/api/checkout',{method:'POST',body:JSON.stringify({...body,...extra})})) as Promise<Response>;
  return {post,writes,payments,rpcCalls,rpcPayloads,providerLines,diagnosticCalls};
 
 }
+
+test("automatic quote is read only and signed submission rejects changed inputs before reservation",async()=>{
+ const f=checkoutFixture();
+ const response=await f.post({action:"quote",agreementAccepted:false,depositAccepted:false,finalPaymentAccepted:false});
+ assert.equal(response.status,200);
+ const quote=await response.json();
+ assert.ok(quote.quoteToken);assert.ok(quote.expiresAt>Date.now());
+ assert.equal(f.rpcCalls.length,0);assert.equal(f.writes.length,0);assert.equal(f.payments.length,0);
+ const changed=await f.post({action:"submit",quoteToken:quote.quoteToken,acceptedTotalCents:quote.totalCents,acceptedDepositCents:quote.depositCents,items:[{inventoryItemId:"rental",quantity:2}]});
+ assert.notEqual(changed.status,200);assert.equal(f.rpcCalls.length,0);assert.equal(f.payments.length,0);
+ const accepted=await f.post({action:"submit",quoteToken:quote.quoteToken,acceptedTotalCents:quote.totalCents,acceptedDepositCents:quote.depositCents});
+ assert.equal(accepted.status,200);assert.equal(f.payments.length,1);
+});
+
+test("automatic submission without a valid quote cannot reserve or charge",async()=>{
+ const f=checkoutFixture();
+ const response=await f.post({action:"submit",quoteToken:"invalid",acceptedTotalCents:24580,acceptedDepositCents:12290});
+ assert.equal(response.status,409);assert.equal(f.rpcCalls.length,0);assert.equal(f.payments.length,0);
+});
 test('Christmas checkout rejects extended dates',async()=>{const f=checkoutFixture({christmas:true});const response=await f.post({offer:'christmas',rentalDate:'2026-12-22',rentalEndDate:'2026-12-27',promoCode:''});assert.equal(response.status,400);assert.equal(f.rpcCalls.length,0);assert.equal(f.payments.length,0);});
 test('real checkout reviews first, then persists tax and charges precisely the reviewed deposit',async()=>{
  const f=checkoutFixture();const review=await (await f.post()).json();assert.equal(review.totalCents,24580);assert.equal(review.depositCents,12290);assert.equal(f.writes.length,0);assert.equal(f.rpcCalls.length,0);assert.equal(f.payments.length,0);

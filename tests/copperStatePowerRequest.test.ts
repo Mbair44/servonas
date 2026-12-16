@@ -5,23 +5,23 @@ const read=(path:string)=>readFileSync(new URL(`../${path}`,import.meta.url),"ut
 
 test("rental checkout uses the calculated inventory power requirement without charging an unconfirmed generator",()=>{
  const source=read("components/PartyRentalBookingClient.tsx");
- assert.match(source,/Do you have power for your inflatables\? <small>Optional<\/small>/);
- assert.match(source,/rentalPowerRequirement/);
- assert.match(source,/Separate electrical circuits may be required/);
- assert.match(source,/type="radio" name="power-need" value="electricity"/);
- assert.match(source,/Yes, I have power/);
- assert.match(source,/I need a generator/);
- assert.match(source,/I&apos;m not sure/);
- assert.match(source,/capacity require confirmation; it is not included in today&apos;s total/);
+ assert.match(source,/Do you have suitable electrical power\? <small>Optional<\/small>/);
+ assert.match(source,/directElectrical/);
+ assert.match(source,/electrical review/);
+ assert.match(source,/type="radio" name="power-need" checked=\{powerNeed==="electricity"\}/);
+ assert.match(source,/Yes, power is available/);
+ assert.match(source,/Request a generator/);
+ assert.match(source,/I’m not sure/);
+ assert.match(source,/Capacity requires review/);
  assert.match(source,/name="powerNeed"/);
  assert.match(source,/rental-event-notes[\s\S]*\{powerQuestion\}/);
  assert.match(source,/selected\.length>0&&!showCheckout[\s\S]*\{powerQuestion\}/);
 });
 
-test("price-review warning renders only after the server reports a changed authoritative quote",()=>{
+test("successful automatic pricing does not display a review warning",()=>{
  const source=read("components/PartyRentalBookingClient.tsx");
- assert.match(source,/\{updatedQuote&&<p className="rental-price-review-notice" role="status">Prices are verified before payment/);
- assert.doesNotMatch(source,/<p>Prices are verified before payment\./);
+ assert.doesNotMatch(source,/Prices are verified before payment/);
+ assert.match(source,/Updating total/);
 });
 
 test("checkout persists calculated power requirements and generator follow-up requests",()=>{
