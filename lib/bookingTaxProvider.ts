@@ -39,6 +39,12 @@ export function bookingTaxProvider(accountId:string|null|undefined,address:{line
   const results=[];
   for await(const line of stripe.tax.calculations.listLineItems(calculation.id,{limit:100},{stripeAccount:accountId})){
    if(!line.reference)throw new Error('Automatic tax line is missing its reference.');
+   // Stripe returns taxability_reason inside each tax_breakdown entry, not at
+   // the CalculationLineItem top level. Require complete nested evidence for
+   // zero-tax lines while allowing Stripe-confirmed legitimate outcomes.
+   const taxBreakdown=(line as typeof line&{tax_breakdown?:Array<{taxability_reason?:string|null}>|null}).tax_breakdown;
+   const hasTaxabilityEvidence=Array.isArray(taxBreakdown)&&taxBreakdown.length>0&&taxBreakdown.every(entry=>Boolean(entry.taxability_reason));
+   if(line.amount_tax===0&&!hasTaxabilityEvidence)throw new Error('Stripe returned zero tax without a taxability reason.');
    results.push({id:line.reference,taxCents:line.amount_tax,metadata:line});
   }
   const tax=results.reduce((sum,line)=>sum+line.taxCents,0);

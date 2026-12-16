@@ -51,6 +51,42 @@ test('Stripe adapter sends discounted amounts, connected account, and reads all 
  const r=await calculateBookingTax(fixture(),p);assert.equal(r.taxCents,1080);assert.deepEqual(options,{stripeAccount:'acct_tenant'});
  assert.deepEqual((request as {line_items:unknown}).line_items,[{reference:'rental',amount:13500,tax_behavior:'exclusive'}]);
 });
+test('Stripe adapter requires evidence for a legitimate zero-tax line',async()=>{
+ let reason:string|undefined;
+ let topLevelReason:string|undefined;
+ const client={tax:{calculations:{create:async()=>({id:'c',tax_amount_exclusive:0,tax_amount_inclusive:0,tax_breakdown:[],expires_at:123}),listLineItems:async function*(){yield {reference:'rental',amount_tax:0,taxability_reason:topLevelReason,tax_breakdown:reason?[{taxability_reason:reason}]:[]};}}}};
+ const p=bookingTaxProvider('acct_tenant',{line1:'123 Main',city:'Mesa',state:'AZ',postal_code:'85201',country:'US'},'exclusive',()=>client as never);
+ await assert.rejects(p([{id:'rental',amountCents:10000,taxable:true}]),/zero tax without a taxability reason/);
+ topLevelReason='not_collecting';
+ await assert.rejects(p([{id:'rental',amountCents:10000,taxable:true}]),/zero tax without a taxability reason/);
+ reason='not_collecting';
+ const valid=await p([{id:'rental',amountCents:10000,taxable:true}]);
+ assert.equal(valid.lines[0].taxCents,0);
+ assert.equal((valid.lines[0].metadata as {tax_breakdown:Array<{taxability_reason:string}>}).tax_breakdown[0].taxability_reason,'not_collecting');
+});
+test('setup zero-tax evidence survives the authoritative booking quote and reserve totals',async()=>{
+ const refs:Array<{reference:string;amount:number;tax_behavior:string;tax_code?:string}>=[];
+ const client={tax:{calculations:{
+  create:async(body:any)=>{
+   refs.push(...body.line_items);
+   return {id:'setup-calc',tax_amount_exclusive:830,tax_amount_inclusive:0,tax_breakdown:[],expires_at:123};
+  },
+  listLineItems:async function*(){
+   yield {reference:'rental',amount_tax:830,tax_breakdown:[{taxability_reason:'standard_rated'}]};
+   yield {reference:'rental_setup_service',amount_tax:0,tax_breakdown:[{taxability_reason:'not_collecting'}]};
+  },
+ }}};
+ const bookingInput={lines:[{id:'rental',amountCents:10000,taxable:true},{id:'rental_setup_service',amountCents:2000,taxable:true}],
+  discountCents:0,delivery:{id:'delivery',amountCents:5000,taxable:false},settings:{...settings},exempt:false,depositPercent:50,
+  depositExcludedLineIds:new Set(['rental_setup_service'])};
+ const quote=await calculateBookingTax(bookingInput,bookingTaxProvider('acct_test',{line1:'1 Main',city:'Gilbert',state:'AZ',postal_code:'85296',country:'US'},'exclusive',()=>client as never));
+ assert.deepEqual(refs.map(line=>[line.reference,line.amount]),[['rental',10000],['rental_setup_service',2000]]);
+ assert.equal(quote.taxCents,830);
+ assert.equal(quote.totalCents,17830);
+ assert.equal(quote.depositCents,7915);
+ assert.equal(quote.remainingBalanceCents,9915);
+ assert.equal(quote.depositCents+quote.remainingBalanceCents,quote.totalCents);
+});
 test('checkout persistence/payment wiring uses one final calculation before payment',()=>{
  const route=readFileSync(new URL('../app/api/checkout/route.ts',import.meta.url),'utf8');
  assert.match(route,/tax_cents:taxCents,total_cents:totalCents/);assert.match(route,/unit_amount: depositCents/);

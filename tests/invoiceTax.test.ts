@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { calculateInvoiceDocumentWithTax, resolveInvoiceTaxContext } from "../lib/financial/tax.ts";
+import { assertCompleteStripeTaxLineResults, type StripeTaxLineResult } from "../lib/financial/stripeTax.ts";
 
 const settings = {
   taxEnabled: true,
@@ -9,6 +10,13 @@ const settings = {
   displayMode: "exclusive" as const,
   defaultInvoiceItemTaxable: true,
 };
+
+test("automatic invoice tax rejects missing or mismatched provider line results",()=>{
+  const result:StripeTaxLineResult={taxCents:1183,taxRateBasisPoints:830,taxProviderMetadata:{taxability_reason:"standard_rated"},externalTaxCalculationId:"taxcalc_test"};
+  assert.throws(()=>assertCompleteStripeTaxLineResults({references:["rental"],results:new Map(),expectedTaxCents:0}),/incomplete tax line results/);
+  assert.throws(()=>assertCompleteStripeTaxLineResults({references:["rental"],results:new Map([["rental",result]]),expectedTaxCents:0}),/incomplete tax line results/);
+  assert.doesNotThrow(()=>assertCompleteStripeTaxLineResults({references:["rental"],results:new Map([["rental",result]]),expectedTaxCents:1183}));
+});
 
 test("tax disabled leaves invoice totals unchanged", () => {
   const result = calculateInvoiceDocumentWithTax({

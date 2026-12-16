@@ -134,8 +134,8 @@ test("server quote resolves tenant packages and eligible accessories and rejects
  assert.deepEqual(purchased.setupService.quantities,{Tables:4,Chairs:24});
  assert.equal(purchased.setupService.feeCents,2400);
  assert.equal(purchased.totalCents,13900);
- assert.equal(purchased.depositCents,6950);
- assert.equal(purchased.remainingBalanceCents,6950);
+ assert.equal(purchased.depositCents,5750);
+ assert.equal(purchased.remainingBalanceCents,8150);
  const declined=await exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:false});
  assert.equal(declined.setupService.selected,false);
  assert.equal(declined.setupService.feeCents,0);
