@@ -58,7 +58,9 @@ begin
     '[{"inventoryItemId":"39e00000-0000-4000-8000-000000000001","quantity":1,"unitPriceCents":1500}]'::jsonb,
     jsonb_build_object('rentalDate','2027-01-23','firstName','CI','lastName','Direct','email','ticket39-direct@example.test','phone','6025550196',
       'address','100 Test Way','city','Phoenix','zip','85001','subtotal',1500,'discount',0,'delivery',0,'tax',0,'deposit',750,
-      'quoteFingerprint',repeat('b',64),'taxSnapshot',jsonb_build_object('lines',jsonb_build_array()),'staffAddons',jsonb_build_array()),
+      'quoteFingerprint',repeat('b',64),'taxSnapshot',jsonb_build_object('lines',jsonb_build_array(
+        jsonb_build_object('id','39e00000-0000-4000-8000-000000000001','amountCents',1500,'discountCents',0,'taxCents',0))),
+      'staffAddons',jsonb_build_array()),
     null,null,null,null,null,'create_only',null);
   if v_direct.booking_id is null or not exists(select 1 from public.bookings b where b.id=v_direct.booking_id
     and b.total_cents=1500 and b.deposit_cents=750 and b.balance_due_cents=1500
