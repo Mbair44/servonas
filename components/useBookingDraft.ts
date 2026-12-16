@@ -142,6 +142,9 @@ export function useBookingDraft(input:Seed){
     history.replaceState({...history.state,[marker]:true},"");
    }
   }catch{/* History state may be unavailable. */}
+  // A previous embedded checkout may have left a handoff marker behind when
+  // its host ignored the navigation message. The saved draft remains current.
+  try{localStorage.removeItem(key+".handoff");}catch{}
   ready.current=true;setHydrated(true);checkHandoff();
   const refresh=()=>{
    const latest=read();
