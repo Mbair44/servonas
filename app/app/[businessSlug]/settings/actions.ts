@@ -40,7 +40,7 @@ export async function syncStripeTaxSettings(slug:string){
 export async function deleteWorkspace(slug:string,formData:FormData){
  const {supabase,user,business}=await requireWorkspace(slug);
  const target=`/app/${slug}/settings`;
- if(!isServonasPlatformAdmin(user))redirect(`${target}?error=${encodeURIComponent("Only a confirmed Servonas administrator can delete a workspace.")}#delete-workspace`);
+ if(!await isServonasPlatformAdmin(user))redirect(`${target}?error=${encodeURIComponent("Only a confirmed Servonas administrator can delete a workspace.")}#delete-workspace`);
  const confirmation=text(formData,"confirmation");
  if(confirmation!==business.name||formData.get("acknowledge")!=="on")redirect(`${target}?error=${encodeURIComponent("Type the exact workspace name and confirm that you understand the deletion.")}#delete-workspace`);
 

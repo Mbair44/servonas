@@ -8,7 +8,7 @@ function Confirmation(){return <><label>Reason <input name="reason" required min
 export default async function TaxLifecyclePage({searchParams}:{searchParams:Promise<{error?:string;success?:string}>}){
  const db=await createSupabaseServerClient(),{data:{user}}=await db.auth.getUser();
  if(!user)redirect("/login?next=/app/admin/tax-lifecycle");
- if(!isServonasPlatformAdmin(user))redirect("/app");
+ if(!await isServonasPlatformAdmin(user))redirect("/app");
  const [global,tenants,audit,businesses]=await Promise.all([
   db.from("tax_lifecycle_global_control").select("paused").single(),
   db.from("tax_lifecycle_tenant_controls").select("*"),

@@ -3,7 +3,7 @@ import {createSupabaseServerClient} from "@/lib/supabaseServer";
 import {isServonasPlatformAdmin} from "@/lib/platformAccess";
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
-async function admin(){const db=await createSupabaseServerClient(),{data:{user}}=await db.auth.getUser();return isServonasPlatformAdmin(user)?db:null;}
+async function admin(){const db=await createSupabaseServerClient(),{data:{user}}=await db.auth.getUser();return await isServonasPlatformAdmin(user)?db:null;}
 export async function GET(_:Request,{params}:{params:Promise<{businessId:string}>}){
  const {businessId}=await params,db=await admin();if(!db)return NextResponse.json({error:"Platform administrator access is required."},{status:403});if(!uuid.test(businessId))return NextResponse.json({error:"Invalid business."},{status:400});
  const [{data:profile},{data:subscription},{data:audit}]=await Promise.all([db.from("business_pricing_profiles").select("plan_key,rollout_enabled,billing_anchor_at,legacy_pricing_preserved,migrated_at").eq("business_id",businessId).maybeSingle(),db.from("business_platform_subscriptions").select("plan_key,status,stripe_subscription_id,current_period_ends_at").eq("business_id",businessId).maybeSingle(),db.from("pricing_tenant_migration_audit").select("action,previous_profile,next_profile,activation_mode,reason,created_at").eq("business_id",businessId).order("created_at",{ascending:false}).limit(20)]);

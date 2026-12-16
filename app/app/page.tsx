@@ -9,7 +9,7 @@ export default async function AppHome(){
   const s=await createSupabaseServerClient();
   const {data:{user}}=await s.auth.getUser();
   if(!user) redirect("/login");
-  const isPlatformAdmin=isServonasPlatformAdmin(user);
+  const isPlatformAdmin=await isServonasPlatformAdmin(user);
   const admin=isPlatformAdmin?getSupabaseAdmin():null;
   if(isPlatformAdmin&&!admin)throw new Error("Platform administration is unavailable.");
   const {data:memberships}=isPlatformAdmin

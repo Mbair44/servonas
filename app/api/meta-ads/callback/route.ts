@@ -27,7 +27,7 @@ export async function GET(request: Request) {
   if (saved.actorUserId && saved.actorUserId !== user.id) {
     return NextResponse.redirect(destination(saved.businessSlug, "error", "Meta Ads reconnect must be completed by the Servonas user who started it. Please reconnect again."));
   }
-  const platformAdminAccess = isServonasPlatformAdmin(user);
+  const platformAdminAccess = await isServonasPlatformAdmin(user);
   const workspaceDb = platformAdminAccess ? getSupabaseAdmin() : supabase;
   const { data: business, error: businessError } = workspaceDb
     ? await workspaceDb.from("businesses").select("owner_user_id").eq("id", saved.businessId).eq("slug", saved.businessSlug).eq("is_deleted", false).maybeSingle()

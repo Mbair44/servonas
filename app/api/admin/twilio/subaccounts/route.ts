@@ -7,7 +7,7 @@ import {requireBusinessTwilioEnabled} from "@/lib/twilio/access";
 export async function POST(request: Request) {
   const session = await createSupabaseServerClient();
   const { data: { user } } = await session.auth.getUser();
-  if (!canProvisionBusinessTwilioSubaccount(user)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!await canProvisionBusinessTwilioSubaccount(user)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   let businessId = "";
   try {
     const body = await request.json() as { businessId?: unknown };

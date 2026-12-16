@@ -12,7 +12,7 @@ const title=(value:string|null)=>value?.replaceAll("_"," ").replace(/\b\w/g,lett
 export default async function DomainRequestsAdmin({searchParams}:{searchParams:Promise<{success?:string;error?:string}>}){
  const q=await searchParams;
  const session=await createSupabaseServerClient(),{data:{user}}=await session.auth.getUser();
- if(!isServonasPlatformAdmin(user))redirect("/app");
+ if(!await isServonasPlatformAdmin(user))redirect("/app");
  const admin=getSupabaseAdmin();
  if(!admin)return <main className="admin-entitlements"><div className="workspace-notice error">Private admin access is not configured.</div></main>;
  const {data:requests,error}=await admin.from("business_website_onboarding_states").select("business_id,source,requested_domain,domain_request_status,domain_requested_at").not("requested_domain","is",null).order("domain_requested_at",{ascending:false});

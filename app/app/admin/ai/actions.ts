@@ -9,7 +9,7 @@ const value=(formData:FormData,key:string)=>String(formData.get(key)??"").trim()
 
 export async function setAssistantAccess(formData:FormData){
  const session=await createSupabaseServerClient(),{data:{user}}=await session.auth.getUser();
- if(!isServonasPlatformAdmin(user))redirect("/app");
+ if(!await isServonasPlatformAdmin(user))redirect("/app");
  const businessId=value(formData,"businessId"),enabled=value(formData,"enabled")==="true",back="/app/admin/ai";
  if(value(formData,"confirmation")!=="CONFIRM")redirect(`${back}?error=${encodeURIComponent("Type CONFIRM before changing AI access.")}`);
  const reason=value(formData,"reason");

@@ -30,7 +30,7 @@ export async function relinkCopperStateBounce(form: FormData) {
  const { data: { user } } = await session.auth.getUser();
  const targetAccountSid = value(form, "targetAccountSid");
  const targetAuthToken = String(form.get("targetAuthToken") ?? "").trim();
- if (!isServonasPlatformAdmin(user) || value(form, "confirmation") !== "RELINK CSB" || !isSid(targetAccountSid, "AC") || targetAuthToken.length < 20 || targetAuthToken.length > 128) return fail("verify_twilio_failed");
+ if (!await isServonasPlatformAdmin(user) || value(form, "confirmation") !== "RELINK CSB" || !isSid(targetAccountSid, "AC") || targetAuthToken.length < 20 || targetAuthToken.length > 128) return fail("verify_twilio_failed");
  let outcome = "verify_twilio_failed";
  const abort = (stage: RelinkFailure): never => { outcome = stage; throw new Error("relink_stage"); };
  try {

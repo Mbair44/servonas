@@ -1,18 +1,16 @@
+import { hasPlatformAdminSession } from "@/lib/platformAdminSession";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { buildImageVariantPaths, imageVariantCacheControl } from "@/lib/storageImageVariants";
 
 const BUCKET = "inventory-images";
-function authorized(request: NextRequest) {
-  const expected = process.env.ADMIN_ACCESS_KEY;
-  return Boolean(expected && request.headers.get("x-admin-key") === expected);
-}
+
 function safeName(name: string) {
   return name.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/-+/g, "-").slice(-100);
 }
 
 export async function POST(request: NextRequest) {
-  if (!authorized(request)) return NextResponse.json({ error: "Invalid admin key." }, { status: 401 });
+  if (!await hasPlatformAdminSession()) return NextResponse.json({ error: "Platform administrator access required." }, { status: 401 });
   const supabase = getSupabaseAdmin();
   if (!supabase) return NextResponse.json({ error: "Supabase admin access is not configured." }, { status: 500 });
 

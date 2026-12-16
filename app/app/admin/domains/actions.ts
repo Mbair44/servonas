@@ -15,7 +15,7 @@ const standardLimit=vercelStandardDomainMaximumPrice;
 
 async function platformAdmin(){
  const session=await createSupabaseServerClient(),{data:{user}}=await session.auth.getUser();
- if(!user||!isServonasPlatformAdmin(user))redirect("/app");
+ if(!user||!await isServonasPlatformAdmin(user))redirect("/app");
  const admin=getSupabaseAdmin();if(!admin)redirect(destination("error","Private admin access is not configured."));
  return {admin,user};
 }

@@ -67,10 +67,9 @@ test("tenant contexts remain isolated by business id and contain no credentials"
   assert.equal("credentials" in (context ?? {}), false);
 });
 
-test("only confirmed Servonas platform admins can provision", () => {
-  assert.equal(canProvisionBusinessTwilioSubaccount({ email: "admin@servonas.com", email_confirmed_at: "2026-08-10T00:00:00Z" }), true);
-  assert.equal(canProvisionBusinessTwilioSubaccount({ email: "owner@example.com", email_confirmed_at: "2026-08-10T00:00:00Z" }), false);
-  assert.equal(canProvisionBusinessTwilioSubaccount({ email: "admin@servonas.com", email_confirmed_at: null }), false);
+test("email alone cannot authorize platform provisioning", async () => {
+  assert.equal(await canProvisionBusinessTwilioSubaccount({ email_confirmed_at: "2026-08-10T00:00:00Z" }), false);
+  assert.equal(await canProvisionBusinessTwilioSubaccount(null), false);
 });
 
 test("Twilio failures enter a sanitized retryable failed state and can retry", async () => {

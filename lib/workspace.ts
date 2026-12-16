@@ -10,7 +10,7 @@ export const requireWorkspace = cache(async function requireWorkspace(slug: stri
   const sessionSupabase = await createSupabaseServerClient();
   const { data: { user } } = await sessionSupabase.auth.getUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/app/${slug}`)}`);
-  const isPlatformAdmin = isServonasPlatformAdmin(user);
+  const isPlatformAdmin = await isServonasPlatformAdmin(user);
   const supabase = isPlatformAdmin ? getSupabaseAdmin() : sessionSupabase;
   if (!supabase) throw new Error("Platform administration is unavailable.");
   const { data: business, error } = await supabase.from("businesses").select("*").eq("slug", slug).eq("is_deleted",false).maybeSingle();
