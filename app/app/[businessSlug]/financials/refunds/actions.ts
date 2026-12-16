@@ -2,13 +2,12 @@
 import {redirect} from "next/navigation";
 import {revalidatePath} from "next/cache";
 import {requireWorkspaceCapability} from "@/lib/workspace";
-import {parseRefundReviewForm} from "@/lib/financial/refundReview";
+import {parseRefundReviewForm,canReviewRefunds} from "@/lib/financial/refundReview";
 
 export async function submitRefundReview(slug:string,bookingId:string,operation:"request"|"approve"|"withdraw",form:FormData){
- const {supabase,role}=await requireWorkspaceCapability(slug,"invoices");
- const {business,isPlatformAdmin}=await requireWorkspaceCapability(slug,"invoices");
+ const {supabase,role,business,isPlatformAdmin}=await requireWorkspaceCapability(slug,"invoices");
  const path=`/app/${encodeURIComponent(slug)}/financials/refunds/${encodeURIComponent(bookingId)}`;
- if(isPlatformAdmin||!["owner","admin"].includes(role))redirect(`${path}?error=Owner%20or%20admin%20required`);
+ if(!canReviewRefunds(role,isPlatformAdmin))redirect(`${path}?error=Owner%20or%20admin%20required`);
  let error:string|null=null;
  try{
   if(operation==="request"){

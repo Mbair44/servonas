@@ -1,3 +1,4 @@
+import {collectInvoiceDirectory,invoiceDirectoryBatchSize,invoiceMatchesSearch} from "@/lib/financial/invoiceDirectory";
 import {invoiceDisplayStatus} from "@/lib/financial/invoiceDisplayStatus";
 import {isOutstandingInvoice,isOverdueInvoice} from "@/lib/financial/invoiceReceivables";
 import {dateInTimeZone} from "@/lib/bookingTime";
@@ -52,21 +53,19 @@ export default async function InvoicesPage({
   const q = await searchParams;
   const { supabase, business, role } = await requireWorkspace(businessSlug);
   if (!canManageFinancials(role)) return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name}/><section className="epic3-content"><div className="workspace-notice error">Financial access is restricted to authorized administrators.</div></section></main>;
-  const { data: invoices, error } = await supabase
-    .from("invoices")
-    .select(
-      "id,invoice_number,title,status,grand_total_cents,amount_paid_cents,amount_refunded_cents,balance_due_cents,currency,issue_date,due_date,created_at,customers!invoices_customer_fk(first_name,last_name,company_name,email)",
-    )
-    .eq("business_id", business.id)
-    .eq("is_deleted", false)
-    .order("created_at", { ascending: false })
-    .limit(1000);
+  const {data:invoices,error}=await collectInvoiceDirectory(async after=>{
+    let query=supabase.from("invoices").select(
+      "id,invoice_number,title,status,grand_total_cents,amount_paid_cents,amount_refunded_cents,balance_due_cents,currency,issue_date,due_date,created_at,customers!invoices_customer_fk(first_name,last_name,company_name,email)"
+    ).eq("business_id",business.id).eq("is_deleted",false)
+      .order("id",{ascending:true}).limit(invoiceDirectoryBatchSize);
+    if(after)query=query.gt("id",after);
+    return await query;
+  });
 
   if (error) {
-    console.error("Invoice directory could not be loaded", {
-      businessId: business.id,
-      code: error.code,
-    });
+    console.error("Invoice directory could not be loaded", {businessId:business.id,code:error.code});
+    return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name}/>
+      <section className="epic3-content"><p role="alert">Invoices could not be loaded. Please try again.</p></section></main>;
   }
 
   const search = (q.q ?? "").trim().toLowerCase();
@@ -102,17 +101,7 @@ export default async function InvoicesPage({
         (status === "overdue" ? isOverdueInvoice(invoice,today) :
           status === "open" ? isOutstandingInvoice(invoice) :
           status === "all" || invoice.status === status) &&
-        (!search ||
-          [
-            invoice.invoice_number,
-            invoice.title,
-            invoice.customerName,
-            invoice.customer?.email,
-          ].some((value) =>
-            String(value ?? "")
-              .toLowerCase()
-              .includes(search),
-          )),
+        invoiceMatchesSearch(invoice,search),
     )
     .sort((left, right) => {
       const value = (invoice: (typeof directory)[number]): string | number => {
@@ -265,39 +254,29 @@ export default async function InvoicesPage({
           id="invoice-directory"
         >
           <div className="employee-directory-main">
-            <form className="employee-directory-toolbar invoice-directory-toolbar">
-              <input type="hidden" name="sort" value={sort} />
-              <input type="hidden" name="direction" value={direction} />
-              <label className="employee-search">
-                <span className="sr-only">Search invoices</span>
-                <input
-                  name="q"
-                  defaultValue={q.q ?? ""}
-                  placeholder="Search invoice, title, customer, or email..."
-                />
-                <b aria-hidden="true">⌕</b>
-              </label>
-              <label>
-                <span>Status</span>
-                <select name="status" defaultValue={status}>
-                  <option value="all">All statuses</option>
-                  <option value="open">Open balances</option>
-                  {statuses.map((item) => (
-                    <option key={item} value={item}>
-                      {item.replaceAll("_", " ")}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button className="sv-button sv-secondary" type="submit">
-                Filters
-              </button>
-              {(search || status !== "all") && (
-                <Link className="jobs-clear-filters" href={`${base}#invoice-directory`}>
-                  Clear
-                </Link>
-              )}
-            </form>
+            <div className="employee-directory-toolbar invoice-directory-toolbar">
+              <form className="invoice-search-form">
+                <input type="hidden" name="sort" value={sort}/>
+                <input type="hidden" name="direction" value={direction}/>
+                <label className="employee-search">
+                  <span className="sr-only">Search all invoices</span>
+                  <input name="q" defaultValue={q.q??""} placeholder="Search all invoices, title, customer, or email..."/>
+                  <b aria-hidden="true">⌕</b>
+                </label>
+                <button className="sv-button sv-secondary" type="submit">Search</button>
+              </form>
+              <form className="invoice-status-form">
+                <input type="hidden" name="q" value={q.q??""}/>
+                <input type="hidden" name="sort" value={sort}/>
+                <input type="hidden" name="direction" value={direction}/>
+                <label><span>Status</span><select name="status" defaultValue={status}>
+                  <option value="all">All statuses</option><option value="open">Open balances</option>
+                  {statuses.map(item=><option key={item} value={item}>{item.replaceAll("_"," ")}</option>)}
+                </select></label>
+                <button className="sv-button sv-secondary" type="submit">Apply status</button>
+              </form>
+              {(search||status!=="all")&&<Link className="jobs-clear-filters" href={`${base}#invoice-directory`}>Clear</Link>}
+            </div>
 
             <div className="invoice-table" role="table" aria-label="Invoices">
               <div className="invoice-table-head" role="row">

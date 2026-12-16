@@ -1,9 +1,12 @@
+import RefundActivityHistory from "@/components/RefundActivityHistory";
+import FinancialEvidenceSummary from "@/components/FinancialEvidenceSummary";
+import {refundActivity} from "@/lib/financial/refundActivity";
 import {notFound} from "next/navigation";
 import Link from "next/link";
 import {requireWorkspaceCapability} from "@/lib/workspace";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {formatCents} from "@/lib/financial/priceBook";
-import {refundableCents} from "@/lib/financial/refundReview";
+import {refundableCents,canReviewRefunds} from "@/lib/financial/refundReview";
 import {loadInvoiceRefundEvidence} from "@/lib/financial/invoiceRefundEvidence";
 import RefundReviewForm from "@/components/RefundReviewForm";
 import {submitRefundReview} from "../actions";
@@ -11,7 +14,7 @@ import {submitRefundReview} from "../actions";
 export default async function RefundReviewPage({params,searchParams}:{params:Promise<{businessSlug:string;bookingId:string}>;searchParams:Promise<{error?:string;saved?:string}>}){
  const {businessSlug,bookingId}=await params,q=await searchParams;
  const {business,role,isPlatformAdmin,supabase}=await requireWorkspaceCapability(businessSlug,"invoices");
- if(isPlatformAdmin||!["owner","admin"].includes(role)||!/^[0-9a-f-]{36}$/i.test(bookingId))notFound();
+ if(!canReviewRefunds(role,isPlatformAdmin)||!/^[0-9a-f-]{36}$/i.test(bookingId))notFound();
  const {data:b,error}=await supabase.from("bookings").select("id,booking_number,tax_snapshot,tax_cents,total_cents").eq("business_id",business.id).eq("id",bookingId).maybeSingle();
  if(error||!b)notFound();
  const evidence=await loadInvoiceRefundEvidence(supabase,business.id,{bookingId});
@@ -24,8 +27,9 @@ export default async function RefundReviewPage({params,searchParams}:{params:Pro
  ]);
  if(tax.error||requests.error||intents.error)throw Error("Refund evidence unavailable.");
  const ids=(requests.data??[]).map(r=>r.id);
- const events=ids.length?await supabase.from("refund_review_events").select("request_id,event,actor_id,created_at").eq("business_id",business.id).in("request_id",ids).order("created_at"):{data:[],error:null};
+ const events=ids.length?await supabase.from("refund_review_events").select("id,request_id,event,actor_id,created_at").eq("business_id",business.id).in("request_id",ids).order("created_at"):{data:[],error:null};
  if(events.error)throw Error("Refund history unavailable.");
+ const activity=refundActivity(evidence.refunds,events.data??[]);
  const sources=(tax.data??[]).map(j=>({id:j.id,label:`${j.kind} · ${j.status}`,displayMode:j.payload?.displayMode,lines:j.payload?.lines??[]}));
  const accepted=b.tax_snapshot?.taxLifecycle;
  const deferred=accepted?.recognition==="final_payment"&&!sources.some(s=>s.label.startsWith("booking"))?
@@ -38,7 +42,7 @@ export default async function RefundReviewPage({params,searchParams}:{params:Pro
  <p>Financial execution is disabled. Requests reserve funds for review.</p>
  {q.error&&<p role="alert">{q.error}</p>}{q.saved&&<p role="status">Review saved.</p>}
  <section className="workspace-panel"><h2>Financial reconciliation</h2>
- <p>Collected {formatCents(evidence.gross)} · Refunded {formatCents(evidence.refunded)} · Net {formatCents(evidence.net)}</p>
+ <FinancialEvidenceSummary gross={evidence.gross} refunded={evidence.refunded} net={evidence.net} currency={evidence.invoice?.currency??evidence.payments[0]?.currency??"USD"}/>
  {evidence.reconciled?<p>Payment evidence reconciled.</p>:<div role="alert"><strong>Refund requests blocked</strong><ul>{evidence.issues.map(i=><li key={i}>{i}</li>)}</ul></div>}
  </section>
  {evidence.payments.map(p=>{
@@ -57,9 +61,10 @@ export default async function RefundReviewPage({params,searchParams}:{params:Pro
    {evidence.refunds.filter(r=>r.payment_id===p.id).map(r=><p key={r.id}>Refund {formatCents(r.amount_cents,p.currency)} · {r.status.replaceAll("_"," ")} · {r.reason}</p>)}
   </section>;
  })}
- <section className="workspace-panel"><h2>Review activity</h2>
+ <RefundActivityHistory activity={activity} currency={evidence.invoice?.currency??evidence.payments[0]?.currency??"USD"} timezone={business.timezone||"America/Phoenix"}/>
+ <section className="workspace-panel"><h2>Review requests</h2>
  {(requests.data??[]).map(r=><article key={r.id}><p>{formatCents(r.amount_cents)} · {r.status} · {r.reason}</p>
-  <ul>{(events.data??[]).filter(e=>e.request_id===r.id).map((e,i)=><li key={i}>{e.created_at} · {e.event.replaceAll("_"," ")} · {e.actor_id}</li>)}</ul>
+
   {r.status!=="withdrawn"&&(["approve","withdraw"] as const).filter(op=>op!=="approve"||(r.status==="review"&&evidence.reconciled)).map(op=><form key={op} action={action(op)}>
    <input type="hidden" name="requestId" value={r.id}/><label><input type="checkbox" name="confirm" value="yes" required/> Confirm {op}</label>
    <button>{op==="approve"?"Approve for review":"Withdraw request"}</button>
