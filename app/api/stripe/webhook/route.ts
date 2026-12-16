@@ -171,21 +171,28 @@ async function processInvoiceRefundEvent(event:Stripe.Event,rawBody:string,supab
   const refundId=refund.metadata.refund_id;
   const accountId=typeof event.account==="string"?event.account:null;
   if(!accountId)return NextResponse.json({error:"Connected account is required."},{status:400});
-  const ledger=await supabase.from("payment_webhook_events").insert({
+  let ledger=await supabase.from("payment_webhook_events").insert({
     provider:"stripe",provider_event_id:event.id,provider_account_id:accountId,event_type:event.type,
     processing_status:"processing",attempt_count:1,payload_hash:await payloadHash(rawBody),safe_metadata:{refund_id:refundId},
   }).select("id").single();
-  if(ledger.error?.code==="23505")return NextResponse.json({received:true,duplicate:true});
+  if(ledger.error?.code==="23505"){
+    const retry=await supabase.from("payment_webhook_events").update({
+      processing_status:"processing",last_error:null,
+    }).eq("provider","stripe").eq("provider_event_id",event.id).eq("processing_status","failed").select("id").maybeSingle();
+    if(retry.error)return NextResponse.json({error:"Webhook retry unavailable."},{status:500});
+    if(!retry.data)return NextResponse.json({received:true,duplicate:true});
+    ledger=retry as typeof ledger;
+  }
   if(ledger.error||!ledger.data){
     console.error("Invoice refund webhook ledger failed",{eventId:event.id,eventType:event.type,code:ledger.error?.code});
     return NextResponse.json({error:"Webhook ledger unavailable."},{status:500});
   }
   try{
     const {data:refundRecord,error:refundError}=await supabase.from("payment_refunds")
-      .select("id,business_id,payment_id").eq("id",refundId).maybeSingle();
+      .select("id,business_id,payment_id,amount_cents").eq("id",refundId).maybeSingle();
     if(refundError)throw new Error(`Refund lookup failed (${refundError.code}).`);
     const {data:payment,error:paymentError}=refundRecord?await supabase.from("payments")
-      .select("id,provider_account_id,invoice_id").eq("id",refundRecord.payment_id).eq("business_id",refundRecord.business_id).maybeSingle():{data:null,error:null};
+      .select("id,provider_account_id,provider_payment_intent_id,invoice_id").eq("id",refundRecord.payment_id).eq("business_id",refundRecord.business_id).maybeSingle():{data:null,error:null};
     if(paymentError)throw new Error(`Refund payment lookup failed (${paymentError.code}).`);
     if(!refundRecord||payment?.provider_account_id!==accountId){
       await supabase.from("payment_webhook_events").update({
@@ -195,11 +202,24 @@ async function processInvoiceRefundEvent(event:Stripe.Event,rawBody:string,supab
     }
     const status=refund.status==="succeeded"?"succeeded":refund.status==="failed"?"failed":
       refund.status==="canceled"?"canceled":refund.status==="requires_action"?"requires_action":"pending";
-    const {error:reconcileError}=await supabase.rpc("reconcile_invoice_refund",{
-      p_business_id:refundRecord.business_id,p_refund_id:refundRecord.id,p_status:status,
-      p_provider_refund_id:refund.id,p_failure_message:refund.failure_reason??null,
-      p_completed_at:status==="succeeded"?new Date(event.created*1000).toISOString():null,
-    });
+    const {data:review,error:reviewError}=await supabase.from("refund_review_requests")
+      .select("id").eq("business_id",refundRecord.business_id).eq("refund_id",refundRecord.id).maybeSingle();
+    if(reviewError)throw new Error("Refund review lookup failed.");
+    if(review){
+      const intent=typeof refund.payment_intent==="string"?refund.payment_intent:refund.payment_intent?.id;
+      if(intent!==payment.provider_payment_intent_id||refund.amount!==Number(refundRecord.amount_cents))
+        throw new Error("Refund payment identity or amount mismatch.");
+    }
+    const {error:reconcileError}=review
+      ?await supabase.rpc("reconcile_reviewed_booking_refund",{
+        p_business:refundRecord.business_id,p_refund:refundRecord.id,p_account:accountId,
+        p_provider_refund:refund.id,p_status:status,p_failure:refund.failure_reason??null,
+      })
+      :await supabase.rpc("reconcile_invoice_refund",{
+        p_business_id:refundRecord.business_id,p_refund_id:refundRecord.id,p_status:status,
+        p_provider_refund_id:refund.id,p_failure_message:refund.failure_reason??null,
+        p_completed_at:status==="succeeded"?new Date(event.created*1000).toISOString():null,
+      });
     if(reconcileError)throw new Error(`Refund reconciliation failed (${reconcileError.code}).`);
     if(status==="succeeded"&&payment?.invoice_id)await sendInvoiceFinancialEmail(payment.invoice_id,"refund_issued",{paymentId:payment.id,refundId:refundRecord.id});
     await supabase.from("payment_webhook_events").update({
@@ -496,6 +516,20 @@ export async function POST(request: Request) {
     const charge = event.data.object as Stripe.Charge;
     const paymentIntentId = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
     if (paymentIntentId) {
+      // Reviewed refunds are reconciled by refund events using the ledger.
+      // The legacy charge handler must not overwrite booking totals or cancel items.
+      const accountId=typeof event.account==="string"?event.account:null;
+      if(accountId){
+        const {data:payments,error:lookup}=await supabase.from("payments").select("id,business_id")
+          .eq("provider_account_id",accountId).eq("provider_payment_intent_id",paymentIntentId);
+        if(lookup)return NextResponse.json({error:"Refund identity lookup failed."},{status:500});
+        for(const payment of payments??[]){
+          const {data:review,error}=await supabase.from("refund_review_requests").select("id")
+            .eq("business_id",payment.business_id).eq("payment_id",payment.id).limit(1).maybeSingle();
+          if(error)return NextResponse.json({error:"Refund review lookup failed."},{status:500});
+          if(review)return NextResponse.json({received:true,reviewed:true});
+        }
+      }
       const fullyRefunded = charge.refunded;
       const update: Record<string, unknown> = {
         refunded_cents: charge.amount_refunded,

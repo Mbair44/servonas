@@ -772,9 +772,16 @@ export async function refundInvoicePayment(slug:string,invoiceId:string,paymentI
   if(!["provider","offline"].includes(method))redirect(path(slug,invoiceId,"error","Choose a valid refund method"));
   if(!/^[0-9a-f-]{36}$/i.test(requestKey))redirect(path(slug,invoiceId,"error","Refresh before issuing the refund"));
   const {data:payment,error:paymentError}=await supabase.from("payments")
-    .select("id,provider,provider_account_id,provider_payment_intent_id,amount_cents,refunded_amount_cents,status")
+    .select("id,booking_id,job_id,provider,provider_account_id,provider_payment_intent_id,amount_cents,refunded_amount_cents,status")
     .eq("id",paymentId).eq("invoice_id",invoiceId).eq("business_id",business.id).maybeSingle();
   if(paymentError||!payment)redirect(path(slug,invoiceId,"error","Payment not found"));
+  const {data:booking,error:bookingError}=payment.booking_id||payment.job_id
+    ?await supabase.from("bookings").select("id").eq("business_id",business.id)
+      .eq(payment.booking_id?"id":"job_id",payment.booking_id??payment.job_id).limit(1).maybeSingle()
+    :{data:null,error:null};
+  if(bookingError)redirect(path(slug,invoiceId,"error","Booking verification failed"));
+  if(booking)redirect(`/app/${encodeURIComponent(slug)}/financials/refunds/${booking.id}`);
+
   const refundable=Number(payment.amount_cents)-Number(payment.refunded_amount_cents);
   if(!["succeeded","partially_refunded"].includes(payment.status)||amount>refundable){
     redirect(path(slug,invoiceId,"error","Refund exceeds the refundable payment amount"));
