@@ -294,9 +294,13 @@ export async function POST(request: Request) {
       customerAddonQuantities.set(catalogId,Number(requested.quantity));
     }
     if(body.powerNeed==="generator_request"){
-      const {data:generatorAddon,error:generatorError}=await supabase.from("job_addon_catalog").select("id").eq("business_id",business.id).eq("is_power_generator",true).eq("is_active",true).eq("customer_visible",true).eq("visibility","public_future").maybeSingle();
-      if(generatorError||!generatorAddon)return NextResponse.json({error:"A priced generator is not available for this booking. Please choose another power option."},{status:409});
-      customerAddonQuantities.set(generatorAddon.id,1);
+      const {data:generators,error:generatorError}=await supabase.from("job_addon_catalog").select("id").eq("business_id",business.id).eq("is_power_generator",true).eq("is_active",true).eq("customer_visible",true).eq("visibility","public_future");
+      if(generatorError||!generators?.length)return NextResponse.json({error:"A priced generator is not available for this booking. Please choose another power option."},{status:409});
+      const requestedGenerators=generators.filter(generator=>customerAddonQuantities.has(generator.id));
+      if(requestedGenerators.length>1||(!requestedGenerators.length&&generators.length!==1))return NextResponse.json({error:"Choose one available generator."},{status:409});
+      // Older clients send only the power answer. Preserve the selected quantity
+      // when the current client supplies the catalog selection.
+      if(!requestedGenerators.length)customerAddonQuantities.set(generators[0].id,1);
     }
     type EligibleCatalogAddon={id:string;name:string;tax_code?:string|null;is_power_generator?:boolean;default_unit_price_cents:number;is_taxable:boolean;max_customer_quantity:number};
     let electrical=await loadElectricalSnapshot(supabase,business.id,requestedItems,["electricity","unsure","generator_request"].includes(String(body.powerNeed))?body.powerNeed!:null);

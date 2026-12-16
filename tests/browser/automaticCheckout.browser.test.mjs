@@ -184,22 +184,20 @@ test("package setup selection persists through pricing refresh and checkout on m
  for(const width of [390,1280]){
   const {page,quotes,submits,requests}=await open(width,"furniture",{setup:true});
   try{
-   await page.getByRole("button",{name:"Back to rentals"}).click();
    const setup=page.locator('fieldset.rental-setup-pricing input[type="checkbox"]').first();
    await setup.waitFor({state:"visible"});
    await setup.check();
    await page.waitForTimeout(600);
    await setup.waitFor({state:"visible"});
    assert.equal(await setup.isChecked(),true);
-   await page.getByRole("button",{name:"Continue with package booking",exact:true}).first().click();
    for(const [name,value] of Object.entries({firstName:"Alex",lastName:"Smith",email:"alex@example.com",phone:"4805550123",address:"123 Main Street",city:"Mesa",zipCode:"85201"}))
     await page.locator('input[name="'+name+'"]').fill(value);
    await page.waitForFunction(()=>document.querySelector('input[name="agreementAccepted"]')!==null&&document.body.textContent?.includes("$124.20"),{},{timeout:15000});
    assert.ok(quotes.some(quote=>quote.setupSelected===true&&quote.setupProductIds?.length===1));
    await page.reload();
+   await page.getByRole("button",{name:"Continue with package booking",exact:true}).first().click();
    await setup.waitFor({state:"visible"});
    assert.equal(await setup.isChecked(),true,"hydration must preserve package setup");
-   await page.getByRole("button",{name:"Continue with package booking",exact:true}).first().click();
    for(const [name,value] of Object.entries({firstName:"Alex",lastName:"Smith",email:"alex@example.com",phone:"4805550123",address:"123 Main Street",city:"Mesa",zipCode:"85201"}))
     await page.locator('input[name="'+name+'"]').fill(value);
    await page.waitForFunction(()=>document.body.textContent?.includes("$124.20"),{},{timeout:15000});
