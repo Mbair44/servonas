@@ -7,6 +7,8 @@ on:
       - 'components/CheckoutOrderPanel.tsx'
       - 'components/PartyRentalBookingClient.tsx'
       - 'lib/checkoutOrderSummary.ts'
+      - 'lib/checkoutCartPreview.ts'
+      - 'tests/checkoutCartPreview.test.ts'
       - 'lib/mixedCheckoutQuote.ts'
       - 'tests/checkoutOrderSummary.test.ts'
       - 'tests/mixedCheckout*.test.ts'
@@ -24,7 +26,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Checkout pricing and summary tests
-        run: pnpm exec tsx --test tests/checkoutOrderSummary.test.ts tests/mixedCheckoutFinance.test.ts tests/mixedCheckoutTenantFixture.test.ts tests/automaticCheckoutQuote.test.ts tests/checkoutAccessoryAcceptance.test.ts
+        run: pnpm exec tsx --test tests/checkoutCartPreview.test.ts tests/checkoutOrderSummary.test.ts tests/mixedCheckoutFinance.test.ts tests/mixedCheckoutTenantFixture.test.ts tests/automaticCheckoutQuote.test.ts tests/checkoutAccessoryAcceptance.test.ts
       - name: Type check
         run: pnpm exec tsc --noEmit
       - name: Install browser runtimes
