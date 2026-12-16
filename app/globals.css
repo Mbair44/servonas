@@ -2002,3 +2002,61 @@ body:has(.embedded-booking)>.sv-header,body:has(.embedded-booking)>.sv-footer{di
  .invoice-directory-toolbar form { flex-wrap:wrap; }
  .invoice-directory-toolbar .employee-search { min-width:min(100%,14rem); }
 }
+
+/* Checkout summary and responsive payment action */
+.rental-checkout-screen:has(.checkout-layout){max-width:1180px;gap:18px}
+.checkout-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,350px);align-items:start;gap:clamp(20px,3vw,42px);padding:clamp(16px,2.5vw,30px)}
+.checkout-fields{display:grid;gap:16px;min-width:0}
+.checkout-fields h2,.checkout-order-heading h2{margin:0;line-height:1.2}
+.checkout-fields .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.checkout-fields label,.checkout-fields input,.checkout-fields select,.checkout-fields textarea{scroll-margin-bottom:110px}
+.checkout-order-panel{position:sticky;top:16px;min-width:0;display:grid;gap:12px;padding:18px;border:1px solid var(--border,#dbe3ef);border-radius:16px;background:#f8fafc;color:#17203a}
+.checkout-order-heading,.checkout-order-line{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.checkout-order-heading h2{font-size:1.25rem}
+.checkout-order-details{display:grid;gap:8px;max-height:calc(100dvh - 260px);overflow:auto;overscroll-behavior:contain;min-height:0}
+.checkout-order-line{font-size:.9rem;line-height:1.4}
+.checkout-order-line span{min-width:0;overflow-wrap:anywhere}
+.checkout-order-line strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+.checkout-order-subtotal,.checkout-order-totals{border-top:1px solid #dbe3ef;padding-top:10px}
+.checkout-order-totals{display:grid;gap:8px}
+.checkout-order-totals p,.checkout-order-placeholder{margin:0;color:#53627a;font-size:.82rem;line-height:1.45}
+.checkout-submit-bar{display:grid;gap:10px}
+.checkout-due{display:flex;justify-content:space-between;align-items:baseline;gap:8px;color:#162642;font-weight:700}
+.checkout-due strong{font-size:clamp(1.4rem,2.4vw,1.9rem);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.checkout-primary{width:100%;justify-content:center}
+.checkout-order-expand,.checkout-mobile-details{display:none}
+@media(max-width:999px){
+ .checkout-layout{display:block;padding:16px 14px 100px}
+ .checkout-fields .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .checkout-order-panel{position:static;display:grid;gap:10px;margin-top:18px;padding:14px}
+ .checkout-order-heading h2{font-size:1.1rem}
+ .checkout-order-expand{display:inline-block;border:0;background:none;color:var(--booking-brand,#155eef);font-weight:700;cursor:pointer}
+ .checkout-order-details{display:none;max-height:none;overflow:visible}
+ .checkout-order-details.expanded{display:grid}
+ .checkout-order-totals{display:none}
+ .checkout-submit-bar{position:fixed;z-index:40;bottom:0;left:0;right:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center;padding:9px max(14px,env(safe-area-inset-right)) calc(9px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));background:#fff;border-top:1px solid #dbe3ef;box-shadow:0 -4px 16px #16264212}
+ .checkout-due{display:grid;gap:0;line-height:1.15}
+ .checkout-due span{font-size:.75rem}
+ .checkout-due strong{font-size:1.25rem}
+ .checkout-mobile-details{display:inline-block;grid-column:1/-1;justify-self:start;font-size:.75rem;padding:0}
+ .checkout-order-panel.keyboard-open .checkout-submit-bar{bottom:var(--checkout-keyboard-inset,0px);padding-bottom:9px}
+ .checkout-layout:has(.keyboard-open) .checkout-fields :is(input,select,textarea){scroll-margin-bottom:calc(var(--checkout-keyboard-inset,0px) + 110px)}
+}
+@media(max-width:480px){
+ .checkout-fields .form-grid{grid-template-columns:1fr}
+ .checkout-fields{gap:13px}
+}
+@media(prefers-reduced-motion:reduce){.checkout-order-panel *{scroll-behavior:auto}}
+.checkout-updating{font-size:.75rem;color:#53627a}
+@media(max-width:999px){
+ .checkout-order-panel.details-expanded .checkout-order-totals{display:grid}
+ .checkout-submit-bar .checkout-updating{grid-column:1/-1}
+}
+.rental-checkout.checkout-layout{max-width:none;width:100%}
+@media(min-width:1000px){
+ .checkout-order-panel{top:88px}
+ .checkout-order-details{max-height:calc(100dvh - 340px)}
+}
+.rental-checkout .rental-checkout-agreement>span:has(input[name="agreementAccepted"]){display:flex;align-items:flex-start;gap:9px}
+.rental-checkout .rental-checkout-agreement input[name="agreementAccepted"]{width:20px;height:20px;flex:0 0 20px;margin:1px 0 0;cursor:pointer}
+.checkout-fields .rental-checkout-agreement,.checkout-fields input{scroll-margin-top:90px}

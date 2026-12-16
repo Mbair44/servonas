@@ -22,6 +22,7 @@ import {safeCheckoutErrorCode,safeProviderErrorDetails} from "./checkoutObservab
 import {eligibleSeasonalFurniturePackages,loadSeasonalFurnitureOffer,seasonalPackagePrice} from "./seasonalFurnitureOffer";
 import {loadBannerMatches} from "./themedBannerEligibility";
 import {loadElectricalSnapshot,publicElectricalSnapshot} from "./electricalConfiguration";
+import {checkoutOrderSummary,rentalOrderSummaryLines,type OrderSummaryLine} from "./checkoutOrderSummary";
 import type {RentalPricingRules} from "./rentalPricing";
 
 type QuoteRequest={
@@ -131,6 +132,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  };
  if([...rentals.values()].some(price=>price.item.operator_mode==="required"||(price.item.operator_mode==="optional"&&price.item.operator_default_selected===true)))
   throw Error("A rental requires an operator selection that is unsupported in mixed checkout.");
+ const seasonalPackagePrices=new Map(seasonalOffer?[...packages].map(([id,pkg])=>[id,seasonalPackagePrice(pkg,seasonalOffer,schedule.eventDate,schedule.pickupDate,seasonalRules)] as const):[]);
  const lines=selections.map(selection=>{
   const pkg=selection.kind==="package"?packages.get(selection.id):undefined;
   const rental=selection.kind==="rental"?rentals.get(selection.id):undefined;
@@ -138,7 +140,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   if(selection.kind==="addon"&&(!addon||selection.quantity>Number(addon.max_customer_quantity??1)))throw Error("A selected add-on is unavailable.");
   const categoryForItem=(item:Record<string,unknown>)=>{const categoryId=typeof item.category_id==="string"?item.category_id:"";return categoryId?authoritativeCategories.get(categoryId)??null:null;};
   return {...selection,name:String(pkg?.card.name??rental?.item.name??addon?.name),category:pkg?undefined:(rental?categoryForItem(rental.item as Record<string,unknown>):null),
-   unitPriceCents:Number(pkg?(seasonalOffer?seasonalPackagePrice(pkg,seasonalOffer,schedule.eventDate,schedule.pickupDate,seasonalRules).unitPriceCents:pkg.priceForDate(schedule.eventDate)):rental?.finalRentalPriceCents??addon?.default_unit_price_cents),
+   unitPriceCents:Number(pkg?(seasonalOffer?seasonalPackagePrices.get(selection.id)!.unitPriceCents:pkg.priceForDate(schedule.eventDate)):rental?.finalRentalPriceCents??addon?.default_unit_price_cents),
    ...(pkg?{revision:pkg.revision,components:pkg.items.map(item=>({...item,category:categoryForItem(rentals.get(item.inventoryItemId)!.item as Record<string,unknown>),name:String(rentals.get(item.inventoryItemId)!.item.name),
     listUnitPriceCents:rentals.get(item.inventoryItemId)!.finalRentalPriceCents}))}:{})};
  });
@@ -260,7 +262,26 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  }
  if(setupSnapshot)Object.assign(tax.snapshot,{setupService:setupSnapshot});
  if(seasonalOffer)Object.assign(tax.snapshot,{seasonalOffer:{id:seasonalOffer.id,code:seasonalOffer.code,deliveryDate:seasonalOffer.deliveryDate,pickupDate:seasonalOffer.pickupDate,pricingDate:seasonalOffer.pricingDate,includedDays:seasonalOffer.includedDays}});
- return {businessId,electrical,currency:"USD" as const,paymentMode:rentalPaymentModeFromDepositPercent(depositPercent),schedule,seasonalOffer:seasonalOffer?{id:seasonalOffer.id,code:seasonalOffer.code,deliveryDate:seasonalOffer.deliveryDate,pickupDate:seasonalOffer.pickupDate,pricingDate:seasonalOffer.pricingDate,includedDays:seasonalOffer.includedDays}:null,lines:allLines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...paymentQuote,
+ const summaryLines:OrderSummaryLine[]=allLines.flatMap((line):OrderSummaryLine[]=>{
+  const quantity=line.quantity,amountCents=line.unitPriceCents*quantity;
+  if(line.kind==="rental"){
+   const price=rentals.get(line.id)!;
+   return rentalOrderSummaryLines({id:line.id,name:line.name,quantity,baseUnitCents:price.baseUnitPriceCents,
+    additionalDaysCents:(price.totalUnitPriceCents-price.baseUnitPriceCents)*quantity,totalCents:amountCents});
+  }
+  if(line.kind==="package"){
+   const seasonal=seasonalPackagePrices.get(line.id);
+   const extra=seasonal?(seasonal.unitPriceCents-seasonal.basePriceCents)*quantity:0;
+   return [{id:"package:"+line.id,kind:"package",name:line.name,quantity,amountCents:amountCents-extra},
+    ...(extra?[{id:"days:package:"+line.id,kind:"additional_days" as const,name:"Additional rental days · "+line.name,quantity:1,amountCents:extra}]:[])];
+  }
+  const generator=line.kind==="addon"&&addons.some((a:any)=>a.id===line.id&&a.is_power_generator);
+  return [{id:line.kind+":"+line.id+(line.kind==="banner"?":"+line.inventoryItemId:""),
+   kind:line.kind==="banner"?"banner":generator?"generator":"accessory",name:line.name,quantity,amountCents}];
+ });
+ if(setupSnapshot?.selected&&setupSnapshot.feeCents>0)summaryLines.push({id:"setup",kind:"setup",name:setupSnapshot.name??"Setup and teardown",quantity:1,amountCents:setupSnapshot.feeCents});
+ const orderSummary=checkoutOrderSummary(summaryLines,paymentQuote.subtotalCents,promo?.ok?promo.code??null:null,rentalPaymentModeFromDepositPercent(depositPercent));
+ return {orderSummary,businessId,electrical,currency:"USD" as const,paymentMode:rentalPaymentModeFromDepositPercent(depositPercent),schedule,seasonalOffer:seasonalOffer?{id:seasonalOffer.id,code:seasonalOffer.code,deliveryDate:seasonalOffer.deliveryDate,pickupDate:seasonalOffer.pickupDate,pricingDate:seasonalOffer.pricingDate,includedDays:seasonalOffer.includedDays}:null,lines:allLines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...paymentQuote,
   addonSubtotalCents:allLines.filter(line=>line.kind==="addon"||line.kind==="banner").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
   rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
   paymentAllocation:mixedCheckoutPaymentAllocation(paymentQuote)};

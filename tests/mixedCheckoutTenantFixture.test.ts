@@ -1,3 +1,4 @@
+import * as orderSummary from "../lib/checkoutOrderSummary.ts";
 import * as stripeTaxCodes from "../lib/stripeTaxCodes.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -45,7 +46,7 @@ export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:a
   "./mixedRentalCart":cart,
   "./packageAvailability":schedule,
   "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({available:true,conflicts:[],packageResources:[{required:1,available:1}]})},
-  "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({item:{name:input.rentalItemId===table?"Tables":"Chairs",category:input.rentalItemId===table?"Tables":"Chairs",is_taxable:Boolean(options.taxLines),category_id:null},finalRentalPriceCents:input.rentalItemId===table?300:50})},
+  "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({item:{name:input.rentalItemId===table?"Tables":"Chairs",category:input.rentalItemId===table?"Tables":"Chairs",is_taxable:Boolean(options.taxLines),category_id:null},finalRentalPriceCents:input.rentalItemId===table?300:50,baseUnitPriceCents:input.rentalItemId===table?300:50,totalUnitPriceCents:input.rentalItemId===table?300:50})},
   "./electricalConfiguration":{loadElectricalSnapshot:async(_db:unknown,_tenant:string,equipment:any[],answer:string|null,generator?:any)=>{
    const device:DeviceSpec={kind:"blower",count:1,voltage:120,amps:5,startingAmps:10,runningWatts:600,startingWatts:1200};
    const snapshot=electricalSnapshot(equipment.map(e=>({id:e.inventoryItemId,profile:{state:options.powered&&e.inventoryItemId===chair?"powered":"nonpowered",devices:options.powered&&e.inventoryItemId===chair?[device]:[]}})),equipment,Boolean(generator),answer);
@@ -59,11 +60,11 @@ export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:a
   "./themedBannerEligibility":{loadBannerMatches:async()=>options.banners??[]},
   "./customerAddonEligibility":{eligibleCustomerAddons:async(_db:unknown,input:any)=>(options.addons??[]).filter(a=>!a.is_power_generator||input.powerState==="powered")},
   "./seasonalFurnitureOffer":{loadSeasonalFurnitureOffer:async()=>options.seasonal?{id:"offer",code:"christmas",deliveryDate:"2031-07-11",pickupDate:"2031-07-14",pricingDate:"2031-07-13",includedDays:4}:null,
-   eligibleSeasonalFurniturePackages:(packages:any[])=>packages,seasonalPackagePrice:()=>({unitPriceCents:9000})},
+   eligibleSeasonalFurniturePackages:(packages:any[])=>packages,seasonalPackagePrice:()=>({unitPriceCents:9000,basePriceCents:9000,additionalDayUnitPriceCents:0,extraDays:0})},
   "./discounts":{validateRentalPromo:async()=>options.discount?{ok:true,discountCents:options.discountCents??1140,discountId:"fixture-coupon",snapshot:{appliesTo:"order"}}:null},
   "./promotionEligibility":{loadPromotionEligibility:async()=>({eligibleIds:new Set<string>()})},
   "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>{if(options.deliveryError)throw options.deliveryError;return {eligible:true,feeCents:0};}},
-  "./bookingTaxProvider":{bookingTaxProvider:()=>async(lines:any[])=>({calculationId:"fixture-tax",lines:lines.map(line=>({id:line.id,taxCents:options.taxLines?.[line.id]??0}))})},"./mixedCheckoutFinance":finance,
+  "./bookingTaxProvider":{bookingTaxProvider:()=>async(lines:any[])=>({calculationId:"fixture-tax",lines:lines.map(line=>({id:line.id,taxCents:options.taxLines?.[line.id]??0}))})},"./mixedCheckoutFinance":finance,"./checkoutOrderSummary":orderSummary,
   "./stripeTaxCodes":{...stripeTaxCodes,resolveRentalStripeTaxCode:()=>({taxCode:"txcd_99999999"})},
   "./rentalSetupService":setup,
   "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>true,setupServicePerProductSelectionEnabledForBusiness:()=>true},
@@ -120,6 +121,8 @@ test("enabled package setup combines multiple packages, quantities and overlappi
   selections:[{kind:"package",id:packageId,quantity:2},{kind:"package",id:secondPackageId,quantity:3},{kind:"rental",id:table,quantity:2}],
  });
  assert.deepEqual(quote.setupService.selectedProducts.map((row:any)=>[row.inventoryItemId,row.quantity]),[[table,16],[chair,48]]);
+ assert.deepEqual(Array.from(quote.orderSummary.lines,(line:any)=>line.kind),["package","package","rental","setup"]);
+ assert.equal(quote.orderSummary.lines.reduce((sum:number,line:any)=>sum+line.amountCents,0),quote.subtotalCents);
  assert.equal(quote.setupService.rawServiceSubtotalCents,7200);
  assert.equal(quote.setupService.minimumChargeAdjustmentCents,0);
  assert.equal(quote.taxCents,720);

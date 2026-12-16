@@ -1,0 +1,35 @@
+name: Checkout Phase 4 validation
+on:
+  pull_request:
+    paths:
+      - 'app/api/checkout/**'
+      - 'app/globals.css'
+      - 'components/CheckoutOrderPanel.tsx'
+      - 'components/PartyRentalBookingClient.tsx'
+      - 'lib/checkoutOrderSummary.ts'
+      - 'lib/mixedCheckoutQuote.ts'
+      - 'tests/checkoutOrderSummary.test.ts'
+      - 'tests/mixedCheckout*.test.ts'
+      - 'tests/browser/checkoutOrderLayout.browser.test.mjs'
+      - '.github/workflows/checkout-phase4.yml'
+jobs:
+  checkout-summary:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Checkout pricing and summary tests
+        run: pnpm exec tsx --test tests/checkoutOrderSummary.test.ts tests/mixedCheckoutFinance.test.ts tests/mixedCheckoutTenantFixture.test.ts tests/automaticCheckoutQuote.test.ts tests/checkoutAccessoryAcceptance.test.ts
+      - name: Type check
+        run: pnpm exec tsc --noEmit
+      - name: Install browser runtimes
+        run: pnpm exec playwright-core install --with-deps chrome webkit
+      - name: Responsive checkout acceptance
+        env:
+          CHECKOUT_REQUIRE_BROWSERS: '1'
+        run: node --test tests/browser/checkoutOrderLayout.browser.test.mjs
