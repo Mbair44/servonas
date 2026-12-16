@@ -18,10 +18,14 @@ import {electricalCoverageLabel} from "@/lib/electricalOperations";
 
 type Db=any;
 export async function previewBookingItemAmendment(db:Db,input:{businessId:string;bookingId:string;items:RentalItemAddition[];setupProductIds?:string[];actor?:{userId:string;role:"owner"|"admin"|"manager"|"staff"|"customer"};complimentaryReason?:string},taxProviderFactory:typeof bookingTaxProvider=bookingTaxProvider){
- if(!input.setupProductIds)await assertLegacyBookingChange(db,input.businessId,input.bookingId);
+ // The rental form sends an empty setup array when no setup change was
+ // requested. Treat that as a rental-only request; an empty array without
+ // rental additions still means an explicit setup removal.
+ const setupProductIds=input.items.length&&input.setupProductIds?.length===0?undefined:input.setupProductIds;
+ if(!setupProductIds)await assertLegacyBookingChange(db,input.businessId,input.bookingId);
  const {data:booking,error}=await db.from("bookings").select("id,business_id,customer_id,status,updated_at,rental_starts_at,rental_ends_at,delivery_address,delivery_city,delivery_state,delivery_zip,subtotal_cents,discount_cents,tax_cents,delivery_fee_cents,total_cents,amount_paid_cents,refunded_cents,discount_code,discount_snapshot,tax_snapshot,electrical_snapshot,power_selection,balance_due_cents,booking_items(inventory_item_id,quantity,unit_price_cents,operator_charge_cents,inventory_items(category))").eq("id",input.bookingId).eq("business_id",input.businessId).maybeSingle();
  if(error||!booking||!["pending_payment","paid","confirmed"].includes(booking.status))throw new Error("This booking cannot be amended.");
- const ids=[...new Set(input.items.map(item=>item.inventoryItemId))];if((!ids.length&&!input.setupProductIds)||ids.length!==input.items.length)throw new Error("Choose rentals or change the setup selection.");
+ const ids=[...new Set(input.items.map(item=>item.inventoryItemId))];if((!ids.length&&!setupProductIds)||ids.length!==input.items.length)throw new Error("Choose rentals or change the setup selection.");
  const [{data:settings},{data:items,error:itemError},{data:options,error:optionsError},{data:setupSettings}]=await Promise.all([
   db.from("booking_settings").select("timezone,rental_deposit_percent,standard_rental_hours,allow_multi_day_rentals,additional_day_pricing_type,additional_day_discount_percent,additional_day_flat_rate_cents,max_rental_days").eq("business_id",input.businessId).maybeSingle(),
   ids.length?db.from("inventory_items").select("id,name,image_url,daily_price_cents,allow_quantity,standard_rental_hours_override,allow_multi_day_override,additional_day_pricing_type_override,additional_day_discount_percent_override,additional_day_flat_rate_cents_override,max_rental_days_override").eq("business_id",input.businessId).in("id",ids).eq("active",true):Promise.resolve({data:[],error:null}),
@@ -38,12 +42,12 @@ export async function previewBookingItemAmendment(db:Db,input:{businessId:string
  const setupRule=setupSettings?.enabled?{enabled:true,name:String(setupSettings.service_name),description:setupSettings.service_description??null,minimumChargeCents:Number(setupSettings.minimum_charge_cents??0),pricesByCategory:setupSettings.prices_by_category??{},productOverrides:setupSettings.product_overrides??{}}:undefined;
  const setupEquipment=(booking.booking_items??[]).map((line:any)=>({inventoryItemId:String(line.inventory_item_id),category:String(line.inventory_items?.category??""),quantity:Number(line.quantity)}));
  const originalSetupIds=acceptedSetup?.equipment?.map((line:any)=>String(line.key))??[];
- const requestedSetupIds=input.setupProductIds??originalSetupIds;
- const setupAmendment=setupRule&&input.setupProductIds?(()=>{const originalFeeCents=Number(acceptedSetup?.feeCents??0);if(originalFeeCents>0&&!acceptedSetup)throw new Error("The saved setup selection cannot be verified.");const quote=quoteSetupAmendment({rule:setupRule,equipment:setupEquipment,originalSelectedProductIds:[],proposedSelectedProductIds:requestedSetupIds,originalFeeCents,actor:input.actor??{userId:"customer-manage-link",role:"customer"},complimentaryReason:input.complimentaryReason});return preserveAcceptedSetupBaseline({quote,originalFeeCents,originalEquipment:acceptedSetup?.equipment??[],originalSelectedIds:originalSetupIds,proposedSelectedIds:requestedSetupIds});})():null;
+ const requestedSetupIds=setupProductIds??originalSetupIds;
+ const setupAmendment=setupRule&&setupProductIds?(()=>{const originalFeeCents=Number(acceptedSetup?.feeCents??0);if(originalFeeCents>0&&!acceptedSetup)throw new Error("The saved setup selection cannot be verified.");const quote=quoteSetupAmendment({rule:setupRule,equipment:setupEquipment,originalSelectedProductIds:[],proposedSelectedProductIds:requestedSetupIds,originalFeeCents,actor:input.actor??{userId:"customer-manage-link",role:"customer"},complimentaryReason:input.complimentaryReason});return preserveAcceptedSetupBaseline({quote,originalFeeCents,originalEquipment:acceptedSetup?.equipment??[],originalSelectedIds:originalSetupIds,proposedSelectedIds:requestedSetupIds});})():null;
  const setupDelta=setupAmendment?.feeDifferenceCents??0,setupChanged=Boolean(setupAmendment?.acceptanceRequired);
  const taxSettings=booking.tax_snapshot?.settings;
  if(setupChanged&&(!Array.isArray(booking.tax_snapshot?.lines)||booking.tax_snapshot.lines.length===0)&&Number(booking.tax_cents??0)>0)throw new Error("The saved tax lines are unavailable. Accounting review is required before setup can be amended.");
- if(input.items.length&&input.setupProductIds)throw new Error("Add rentals and change setup in separate amendments.");
+ if(input.items.length&&setupProductIds)throw new Error("Add rentals and change setup in separate amendments.");
  if(setupChanged&&taxSettings?.taxEnabled&&!booking.tax_snapshot?.customerExempt&&!['manual','automatic'].includes(taxSettings.calculationMethod))throw new Error("The saved tax method is unavailable. Accounting review is required before setup can be amended.");
  if(setupChanged&&Number(booking.tax_cents??0)>0&&!taxSettings)throw new Error("The saved tax rules are unavailable. Accounting review is required before setup can be amended.");
  const rate=Number(taxSettings?.manualTaxRateBasisPoints??0);
@@ -98,17 +102,22 @@ export async function previewBookingItemAmendment(db:Db,input:{businessId:string
   electricalItems.set(line.id,(electricalItems.get(line.id)??0)+line.quantity);
  }
  const savedGenerator=booking.electrical_snapshot?.generator;
- let electricalImpact:{deviceCount:number|null;state:string;coverage:string;officeReview:boolean};
+ let electricalImpact:{deviceCount:number|null;state:string;coverage:string;officeReview:boolean}|null=null;
  try {
   const proposedElectrical=await loadElectricalSnapshot(db,input.businessId,
    [...electricalItems].map(([inventoryItemId,quantity])=>({inventoryItemId,quantity})),
    booking.power_selection??booking.electrical_snapshot?.customerAnswer??null,
    savedGenerator?.catalogId&&Number.isSafeInteger(savedGenerator.quantity)&&savedGenerator.quantity>0
     ?{id:savedGenerator.catalogId,quantity:savedGenerator.quantity}:undefined);
-  electricalImpact={deviceCount:proposedElectrical.deviceCount,state:proposedElectrical.state,
-   coverage:electricalCoverageLabel(proposedElectrical),officeReview:proposedElectrical.officeReview};
+  const addedIds=new Set(added.map(item=>item.id));
+  const changedItems=proposedElectrical.items.filter(item=>addedIds.has(item.id));
+  if(changedItems.some(item=>item.state!=="nonpowered")){
+   const changeState=changedItems.some(item=>item.state==="unknown")?"unknown":proposedElectrical.state;
+   electricalImpact={deviceCount:proposedElectrical.deviceCount,state:changeState,
+    coverage:electricalCoverageLabel(proposedElectrical),officeReview:proposedElectrical.officeReview||changeState==="unknown"};
+  }
  } catch {
-  electricalImpact={deviceCount:null,state:"unknown",coverage:"Electrical requirements unverified",officeReview:true};
+  if(added.length)electricalImpact={deviceCount:null,state:"unknown",coverage:"Electrical requirements unverified",officeReview:true};
  }
  const {electrical_snapshot:_internalElectrical,...previewBooking}=booking;
  return {booking:previewBooking,electricalImpact,depositPercent:Number(settings.rental_deposit_percent??0),added,requestedItems:input.items,setupAmendment,requestedSetupProductIds:requestedSetupIds,pricingSnapshot:{added,discount_snapshot:snapshot,discount_cents:discount,setupAmendment,taxDeltaCents:taxDelta},oldTotals:{subtotal_cents:Number(booking.subtotal_cents??0),discount_cents:Number(booking.discount_cents??0),tax_cents:Number(booking.tax_cents??0),total_cents:Number(booking.total_cents??0),balance_due_cents:Number(booking.balance_due_cents??0),balance_charge_scheduled_for:booking.balance_charge_scheduled_for??null},newTotals:{subtotal_cents:subtotal,discount_cents:discount,tax_cents:tax,total_cents:total,balance_due_cents:financial.revisedUnpaidCents},requiredPaymentCents:Math.min(dueNow,financial.revisedUnpaidCents),remainingBalanceCents:Math.max(0,financial.revisedUnpaidCents-dueNow),eligibleRefundCents:financial.eligibleRefundCents,proposedTaxSnapshot,proposedSetupSnapshot:proposedTaxSnapshot.setupService??null};

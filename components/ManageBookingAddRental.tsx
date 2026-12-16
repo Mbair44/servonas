@@ -36,8 +36,8 @@ export function ManageBookingAddRental({
             }
           : { cache: "no-store" },
       ),
-      d = await r.json();
-    if (!r.ok) throw new Error(d.error);
+      d = await r.json().catch(()=>null);
+    if (!r.ok||!d) throw new Error(d?.error||"The booking service could not complete this request. Please try again or contact the business.");
     return d;
   };
   const load = async () => {
@@ -56,7 +56,10 @@ export function ManageBookingAddRental({
     setLoading(true);
     setError("");
     try {
-      setPreview(await request("preview", { items: payload(), setupProductIds }));
+      if(setupProductIds.length)throw new Error("Rental and setup changes must be reviewed separately. Remove the setup selections to review these rentals.");
+      const result=await request("preview", { items: payload() });
+      if(!result?.newTotals)throw new Error("The preview could not be prepared. Please try again or contact the business.");
+      setPreview(result);
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Could not review this change.",
@@ -71,7 +74,6 @@ export function ManageBookingAddRental({
     try {
       const d = await request("stage", {
         items: payload(),
-        setupProductIds,
         idempotencyKey: crypto.randomUUID(),
       });
       if (d.checkoutUrl) window.location.assign(d.checkoutUrl);
@@ -165,15 +167,14 @@ export function ManageBookingAddRental({
                           Quantity
                           <select
                             value={value.quantity}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const quantity=Number(e.target.value);
                               setSelected((current) => ({
                                 ...current,
-                                [item.id]: {
-                                  ...value,
-                                  quantity: Number(e.target.value),
-                                },
-                              }))
-                            }
+                                [item.id]: {...value,quantity},
+                              }));
+                              if(!quantity)setSetupProductIds(current=>current.filter(id=>id!==item.id));
+                            }}
                           >
                             {Array.from(
                               {
@@ -223,7 +224,7 @@ export function ManageBookingAddRental({
             <>
               <h3>Review your changes</h3>
               <div className="manage-booking-amendment-review">
-                {preview.electricalImpact && <div>
+                {preview.electricalImpact && preview.electricalImpact.state!=="nonpowered" && <div>
                   <h3>Electrical impact</h3>
                   <p>Configured devices · {preview.electricalImpact.deviceCount??"Unverified"}</p>
                   <p>{preview.electricalImpact.coverage}</p>

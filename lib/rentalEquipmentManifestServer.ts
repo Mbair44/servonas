@@ -1,4 +1,5 @@
-import {electricalOperations,electricalPickupOperations,reconcileOperationalElectrical,legacyElectricalSnapshot} from "./electricalOperations";
+import {electricalOperations,electricalPickupOperations} from "./electricalOperations";
+import {loadOperationalElectrical} from "./operationalElectricalServer";
 import type {ElectricalSnapshot} from "./electricalRequirements";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { buildRentalEquipmentManifest, parseRentalManifestProgress, type RentalEquipmentManifest } from "./rentalEquipmentManifest";
@@ -82,9 +83,9 @@ async function loadAuthorizedRentalManifest(scope: AuthorizedJob) {
     editable: ["confirmed", "paid"].includes(booking.status),
   });
   if (manifest.status === "ready") {
-    const electrical = booking.electrical_snapshot
-      ? reconcileOperationalElectrical(booking.electrical_snapshot as unknown as ElectricalSnapshot, items)
-      : legacyElectricalSnapshot(items,booking.power_selection,Boolean(generators.data?.length));
+    const electrical = await loadOperationalElectrical(scope.businessId,
+      booking.electrical_snapshot as unknown as ElectricalSnapshot|null,items,
+      booking.power_selection,Boolean(generators.data?.length));
     manifest.electricalDelivery = electricalOperations(electrical);
     manifest.electricalPickup = electricalPickupOperations(electrical);
   }
