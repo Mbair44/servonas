@@ -3,6 +3,31 @@ export function accessoryEligibilityReady(resolvedKey:string|null, currentKey:st
  return currentKey!==null && resolvedKey===currentKey;
 }
 
+/** All checkout entry points use the same resolution requirement. */
+export function hasUnresolvedAccessories(addons:readonly string[],banners:readonly string[]):boolean {
+ return addons.length>0||banners.length>0;
+}
+
+export function checkoutNavigationAllowed(input:{
+ hydrated:boolean; eligibilityReady:boolean; unresolvedAddons:readonly string[]; unresolvedBanners:readonly string[];
+}):boolean {
+ return input.hydrated&&input.eligibilityReady&&!hasUnresolvedAccessories(input.unresolvedAddons,input.unresolvedBanners);
+}
+
+/** A changed saved cart with shared rentals or packages needs explicit review. */
+export function checkoutCartsOverlap(savedKey:string,currentKey:string):boolean {
+ try {
+  const saved:unknown=JSON.parse(savedKey),current:unknown=JSON.parse(currentKey);
+  if(!Array.isArray(saved)||!Array.isArray(current))return false;
+  return [0,1].some(kind=>{
+   const before:unknown=saved[kind],after:unknown=current[kind];
+   if(!Array.isArray(before)||!Array.isArray(after))return false;
+   const ids=new Set(before.filter(Array.isArray).map(entry=>entry[0]).filter(id=>typeof id==="string"));
+   return after.some(entry=>Array.isArray(entry)&&ids.has(entry[0]));
+  });
+ }catch{return false;}
+}
+
 export function unresolvedAccessories(
  addons:Record<string,number>, banners:Record<string,string>,
  eligibleAddonIds:ReadonlySet<string>, compatibleBannerPairs:ReadonlySet<string>,
