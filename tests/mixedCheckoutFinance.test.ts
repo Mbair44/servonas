@@ -1,3 +1,4 @@
+import * as orderSummary from "../lib/checkoutOrderSummary.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {calculateMixedCheckoutFinance,mixedPackageTaxLines} from "../lib/mixedCheckoutFinance.ts";
@@ -127,11 +128,11 @@ test("server quote resolves tenant packages and eligible accessories and rejects
    card:{id:packageId,name:"Seating"},items:[{inventoryItemId:equipmentId,quantity:setupScenario?24:4}],revision:"2026-12-03T12:00:00Z",
    allowPromotions:true,priceForDate:()=>9000,
   }]:[]},
-  "./seasonalFurnitureOffer":{loadSeasonalFurnitureOffer:async()=>seasonalScenario?{id:"seasonal",code:"christmas",deliveryDate:"2031-07-11",pickupDate:"2031-07-14",pricingDate:"2031-07-13",includedDays:4}:null,eligibleSeasonalFurniturePackages:(packages:unknown[])=>packages,seasonalPackagePrice:()=>({unitPriceCents:9000})},
+  "./seasonalFurnitureOffer":{loadSeasonalFurnitureOffer:async()=>seasonalScenario?{id:"seasonal",code:"christmas",deliveryDate:"2031-07-11",pickupDate:"2031-07-14",pricingDate:"2031-07-13",includedDays:4}:null,eligibleSeasonalFurniturePackages:(packages:unknown[])=>packages,seasonalPackagePrice:()=>({unitPriceCents:9000,basePriceCents:9000,additionalDayUnitPriceCents:0,extraDays:0})},
   "./mixedRentalCart":cart,"./packageAvailability":schedule,
   "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({available:true,conflicts:[],packageResources:[{required:1,available:1}]})},
   "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({
-   item:{name:input.rentalItemId,category:staleCategory?"Legacy category text":input.rentalItemId===house?"Tables":"Chairs",category_id:input.rentalItemId===house?id(7):id(8),is_taxable:input.rentalItemId===house},finalRentalPriceCents:setupScenario?0:input.rentalItemId===house?19500:2500,
+   item:{name:input.rentalItemId,category:staleCategory?"Legacy category text":input.rentalItemId===house?"Tables":"Chairs",category_id:input.rentalItemId===house?id(7):id(8),is_taxable:input.rentalItemId===house},finalRentalPriceCents:setupScenario?0:input.rentalItemId===house?19500:2500,baseUnitPriceCents:setupScenario?0:input.rentalItemId===house?19500:2500,totalUnitPriceCents:setupScenario?0:input.rentalItemId===house?19500:2500,
   })},
   "./customerAddonEligibility":{eligibleCustomerAddons:async()=>[{id:accessory,name:"Accessory",max_customer_quantity:1,default_unit_price_cents:1000,is_taxable:false}]},
   "./themedBannerEligibility":{loadBannerMatches:async()=>[]},
@@ -139,7 +140,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./discounts":{validateRentalPromo:async()=>({ok:true,discountCents:500,discountId:"coupon",snapshot:{appliesTo:"selected_items"}})},
   "./promotionEligibility":{loadPromotionEligibility:async()=>({eligibleIds:new Set([house])})},
   "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>({eligible:true,feeCents:2500})},
-  "./bookingTaxProvider":{},"./mixedCheckoutFinance":finance,
+  "./bookingTaxProvider":{},"./mixedCheckoutFinance":finance,"./checkoutOrderSummary":orderSummary,
   "./stripeTaxCodes":{...stripeTaxCodes,resolveRentalStripeTaxCode:()=>({taxCode:null})},
   "./rentalSetupService":setupService,
   "./rentalPaymentPolicy":{rentalPaymentModeFromDepositPercent:(percent:number)=>percent===0?{kind:"invoice_later"}:percent===100?{kind:"full_payment"}:{kind:"percentage_deposit",percent}},
@@ -162,6 +163,9 @@ test("server quote resolves tenant packages and eligible accessories and rejects
  const quote=await exports.quoteMixedCheckout!(db,context,request);
  assert.equal(quote.rentalSubtotalCents,37500);
  assert.equal(quote.subtotalCents,38500);
+ assert.equal(quote.orderSummary.lines.reduce((sum:number,line:any)=>sum+line.amountCents,0),quote.subtotalCents);
+ assert.ok(quote.orderSummary.lines.some((line:any)=>line.kind==="package"));
+ assert.ok(quote.orderSummary.lines.some((line:any)=>line.kind==="accessory"));
  assert.equal(quote.deliveryFeeCents,2500);
  assert.equal(quote.taxCents,2150);
  assert.equal(quote.totalCents,42650);
