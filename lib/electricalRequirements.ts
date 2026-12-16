@@ -1,11 +1,54 @@
 export type ElectricalState="unknown"|"nonpowered"|"powered";
-export type DeviceSpec={kind?:"blower"|"other";count:number;voltage:number|null;amps:number|null;runningWatts:number|null;startingWatts:number|null;startingAmps?:number|null};
+export type DeviceSpec={kind?:"blower"|"other";count:number;voltage?:number|null;amps?:number|null;runningWatts?:number|null;startingWatts?:number|null;startingAmps?:number|null};
 export type CircuitSpec={voltage:number;amps:number;outlets:number;surgeAmps?:number|null};
 export type PowerProfile={state:ElectricalState;devices:DeviceSpec[];customer_instructions?:string|null;internal_instructions?:string|null};
 export type GeneratorProfile={running_watts:number|null;surge_watts:number|null;voltage:number|null;circuits:CircuitSpec[]};
 export type ElectricalItem={id:string;name?:string;power_outlets_required?:number|null;power_instructions?:string|null;profile?:PowerProfile|null};
 export type EquipmentQuantity={inventoryItemId:string;quantity:number};
 export type ElectricalSnapshot={items:Array<{id:string;name:string;quantity:number;state:ElectricalState;devices:DeviceSpec[];customerInstructions:string|null;internalInstructions?:string|null}>;state:ElectricalState;deviceCount:number;assessment:"sufficient"|"insufficient"|"unknown";generatorSelected:boolean;customerAnswer:string|null;officeReview:boolean;approval?:unknown;generator?:{catalogId:string;quantity:number;specifications:GeneratorProfile|null}};
+export type PublicElectricalSnapshot=Omit<ElectricalSnapshot,"items">&{
+ items:Array<Omit<ElectricalSnapshot["items"][number],"internalInstructions">>;
+};
+
+const isRecord=(value:unknown):value is Record<string,unknown>=>
+ value!==null&&typeof value==="object"&&!Array.isArray(value);
+const isNullableNumber=(value:unknown):value is number|null=>value===null||typeof value==="number"&&Number.isFinite(value);
+const isElectricalState=(value:unknown):value is ElectricalState=>value==="unknown"||value==="nonpowered"||value==="powered";
+
+export function isPublicElectricalSnapshot(value:unknown):value is PublicElectricalSnapshot{
+ if(!isRecord(value)||!Array.isArray(value.items)||!isElectricalState(value.state)||
+  typeof value.deviceCount!=="number"||!Number.isInteger(value.deviceCount)||value.deviceCount<0||
+  !["sufficient","insufficient","unknown"].includes(String(value.assessment))||
+  typeof value.generatorSelected!=="boolean"||value.customerAnswer!==null&&typeof value.customerAnswer!=="string"||
+  typeof value.officeReview!=="boolean")return false;
+ const validItems=value.items.every(item=>{
+  if(!isRecord(item)||typeof item.id!=="string"||!item.id||typeof item.name!=="string"||
+   !Number.isInteger(item.quantity)||Number(item.quantity)<1||!isElectricalState(item.state)||
+   !(item.customerInstructions===null||typeof item.customerInstructions==="string")||
+   "internalInstructions" in item||!Array.isArray(item.devices))return false;
+  return item.devices.every(device=>isRecord(device)&&
+   (device.kind===undefined||device.kind==="blower"||device.kind==="other")&&
+   Number.isInteger(device.count)&&Number(device.count)>0&&
+   (device.voltage===undefined||isNullableNumber(device.voltage))&&
+   (device.amps===undefined||isNullableNumber(device.amps))&&
+   (device.runningWatts===undefined||isNullableNumber(device.runningWatts))&&
+   (device.startingWatts===undefined||isNullableNumber(device.startingWatts))&&
+   (device.startingAmps===undefined||isNullableNumber(device.startingAmps)));
+ });
+ if(!validItems)return false;
+ if(value.generator===undefined)return true;
+ if(!isRecord(value.generator)||typeof value.generator.catalogId!=="string"||
+  !Number.isInteger(value.generator.quantity)||Number(value.generator.quantity)<1)return false;
+ const profile=value.generator.specifications;
+ if(profile===null)return true;
+ if(!isRecord(profile)||!isNullableNumber(profile.running_watts)||!isNullableNumber(profile.surge_watts)||
+  !isNullableNumber(profile.voltage)||!Array.isArray(profile.circuits))return false;
+ return profile.circuits.every(circuit=>isRecord(circuit)&&
+  typeof circuit.voltage==="number"&&Number.isFinite(circuit.voltage)&&
+  typeof circuit.amps==="number"&&Number.isFinite(circuit.amps)&&
+  Number.isInteger(circuit.outlets)&&Number(circuit.outlets)>0&&
+  (circuit.surgeAmps===undefined||isNullableNumber(circuit.surgeAmps)));
+}
 
 export function optionalPositiveNumber(raw:unknown):number|null {
  if(raw===null||raw===undefined||String(raw).trim()==="")return null;

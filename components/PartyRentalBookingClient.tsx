@@ -35,6 +35,7 @@ import {PACKAGE_SETUP_UNAVAILABLE_MESSAGE,packageSetupTemporarilyUnavailableForS
 import {packageQuoteAmountsReady} from "@/lib/packageQuoteReview";
 import {useCheckoutNavigation,positionFirstInvalidCheckoutField} from "@/lib/checkoutNavigation";
 import {checkoutPriceReviewNotice} from "@/lib/checkoutPriceReview";
+import {isPublicElectricalSnapshot,type PublicElectricalSnapshot} from "@/lib/electricalRequirements";
 
 type BookingChoice={id:string;label:string;price_adjustment_cents:number};type BookingOption={id:string;name:string;required:boolean;sort_order:number;inventory_item_booking_option_choices?:BookingChoice[]};
 type Specification={label:string;value:string;icon?:string|null;sort_order:number;is_public:boolean};
@@ -53,6 +54,20 @@ const timePattern=/^\d{2}:\d{2}$/;
 const fullDayStartTime="00:00";
 const fullDayEndTime="23:59";
 type PowerNeed=""|"electricity"|"generator_request"|"unsure";
+const isRecord=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==="object"&&!Array.isArray(value);
+const isCustomerCatalogAddon=(value:unknown):value is CustomerCatalogAddon=>isRecord(value)&&
+ typeof value.id==="string"&&typeof value.name==="string"&&
+ (value.description===null||typeof value.description==="string")&&
+ (value.imageUrl===null||typeof value.imageUrl==="string")&&
+ typeof value.unitPriceCents==="number"&&Number.isFinite(value.unitPriceCents)&&value.unitPriceCents>=0&&
+ Number.isInteger(value.maxQuantity)&&Number(value.maxQuantity)>0&&
+ (value.isPowerGenerator===undefined||typeof value.isPowerGenerator==="boolean");
+const isCustomerThemedBanner=(value:unknown):value is CustomerThemedBanner=>isRecord(value)&&
+ typeof value.id==="string"&&typeof value.name==="string"&&
+ (value.description===null||typeof value.description==="string")&&
+ (value.imageUrl===null||typeof value.imageUrl==="string")&&
+ typeof value.unitPriceCents==="number"&&Number.isFinite(value.unitPriceCents)&&value.unitPriceCents>=0&&
+ typeof value.inventoryItemId==="string";
 type PowerIconName="plug-zap"|"zap"|"circle-help";
 const PowerOptionIcon=({name}:{name:PowerIconName})=><svg className="rental-power-option-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{name==="plug-zap"?<><path d="M12 2v6M8 2v6M6 8h12v3a6 6 0 0 1-12 0V8Z"/><path d="m13 16-2 3h3l-2 3"/></>:name==="zap"?<path d="m13 2-8 12h7l-1 8 8-12h-7l1-8Z"/>:<><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 4.6 1.7c-.9.9-2.1 1.3-2.1 2.8"/><path d="M12 17h.01"/></>}</svg>;
 const bookingDateStateKey=(slug:string)=>`servonas.rental-booking-date.${slug}`;
@@ -105,7 +120,7 @@ export default function PartyRentalBookingClient({fullDayRentalMessage,cancellat
  const [customerCatalogAddons,setCustomerCatalogAddons]=useState<CustomerCatalogAddon[]>([]),[customerAddonQuantities,setCustomerAddonQuantities]=useState<Record<string,number>>({}),[customerAddonLoading,setCustomerAddonLoading]=useState(false),[customerAddonNotice,setCustomerAddonNotice]=useState("");
  const [themedBanners,setThemedBanners]=useState<CustomerThemedBanner[]>([]),[themedBannerSelections,setThemedBannerSelections]=useState<Record<string,string>>({});
  const themedBannerCheckoutRequestKey=useRef<string|null>(null);
- const [directElectrical,setDirectElectrical]=useState<{state:"unknown"|"nonpowered"|"powered";deviceCount:number;items:{customerInstructions:string|null}[]}|null>(null);
+ const [directElectrical,setDirectElectrical]=useState<PublicElectricalSnapshot|null>(null);
  const [powerAnswer,setPowerAnswer]=useState<{key:string;answer:PowerNeed}>({key:"",answer:""});
 
 const [upsells,setUpsells]=useState<Item[]>([]),dismissedUpsells=useRef(new Set<string>());
@@ -318,7 +333,7 @@ const selectedCount=selected.reduce((count,item)=>count+(quantities[item.id]??0)
    .finally(()=>{if(!controller.signal.aborted)setCustomerAddonLoading(false);});
   return ()=>controller.abort();
  },[packageCartActive,packageEquipmentKey,businessSlug,date,endDate,startTime,endTime]);
- useEffect(()=>{if(!mixed.hydrated||packageCartActive)return;if(!date||!startTime||!endTime||!selectedRentalIds){setDirectElectrical(null);setCustomerCatalogAddons([]);setThemedBanners([]);return;}const controller=new AbortController();setDirectElectrical(null);setCustomerAddonLoading(true);setCustomerAddonNotice("");fetch(`/api/public-booking/${encodeURIComponent(businessSlug)}/customer-addons`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({rentalItemIds:selectedRentalIds.split(","),date,endDate,quantities,startTime,endTime}),signal:controller.signal,cache:"no-store"}).then(async response=>{const result=await response.json() as {addons?:CustomerCatalogAddon[];electrical?:typeof directElectrical;themedBanners?:CustomerThemedBanner[];error?:string};if(!response.ok||!Array.isArray(result.addons))throw Error(result.error||"Eligible add-ons could not be loaded.");if(controller.signal.aborted)return;setDirectElectrical(result.electrical??null);setCustomerCatalogAddons(result.addons);setThemedBanners(result.themedBanners??[]);// Keep selections visible until the customer explicitly removes them.
+ useEffect(()=>{if(!mixed.hydrated||packageCartActive)return;if(!date||!startTime||!endTime||!selectedRentalIds){setDirectElectrical(null);setCustomerCatalogAddons([]);setThemedBanners([]);return;}const controller=new AbortController();setDirectElectrical(null);setCustomerAddonLoading(true);setCustomerAddonNotice("");fetch(`/api/public-booking/${encodeURIComponent(businessSlug)}/customer-addons`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({rentalItemIds:selectedRentalIds.split(","),date,endDate,quantities,startTime,endTime}),signal:controller.signal,cache:"no-store"}).then(async response=>{const payload:unknown=await response.json();if(!response.ok)throw Error(isRecord(payload)&&typeof payload.error==="string"?payload.error:"Eligible add-ons could not be loaded.");if(!isRecord(payload)||!Array.isArray(payload.addons)||!payload.addons.every(isCustomerCatalogAddon)||!isPublicElectricalSnapshot(payload.electrical)||!Array.isArray(payload.themedBanners)||!payload.themedBanners.every(isCustomerThemedBanner))throw Error("Eligible add-ons could not be loaded.");if(controller.signal.aborted)return;setDirectElectrical(payload.electrical);setCustomerCatalogAddons(payload.addons);setThemedBanners(payload.themedBanners);// Keep selections visible until the customer explicitly removes them.
  setCustomerAddonNotice("");}).catch(error=>{if(!controller.signal.aborted){setCustomerCatalogAddons([]);setThemedBanners([]);setCustomerAddonNotice(error instanceof Error?error.message:"Eligible add-ons could not be loaded.");}}).finally(()=>{if(!controller.signal.aborted)setCustomerAddonLoading(false);});return()=>controller.abort();},[businessSlug,date,endDate,endTime,quantities,selectedRentalIds,startTime,mixed.hydrated,packageCartActive]);
  
  useEffect(()=>{if(!cartStateHydrated||!mixed.hydrated||packageCartActive||!initialCheckout)return;setShowCheckout(true);},[cartStateHydrated,initialCheckout,mixed.hydrated,packageCartActive]);
