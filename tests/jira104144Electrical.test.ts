@@ -39,6 +39,11 @@ test("unknown and blank configuration remain unknown",()=>{
  assert.equal(s.state,"unknown");assert.equal(s.officeReview,true);
  assert.match(snapshotReminder(s),/office/i);
 });
+test("not-sure answers require visible office review even for known powered equipment",()=>{
+ const s=electricalSnapshot([{id:"one",profile:{state:"powered",devices:[device]}}],equipment("one"),false,"unsure");
+ assert.equal(s.officeReview,true);
+ assert.match(snapshotReminder(s),/office will confirm/i);
+});
 test("generator capacity considers startup, voltage, circuits and quantities",()=>{
  const s=electricalSnapshot(items,equipment("two"),true);
  assert.equal(assessGenerator(s,generator,1),"sufficient");
@@ -50,7 +55,7 @@ test("generator capacity considers startup, voltage, circuits and quantities",()
  assert.match(snapshotReminder(s),/office/i);
  assert.equal(snapshotReminder({...s,assessment:"sufficient",approval:{userId:"approved"}}),"");
 });
-test("global add-ons remain eligible but generators require powered equipment",()=>{
+test("global add-ons remain eligible but generator requires a known powered item",()=>{
  const global={id:"global"},gen={id:"gen",is_power_generator:true};
  assert.equal(isEligibleAddon(global,["table"],[],[],"nonpowered"),true);
  assert.equal(isEligibleAddon(gen,["table"],[],[],"nonpowered"),false);
@@ -64,7 +69,7 @@ test("global add-ons remain eligible but generators require powered equipment",(
 });
 test("banner mappings preserve multiple compatible items and nullable dates",()=>{
  const rows=[{id:"b",available_from:null,available_until:"2026-12-31",
-  job_addon_catalog:{name:"Banner",public_description:"Public",description:"Internal",is_active:true,customer_visible:true,visibility:"public_future",default_unit_price_cents:100},
+  job_addon_catalog:{id:"banner-catalog",name:"Banner",public_description:"Public",description:"Internal",is_active:true,customer_visible:true,visibility:"public_future",default_unit_price_cents:100},
   rental_themed_banner_compatible_inventory:[{inventory_item_id:"one"},{inventory_item_id:"two"}]}];
  assert.deepEqual(bannerMatches(rows,["one","two"],"2026-12-25").map(b=>b.inventoryItemId),["one","two"]);
  assert.equal(bannerMatches(rows,["table"],"2026-12-25").length,0);

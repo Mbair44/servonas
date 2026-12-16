@@ -20,3 +20,12 @@ test("direct rental deposit changes still require review",()=>{
  const next={...original,depositCents:4000,remainingBalanceCents:5000};
  assert.match(checkoutPriceReviewNotice({next,preliminaryDirect:original}),/price has changed/);
 });
+
+test("checkout only shows and submits a reserve amount after an authoritative quote",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const client=await readFile(new URL("../components/PartyRentalBookingClient.tsx",import.meta.url),"utf8");
+ assert.match(client,/!updatedQuote\?"Review final pricing":onlinePaymentsReady&&updatedQuote\.depositCents>0\?`Reserve for \$\{money\(updatedQuote\.depositCents\)\}`/);
+ assert.match(client,/!packageCartActive&&updatedQuote\?\{acceptedTotalCents:updatedQuote\.totalCents,acceptedDepositCents:onlinePaymentsReady\?updatedQuote\.depositCents:0\}:\{\}/);
+ assert.match(client,/totalCents=\{updatedQuote\?\.totalCents\?\?provisionalTotal\} depositCents=\{updatedQuote\?\.depositCents\?\?provisionalDeposit\} remainingBalanceCents=\{updatedQuote\?\.remainingBalanceCents/);
+ assert.match(client,/updatedQuote\?"Total":"Estimated total"/);
+});

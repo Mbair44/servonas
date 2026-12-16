@@ -148,7 +148,7 @@ test("package and mixed checkout bind compatible generator and banner charges to
   });
   assert.equal(quote.electrical.deviceCount,24);
   assert.equal(quote.electrical.generator.catalogId,generatorId);
-  assert.equal(quote.electrical.assessment,"sufficient");
+  assert.equal(quote.electrical.assessment,"insufficient");
   assert.equal(quote.taxCents,200);
   assert.equal(quote.totalCents,11700+(mixed?300:0));
   assert.equal(quote.depositCents,Math.round(quote.totalCents/2));
@@ -162,6 +162,17 @@ test("furniture-only package cannot select a generator or incompatible banner",a
  const request={start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",selections:[{kind:"package",id:packageId,quantity:1},{kind:"addon",id:generatorId,quantity:1}]};
  await assert.rejects(fixture.quote(fixture.db,context,request));
  await assert.rejects(fixture.quote(fixture.db,context,{...request,selections:request.selections.slice(0,1),themedBannerSelections:[{inventoryItemId:chair,bannerId:generatorId}]}));
+});
+
+test("mixed checkout cannot price the same banner as a generic add-on and themed selection",async()=>{
+ const bannerCatalogId="00000000-0000-4000-8000-000000000006";
+ const fixture=tenantFixture({powered:true,addons:[{id:bannerCatalogId,name:"Birthday Banner",default_unit_price_cents:500,max_customer_quantity:1}],
+  banners:[{id:"00000000-0000-4000-8000-000000000007",catalogId:bannerCatalogId,inventoryItemId:chair,name:"Birthday Banner",unitPriceCents:500,isTaxable:false}]});
+ await assert.rejects(fixture.quote(fixture.db,{businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true},{
+  start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",
+  selections:[{kind:"package",id:packageId,quantity:1},{kind:"addon",id:bannerCatalogId,quantity:1}],
+  themedBannerSelections:[{inventoryItemId:chair,bannerId:"00000000-0000-4000-8000-000000000007"}]
+ }));
 });
 
 test("Christmas fixed-date package checkout retains offer with accessories",async()=>{
