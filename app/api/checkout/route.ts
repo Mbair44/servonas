@@ -23,7 +23,7 @@ import {calculateRentalCalendarDays,resolveRentalPricingRules,resolveRentalDurat
 import {operatorCharge} from "@/lib/rentalOperators";
 import {ensureCheckoutAttributionSession,recordBookingFunnelEvent,snapshotBookingAttribution,validSessionId} from "@/lib/bookingFunnel";
 import {deliveryQuoteMessage,quoteBusinessDelivery,quoteBusinessDeliveryReadOnly,type DeliveryQuote} from "@/lib/deliveryQuote";
-import {checkoutQuoteFingerprint,issueCheckoutQuoteToken,verifyCheckoutQuoteToken} from "@/lib/checkoutQuoteToken";
+import {checkoutQuoteFingerprint,issueCheckoutQuoteToken,mixedConsentTermsKey,verifyCheckoutQuoteToken} from "@/lib/checkoutQuoteToken";
 import type {VerifiedGoogleAddress} from "@/lib/googleAddress";
 import {WEB_BOOKING_SMS_CONSENT_VERSION,webBookingSmsConsentDisclosure} from "@/lib/smsConsent";
 import {resolveTenantCheckoutReturnOrigin} from "@/lib/tenantCheckoutOrigin";
@@ -135,7 +135,7 @@ export async function POST(request: Request) {
         const outerResponse=NextResponse.json({subtotalCents:quote.subtotalCents,discountCents:quote.discountCents,deliveryFeeCents:quote.deliveryFeeCents,
           taxCents:quote.taxCents,totalCents:quote.totalCents,depositCents:quote.depositCents,remainingBalanceCents:quote.remainingBalanceCents,
           displayMode:quote.snapshot.settings.displayMode,expiresAt,requiresPriceReview:true,
-          setupFeeCents:readAcceptedRentalSetup(quote.snapshot)?.feeCents??0,mixedAcceptance:{quote,identity,expiresAt,identityDiagnostics}},
+          setupFeeCents:readAcceptedRentalSetup(quote.snapshot)?.feeCents??0,consentTermsKey:mixedConsentTermsKey(quote),mixedAcceptance:{quote,identity,expiresAt,identityDiagnostics}},
           {headers:{"Set-Cookie":response.headers.get("set-cookie")??"","Cache-Control":"no-store"}});
         if(typeof checkoutSessionId==="string"&&/^[a-f0-9-]{36}$/i.test(checkoutSessionId))
           outerResponse.cookies.set("servonas-mixed-checkout",checkoutSessionId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",maxAge:1800,path:"/"});
@@ -467,7 +467,7 @@ export async function POST(request: Request) {
       }
     }
     const quoteSecret=process.env.CHECKOUT_IDENTITY_SECRET||process.env.MIXED_CHECKOUT_IDENTITY_SECRET||process.env.STRIPE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY||"";
-    const quoteFingerprint=checkoutQuoteFingerprint({
+    const quoteTerms={
       businessId:business.id,account:paymentAccount?.provider_account_id??null,
       schedule:[body.rentalDate,body.rentalEndDate,body.startTime,body.endTime,body.offer,body.additionalHours??null,body.overnight??false],
       destination:[body.address,body.city,body.zipCode,verifiedDestination?.state??null,verifiedDestination?.country??null],email:body.email?.trim().toLowerCase(),
@@ -479,10 +479,12 @@ export async function POST(request: Request) {
       lines:taxCalculation.snapshot.lines.map(line=>[line.id,line.amountCents,line.taxCents,line.taxable,line.taxCode]),
       settings:taxSettings,paymentMode:rentalPaymentModeFromDepositPercent(depositPercent),
       policies:[cancellationPolicy?.cancellation_policy_text??null,weatherPolicy,waiverPolicy],
-    });
+    };
+    const quoteFingerprint=checkoutQuoteFingerprint(quoteTerms);
+    const {destination:_destination,email:_email,...consentTerms}=quoteTerms;
     if(quoteOnly){
       if(Buffer.byteLength(quoteSecret)<32)return NextResponse.json({error:"Checkout pricing is temporarily unavailable."},{status:503});
-      return NextResponse.json({...issueCheckoutQuoteToken(quoteSecret,quoteFingerprint),requiresPriceReview:true,customerAddonQuoted:selectedCatalogAddons.length>0||selectedThemedBanners.length>0,subtotalCents,discountCents,deliveryFeeCents,taxCents,totalCents,depositCents,remainingBalanceCents,setupFeeCents:setupSelected?setupFee.feeCents:0,displayMode:taxSettings.displayMode},{headers:{"Cache-Control":"no-store"}});
+      return NextResponse.json({...issueCheckoutQuoteToken(quoteSecret,quoteFingerprint),consentTermsKey:checkoutQuoteFingerprint(consentTerms),requiresPriceReview:true,customerAddonQuoted:selectedCatalogAddons.length>0||selectedThemedBanners.length>0,subtotalCents,discountCents,deliveryFeeCents,taxCents,totalCents,depositCents,remainingBalanceCents,setupFeeCents:setupSelected?setupFee.feeCents:0,displayMode:taxSettings.displayMode},{headers:{"Cache-Control":"no-store"}});
     }
     // Never create a reservation or payment until the customer has reviewed the authoritative amount.
     if(body.acceptedTotalCents!==totalCents||body.acceptedDepositCents!==depositCents)return NextResponse.json({requiresPriceReview:true,customerAddonQuote:selectedCatalogAddons.length>0||selectedThemedBanners.length>0,subtotalCents,discountCents,deliveryFeeCents,taxCents,totalCents,depositCents,remainingBalanceCents,setupFeeCents:setupSelected?setupFee.feeCents:0,displayMode:taxSettings.displayMode});
