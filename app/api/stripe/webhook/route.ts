@@ -1,3 +1,4 @@
+import {scheduleBookingPush} from "@/lib/bookingPush/schedule";
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import {ensureRentalBookingJob,RentalBookingJobPersistenceError} from "@/lib/rentalBookingJob";
@@ -458,6 +459,7 @@ export async function POST(request: Request) {
               stripe_promotion_code_id:promotionCodeId,stripe_coupon_id:couponId,paid_at:new Date().toISOString(),
               }
             });
+            if(!result.error)scheduleBookingPush();
             const confirmed={error:result.error,data:(Array.isArray(result.data)?result.data[0]:result.data) as {business_id:string;customer_id:string|null;job_id:string|null}|null};
             requireDatabaseSuccess(confirmed.error,"confirm_paid_booking","bookings");
             if(!confirmed.data)throw new PaidRentalWebhookError("The paid booking record was not found.","confirm_paid_booking","bookings",404,null);

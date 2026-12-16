@@ -1,3 +1,4 @@
+import {scheduleBookingPush} from "@/lib/bookingPush/schedule";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { JobNotificationService } from "@/lib/communications/jobNotificationService";
@@ -84,7 +85,7 @@ export async function changeJobStatusWorkflow(input: ChangeJobStatusInput): Prom
   if (error) throw new JobStatusWorkflowError("UPDATE_FAILED", "Status could not be updated.");
   if (updated===false || !updated) throw new JobStatusWorkflowError("STALE", "This job changed before your update. Refresh and try again.");
 
-  if (status === "confirmed") await JobNotificationService.jobConfirmed(input.jobId);
+  if (status === "confirmed") {scheduleBookingPush();await JobNotificationService.jobConfirmed(input.jobId);}
   if (status === "en_route") {
     await JobNotificationService.technicianEnRoute(input.jobId);
     await sendRentalLifecycleSms({ jobId: input.jobId, type: "technician_en_route" })

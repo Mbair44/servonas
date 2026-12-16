@@ -1,4 +1,6 @@
 "use server";
+
+import {scheduleBookingPush} from "@/lib/bookingPush/schedule";
 import {bindTenantTaxLifecycle,loadTenantTaxEligibility} from "@/lib/taxLifecycle/accepted";
 import {requireWorkspaceCapability} from "@/lib/workspace";
 import {canManageCustomers} from "@/lib/access";
@@ -126,7 +128,8 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   const allowance=await claimManualBookingAllowance(db,{businessId:business.id,requestKey,actorUserId:user.id});
   if(!allowance.allowed)throw new Error("The Starter plan’s monthly manual booking allowance has been reached. Upgrade to continue creating staff bookings.");
   const details={rentalDate:date,firstName:first,lastName:last,email:reservationEmail,phone,address,city,zip,...amounts,smsConsent:text(form,"smsConsent")==="true",smsDisclosure:webBookingSmsConsentDisclosure(business.name),smsDisclosureVersion:STAFF_BOOKING_SMS_CONSENT_VERSION};
-  const {data,error}=await db.rpc("create_assisted_unpaid_booking_v1",{
+  const {data,error}=await db.rpc("create_assisted_booking_with_confirmation_origin",{
+   p_actor:user.id,
    p_business_id:business.id,p_request_key:requestKey,p_items:pricedLines,p_details:details,
    p_bundle_id:selectedPackage?.card.id??null,
    p_line_allocations:(allocatedLines??[]).map(line=>({inventoryItemId:line.inventoryItemId,lineTotalCents:line.lineTotalCents})),
@@ -138,8 +141,7 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   created=Array.isArray(data)?data[0]:data;
   if(!created?.booking_id){await finalizeManualBookingAllowance(db,{usageId:allowance.usageId,failed:true});throw new Error("Booking could not be created.");}
   await finalizeManualBookingAllowance(db,{usageId:allowance.usageId,bookingId:created.booking_id});
-  const origin=await db.rpc("register_booking_confirmation_origin",{p_business:business.id,p_booking:created.booking_id,p_source:"manual",p_actor:user.id});
-  if(origin.error)throw Error("Booking origin could not be recorded.");
+  if(zeroTotal)scheduleBookingPush();
   if(emailWasOmitted){
    const {data:createdBooking,error:bookingError}=await db.from("bookings").select("customer_id").eq("id",created.booking_id).eq("business_id",business.id).maybeSingle();
    if(bookingError||!createdBooking)throw new Error("Booking customer could not be updated.");

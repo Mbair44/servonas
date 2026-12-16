@@ -1,0 +1,25 @@
+name: Jira 171 Phase 3B validation
+on:
+  workflow_dispatch:
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --noEmit
+      - name: Mocked delivery and existing messaging tests
+        run: node --import tsx --test tests/jira171BookingPush.test.ts tests/mobilePushWorker.test.ts tests/mobilePushReceipts.test.ts tests/mobilePushRegression.test.ts tests/mobilePushDuplicatePrevention.test.ts tests/mobileInboundPushOutbox.test.ts
+      - run: node scripts/test-jira171-pglite.mjs
+      - name: Native PostgreSQL concurrency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-16
+          PG_BIN=/usr/lib/postgresql/16/bin bash scripts/test-jira171-postgres.sh
+      - name: Full disposable Supabase migration chain
+        run: bash scripts/test-jira171-full-chain.sh

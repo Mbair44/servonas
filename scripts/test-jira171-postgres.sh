@@ -21,3 +21,15 @@ second=$!
 wait "$first"
 wait "$second"
 "${psql[@]}" -q -c "do \$\$ begin if (select count(*) from booking_confirmation_events where booking_id='40000000-0000-0000-0000-000000000004')<>1 then raise exception 'concurrency failed'; end if; raise notice 'PASS: concurrent confirmation unique'; end; \$\$"
+"${psql[@]}" -q -f scripts/jira171_dispatch_fixture.sql
+"${psql[@]}" -q -f supabase/migrations/20261217000200_jira171_booking_dispatch.sql
+"${psql[@]}" -q -f scripts/jira171_dispatch_behavioral.sql
+"${psql[@]}" -q -f scripts/jira171_authorization_regression.sql
+"${psql[@]}" -q -f scripts/jira171_dispatch_concurrency_setup.sql
+"${psql[@]}" -q -c "begin; insert into jira171_claim_audit select id,'one' from claim_booking_push(1,'concurrent-one',false); select pg_sleep(0.3); commit" >/dev/null &
+first=$!
+"${psql[@]}" -q -c "begin; insert into jira171_claim_audit select id,'two' from claim_booking_push(1,'concurrent-two',false); select pg_sleep(0.3); commit" >/dev/null &
+second=$!
+wait "$first"
+wait "$second"
+"${psql[@]}" -q -f scripts/jira171_dispatch_concurrency_assert.sql

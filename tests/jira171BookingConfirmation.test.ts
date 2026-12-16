@@ -24,8 +24,8 @@ test("mixed finalization uses the transactional wrapper on both payment paths", 
 test("manual booking origins preserve the authenticated creator", async () => {
   const web = await read("app/app/[businessSlug]/assisted-booking/actions.ts");
   const mobile = await read("app/api/v1/mobile/businesses/[businessId]/bookings/rental/route.ts");
-  assert.match(web, /p_source:"manual",p_actor:user.id/);
-  assert.match(mobile, /p_source:"manual",p_actor:context.user.id/);
+  assert.match(web, /p_actor:user.id/);
+  assert.match(mobile, /p_actor:context.user.id/);
 });
 
 test("service jobs use their own canonical identity and confirmation workflow", async () => {

@@ -1,3 +1,4 @@
+import {scheduleBookingPush} from "@/lib/bookingPush/schedule";
 import {checkoutOrderSummary,rentalOrderSummaryLines,type OrderSummaryLine} from "@/lib/checkoutOrderSummary";
 import {bindTenantTaxLifecycle,loadTenantTaxEligibility} from "@/lib/taxLifecycle/accepted";
 import {notifyCheckoutTaxReview} from "@/lib/checkoutTaxNotification";
@@ -601,6 +602,7 @@ export async function POST(request: Request) {
         p_patch:{deposit_cents:0,amount_paid_cents:0,balance_due_cents:totalCents},
       });
       if(confirmationError)throw confirmationError;
+      scheduleBookingPush();
       if(promo?.ok&&business)await supabase.rpc("finalize_discount_redemption",{p_business_id:business.id,p_booking_id:booking.booking_id});
       const jobId=await ensureRentalBookingJob(supabase,booking.booking_id);
       const emailResult=await sendRentalBookingConfirmationEmail(booking.booking_id,jobId);

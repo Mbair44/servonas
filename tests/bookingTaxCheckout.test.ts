@@ -31,6 +31,7 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
 
  const noop=async()=>({ok:true});
  const modules:Record<string,unknown>={
+  '@/lib/bookingPush/schedule':{scheduleBookingPush:noop},
   '@/lib/taxLifecycle/accepted':{bindTenantTaxLifecycle,loadTenantTaxEligibility:async()=>null},
   '@/lib/checkoutTaxNotification':{notifyCheckoutTaxReview:async()=>null},
   'next/server':{NextResponse:{json:(value:unknown,init?:ResponseInit)=>Response.json(value,init)}},
