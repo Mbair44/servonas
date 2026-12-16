@@ -257,7 +257,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  }
  if(setupSnapshot)Object.assign(tax.snapshot,{setupService:setupSnapshot});
  if(seasonalOffer)Object.assign(tax.snapshot,{seasonalOffer:{id:seasonalOffer.id,code:seasonalOffer.code,deliveryDate:seasonalOffer.deliveryDate,pickupDate:seasonalOffer.pickupDate,pricingDate:seasonalOffer.pricingDate,includedDays:seasonalOffer.includedDays}});
- return {businessId,electrical,currency:"USD" as const,schedule,seasonalOffer:seasonalOffer?{id:seasonalOffer.id,code:seasonalOffer.code,deliveryDate:seasonalOffer.deliveryDate,pickupDate:seasonalOffer.pickupDate,pricingDate:seasonalOffer.pricingDate,includedDays:seasonalOffer.includedDays}:null,lines:allLines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...paymentQuote,
+ return {businessId,electrical,currency:"USD" as const,paymentMode:rentalPaymentModeFromDepositPercent(depositPercent),schedule,seasonalOffer:seasonalOffer?{id:seasonalOffer.id,code:seasonalOffer.code,deliveryDate:seasonalOffer.deliveryDate,pickupDate:seasonalOffer.pickupDate,pricingDate:seasonalOffer.pricingDate,includedDays:seasonalOffer.includedDays}:null,lines:allLines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...paymentQuote,
   addonSubtotalCents:allLines.filter(line=>line.kind==="addon"||line.kind==="banner").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
   rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
   paymentAllocation:mixedCheckoutPaymentAllocation(paymentQuote)};

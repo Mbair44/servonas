@@ -6,9 +6,9 @@ export function CheckoutPriceSummary({quotePending,onlinePaymentsReady,totalCent
   hasSelectedCustomerAddons:boolean;customerAddonQuoted:boolean;
 }) {
   return <>
-    <span>Due today <strong>{quotePending?"Calculated after final pricing review":money(onlinePaymentsReady?depositCents:0)}</strong></span>
-    <span>Remaining balance <strong>{quotePending?"Calculated after final pricing review":money(onlinePaymentsReady?remainingBalanceCents:totalCents)}</strong></span>
-    <span className="rental-payment-timing">{quotePending?"Deposit, remaining balance, and payment timing are confirmed in final pricing review.":onlinePaymentsReady&&remainingBalanceCents>0?"The remaining balance is due according to your rental terms. Review final pricing for payment timing.":onlinePaymentsReady?"No remaining balance is due.":"Payment timing will be arranged by the business."}</span>
+    <span>Due today <strong>{quotePending?"Awaiting confirmation":money(onlinePaymentsReady?depositCents:0)}</strong></span>
+    <span>Remaining balance <strong>{quotePending?"Awaiting confirmation":money(onlinePaymentsReady?remainingBalanceCents:totalCents)}</strong></span>
+    <span className="rental-payment-timing">{quotePending?"Your payment amounts will appear when pricing is confirmed.":totalCents===0?"No payment is due for this reservation.":onlinePaymentsReady&&remainingBalanceCents>0?"The remaining balance is charged after the rental is completed.":onlinePaymentsReady?"No remaining balance is due.":"Payment timing will be arranged by the business."}</span>
     <span>{quotePending?"Estimated total":"Total"} <strong>{Number.isSafeInteger(totalCents)?money(totalCents):"Calculating…"}</strong></span>
     {!customerAddonQuoted&&hasSelectedCustomerAddons&&<small>Tax and the final deposit are confirmed before payment.</small>}
   </>;

@@ -22,7 +22,8 @@ import {validateRentalPromo} from "@/lib/discounts";
 import {calculateRentalCalendarDays,resolveRentalPricingRules,resolveRentalDurationRules,rentalDurationAdjustment} from "@/lib/rentalPricing";
 import {operatorCharge} from "@/lib/rentalOperators";
 import {ensureCheckoutAttributionSession,recordBookingFunnelEvent,snapshotBookingAttribution,validSessionId} from "@/lib/bookingFunnel";
-import {deliveryQuoteMessage,quoteBusinessDelivery,type DeliveryQuote} from "@/lib/deliveryQuote";
+import {deliveryQuoteMessage,quoteBusinessDelivery,quoteBusinessDeliveryReadOnly,type DeliveryQuote} from "@/lib/deliveryQuote";
+import {checkoutQuoteFingerprint,issueCheckoutQuoteToken,verifyCheckoutQuoteToken} from "@/lib/checkoutQuoteToken";
 import type {VerifiedGoogleAddress} from "@/lib/googleAddress";
 import {WEB_BOOKING_SMS_CONSENT_VERSION,webBookingSmsConsentDisclosure} from "@/lib/smsConsent";
 import {resolveTenantCheckoutReturnOrigin} from "@/lib/tenantCheckoutOrigin";
@@ -49,6 +50,8 @@ type RequestedThemedBanner = { bannerId?: string; inventoryItemId?: string };
 type CopperStatePowerNeed = "electricity" | "generator_request" | "unsure";
 type BundleSelections = { groupItems?: Record<string,string[]>; addonItems?: string[] };
 type CheckoutBody = {
+  action?: "quote"|"submit";
+  quoteToken?:string;
   checkoutAttemptId?: string;
   setupSelected?: boolean|string;
   setupProductIds?: string[]|string;
@@ -107,12 +110,15 @@ export async function POST(request: Request) {
   logCheckoutStage("request_started",{attemptId});
   try {
     const body = (await request.json()) as CheckoutBody;
+    const quoteOnly=body.action==="quote";
+    if(body.action!==undefined&&body.action!=="quote"&&body.action!=="submit")
+      return NextResponse.json({error:"Invalid checkout action."},{status:400});
     attemptId=checkoutAttemptId(request.headers.get("x-checkout-attempt-id")??body.checkoutAttemptId??attemptId);
     if (body.setupSelected !== undefined && ![true,false,"true","false"].includes(body.setupSelected)) {
       return NextResponse.json({ error: "Invalid setup selection." }, { status: 400 });
     }
     if (body.selections !== undefined) {
-      if (body.agreementAccepted !== true && body.agreementAccepted !== "true")
+      if (!quoteOnly && body.agreementAccepted !== true && body.agreementAccepted !== "true")
         return NextResponse.json({error:"Please accept the rental agreement and safety rules."},{status:400});
 
       if (!hasText(body.businessSlug)) return NextResponse.json({error:"The booking page could not be identified."},{status:400});
@@ -122,13 +128,13 @@ export async function POST(request: Request) {
       const postMixed=(payload:Record<string,unknown>)=>mixedCheckoutPost(new Request(request.url,{
         method:"POST",headers:{"content-type":"application/json",cookie,"x-checkout-attempt-id":attemptId},body:JSON.stringify(payload),
       }),{params:Promise.resolve({businessSlug:body.businessSlug!})});
-      if(!body.mixedAcceptance){
+      if(quoteOnly||!body.mixedAcceptance){
         const response=await postMixed(mixedBody);
         if(!response.ok)return response;
         const {quote,identity,expiresAt,checkoutSessionId,identityDiagnostics}=await response.json();
         const outerResponse=NextResponse.json({subtotalCents:quote.subtotalCents,discountCents:quote.discountCents,deliveryFeeCents:quote.deliveryFeeCents,
           taxCents:quote.taxCents,totalCents:quote.totalCents,depositCents:quote.depositCents,remainingBalanceCents:quote.remainingBalanceCents,
-          displayMode:quote.snapshot.settings.displayMode,requiresPriceReview:true,
+          displayMode:quote.snapshot.settings.displayMode,expiresAt,requiresPriceReview:true,
           setupFeeCents:readAcceptedRentalSetup(quote.snapshot)?.feeCents??0,mixedAcceptance:{quote,identity,expiresAt,identityDiagnostics}},
           {headers:{"Set-Cookie":response.headers.get("set-cookie")??"","Cache-Control":"no-store"}});
         if(typeof checkoutSessionId==="string"&&/^[a-f0-9-]{36}$/i.test(checkoutSessionId))
@@ -167,7 +173,7 @@ export async function POST(request: Request) {
     if (new Set(requestedItems.map((item) => item.inventoryItemId)).size !== requestedItems.length) {
       return NextResponse.json({ error: "The same rental item cannot appear more than once." }, { status: 400 });
     }
-    if (body.agreementAccepted !== "true" && body.agreementAccepted !== true) return NextResponse.json({ error: "Please accept the rental agreement and safety rules." }, { status: 400 });
+    if (!quoteOnly && body.agreementAccepted !== "true" && body.agreementAccepted !== true) return NextResponse.json({ error: "Please accept the rental agreement and safety rules." }, { status: 400 });
 
     let verifiedDestination:VerifiedGoogleAddress|null=null;
     if(process.env.GOOGLE_MAPS_API_KEY&&process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY){
@@ -214,7 +220,7 @@ export async function POST(request: Request) {
     }
     const {data:cancellationPolicy,error:policyLoadError}=business?await supabase.from("business_website_settings").select("cancellation_policy_enabled,cancellation_policy_text,require_cancellation_acknowledgment,weather_policy_text,rental_waiver_policy_text,custom_domain,domain_status,status").eq("business_id",business.id).maybeSingle():{data:null,error:null};
     if(policyLoadError)return NextResponse.json({error:"The cancellation policy could not be verified. Please try again."},{status:503});
-    const policyError=cancellationPolicyError(cancellationPolicy,body.cancellationPolicyAccepted,body.cancellationPolicyText);
+    const policyError=quoteOnly?null:cancellationPolicyError(cancellationPolicy,body.cancellationPolicyAccepted,body.cancellationPolicyText);
     if(policyError)return NextResponse.json({error:policyError},{status:400});
     const weatherPolicy=cancellationPolicy?.weather_policy_text??DEFAULT_WEATHER_POLICY,waiverPolicy=cancellationPolicy?.rental_waiver_policy_text??DEFAULT_RENTAL_WAIVER_POLICY;
     if(body.weatherPolicyText!==weatherPolicy||body.rentalWaiverPolicyText!==waiverPolicy)return NextResponse.json({error:"The rental policies changed. Refresh checkout and review them before continuing."},{status:400});
@@ -226,7 +232,7 @@ export async function POST(request: Request) {
       if(deliveryConfig?.enabled){
         if(!process.env.GOOGLE_MAPS_API_KEY||!process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY)return NextResponse.json({error:"Delivery address verification is temporarily unavailable. Please try again shortly."},{status:503,headers:{"cache-control":"no-store"}});
         if(!verifiedDestination)return NextResponse.json({error:"Choose a verified delivery address so we can calculate delivery before payment."},{status:400});
-        try{deliveryQuote=await quoteBusinessDelivery(supabase,business.id,verifiedDestination);}catch(error){console.error("Checkout delivery calculation failed",{businessId:business.id,operation:"authoritative_delivery_quote",errorCode:error instanceof Error?error.message:"unknown"});return NextResponse.json({error:deliveryQuoteMessage(error),code:"delivery_quote_unavailable"},{status:503});}
+        try{deliveryQuote=await (quoteOnly?quoteBusinessDeliveryReadOnly:quoteBusinessDelivery)(supabase,business.id,verifiedDestination);}catch(error){console.error("Checkout delivery calculation failed",{businessId:business.id,operation:"authoritative_delivery_quote",errorCode:error instanceof Error?error.message:"unknown"});return NextResponse.json({error:deliveryQuoteMessage(error),code:"delivery_quote_unavailable"},{status:503});}
         if(deliveryQuote&&!deliveryQuote.eligible)return NextResponse.json({error:deliveryQuote.requiresQuote?"This address is outside our normal service area. Send us a request and we'll let you know if we can accommodate it.":"This address is outside the area available for online booking.",code:deliveryQuote.requiresQuote?"delivery_quote_required":"outside_service_area",delivery:deliveryQuote},{status:422});
       }
     }
@@ -441,8 +447,8 @@ export async function POST(request: Request) {
     const {subtotalCents,discountCents,deliveryFeeCents,taxCents,totalCents}=taxCalculation;
     let depositCents=taxCalculation.depositCents;
     let remainingBalanceCents=taxCalculation.remainingBalanceCents;
-    if(!cancellationPolicy?.cancellation_policy_enabled&&onlinePaymentsReady&&depositCents>0&&body.depositAccepted!=="true"&&body.depositAccepted!==true)return NextResponse.json({error:"Please acknowledge the non-refundable deposit policy."},{status:400});
-    if(onlinePaymentsReady&&depositCents>0&&depositCents<totalCents&&body.finalPaymentAccepted!=="true"&&body.finalPaymentAccepted!==true)return NextResponse.json({error:"Please authorize the remaining balance to be charged after the job is completed."},{status:400});
+    if(!quoteOnly&&!cancellationPolicy?.cancellation_policy_enabled&&onlinePaymentsReady&&depositCents>0&&body.depositAccepted!=="true"&&body.depositAccepted!==true)return NextResponse.json({error:"Please acknowledge the non-refundable deposit policy."},{status:400});
+    if(!quoteOnly&&onlinePaymentsReady&&depositCents>0&&depositCents<totalCents&&body.finalPaymentAccepted!=="true"&&body.finalPaymentAccepted!==true)return NextResponse.json({error:"Please authorize the remaining balance to be charged after the job is completed."},{status:400});
     const deliveryTaxLine=taxCalculation.snapshot.lines.find(line=>line.id==="delivery")!;
     const deliveryRuleSnapshot=deliveryQuote?{...deliveryQuote.snapshot.rule,taxable:deliveryTaxLine.taxable,taxCents:deliveryTaxLine.taxCents,taxRateBasisPoints:taxSettings.calculationMethod==="manual"?(taxSettings.taxEnabled&&!taxCustomer?.tax_exempt&&deliveryTaxLine.taxable?taxSettings.manualTaxRateBasisPoints:0):null,taxCalculationId:taxCalculation.snapshot.calculationId}:null;
     if(setupResponded&&setupRule&&setupFee.eligible){
@@ -460,8 +466,28 @@ export async function POST(request: Request) {
         remainingBalanceCents=totalCents-depositCents;
       }
     }
+    const quoteSecret=process.env.CHECKOUT_IDENTITY_SECRET||process.env.MIXED_CHECKOUT_IDENTITY_SECRET||process.env.STRIPE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY||"";
+    const quoteFingerprint=checkoutQuoteFingerprint({
+      businessId:business.id,account:paymentAccount?.provider_account_id??null,
+      schedule:[body.rentalDate,body.rentalEndDate,body.startTime,body.endTime,body.offer,body.additionalHours??null,body.overnight??false],
+      destination:[body.address,body.city,body.zipCode,verifiedDestination?.state??null,verifiedDestination?.country??null],email:body.email?.trim().toLowerCase(),
+      bundle:[body.bundleId??null,body.bundleSelections??null],
+      items:requestedItems,options:body.options??[],operators:body.operators??[],
+      addons:body.customerCatalogAddons??[],banners:body.themedBannerSelections??[],
+      setup:[setupSelected,body.setupProductIds??null],power:body.powerNeed??null,promo:body.promoCode??"",
+      amounts:[subtotalCents,discountCents,deliveryFeeCents,taxCents,totalCents,depositCents,remainingBalanceCents],
+      lines:taxCalculation.snapshot.lines.map(line=>[line.id,line.amountCents,line.taxCents,line.taxable,line.taxCode]),
+      settings:taxSettings,paymentMode:rentalPaymentModeFromDepositPercent(depositPercent),
+      policies:[cancellationPolicy?.cancellation_policy_text??null,weatherPolicy,waiverPolicy],
+    });
+    if(quoteOnly){
+      if(Buffer.byteLength(quoteSecret)<32)return NextResponse.json({error:"Checkout pricing is temporarily unavailable."},{status:503});
+      return NextResponse.json({...issueCheckoutQuoteToken(quoteSecret,quoteFingerprint),requiresPriceReview:true,customerAddonQuoted:selectedCatalogAddons.length>0||selectedThemedBanners.length>0,subtotalCents,discountCents,deliveryFeeCents,taxCents,totalCents,depositCents,remainingBalanceCents,setupFeeCents:setupSelected?setupFee.feeCents:0,displayMode:taxSettings.displayMode},{headers:{"Cache-Control":"no-store"}});
+    }
     // Never create a reservation or payment until the customer has reviewed the authoritative amount.
     if(body.acceptedTotalCents!==totalCents||body.acceptedDepositCents!==depositCents)return NextResponse.json({requiresPriceReview:true,customerAddonQuote:selectedCatalogAddons.length>0||selectedThemedBanners.length>0,subtotalCents,discountCents,deliveryFeeCents,taxCents,totalCents,depositCents,remainingBalanceCents,setupFeeCents:setupSelected?setupFee.feeCents:0,displayMode:taxSettings.displayMode});
+    if(!verifyCheckoutQuoteToken(quoteSecret,quoteFingerprint,body.quoteToken))
+      return NextResponse.json({error:"Pricing changed or expired. Please review the updated total and authorize again.",code:"CHECKOUT_QUOTE_CHANGED"},{status:409});
     const powerRequirement=rentalPowerRequirement(orderedItems,requestedItems);
     const powerSelection=(body.powerNeed==="electricity"||body.powerNeed==="generator_request"||body.powerNeed==="unsure")?body.powerNeed:null;
     const powerRequestNote=(powerRequirement.totalOutlets>0||powerRequirement.hasUnconfiguredItems)?(powerSelection==="generator_request"?"Power request: Generator requested. Capacity requires staff confirmation and is not charged automatically.":powerSelection==="unsure"?"Power follow-up required: customer is unsure whether electricity is available.":powerRequirement.hasUnconfiguredItems?"Power review required: one or more selected rental items have no configured outlet requirement.":`Power requirement: ${powerRequirement.totalOutlets} electrical outlet${powerRequirement.totalOutlets===1?"":"s"} required.`):"";

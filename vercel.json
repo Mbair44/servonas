@@ -1,5 +1,5 @@
 {
-  "git": { "deploymentEnabled": { "codex/p1-checkout-scroll": false } },
+  "git": { "deploymentEnabled": { "codex/p1-checkout-scroll": false, "codex/customer-checkout-phase2": false } },
   "crons": [
     { "path": "/api/cron/dispatch", "schedule": "0 13 * * *" },
     { "path": "/api/cron/messages", "schedule": "0 16 * * *" },

@@ -16,14 +16,14 @@ test("rental checkout makes today's charge, remaining balance, and timing clear"
  assert.match(summary,/Remaining balance/);
  const preliminary=renderToStaticMarkup(createElement(CheckoutPriceSummary,{quotePending:true,onlinePaymentsReady:true,totalCents:9000,depositCents:NaN,remainingBalanceCents:NaN,hasSelectedCustomerAddons:false,customerAddonQuoted:false}));
  const final=renderToStaticMarkup(createElement(CheckoutPriceSummary,{quotePending:false,onlinePaymentsReady:true,totalCents:9000,depositCents:4500,remainingBalanceCents:4500,hasSelectedCustomerAddons:false,customerAddonQuoted:true}));
- assert.match(preliminary,/payment timing are confirmed in final pricing review/);
+ assert.match(preliminary,/payment amounts will appear when pricing is confirmed/);
  assert.doesNotMatch(preliminary,/No remaining balance is due/);
  assert.match(final,/Remaining balance <strong>\$45\.00<\/strong>/);
- assert.match(final,/remaining balance is due according to your rental terms/);
- assert.match(source,/Your deposit is shown above/);
- assert.match(source,/Reserve for \$\{money\(deposit\)\}/);
+ assert.match(final,/remaining balance is charged after the rental is completed/);
+ assert.match(source,/Your payment is shown above/);
+ assert.match(source,/Pay \$\{money\(updatedQuote\.depositCents\)\} & Reserve Now/);
  assert.doesNotMatch(source,/BookingTaxReview|setTaxReview|Review your final booking total/);
- assert.match(source,/acceptedTotalCents:total,acceptedDepositCents:onlinePaymentsReady\?deposit:0/);
+ assert.match(source,/acceptedTotalCents:updatedQuote\?\.totalCents,acceptedDepositCents:updatedQuote\?\.depositCents/);
  assert.match(source,/authorize the scheduled remaining-balance payment/);
 });
 

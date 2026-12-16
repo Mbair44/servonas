@@ -53,7 +53,7 @@ test('Stripe adapter sends discounted amounts, connected account, and reads all 
 });
 test('Stripe zero-tax reasons allow legitimate outcomes and reject non-collection',async()=>{
  let reason:string|undefined;
- let topLevelReason:string|undefined;
+ let topLevelReason:string|undefined=undefined;
  const client={tax:{calculations:{create:async()=>({id:'c',amount_total:10000,tax_amount_exclusive:0,tax_amount_inclusive:0,tax_breakdown:[],expires_at:123}),listLineItems:async function*(){yield {reference:'rental',amount:10000,tax_code:'txcd_99999999',amount_tax:0,taxability_reason:topLevelReason,tax_breakdown:reason?[{taxability_reason:reason}]:[]};}}}};
  const p=bookingTaxProvider('acct_tenant',{line1:'123 Main',city:'Mesa',state:'AZ',postal_code:'85201',country:'US'},'exclusive',()=>client as never);
  await assert.rejects(p([{id:'rental',amountCents:10000,taxable:true,taxCode:'txcd_99999999'}]),/zero booking tax without a supported non-taxable or exemption reason/);

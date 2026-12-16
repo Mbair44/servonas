@@ -21,11 +21,11 @@ test("direct rental deposit changes still require review",()=>{
  assert.match(checkoutPriceReviewNotice({next,preliminaryDirect:original}),/price has changed/);
 });
 
-test("checkout only shows and submits a reserve amount after an authoritative quote",async()=>{
+test("checkout presents the authoritative amount on a single payment action",async()=>{
  const {readFile}=await import("node:fs/promises");
  const client=await readFile(new URL("../components/PartyRentalBookingClient.tsx",import.meta.url),"utf8");
- assert.match(client,/!updatedQuote\?"Review final pricing":onlinePaymentsReady&&updatedQuote\.depositCents>0\?`Reserve for \$\{money\(updatedQuote\.depositCents\)\}`/);
- assert.match(client,/!packageCartActive&&updatedQuote\?\{acceptedTotalCents:updatedQuote\.totalCents,acceptedDepositCents:onlinePaymentsReady\?updatedQuote\.depositCents:0\}:\{\}/);
- assert.match(client,/totalCents=\{updatedQuote\?\.totalCents\?\?provisionalTotal\} depositCents=\{updatedQuote\?\.depositCents\?\?provisionalDeposit\} remainingBalanceCents=\{updatedQuote\?\.remainingBalanceCents/);
- assert.match(client,/updatedQuote\?"Total":"Estimated total"/);
+ assert.doesNotMatch(client,/Review final pricing/);
+ assert.match(client,/Pay \u0024\{money\(updatedQuote\.depositCents\)\} & Reserve Now/);
+ assert.match(client,/disabled=\{!updatedQuote\|\|!automaticQuote\.quote/);
+ assert.match(client,/action:"quote"/);assert.match(client,/action:"submit"/);
 });
