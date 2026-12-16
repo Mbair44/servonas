@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useRef,useState,type CSSProperties} from "react";
+import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties} from "react";
 import {publicMoney as money} from "@/lib/publicBookingNumbers";
 import type {CheckoutOrderSummary} from "@/lib/checkoutOrderSummary";
 
@@ -12,6 +12,7 @@ export function CheckoutOrderPanel({quote,updating,onlinePaymentsReady,canSubmit
  const [expanded,setExpanded]=useState(false),[keyboardInset,setKeyboardInset]=useState(0);
  const [lastQuote,setLastQuote]=useState<Quote|null>(null);
  const details=useRef<HTMLDivElement>(null);
+ const detailsRequested=useRef(false);
  useEffect(()=>{
   if(quote)setLastQuote(quote);
   else if(!updating)setLastQuote(null);
@@ -19,14 +20,14 @@ export function CheckoutOrderPanel({quote,updating,onlinePaymentsReady,canSubmit
  useEffect(()=>{
   const viewport=window.visualViewport;
   if(!viewport)return;
-  const update=()=>{
+  const update=(event:Event)=>{
    const active=document.activeElement;
    const editing=window.matchMedia("(max-width: 999px)").matches&&(
     active instanceof HTMLTextAreaElement||active instanceof HTMLSelectElement||
     (active instanceof HTMLInputElement&&["text","email","tel","number","search","url","password"].includes(active.type)));
    const inset=Math.max(0,window.innerHeight-viewport.height-viewport.offsetTop);
    setKeyboardInset(editing&&inset>150?inset:0);
-   if(editing&&inset>150&&active instanceof HTMLElement){
+   if(event.type==="resize"&&editing&&inset>150&&active instanceof HTMLElement){
     const bottom=viewport.offsetTop+viewport.height-110;
     const overlap=active.getBoundingClientRect().bottom-bottom;
     if(overlap>0)window.scrollBy({top:overlap,behavior:"auto"});
@@ -46,9 +47,17 @@ export function CheckoutOrderPanel({quote,updating,onlinePaymentsReady,canSubmit
   "The remaining balance is charged after the rental is completed, according to the rental terms.";
  const action=submitting?(onlinePaymentsReady&&due?'Opening secure checkout…':'Booking…'):updating&&!needsDetails?"Updating pricing…":
   onlinePaymentsReady&&due&&due>0?`Pay ${money(due)} & Reserve Now`:"Reserve Now";
+ function focusDetails(){
+  details.current?.focus({preventScroll:true});
+  details.current?.scrollIntoView({block:"start",behavior:"auto"});
+ }
+ useLayoutEffect(()=>{
+  if(expanded&&detailsRequested.current){detailsRequested.current=false;focusDetails();}
+ },[expanded]);
  function showDetails(){
+  if(expanded){focusDetails();return;}
+  detailsRequested.current=true;
   setExpanded(true);
-  requestAnimationFrame(()=>{details.current?.focus({preventScroll:true});details.current?.scrollIntoView({block:"start",behavior:"auto"});});
  }
  return <aside className={`checkout-order-panel${keyboardInset?" keyboard-open":""}${expanded?" details-expanded":""}`}
   style={{"--checkout-keyboard-inset":`${keyboardInset}px`} as CSSProperties} aria-label="Order summary">
