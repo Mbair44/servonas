@@ -78,6 +78,7 @@ production_migrations=(
 post_bundle_migrations=(
   20261211000300_ticket39_assisted_bundle_booking.sql
   20261211000400_ticket39_setup_amendment_proposals.sql
+  20261215000600_jira39_unpaid_setup_commit.sql
 )
 superseded_ticket39_copies=(
   20261210000600_ticket39_setup_amendment_evidence.sql
@@ -89,7 +90,7 @@ for production_migration in "${production_migrations[@]}" "${superseded_ticket39
   [[ ! -e "$work_root/supabase/migrations/$production_migration" ]] || { echo "Failed to exclude Jira #39 migration: $production_migration" >&2; exit 1; }
 done
 [[ "${#production_migrations[@]}" -eq 8 ]] || { echo "Expected exactly eight explicit Jira #39 production migrations" >&2; exit 1; }
-[[ "${#post_bundle_migrations[@]}" -eq 2 ]] || { echo "Expected two additive Jira #39 application migrations" >&2; exit 1; }
+[[ "${#post_bundle_migrations[@]}" -eq 3 ]] || { echo "Expected three additive Jira #39 application migrations" >&2; exit 1; }
 
 # Current main contains two independently deployed migrations with the same
 # numeric version. Preserve both repository/hosted identities, but give the

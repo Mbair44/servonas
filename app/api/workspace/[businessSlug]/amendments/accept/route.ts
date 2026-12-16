@@ -15,10 +15,11 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
  const revisionId=typeof body?.revisionId==="string"?body.revisionId:null,summaryHash=typeof body?.displayedSummaryHash==="string"&&hex.test(body.displayedSummaryHash)?body.displayedSummaryHash.toLowerCase():null;
  if(!revisionId||!summaryHash)return NextResponse.json({error:"A current amendment summary is required."},{status:400});
  const [{data:revision},{data:booking}]=await Promise.all([
-  db.from("booking_amendment_revisions").select("id,amendment_id,booking_id,proposal_fingerprint,acceptance_expires_at,status").eq("business_id",business.id).eq("id",revisionId).maybeSingle(),
+  db.from("booking_amendment_revisions").select("id,amendment_id,booking_id,proposal_fingerprint,normalized_proposal,acceptance_expires_at,status").eq("business_id",business.id).eq("id",revisionId).maybeSingle(),
   db.from("bookings").select("id,customer_id").eq("business_id",business.id).eq("id",body?.bookingId).maybeSingle(),
  ]);
  if(!revision||!booking||revision.booking_id!==booking.id)return NextResponse.json({error:"Amendment or booking not found."},{status:404});
+ if(revision.normalized_proposal?.displayedSummaryHash!==summaryHash)return NextResponse.json({error:"The amendment summary changed. Refresh the preview."},{status:409});
  if(!['awaiting_acceptance','ready_to_commit'].includes(revision.status)||new Date(revision.acceptance_expires_at??0)<=new Date())return NextResponse.json({error:"That amendment is stale or expired."},{status:409});
  const agreementFingerprint=sha(`${revision.proposal_fingerprint}:${summaryHash}`),existing=await db.from("booking_amendment_acceptances").select("id,agreement_fingerprint").eq("business_id",business.id).eq("revision_id",revision.id).maybeSingle();
  if(existing.data){if(existing.data.agreement_fingerprint!==agreementFingerprint)return NextResponse.json({error:"The amendment summary changed."},{status:409});return NextResponse.json({accepted:true,acceptanceId:existing.data.id,idempotent:true});}
