@@ -3,15 +3,9 @@ const supportedZeroTaxReasons = new Set([
   "customer_exempt",
   "not_subject_to_tax",
   "portion_product_exempt",
-  "portion_reduced_rated",
-  "portion_standard_rated",
   "product_exempt",
   "product_exempt_holiday",
-  "proportionally_rated",
-  "reduced_rated",
   "reverse_charge",
-  "standard_rated",
-  "taxable_basis_reduced",
   "zero_rated",
 ]);
 

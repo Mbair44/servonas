@@ -1,3 +1,4 @@
+import * as stripeTaxCodes from "../lib/stripeTaxCodes.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -20,7 +21,7 @@ const chair="00000000-0000-4000-8000-000000000004";
 
 export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:any[];seasonal?:boolean;discount?:boolean;discountCents?:number;taxLines?:Record<string,number>;depositPercent?:number;setupPricesByCategory?:Record<string,number>;setupMinimum?:number;deliveryError?:Error}={}){
  const data:Record<string,unknown>={
-  business_billing_settings:{tax_enabled:Boolean(options.taxLines),tax_calculation_method:"automatic",default_tax_rate_basis_points:0,default_invoice_item_taxable:true},
+  business_billing_settings:{tax_enabled:Boolean(options.taxLines),tax_calculation_method:"automatic",default_tax_rate_basis_points:0,default_invoice_item_taxable:true,default_stripe_tax_code:"txcd_99999999",default_service_stripe_tax_code:"txcd_20020018",default_addon_stripe_tax_code:"txcd_99999999",default_delivery_stripe_tax_code:"txcd_10000000"},
   booking_settings:{rental_deposit_percent:options.depositPercent??50},customers:null,
   delivery_fee_settings:{delivery_taxable:false},rental_delivery_rules:null,
   rental_setup_service_settings:{enabled:true,service_name:"Setup and teardown",minimum_charge_cents:options.setupMinimum??1500,prices_by_category:options.setupPricesByCategory??{Tables:300,Chairs:50},product_overrides:{}},
@@ -58,7 +59,7 @@ export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:a
   "./promotionEligibility":{loadPromotionEligibility:async()=>({eligibleIds:new Set<string>()})},
   "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>{if(options.deliveryError)throw options.deliveryError;return {eligible:true,feeCents:0};}},
   "./bookingTaxProvider":{bookingTaxProvider:()=>async(lines:any[])=>({calculationId:"fixture-tax",lines:lines.map(line=>({id:line.id,taxCents:options.taxLines?.[line.id]??0}))})},"./mixedCheckoutFinance":finance,
-  "./stripeTaxCodes":{resolveRentalStripeTaxCode:()=>({taxCode:null})},
+  "./stripeTaxCodes":{...stripeTaxCodes,resolveRentalStripeTaxCode:()=>({taxCode:"txcd_99999999"})},
   "./rentalSetupService":setup,
   "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>true,setupServicePerProductSelectionEnabledForBusiness:()=>true},
   "./packageSetupRestriction":{packageSetupTemporarilyUnavailable:()=>false,PACKAGE_SETUP_UNAVAILABLE_MESSAGE:"Setup and teardown services for this package are temporarily unavailable online. Please contact us for assistance."},

@@ -1,5 +1,6 @@
 import {stripeClient} from './stripeConnect.ts';
 import type {BookingTaxProvider} from './bookingTax.ts';
+import {validStripeTaxCode} from './stripeTaxCodes.ts';
 import {assertStripeZeroTaxReason} from './stripeTaxability.ts';
 
 /** Temporary CSB diagnostic. Read-only and deliberately independent of checkout success. */
@@ -34,18 +35,30 @@ export function bookingTaxProvider(accountId:string|null|undefined,address:{line
  return async lines=>{
   if(!accountId||!address.line1||!address.city||!address.state||!address.postal_code||!address.country)throw new Error('Automatic tax requires a connected Stripe account and complete delivery address.');
   const stripe=getClient();
-  const calculation=await stripe.tax.calculations.create({currency:'usd',line_items:lines.map(line=>({reference:line.id,amount:line.amountCents,tax_behavior:displayMode,...(line.taxCode?{tax_code:line.taxCode}:{})})),customer_details:{address,address_source:'shipping'}},{stripeAccount:accountId});
-  // Fetch every result: unexpanded or paginated provider lines must never become zero tax.
-  if(!calculation.id)throw new Error('Automatic tax calculation is missing its identifier.');
-  const results=[];
-  for await(const line of stripe.tax.calculations.listLineItems(calculation.id,{limit:100},{stripeAccount:accountId})){
-   if(!line.reference)throw new Error('Automatic tax line is missing its reference.');
-   const taxBreakdown=(line as typeof line&{tax_breakdown?:Array<{taxability_reason?:string|null}>|null}).tax_breakdown;
-   assertStripeZeroTaxReason({taxCents:line.amount_tax,reasons:Array.isArray(taxBreakdown)?taxBreakdown.map(entry=>entry.taxability_reason):[],context:'booking'});
-   results.push({id:line.reference,taxCents:line.amount_tax,metadata:line});
+  const expected=new Map(lines.map(line=>[line.id,line]));
+  if(expected.size!==lines.length||lines.some(line=>!line.taxCode||!validStripeTaxCode(line.taxCode)))throw new Error('Automatic tax requires unique references and explicit classifications.');
+  const calculation=await stripe.tax.calculations.create({currency:'usd',line_items:lines.map(line=>({reference:line.id,amount:line.amountCents,tax_behavior:displayMode,tax_code:line.taxCode!})),customer_details:{address,address_source:'shipping'}},{stripeAccount:accountId});
+  if(!calculation.id||!Number.isSafeInteger(calculation.tax_amount_exclusive)||!Number.isSafeInteger(calculation.tax_amount_inclusive)||calculation.tax_amount_exclusive<0||calculation.tax_amount_inclusive<0)throw new Error('Automatic tax calculation is incomplete.');
+  const results: Array<{id:string;taxCents:number;metadata:unknown}>=[];
+  const seen=new Set<string>();
+  const classificationWarnings:Array<{reference:string;taxCode:string;reason:string}>=[];
+  for await(const line of stripe.tax.calculations.listLineItems(calculation.id,{limit:100,expand:['data.tax_breakdown']},{stripeAccount:accountId})){
+   const reference=line.reference;
+   const requested=reference?expected.get(reference):undefined;
+   if(!reference||!requested||seen.has(reference)||line.amount!==requested.amountCents||line.tax_code!==requested.taxCode||!Number.isSafeInteger(line.amount_tax)||line.amount_tax<0)throw new Error('Automatic tax line is incomplete or does not match the request.');
+   seen.add(reference);
+   const breakdown=Array.isArray(line.tax_breakdown)?line.tax_breakdown:[];
+   const reasons=breakdown.map(entry=>entry?.taxability_reason);
+   assertStripeZeroTaxReason({taxCents:line.amount_tax,reasons,context:'booking'});
+   if(line.amount_tax===0&&requested.taxable){
+    for(const reason of new Set(reasons)){
+     if(reason==='product_exempt'||reason==='not_subject_to_tax'||reason==='product_exempt_holiday')classificationWarnings.push({reference,taxCode:requested.taxCode!,reason});
+    }
+   }
+   results.push({id:reference,taxCents:line.amount_tax,metadata:line});
   }
   const tax=results.reduce((sum,line)=>sum+line.taxCents,0);
-  if(tax!==calculation.tax_amount_exclusive+calculation.tax_amount_inclusive)throw new Error('Automatic tax totals did not reconcile.');
-  return {calculationId:calculation.id,lines:results,metadata:{tax_breakdown:calculation.tax_breakdown,expires_at:calculation.expires_at,address}};
+  if(seen.size!==expected.size||tax!==calculation.tax_amount_exclusive+calculation.tax_amount_inclusive||calculation.amount_total!==lines.reduce((sum,line)=>sum+line.amountCents,0)+calculation.tax_amount_exclusive)throw new Error('Automatic tax totals did not reconcile.');
+  return {calculationId:calculation.id,lines:results,metadata:{tax_breakdown:calculation.tax_breakdown,expires_at:calculation.expires_at,address,classificationWarnings}};
  };
 }

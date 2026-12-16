@@ -197,7 +197,7 @@ export async function calculateStripeTaxForInvoice(input: {
   }
   const lineItems: any[]=[];
   try{
-    for await(const line of stripe.tax.calculations.listLineItems(calculation.id,{limit:100},{stripeAccount:input.stripeAccountId}))lineItems.push(line);
+    for await(const line of stripe.tax.calculations.listLineItems(calculation.id,{limit:100,expand:['data.tax_breakdown']},{stripeAccount:input.stripeAccountId}))lineItems.push(line);
   }catch{
     throw new InvoiceAutomaticTaxError("provider_request_failed","Stripe tax line results could not be retrieved. Please retry this invoice.",true);
   }
