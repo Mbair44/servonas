@@ -148,7 +148,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   kind:"rental",category:rentals.get(item.inventoryItemId)?.item.category,quantity:item.quantity,
  })));
  const ruleResult=evaluateRentalDeliveryRule(rentalDeliveryRuleFromRow(deliveryFeeRule.data),{
-  classification,addonSubtotalCents:allLines.filter(line=>line.kind==="addon"||line.kind==="banner").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
+  classification,
   rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),pickup:false,zone:destination.city,
  });
  if(!ruleResult.eligible)throw Error(ruleResult.message);
