@@ -88,3 +88,7 @@ Use an approved isolated Supabase environment and Stripe test-mode connected acc
 ## Release decision
 
 **NO-GO** for production until the isolated Stripe and seeded browser checks pass and GitHub CI is reviewed. No merge or deployment is authorized.
+
+## GitHub CI follow-up
+
+The first PR run stopped at a baseline lint error in the Stripe tax test. An explicit undefined initialization fixes the lint error without changing test behavior so the build workflow can proceed. The independent financial workflow failed its employee onboarding identity gate. That SQL and its application code are unchanged by this candidate.
