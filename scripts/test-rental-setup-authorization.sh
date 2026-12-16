@@ -25,6 +25,7 @@ create function auth.role() returns text language sql stable as $$select coalesc
 create function auth.jwt() returns jsonb language sql stable as $$select jsonb_build_object('email',current_setting('request.jwt.claim.email',true),'email_confirmed_at',current_setting('request.jwt.claim.email_confirmed_at',true))$$;
 create table public.businesses(id uuid primary key);
 create table public.business_billing_settings(business_id uuid primary key);
+create table public.job_addon_catalog(id uuid primary key);
 create table public.business_members(business_id uuid,user_id uuid,role text,primary key(business_id,user_id));
 create function public.has_business_role(p_business_id uuid,p_roles text[]) returns boolean language sql stable security definer set search_path=public as $$select exists(select 1 from public.business_members where business_id=p_business_id and user_id=auth.uid() and role=any(p_roles))$$;
 create function public.is_business_member(p_business_id uuid) returns boolean language sql stable security definer set search_path=public as $$select exists(select 1 from public.business_members where business_id=p_business_id and user_id=auth.uid())$$;

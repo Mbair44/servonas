@@ -10,6 +10,11 @@ export function reconcileRestrictedSetupSelection(input:{selectedProductIds:read
  return {productIds,setupSelected:input.packageSetupRestricted&&input.currentEquipmentIds.length===0?false:input.setupSelected};
 }
 
+/** Selection changes and pricing refreshes do not change equipment eligibility. */
+export function setupEquipmentEligibilityKey(equipment:readonly {id:string;quantity:number}[],packageSetupRestricted:boolean){
+ return JSON.stringify({restricted:packageSetupRestricted,equipment:[...equipment].sort((a,b)=>a.id.localeCompare(b.id))});
+}
+
 /** A restricted package-only cart has no eligible setup equipment. Clear its
  * saved setup as soon as cart hydration completes; other package carts wait
  * for authoritative expansion before pruning choices. */
