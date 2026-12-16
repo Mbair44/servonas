@@ -58,7 +58,7 @@ async function open(width,mode,control={}){
     if(control.failNext){control.failNext=false;await route.fulfill({status:503,json:{error:"Pricing unavailable"}});return;}
     const lifetime=control.lifetime??60000;control.lifetime=60000;
     payload=control.seeded?await seededQuote(body,control.seeded):control.setup?{quoteToken:"setup-token",consentTermsKey:"setup-terms",expiresAt:Date.now()+lifetime,subtotalCents:10000+(body.setupSelected?1500:0),setupFeeCents:body.setupSelected?1500:0,discountCents:0,deliveryFeeCents:0,taxCents:800+(body.setupSelected?120:0),totalCents:10800+(body.setupSelected?1620:0),depositCents:5400,remainingBalanceCents:5400+(body.setupSelected?1620:0),displayMode:"exclusive"}:{quoteToken:"test-token",consentTermsKey:control.termsKey??"terms-1",expiresAt:Date.now()+lifetime,subtotalCents:10000,discountCents:0,deliveryFeeCents:0,taxCents:800,totalCents:10800,depositCents:5400,remainingBalanceCents:5400,displayMode:"exclusive"};
-   }else {submits.push(body);if(control.seeded||control.setup){await route.fulfill({json:{url:origin+"/payment",paymentMode:"online",bookingId:"seed-booking",bookingNumber:"1",totalCents:body.acceptedTotalCents}});return;}await route.fulfill({status:409,json:{code:"CHECKOUT_QUOTE_CHANGED",error:"Pricing changed"}});return;}
+   }else {submits.push(body);if(control.seeded||control.setup){await route.fulfill({json:{url:origin+"/payment",paymentMode:["deferred","free"].includes(control.seeded)?"invoice_later":"online",bookingId:"seed-booking",bookingNumber:"1",totalCents:body.acceptedTotalCents}});return;}await route.fulfill({status:409,json:{code:"CHECKOUT_QUOTE_CHANGED",error:"Pricing changed"}});return;}
   }else if(url.includes("/setup-service/quote")&&control.setup){
    const body=request.postDataJSON(),item="20000000-0000-4000-8000-000000000001",selected=body.selectedProductIds?.includes(item)??false;
    payload={enabled:true,eligible:selected,feeCents:selected?1500:0,selectedProducts:selected?[{inventoryItemId:item,quantity:1,unitRateCents:300}]:[],eligibleProducts:[{inventoryItemId:item,quantity:1,unitRateCents:300}],minimumChargeAdjustmentCents:selected?1200:0};
@@ -80,41 +80,6 @@ async function open(width,mode,control={}){
   await page.locator('input[name="'+name+'"]').fill(value);
  return {page,quotes,submits,requests};
 }
-
-test("package setup selection persists through pricing refresh and checkout on mobile and desktop",async()=>{
- for(const width of [390,1280]){
-  const {page,quotes,submits,requests}=await open(width,"furniture",{setup:true});
-  try{
-   await page.getByRole("button",{name:"Back to rentals"}).click();
-   const setup=page.locator('fieldset.rental-setup-pricing input[type="checkbox"]').first();
-   await setup.waitFor({state:"visible"});
-   await setup.check();
-   await page.waitForTimeout(600);
-   await setup.waitFor({state:"visible"});
-   assert.equal(await setup.isChecked(),true);
-   await page.getByRole("button",{name:"Continue with package booking",exact:true}).first().click();
-   for(const [name,value] of Object.entries({firstName:"Alex",lastName:"Smith",email:"alex@example.com",phone:"4805550123",address:"123 Main Street",city:"Mesa",zipCode:"85201"}))
-    await page.locator('input[name="'+name+'"]').fill(value);
-   await page.waitForFunction(()=>document.querySelector('input[name="agreementAccepted"]')!==null&&document.body.textContent?.includes("$124.20"),{},{timeout:15000});
-   assert.ok(quotes.some(quote=>quote.setupSelected===true&&quote.setupProductIds?.length===1));
-   await page.reload();
-   await setup.waitFor({state:"visible"});
-   assert.equal(await setup.isChecked(),true,"hydration must preserve package setup");
-   await page.getByRole("button",{name:"Continue with package booking",exact:true}).first().click();
-   for(const [name,value] of Object.entries({firstName:"Alex",lastName:"Smith",email:"alex@example.com",phone:"4805550123",address:"123 Main Street",city:"Mesa",zipCode:"85201"}))
-    await page.locator('input[name="'+name+'"]').fill(value);
-   await page.waitForFunction(()=>document.body.textContent?.includes("$124.20"),{},{timeout:15000});
-   await page.locator('input[name="agreementAccepted"]').check();
-   await page.getByRole("button",{name:/Reserve Now/}).click();
-   await page.waitForURL("**/payment",{timeout:10000});
-   assert.equal(submits.length,1);
-   assert.equal(submits[0].setupSelected,true);
-   assert.equal(submits[0].acceptedTotalCents,12420);
-   assert.equal(submits[0].acceptedDepositCents,5400);
-  }catch(error){throw Error(`${width}px: ${error.message}\n${(await page.locator("body").innerText()).slice(-2000)}\n${requests.join("\n")}`);}
-  finally{await page.close();}
- }
-});
 
 test("automatic checkout pricing and renewed consent across layouts and cart types",async()=>{
  for(const width of [375,390,430,1280])for(const mode of ["rental","furniture","mixed","christmas"]){
@@ -214,3 +179,39 @@ test("a refreshed seeded quote preserves consent until its financial terms chang
   await page.close();
  }
 });
+
+test("package setup selection persists through pricing refresh and checkout on mobile and desktop",async()=>{
+ for(const width of [390,1280]){
+  const {page,quotes,submits,requests}=await open(width,"furniture",{setup:true});
+  try{
+   await page.getByRole("button",{name:"Back to rentals"}).click();
+   const setup=page.locator('fieldset.rental-setup-pricing input[type="checkbox"]').first();
+   await setup.waitFor({state:"visible"});
+   await setup.check();
+   await page.waitForTimeout(600);
+   await setup.waitFor({state:"visible"});
+   assert.equal(await setup.isChecked(),true);
+   await page.getByRole("button",{name:"Continue with package booking",exact:true}).first().click();
+   for(const [name,value] of Object.entries({firstName:"Alex",lastName:"Smith",email:"alex@example.com",phone:"4805550123",address:"123 Main Street",city:"Mesa",zipCode:"85201"}))
+    await page.locator('input[name="'+name+'"]').fill(value);
+   await page.waitForFunction(()=>document.querySelector('input[name="agreementAccepted"]')!==null&&document.body.textContent?.includes("$124.20"),{},{timeout:15000});
+   assert.ok(quotes.some(quote=>quote.setupSelected===true&&quote.setupProductIds?.length===1));
+   await page.reload();
+   await setup.waitFor({state:"visible"});
+   assert.equal(await setup.isChecked(),true,"hydration must preserve package setup");
+   await page.getByRole("button",{name:"Continue with package booking",exact:true}).first().click();
+   for(const [name,value] of Object.entries({firstName:"Alex",lastName:"Smith",email:"alex@example.com",phone:"4805550123",address:"123 Main Street",city:"Mesa",zipCode:"85201"}))
+    await page.locator('input[name="'+name+'"]').fill(value);
+   await page.waitForFunction(()=>document.body.textContent?.includes("$124.20"),{},{timeout:15000});
+   await page.locator('input[name="agreementAccepted"]').check();
+   await page.getByRole("button",{name:/Reserve Now/}).click();
+   await page.waitForURL("**/payment",{timeout:10000});
+   assert.equal(submits.length,1);
+   assert.equal(submits[0].setupSelected,true);
+   assert.equal(submits[0].acceptedTotalCents,12420);
+   assert.equal(submits[0].acceptedDepositCents,5400);
+  }catch(error){throw Error(`${width}px: ${error.message}\n${(await page.locator("body").innerText()).slice(-2000)}\n${requests.join("\n")}`);}
+  finally{await page.close();}
+ }
+});
+
