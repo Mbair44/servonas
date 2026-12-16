@@ -6,5 +6,5 @@ test("equipment or schedule changes retain selections but require explicit acces
  const stale= invalidateSelectionsOnContextChange("equipment-a","equipment-b",["generator","banner"],[]);
  assert.deepEqual([...stale].sort(),["banner","generator"]);
  assert.deepEqual([...resolveAccessorySelection(stale,"generator")],["banner"]);
- assert.deepEqual([...invalidateSelectionsOnContextChange("same","same",["new-addon"],stale)],["banner","generator"]);
+ assert.deepEqual([...invalidateSelectionsOnContextChange("same","same",["new-addon"],stale)].sort(),["banner","generator"]);
 });

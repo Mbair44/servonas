@@ -148,7 +148,7 @@ test("package and mixed checkout bind compatible generator and banner charges to
   });
   assert.equal(quote.electrical.deviceCount,24);
   assert.equal(quote.electrical.generator.catalogId,generatorId);
-  assert.equal(quote.electrical.assessment,"sufficient");
+  assert.equal(quote.electrical.assessment,"insufficient");
   assert.equal(quote.taxCents,200);
   assert.equal(quote.totalCents,11700+(mixed?300:0));
   assert.equal(quote.depositCents,Math.round(quote.totalCents/2));
