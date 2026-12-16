@@ -308,6 +308,7 @@ export async function POST(request: Request) {
       return {...selection,banner:match?{compatible_inventory_item_id:match.inventoryItemId,default_unit_price_cents:match.unitPriceCents,is_taxable:match.isTaxable}:undefined};
     });
     if(selectedThemedBanners.some(selection=>!selection.banner||selection.banner.compatible_inventory_item_id!==selection.inventoryItemId))return NextResponse.json({error:"One or more themed banners are no longer compatible with the selected rentals."},{status:409});
+    if(bannerMatches.some(banner=>themedBannerByInventory.get(banner.inventoryItemId)===banner.id&&customerAddonQuantities.has(banner.catalogId)))return NextResponse.json({error:"A banner can only be selected once through the compatible themed banner picker."},{status:400});
 
     const {data:configuredOptions,error:optionsError}=await supabase.from("inventory_item_booking_options").select("id,inventory_item_id,name,required,inventory_item_booking_option_choices(id,label,price_adjustment_cents)").eq("business_id",business!.id).in("inventory_item_id",ids);
     if(optionsError)return NextResponse.json({error:"Booking options could not be verified. Please try again."},{status:503});

@@ -71,7 +71,7 @@ export function electricalSnapshot(items:ElectricalItem[],equipment:EquipmentQua
  const state=resolved.some(i=>i.state==="powered")?"powered":resolved.some(i=>i.state==="unknown")?"unknown":"nonpowered";
  return {items:resolved,state,deviceCount:resolved.reduce((n,i)=>n+i.quantity*i.devices.reduce((s,d)=>s+d.count,0),0),
   assessment:"unknown",generatorSelected,customerAnswer:state==="nonpowered"?null:customerAnswer,
-  officeReview:resolved.some(i=>i.state==="unknown"||i.state==="powered"&&(!i.devices.length||i.devices.some(d=>!d.voltage||!d.amps||!d.runningWatts||!d.startingWatts)))||generatorSelected};
+  officeReview:customerAnswer==="unsure"||resolved.some(i=>i.state==="unknown"||i.state==="powered"&&(!i.devices.length||i.devices.some(d=>!d.voltage||!d.amps||!d.runningWatts||!d.startingWatts)))||generatorSelected};
 }
 /** Prove a feasible allocation with simultaneous startup. If a conservative
  * allocation cannot be proven, retain the review state. */
@@ -110,6 +110,6 @@ export function snapshotReminder(s:ElectricalSnapshot|null|undefined):string {
  if(!s||s.state==="nonpowered")return "";
  if(s.generatorSelected&&s.assessment==="sufficient"&&s.approval)return "";
  const instructions=[...new Set(s.items.filter(i=>i.state==="powered").map(i=>i.customerInstructions).filter((v):v is string=>Boolean(v?.trim())))];
- if(s.generatorSelected||s.state==="unknown"||s.items.some(i=>i.state==="unknown"))return "Our office will confirm electrical requirements and generator coverage before your event.";
+ if(s.officeReview||s.customerAnswer==="unsure"||s.state==="unknown"||s.items.some(i=>i.state==="unknown"))return "Our office will confirm electrical requirements and generator coverage before your event.";
  return instructions.length?instructions.join(" "):"Please confirm suitable electrical power with our office before your event.";
 }

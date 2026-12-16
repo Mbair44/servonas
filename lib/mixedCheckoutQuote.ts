@@ -133,10 +133,12 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const requestedBanners=(bannerSelections??[]) as Array<{inventoryItemId:string;bannerId:string}>;
  if(requestedBanners.length>50)throw Error("Too many banners.");
  const matches=requestedBanners.length?await loadBannerMatches(db,businessId,ids,schedule.eventDate):[];
+ const requestedAddonIds=new Set(selections.filter(selection=>selection.kind==="addon").map(selection=>selection.id));
  const seenBanners=new Set<string>(),seenBannerIds=new Set<string>();
  const bannerLines=requestedBanners.map(selection=>{
   const match=matches.find(b=>b.id===selection.bannerId&&b.inventoryItemId===selection.inventoryItemId);
   if(!match||seenBanners.has(selection.inventoryItemId)||seenBannerIds.has(selection.bannerId))throw Error("A selected banner is unavailable.");
+  if(requestedAddonIds.has(match.catalogId))throw Error("A banner can only be selected once through the compatible themed banner picker.");
   seenBanners.add(selection.inventoryItemId);seenBannerIds.add(selection.bannerId);
   return {kind:"banner" as const,id:match.id,inventoryItemId:match.inventoryItemId,name:match.name,quantity:1,unitPriceCents:match.unitPriceCents,isTaxable:match.isTaxable};
  });
