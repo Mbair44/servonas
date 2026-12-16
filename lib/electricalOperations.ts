@@ -1,9 +1,9 @@
 import type {ElectricalSnapshot} from "./electricalRequirements";
 export function electricalOperations(snapshot:ElectricalSnapshot|null|undefined):string[]{
- if(!snapshot)return [];
+ if(!snapshot||snapshot.state==="nonpowered"&&!snapshot.generatorSelected&&!snapshot.officeReview)return [];
  const lines=snapshot.items.filter(i=>i.state!=="nonpowered").map(i=>{
   const devices=i.devices.map(d=>[String(d.count*i.quantity)+(d.kind==="blower"?" blower(s)":" device(s)"),d.voltage?d.voltage+" V":"",d.amps?d.amps+" A":"",d.runningWatts?d.runningWatts+" W running":"",d.startingWatts?d.startingWatts+" W starting":""].filter(Boolean).join(" · ")).join("; ");
-  return [i.name+" × "+i.quantity,snapshot.legacy?(i.legacyOutlets==null?"Outlet requirement unconfigured":(i.legacyOutlets*i.quantity)+" legacy outlet(s) required"):null,i.state==="unknown"?"Power unknown":devices||"Powered, specifications pending",i.internalInstructions].filter(Boolean).join(" · ");
+  return [i.name+" × "+i.quantity,snapshot.legacy?(i.legacyOutlets==null?"Outlet requirement unconfigured":(i.legacyOutlets*i.quantity)+" legacy outlet(s) required"):null,i.state==="unknown"?"Power unknown":devices||(snapshot.legacy&&i.legacyOutlets!=null?"Device load specifications unverified":"Powered, specifications pending"),i.internalInstructions].filter(Boolean).join(" · ");
  });
  if(!snapshot.legacy)lines.push("Required devices: "+snapshot.deviceCount);
  const blowers=snapshot.items.reduce((n,i)=>n+i.quantity*i.devices.filter(d=>d.kind==="blower").reduce((sum,d)=>sum+d.count,0),0);
@@ -18,7 +18,7 @@ export function electricalOperations(snapshot:ElectricalSnapshot|null|undefined)
 }
 
 export function electricalPickupOperations(snapshot:ElectricalSnapshot|null|undefined):string[]{
- if(!snapshot)return [];
+ if(!snapshot||snapshot.state==="nonpowered"&&!snapshot.generatorSelected)return [];
  const lines=snapshot.items.filter(i=>i.state!=="nonpowered").map(i=>i.name+" × "+i.quantity);
  if(snapshot.generatorSelected)lines.push("Collect generator"+(snapshot.generator?.quantity?" × "+snapshot.generator.quantity:""));
  return lines;
@@ -82,4 +82,23 @@ export function legacyElectricalSnapshot(
  const state=items.some(i=>i.state==="powered")?"powered":items.some(i=>i.state==="unknown")?"unknown":"nonpowered";
  return {items,state,deviceCount:0,legacy:true,assessment:"unknown",generatorSelected,customerAnswer:answer,
   officeReview:generatorSelected||answer==="unsure"||items.some(i=>i.state==="unknown")};
+}
+
+// A current, explicit nonpowered profile can resolve an unknown historical
+// classification for operations. Accepted snapshots themselves remain unchanged.
+export function applyConfirmedNonpoweredProfiles(snapshot:ElectricalSnapshot|null,
+ profiles:ReadonlyMap<string,string>):ElectricalSnapshot|null {
+ if(!snapshot)return null;
+ let changed=false;
+ const items=snapshot.items.map(item=>{
+  if((item.state!=="unknown"&&!snapshot.legacy)||profiles.get(item.id)!=="nonpowered")return item;
+  if(item.state==="nonpowered")return item;
+  changed=true;
+  return {...item,state:"nonpowered" as const,devices:[],customerInstructions:null,internalInstructions:null};
+ });
+ if(!changed)return snapshot;
+ const state=items.some(i=>i.state==="powered")?"powered":items.some(i=>i.state==="unknown")?"unknown":"nonpowered";
+ return {...snapshot,items,state,deviceCount:items.reduce((n,i)=>n+i.quantity*i.devices.reduce((sum,d)=>sum+d.count,0),0),
+  assessment:"unknown",approval:undefined,
+  officeReview:state==="nonpowered"?snapshot.generatorSelected||snapshot.customerAnswer==="unsure":true};
 }

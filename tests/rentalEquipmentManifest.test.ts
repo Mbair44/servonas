@@ -186,7 +186,7 @@ test("authorized persistence reads tenant-scoped observations and writes only ch
     return query;
   }};
   const server=useModule<typeof import("../lib/rentalEquipmentManifestServer")>("lib/rentalEquipmentManifestServer.ts",{
-    "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>db},"./rentalEquipmentManifest":manifest,"./electricalOperations":electrical,
+    "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>db},"./rentalEquipmentManifest":manifest,"./electricalOperations":electrical,"./operationalElectricalServer":{loadOperationalElectrical:async()=>null},
   });
   const scope={businessId:"tenant",jobId:"job",userId:"employee"};
   assert.equal(await server.saveAuthorizedRentalManifestProgress(scope,form()),true);
