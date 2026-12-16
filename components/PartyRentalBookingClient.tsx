@@ -28,7 +28,7 @@ import {customerAddonEstimateCents,type CustomerCatalogAddon} from "@/lib/custom
 import {CustomerCatalogAddonPicker} from "./CustomerCatalogAddonPicker";
 import {CustomerThemedBannerPicker,type CustomerThemedBanner} from "./CustomerThemedBannerPicker";
 import {packageCheckoutAuthorization} from "@/lib/mixedCheckoutGate";
-import {reconcileSetupProductIds,setupSelectionReadyToReconcile} from "@/lib/setupSelectionFreshness";
+import {reconcileRestrictedSetupSelection,setupSelectionReadyToReconcile} from "@/lib/setupSelectionFreshness";
 import {packageQuoteSetupFields} from "@/lib/packageCheckoutDisplay";
 import {CheckoutPriceSummary} from "./CheckoutPriceSummary";
 import {CheckoutSetupCharge,CheckoutDepositBasis} from "./CheckoutSetupBreakdown";
@@ -212,7 +212,6 @@ const selected=inventory.filter(item=>(quantities[item.id]??0)>0);
  const restrictedSetupSelection=packageSetupRestricted&&(
   selectedSetupProductIds.some(id=>!directSetupIds.has(id))||
   (!setupService.perProductSelectionEnabled&&setupSelected&&directSetupIds.size===0));
- const clearRestrictedSetupSelection=()=>{setSetupSelected(false);setSelectedSetupProductIds([]);setUpdatedQuote(null);setConfirmedTotal(null);setBookingError("Setup was removed. Review the updated final price before continuing.");};
  const displayedPackages=packages.filter(pkg=>(category==="All rentals"||(pkg.category??"Rental packages")===category)&&
   [pkg.name,pkg.description,...pkg.components.map(item=>item.name)].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
  function choosePowerAnswer(answer:PowerNeed){
@@ -320,8 +319,10 @@ const selectedCount=selected.reduce((count,item)=>count+(quantities[item.id]??0)
  useEffect(()=>{
    if(!setupSelectionReadyToReconcile({selectionHydrated:setupSelectionHydratedSlug===businessSlug,cartHydrated:cartStateHydrated,packagesHydrated:mixed.hydrated,packageCartActive,packageQuoteReady:Boolean(mixed.quote),packageSetupRestricted:packageSetupRestricted&&directSetupIds.size===0}))return;
    const currentIds=(JSON.parse(setupRentalItems) as Array<{id:string}>).map(item=>item.id);
-   setSelectedSetupProductIds(current=>reconcileSetupProductIds(current,currentIds,true));
- },[businessSlug,cartStateHydrated,directSetupIds.size,packageCartActive,packageSetupRestricted,mixed.hydrated,mixed.quote?.equipment,setupRentalItems,setupSelectionHydratedSlug,mixed.quote]);
+   const reconciled=reconcileRestrictedSetupSelection({selectedProductIds:selectedSetupProductIds,setupSelected,currentEquipmentIds:currentIds,packageSetupRestricted});
+   if(reconciled.productIds.length!==selectedSetupProductIds.length)setSelectedSetupProductIds(reconciled.productIds);
+   if(reconciled.setupSelected!==setupSelected)setSetupSelected(reconciled.setupSelected);
+ },[businessSlug,cartStateHydrated,directSetupIds.size,packageCartActive,packageSetupRestricted,mixed.hydrated,mixed.quote?.equipment,selectedSetupProductIds,setupRentalItems,setupSelected,setupSelectionHydratedSlug,mixed.quote]);
  const mixedPackageSelection=JSON.stringify(mixed.packages);
  useEffect(()=>{invalidateCheckoutQuote();},[setupSelected,setupSelectionKey,mixedPackageSelection,selectedSetupProductIds]);
  useEffect(()=>{if(setupService.perProductSelectionEnabled)setSetupSelected(selectedSetupProductIds.length>0);},[selectedSetupProductIds,setupService.perProductSelectionEnabled]);
@@ -584,7 +585,7 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
     return <div className="summary-line" key={itemId}><span>{accessoryNames["banner:"+itemId]??banner?.name??"Banner"}</span><strong>{stale?"Not included":accessoryReady&&banner?`+${money(banner.unitPriceCents)}`:"Checking…"}</strong></div>;
    })}<div className="summary-line"><span>Banner total</span><strong>+{money(themedBannerEstimate)}</strong></div><small>Final availability, tax, and deposit are confirmed before payment.</small></section>}
  </>;
- const reservationContent=<>{restrictedSetupSelection&&<div role="alert" className="booking-submit-error">{PACKAGE_SETUP_UNAVAILABLE_MESSAGE} Remove the saved setup selection to continue. <button type="button" onClick={clearRestrictedSetupSelection}>Remove setup and review price</button></div>}
+ const reservationContent=<>{restrictedSetupSelection&&<div role="status" className="booking-submit-error">Updating setup choices for the current cart…</div>}
 
   <section className="rental-checkout-screen-header">
    <button type="button" className="text-button" onClick={backToRentals}>← Back to rentals</button>
@@ -655,7 +656,7 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
     })}{!visible.length&&!displayedPackages.length&&<div className="empty-catalog"><h3>{date?"No rentals available that day":"No rentals available"}</h3><p>{date?"Choose another date or adjust your filters.":"Choose another category or clear your search."}</p></div>}</div>
    </section>
    {mixed.changeError&&<div className="booking-submit-error" role="alert">{mixed.changeError}</div>}
-   {packageSetupRestricted&&<div role="alert" className="booking-submit-error">{PACKAGE_SETUP_UNAVAILABLE_MESSAGE}{restrictedSetupSelection&&<> Remove your previous setup selection to review the updated package price. <button type="button" onClick={clearRestrictedSetupSelection}>Remove setup and review price</button></>}</div>}{packageCartActive&&<section className="rental-booking-step rental-party-panel" aria-labelledby="mixed-cart-title">
+   {packageSetupRestricted&&<div role="alert" className="booking-submit-error">{PACKAGE_SETUP_UNAVAILABLE_MESSAGE}</div>}{packageCartActive&&<section className="rental-booking-step rental-party-panel" aria-labelledby="mixed-cart-title">
     <h2 id="mixed-cart-title">Your booking</h2>
     <p>Review your package, delivery details, and final price before secure payment.</p>
     {mixed.priceNotice&&<p role="status">{mixed.priceNotice}</p>}

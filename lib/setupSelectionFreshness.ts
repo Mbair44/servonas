@@ -5,8 +5,15 @@ export function reconcileSetupProductIds(selectedProductIds: readonly string[], 
   return selectedProductIds.filter(id => current.has(id));
 }
 
-/** Wait for restored carts and authoritative package expansion before pruning saved choices. */
+export function reconcileRestrictedSetupSelection(input:{selectedProductIds:readonly string[];setupSelected:boolean;currentEquipmentIds:readonly string[];packageSetupRestricted:boolean}){
+ const productIds=reconcileSetupProductIds(input.selectedProductIds,input.currentEquipmentIds);
+ return {productIds,setupSelected:input.packageSetupRestricted&&input.currentEquipmentIds.length===0?false:input.setupSelected};
+}
+
+/** A restricted package-only cart has no eligible setup equipment. Clear its
+ * saved setup as soon as cart hydration completes; other package carts wait
+ * for authoritative expansion before pruning choices. */
 export function setupSelectionReadyToReconcile(input:{selectionHydrated:boolean;cartHydrated:boolean;packagesHydrated:boolean;packageCartActive:boolean;packageQuoteReady:boolean;packageSetupRestricted:boolean}){
  return input.selectionHydrated&&input.cartHydrated&&input.packagesHydrated&&
-  (!input.packageCartActive||input.packageQuoteReady)&&!input.packageSetupRestricted;
+  (input.packageSetupRestricted||!input.packageCartActive||input.packageQuoteReady);
 }
