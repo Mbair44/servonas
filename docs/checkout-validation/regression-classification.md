@@ -39,6 +39,6 @@ Baseline `d2a1157134d2924305b235f2f56a7b8015d4da52` and rebased candidate were r
 
 ## Count reconciliation
 
-The baseline reported 76 failures and the candidate 32. The prior candidate changed tests as well as implementation. Comparing names, 34 baseline failing names now pass, 10 are absent under their original names, and the remaining 32 still fail. The absent names include tests of the removed manual review flow and rewritten submission tests. Counts are not evidence that all 44 underlying defects were fixed.
+The baseline reported 76 failures and the candidate 32. The prior candidate changed tests as well as implementation. Comparing names, 38 baseline failing names now pass, 6 are absent under their original names, and the remaining 32 still fail. The absent names include tests of the removed manual review flow and rewritten submission tests. Counts are not evidence that all 44 underlying defects were fixed.
 
 The prior commit rewrote `directRentalCheckout.test.ts` and updated source assertions in several tests. It removed obsolete manual-review expectations and replaced them with automatic quote, signed submission and consent tests. Some prior scenario-specific assertions were removed in the rewrite. Therefore a claim that no tests were removed or weakened would be inaccurate. The current review adds a read-only delivery regression assertion.

@@ -30,7 +30,7 @@ function fixture(){
  return {context,data,requests,errors,redirects,resolve,submit:()=>context.completeBooking(data)};
 }
 
-test("current quote and consent submit once to Stripe",async()=>{
+test("accepted terms go directly to Stripe and rapid duplicate submission is ignored",async()=>{
  const f=fixture();const first=f.submit();await f.submit();
  assert.equal(f.requests.length,1);assert.equal(f.requests[0].quoteToken,"signed");
  assert.equal(f.requests[0].acceptedTotalCents,9000);assert.equal(f.requests[0].acceptedDepositCents,4500);
@@ -38,16 +38,31 @@ test("current quote and consent submit once to Stripe",async()=>{
  f.resolve({ok:true,json:async()=>({url:"https://checkout.stripe.com/test"})});await first;
  assert.deepEqual(f.redirects,["https://checkout.stripe.com/test"]);
 });
-test("stale pricing and missing consent never submit",async()=>{
+test("missing agreement never starts checkout",async()=>{
  const stale=fixture();stale.context.updatedQuote.expiresAt=0;await stale.submit();
  assert.equal(stale.requests.length,0);assert.equal(stale.context.retries,1);
  const missing=fixture();missing.data.delete("agreementAccepted");await missing.submit();
  assert.equal(missing.requests.length,0);assert.match(missing.errors[0],/accept the rental agreement/);
 });
-test("a changed server quote requires renewed consent and does not redirect",async()=>{
+test("changed server price is displayed without automatic retry or redirect",async()=>{
  const f=fixture();const pending=f.submit();
  f.resolve({ok:false,status:409,json:async()=>({code:"CHECKOUT_QUOTE_CHANGED",error:"Pricing changed"})});
  await pending;assert.equal(f.context.retries,1);assert.equal(f.redirects.length,0);assert.equal(f.context.checkoutInFlight.current,false);
+});
+test("standalone package can request its authoritative quote without a preview deposit",async()=>{
+ const f=fixture();
+ Object.assign(f.context,{packageCartActive:true,selected:[],deposit:NaN});
+ f.context.updatedQuote={expiresAt:0};
+ await f.submit();
+ assert.equal(f.requests.length,0);
+ const acceptance={identity:"signed-package",expiresAt:Date.now()+60000};
+ const quote={expiresAt:acceptance.expiresAt,totalCents:9000,depositCents:4500,mixedAcceptance:acceptance};
+ f.context.updatedQuote=quote;f.context.automaticQuote.quote=quote;
+ const pending=f.submit();
+ assert.equal(f.requests.length,1);
+ assert.deepEqual(f.requests[0].mixedAcceptance,acceptance);
+ assert.equal(f.requests[0].acceptedDepositCents,4500);
+ f.resolve({ok:true,json:async()=>({url:"https://checkout.stripe.com/test"})});await pending;
 });
 test("a changed draft during submission cannot redirect on an obsolete response",async()=>{
  const f=fixture();const pending=f.submit();f.context.checkoutQuoteEpoch.current++;

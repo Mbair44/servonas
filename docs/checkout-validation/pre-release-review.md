@@ -57,7 +57,7 @@ The matrix checks automatic initial pricing, a single payment CTA, address chang
 
 The local production build and TypeScript check passed. Relevant lint reported 13 warnings and no errors, compared with 13 warnings on the baseline. The build also reported existing CSS autoprefixer and webpack cache warnings. A complete baseline production build was not run to compare those build warnings.
 
-The full suite reported 2,647 passed, 32 failed and 12 skipped. The exact baseline reported 2,601 passed, 76 failed and 12 skipped. See [regression classification](regression-classification.md) for the failure-by-failure assessment and the effects of prior test rewrites.
+The full suite reported 2,648 passed, 32 failed and 12 skipped. The exact baseline reported 2,601 passed, 76 failed and 12 skipped. See [regression classification](regression-classification.md) for the failure-by-failure assessment and the effects of prior test rewrites.
 
 ## Stripe acceptance
 
@@ -92,3 +92,7 @@ Use an approved isolated Supabase environment and Stripe test-mode connected acc
 ## GitHub CI follow-up
 
 The first PR run stopped at a baseline lint error in the Stripe tax test. An explicit undefined initialization fixes the lint error without changing test behavior so the build workflow can proceed. The independent financial workflow failed its employee onboarding identity gate. That SQL and its application code are unchanged by this candidate.
+
+The subsequent build run reached the full-suite comparator. Its inventory also expected older checkout test names, so the core submission and consent scenarios were restored under their original names with assertions for the automatic flow. The comparator additionally reports pre-existing failures and missing tests outside Phase 2. Its approved inventory was left unchanged.
+
+The build comparator still rejects baseline failures and missing inventory entries outside this change. The employee onboarding gate also failed again. Main advanced to `8408c77b` after the rebase. Its intervening changes touch refund and invoice code only. A local merge-tree check found no conflicts with the candidate.

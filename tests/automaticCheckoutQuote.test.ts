@@ -67,3 +67,11 @@ test("signed quotes bind tenant, inputs, amounts and payment terms through expir
  assert.equal(verifyCheckoutQuoteToken(secret,fingerprint,token.quoteToken,now+CHECKOUT_QUOTE_LIFETIME_MS),false);
  assert.equal(verifyCheckoutQuoteToken("b".repeat(32),fingerprint,token.quoteToken,now),false);
 });
+
+test("a changed breakdown invalidates a signed quote even when the total is unchanged",()=>{
+ const secret="a".repeat(32),now=1700000000000;
+ const original={subtotal:10000,discount:0,total:10000};
+ const changed={subtotal:11000,discount:1000,total:10000};
+ const token=issueCheckoutQuoteToken(secret,checkoutQuoteFingerprint(original),now);
+ assert.equal(verifyCheckoutQuoteToken(secret,checkoutQuoteFingerprint(changed),token.quoteToken,now),false);
+});

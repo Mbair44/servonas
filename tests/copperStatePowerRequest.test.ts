@@ -18,10 +18,12 @@ test("rental checkout uses the calculated inventory power requirement without ch
  assert.match(source,/selected\.length>0&&!showCheckout[\s\S]*\{powerQuestion\}/);
 });
 
-test("successful automatic pricing does not display a review warning",()=>{
+test("price-review warning renders only after the server reports a changed authoritative quote",()=>{
  const source=read("components/PartyRentalBookingClient.tsx");
  assert.doesNotMatch(source,/Prices are verified before payment/);
  assert.match(source,/Updating total/);
+ assert.match(source,/Pricing changed\. Please authorize the updated total/);
+ assert.match(source,/setCheckoutAgreementAccepted\(false\)/);
 });
 
 test("checkout persists calculated power requirements and generator follow-up requests",()=>{
