@@ -1916,3 +1916,15 @@ body:has(.embedded-booking)>.sv-header,body:has(.embedded-booking)>.sv-footer{di
 .employee-discard-confirmation{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:16px;margin:0;padding:24px;background:#fff}
 .employee-discard-confirmation h3,.employee-discard-confirmation p{margin:0}
 .employee-discard-confirmation .employee-pending-actions{display:flex;flex-wrap:wrap;gap:10px}
+
+.refund-review-page .workspace-panel { margin-block: 1rem; }
+.refund-review-form { display: grid; gap: .75rem; max-width: 38rem; }
+.refund-review-form label, .refund-review-form fieldset { display: grid; gap: .35rem; }
+.refund-review-form input:not([type="checkbox"]), .refund-review-form select,
+.refund-review-form textarea { width: 100%; min-width: 0; }
+.refund-review-form button { min-height: 2.75rem; }
+.refund-review-form fieldset { min-width: 0; }
+@media (max-width: 600px) {
+  .refund-review-page { padding-inline: 1rem; }
+  .refund-review-form { width: 100%; }
+}

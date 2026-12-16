@@ -19,3 +19,9 @@ test("invoice disagreement is surfaced",()=>{const result=reconcileBooking(base(
 test("summary uses integer cents only",()=>{const summary=reconciliationSummary([reconcileBooking(base({stripePaymentIntentId:"pi_1"})),reconcileBooking(base({totalCents:100,balanceDueCents:100,amountPaidCents:0}))]);assert.equal(summary.expectedCents,22600);assert.equal(summary.outstandingCents,100);});
 
 test("canceled booking no longer contributes a collectible balance while retaining paid value",()=>{const result=reconcileBooking(base({status:"cancelled",amountPaidCents:5000,balanceDueCents:17500,payments:[{id:"p",provider:"stripe",status:"succeeded",amountCents:5000,refundedCents:0,stripeReference:"pi_deposit"}]}));assert.equal(result.outstandingCents,0);assert.equal(result.expectedCents,5000);assert.ok(result.issues.some(issue=>issue.code==="canceled_balance"));});
+test("booking snapshots retain gross and refunded amounts separately",()=>{
+ const result=reconcileBooking(base({amountPaidCents:22500,amountRefundedCents:5000,balanceDueCents:5000,
+  payments:[{id:"p",provider:"stripe",status:"partially_refunded",amountCents:22500,refundedCents:5000,stripeReference:"pi_1"}]}));
+ assert.equal(result.collectedCents,17500);
+ assert.equal(result.issues.some(i=>i.code==="ledger_mismatch"),false);
+});

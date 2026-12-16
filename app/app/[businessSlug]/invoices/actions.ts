@@ -762,72 +762,8 @@ export async function voidOfflinePayment(slug:string,invoiceId:string,paymentId:
   redirect(path(slug,invoiceId,"success","Offline payment voided"));
 }
 
-export async function refundInvoicePayment(slug:string,invoiceId:string,paymentId:string,data:FormData){
-  const {supabase,business,role}=await requireWorkspaceCapability(slug,"invoices");
-  if(!canManageFinancials(role))redirect(path(slug,invoiceId,"error","Permission denied"));
-  const amount=parseCurrencyToCents(text(data,"amount")),reason=text(data,"reason");
-  const method=text(data,"refundMethod"),requestKey=text(data,"requestKey");
-  if(amount===null||amount<=0)redirect(path(slug,invoiceId,"error","Enter a valid refund amount"));
-  if(reason.length<3)redirect(path(slug,invoiceId,"error","Enter a refund reason"));
-  if(!["provider","offline"].includes(method))redirect(path(slug,invoiceId,"error","Choose a valid refund method"));
-  if(!/^[0-9a-f-]{36}$/i.test(requestKey))redirect(path(slug,invoiceId,"error","Refresh before issuing the refund"));
-  const {data:payment,error:paymentError}=await supabase.from("payments")
-    .select("id,booking_id,job_id,provider,provider_account_id,provider_payment_intent_id,amount_cents,refunded_amount_cents,status")
-    .eq("id",paymentId).eq("invoice_id",invoiceId).eq("business_id",business.id).maybeSingle();
-  if(paymentError||!payment)redirect(path(slug,invoiceId,"error","Payment not found"));
-  const {data:booking,error:bookingError}=payment.booking_id||payment.job_id
-    ?await supabase.from("bookings").select("id").eq("business_id",business.id)
-      .eq(payment.booking_id?"id":"job_id",payment.booking_id??payment.job_id).limit(1).maybeSingle()
-    :{data:null,error:null};
-  if(bookingError)redirect(path(slug,invoiceId,"error","Booking verification failed"));
-  if(booking)redirect(`/app/${encodeURIComponent(slug)}/financials/refunds/${booking.id}`);
-
-  const refundable=Number(payment.amount_cents)-Number(payment.refunded_amount_cents);
-  if(!["succeeded","partially_refunded"].includes(payment.status)||amount>refundable){
-    redirect(path(slug,invoiceId,"error","Refund exceeds the refundable payment amount"));
-  }
-  if(method==="provider"&&(payment.provider!=="stripe"||!payment.provider_account_id||!payment.provider_payment_intent_id)){
-    redirect(path(slug,invoiceId,"error","A provider refund is unavailable for this payment"));
-  }
-  const {data:refundId,error:requestError}=await supabase.rpc("create_invoice_refund_request",{
-    p_business_id:business.id,p_payment_id:payment.id,p_amount_cents:amount,p_refund_method:method,
-    p_reason:reason,p_internal_notes:text(data,"notes"),p_offline_reference:text(data,"reference"),
-    p_idempotency_key:requestKey,
-  });
-  if(requestError||!refundId){
-    console.error("Invoice refund request failed",{code:requestError?.code,businessId:business.id,invoiceId,paymentId});
-    redirect(path(slug,invoiceId,"error","The refund request could not be created"));
-  }
-  let status:"pending"|"requires_action"|"succeeded"|"failed"|"canceled"="succeeded";
-  let providerRefundId:string|null=null,failureMessage:string|null=null;
-  if(method==="provider"){
-    try{
-      const stripe=stripeClient();
-      const refund=await stripe.refunds.create({
-        payment_intent:payment.provider_payment_intent_id,amount,
-        metadata:{servonas_kind:"invoice_refund",refund_id:String(refundId),invoice_id:invoiceId},
-      },{stripeAccount:payment.provider_account_id,idempotencyKey:`servonas-refund-${business.id}-${refundId}`});
-      providerRefundId=refund.id;
-      status=refund.status==="succeeded"?"succeeded":refund.status==="failed"?"failed":
-        refund.status==="canceled"?"canceled":refund.status==="requires_action"?"requires_action":"pending";
-      failureMessage=refund.failure_reason??null;
-    }catch(error){
-      const detail=stripeProviderError(error);
-      status="failed";failureMessage=detail.message;
-      console.error("Stripe invoice refund failed",{businessId:business.id,invoiceId,paymentId,refundId,...detail});
-    }
-  }
-  const {error:reconcileError}=await supabase.rpc("reconcile_invoice_refund",{
-    p_business_id:business.id,p_refund_id:refundId,p_status:status,
-    p_provider_refund_id:providerRefundId,p_failure_message:failureMessage,
-    p_completed_at:status==="succeeded"?new Date().toISOString():null,
-  });
-  if(reconcileError){
-    console.error("Invoice refund reconciliation failed",{code:reconcileError.code,businessId:business.id,invoiceId,paymentId,refundId,status});
-    redirect(path(slug,invoiceId,"error","The refund status could not be recorded. Do not retry until the payment history is checked."));
-  }
-  if(status==="succeeded")await sendInvoiceFinancialEmail(invoiceId,"refund_issued",{refundId:String(refundId),paymentId});
-  revalidatePath(`/app/${slug}/invoices/${invoiceId}`);
-  if(status==="failed")redirect(path(slug,invoiceId,"error","The refund failed. No invoice balance was changed."));
-  redirect(path(slug,invoiceId,"success",status==="succeeded"?"Refund recorded":"Refund submitted; provider confirmation is pending"));
+// Legacy invoice refund execution is disabled. Use the refund review workflow.
+export async function refundInvoicePayment(slug:string,invoiceId:string,_paymentId:string,_data:FormData){
+  await requireWorkspaceCapability(slug,"invoices");
+  redirect(path(slug,invoiceId,"error","Refund execution is disabled. Use refund review."));
 }
