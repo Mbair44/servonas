@@ -1,5 +1,5 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
-import {electricalSnapshot,assessGenerator, type EquipmentQuantity,type GeneratorProfile,type PowerProfile} from "./electricalRequirements";
+import {electricalSnapshot,assessGenerator, type EquipmentQuantity,type GeneratorProfile,type PowerProfile,type PublicElectricalSnapshot} from "./electricalRequirements";
 
 export async function loadElectricalSnapshot(db:SupabaseClient,businessId:string,equipment:EquipmentQuantity[],answer:string|null=null,generator?:{id:string;quantity:number}){
  const ids=[...new Set(equipment.map(i=>i.inventoryItemId))];
@@ -21,7 +21,7 @@ export async function loadElectricalSnapshot(db:SupabaseClient,businessId:string
 }
 
 // Internal instructions are only stored on the booking and returned to authorized staff.
-export function publicElectricalSnapshot(snapshot:Awaited<ReturnType<typeof loadElectricalSnapshot>>){
+export function publicElectricalSnapshot(snapshot:Awaited<ReturnType<typeof loadElectricalSnapshot>>):PublicElectricalSnapshot{
  return {...snapshot,items:snapshot.items.map(({internalInstructions,...item})=>item)};
 }
 

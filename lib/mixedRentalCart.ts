@@ -1,6 +1,35 @@
+import {isPublicElectricalSnapshot} from "./electricalRequirements";
+import type {CustomerCatalogAddon} from "./customerCatalogAddonUi";
+
 export type RentalSelection={kind:"rental"|"package"|"addon";id:string;quantity:number};
 export type CartPreviewLine=RentalSelection&{name:string;unitPriceCents:number;subtotalCents:number;savingsCents?:number};
-export type MixedRentalCartPreview={electrical?:ReturnType<typeof import("./electricalRequirements").electricalSnapshot>;lines:CartPreviewLine[];rentalSubtotalCents:number;addonSubtotalCents:number;discountCents:number;totalCents:number;available:boolean;issues:string[];promoError?:string;eligibleAddons:import("./customerCatalogAddonUi").CustomerCatalogAddon[];equipment:{inventoryItemId:string;quantity:number}[]};
+export type MixedRentalCartPreview={electrical?:import("./electricalRequirements").PublicElectricalSnapshot;lines:CartPreviewLine[];rentalSubtotalCents:number;addonSubtotalCents:number;discountCents:number;totalCents:number;available:boolean;issues:string[];promoError?:string;eligibleAddons:import("./customerCatalogAddonUi").CustomerCatalogAddon[];equipment:{inventoryItemId:string;quantity:number}[]};
+
+const isRecord=(value:unknown):value is Record<string,unknown>=>value!==null&&typeof value==="object"&&!Array.isArray(value);
+const isNonnegativeNumber=(value:unknown):value is number=>typeof value==="number"&&Number.isFinite(value)&&value>=0;
+const isAddon=(value:unknown):value is CustomerCatalogAddon=>isRecord(value)&&
+ typeof value.id==="string"&&typeof value.name==="string"&&
+ (value.description===null||typeof value.description==="string")&&
+ (value.imageUrl===null||typeof value.imageUrl==="string")&&isNonnegativeNumber(value.unitPriceCents)&&
+ Number.isInteger(value.maxQuantity)&&Number(value.maxQuantity)>0&&
+ (value.isPowerGenerator===undefined||typeof value.isPowerGenerator==="boolean");
+
+export function isMixedRentalCartPreview(value:unknown):value is MixedRentalCartPreview{
+ if(!isRecord(value)||!Array.isArray(value.lines)||!Array.isArray(value.issues)||
+  !value.issues.every(issue=>typeof issue==="string")||!Array.isArray(value.eligibleAddons)||
+  !value.eligibleAddons.every(isAddon)||!Array.isArray(value.equipment)||
+  !value.equipment.every(item=>isRecord(item)&&typeof item.inventoryItemId==="string"&&
+    Number.isInteger(item.quantity)&&Number(item.quantity)>0)||
+  !["rentalSubtotalCents","addonSubtotalCents","discountCents","totalCents"].every(key=>isNonnegativeNumber(value[key]))||
+  typeof value.available!=="boolean"||(value.promoError!==undefined&&typeof value.promoError!=="string")||
+  (value.electrical!==undefined&&!isPublicElectricalSnapshot(value.electrical)))return false;
+ return value.lines.every(line=>isRecord(line)&&
+  (line.kind==="rental"||line.kind==="package"||line.kind==="addon")&&
+  typeof line.id==="string"&&Number.isInteger(line.quantity)&&Number(line.quantity)>0&&
+  typeof line.name==="string"&&isNonnegativeNumber(line.unitPriceCents)&&
+  isNonnegativeNumber(line.subtotalCents)&&
+  (line.savingsCents===undefined||isNonnegativeNumber(line.savingsCents)));
+}
 
 const uuid=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 export function parseRentalSelections(value:unknown):RentalSelection[]{

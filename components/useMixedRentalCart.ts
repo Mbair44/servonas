@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {cartSelections,type MixedRentalCartPreview} from "@/lib/mixedRentalCart";
+import {cartSelections,isMixedRentalCartPreview,type MixedRentalCartPreview} from "@/lib/mixedRentalCart";
 import {isCustomerRelevantPriceChange} from "@/lib/mixedRentalPriceChange";
 
 type Quantities=Record<string,number>;
@@ -22,9 +22,10 @@ export function useMixedRentalCart({slug,start,end,rentals,addons,promoCode,offe
  latest.current=key;
  const fetchQuote=async(body:string,signal?:AbortSignal)=>{
   const response=await fetch(`/api/public-booking/${encodeURIComponent(slug)}/mixed-cart`,{method:"POST",headers:{"content-type":"application/json"},body,signal});
-  const payload=await response.json();
-  if(!response.ok)throw Error(payload.error??"The cart could not be checked.");
-  return payload as MixedRentalCartPreview;
+  const payload:unknown=await response.json();
+  if(!response.ok)throw Error(payload&&typeof payload==="object"&&!Array.isArray(payload)&&"error" in payload&&typeof payload.error==="string"?payload.error:"The cart could not be checked.");
+  if(!isMixedRentalCartPreview(payload))throw Error("The cart response could not be verified.");
+  return payload;
  };
  useEffect(()=>{
   try{
