@@ -323,7 +323,6 @@ const selectedCount=selected.reduce((count,item)=>count+(quantities[item.id]??0)
    if(reconciled.productIds.length!==selectedSetupProductIds.length)setSelectedSetupProductIds(reconciled.productIds);
    if(reconciled.setupSelected!==setupSelected)setSetupSelected(reconciled.setupSelected);
  },[businessSlug,cartStateHydrated,directSetupIds.size,packageCartActive,packageSetupRestricted,mixed.hydrated,mixed.quote?.equipment,selectedSetupProductIds,setupRentalItems,setupSelected,setupSelectionHydratedSlug,mixed.quote]);
- const mixedPackageSelection=JSON.stringify(mixed.packages);
 
  useEffect(()=>{if(setupService.perProductSelectionEnabled)setSetupSelected(selectedSetupProductIds.length>0);},[selectedSetupProductIds,setupService.perProductSelectionEnabled]);
  const displayedTotal=total;

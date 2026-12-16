@@ -19,7 +19,7 @@ test("rental checkout makes today's charge, remaining balance, and timing clear"
  assert.match(preliminary,/payment amounts will appear when pricing is confirmed/);
  assert.doesNotMatch(preliminary,/No remaining balance is due/);
  assert.match(final,/Remaining balance <strong>\$45\.00<\/strong>/);
- assert.match(final,/remaining balance is due according to your rental terms/);
+ assert.match(final,/remaining balance is charged after the rental is completed/);
  assert.match(source,/Your payment is shown above/);
  assert.match(source,/Pay \$\{money\(updatedQuote\.depositCents\)\} & Reserve Now/);
  assert.doesNotMatch(source,/BookingTaxReview|setTaxReview|Review your final booking total/);

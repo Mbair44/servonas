@@ -35,8 +35,10 @@ async function openPage(browser,width,mode,slow=false){
   else if(url.includes("/mixed-cart")){
    if(slow)await new Promise(done=>setTimeout(done,250));
    const body=request.postDataJSON(),lines=(body.selections??[]).map(line=>({...line,name:line.kind==="package"?"Package":"Table",unitPriceCents:10000,subtotalCents:10000*line.quantity}));
-   payload={lines,rentalSubtotalCents:10000,addonSubtotalCents:0,discountCents:0,totalCents:10000,available:true,issues:[],eligibleAddons:[],equipment:[]};
-  }else if(url.includes("/rental-prices"))payload={prices:[{rentalItemId:"20000000-0000-4000-8000-000000000001",baseUnitPriceCents:1000,totalUnitPriceCents:1000}]};
+   payload={lines,rentalSubtotalCents:10000,addonSubtotalCents:0,discountCents:0,totalCents:10000,available:true,issues:[],eligibleAddons:[],equipment:[{inventoryItemId:"20000000-0000-4000-8000-000000000001",quantity:1}]};
+  }else if(url.includes("/customer-addons"))payload={addons:[],themedBanners:[],generatorAvailability:"not_configured",electrical:{items:[],state:"nonpowered",deviceCount:0,assessment:"unknown",generatorSelected:false,customerAnswer:null,officeReview:false}};
+  else if(url.includes("/rental-availability"))payload={availability:{"20000000-0000-4000-8000-000000000001":50},bufferMinutes:0};
+  else if(url.includes("/rental-prices"))payload={prices:[{rentalItemId:"20000000-0000-4000-8000-000000000001",baseUnitPriceCents:1000,additionalDayUnitPriceCents:1000,rentalDays:1,totalUnitPriceCents:1000}]};
   else if(url.includes("smart-upsells"))payload={categories:[],available:[]};
   await route.fulfill({json:payload});
  });
@@ -58,6 +60,7 @@ test("checkout positioning across sizes, flows and browser engines",async()=>{
   try{
    const next=page.getByRole("button",{name:mode==="rental"?"Continue to checkout":"Continue with package booking",exact:true}).first();
    await next.waitFor({state:"visible"});
+   await page.waitForFunction(el=>!el.disabled,await next.elementHandle());
    await next.evaluate(el=>el.scrollIntoView({block:"end",behavior:"instant"}));
    if(mode==="furniture"&&width===390&&process.env.CHECKOUT_SCREENSHOT_DIR)await page.screenshot({path:process.env.CHECKOUT_SCREENSHOT_DIR+"/checkout-before.png"});
    await next.evaluate(el=>{el.click();el.click();});

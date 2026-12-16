@@ -123,7 +123,7 @@ test("identity binds every authoritative checkout dimension while ignoring only 
  const rejects:[string,(q:any)=>any][]=[
   ["pricing",q=>({...q,totalCents:9100})],["inventory",q=>({...q,equipment:[{inventoryItemId:"table",quantity:24}]})],
   ["address",q=>q],["schedule",q=>({...q,schedule:{...q.schedule,eventDate:"2033-08-10"}})],
-  ["tenant",q=>({...q,businessId:"other"})],["allocation",q=>({...q,paymentAllocation:{...q.paymentAllocation,expectedPaymentCents:4600}})],
+  ["tenant",q=>({...q,businessId:"other"})],["payment mode",q=>({...q,paymentMode:{kind:"full_payment"}})],["allocation",q=>({...q,paymentAllocation:{...q.paymentAllocation,expectedPaymentCents:4600}})],
  ];
  for(const [label,change] of rejects){
   const quote=label==="address"?accepted.quote:{...change(accepted.quote),...(label==="address"?{}:{})};
