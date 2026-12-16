@@ -17,3 +17,7 @@ export function parseRefundReviewForm(form:FormData){
   ||new Set(lines.map(l=>l.reference)).size!==lines.length)throw Error("Invalid tax allocation.");
  return {paymentId,key,taxJobId,amendmentId,amountCents,nonTaxCents,reason,lines,confirmed:true};
 }
+
+export function canReviewRefunds(role:string|null|undefined,isPlatformAdmin:boolean){
+ return !isPlatformAdmin&&(role==="owner"||role==="admin");
+}

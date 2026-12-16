@@ -89,6 +89,15 @@ test("refund review reserves, approves and reconciles with #8 and #39 boundaries
  await db.query("select allocate_forward_tax_refund($1,$2,$3,0,$4)",[id(1),refund,lines,j]);
  await db.query("select allocate_forward_tax_refund($1,$2,$3,0,$4)",[id(1),refund,lines,j]);
  assert.equal((await db.query<{status:string}>("select status from stripe_tax_lifecycle_jobs where kind='refund'")).rows[0].status,"pending");
+ // After recognition, the remaining nonzero tax is allocated to the posted original.
+ await db.exec("select set_config('test.role','authenticated',false)");
+ const recognizedLines=[{reference:"rent",amountCents:500,taxCents:41}];
+ const recognized=(await db.query<{id:string}>("select request_refund_review($1,$2,541,'Remaining refund',$3,true,$4,$5,0) id",
+  [id(1),id(3),id(17),j,recognizedLines])).rows[0].id;
+ assert.ok(recognized);
+ await db.query("select withdraw_refund_review($1,$2,true)",[id(1),recognized]);
+ await db.exec("select set_config('test.role','service_role',false)");
+
  await db.exec(`insert into bookings(id,business_id,total_cents,amount_paid_cents,refunded_cents,balance_due_cents,tax_cents)
  values('${id(10)}','${id(1)}',1000,1000,0,0,0);
  insert into payments values('${id(11)}','${id(1)}','${id(10)}',null,null,'stripe','acct_1','pi_2','succeeded',1000,0);
