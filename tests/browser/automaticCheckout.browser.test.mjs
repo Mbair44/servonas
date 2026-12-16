@@ -4,9 +4,14 @@ import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
 import {build} from "esbuild";
 import {chromium} from "playwright-core";
+import {PGlite} from "@electric-sql/pglite";
 
-let server,origin,browser;
+let server,origin,browser,seedDb,finance;
 before(async()=>{
+ seedDb=new PGlite();
+ await seedDb.exec(await readFile("tests/fixtures/checkoutConsentSeed.sql","utf8"));
+ const engine=await build({stdin:{contents:'export {calculateMixedCheckoutFinance} from "./lib/mixedCheckoutFinance.ts"; export {checkoutQuoteFingerprint} from "./lib/checkoutQuoteToken.ts";',resolveDir:process.cwd()},bundle:true,platform:"node",format:"esm",write:false});
+ finance=await import("data:text/javascript;base64,"+Buffer.from(engine.outputFiles[0].contents).toString("base64"));
  const bundle=await build({entryPoints:["tests/browser/checkoutNavigationHarness.tsx"],bundle:true,platform:"browser",format:"iife",jsx:"automatic",define:{"process.env.NODE_ENV":'"test"',"process.env":"{}"},outfile:"/tmp/checkout-bundle.js",write:false});
  const css=await readFile("app/globals.css");
  server=createServer((req,res)=>{
@@ -18,7 +23,24 @@ before(async()=>{
  origin="http://127.0.0.1:"+server.address().port;
  browser=await chromium.launch({channel:"chrome",headless:true});
 });
-after(async()=>{await browser?.close();await new Promise(done=>server?.close(done));});
+after(async()=>{await browser?.close();await new Promise(done=>server?.close(done));await seedDb?.close();});
+
+async function seededQuote(body,mode){
+ const config=(await seedDb.query("select * from checkout_seed_settings where id=$1",[mode])).rows[0];
+ const selections=body.selections??(body.items??[]).map(item=>({id:item.inventoryItemId,quantity:item.quantity,kind:"rental"}));
+ const lines=[];
+ for(const selection of selections){
+  const item=(await seedDb.query("select * from checkout_seed_items where id=$1 and kind=$2",[selection.id,selection.kind])).rows[0];
+  assert.ok(item,"checkout selection must exist in the seed");
+  const unit=mode==="free"?0:body.offer==="christmas"?item.christmas_cents:item.price_cents;
+  lines.push({id:item.kind+":"+item.id,amountCents:unit*selection.quantity,taxable:true});
+ }
+ const settings={taxEnabled:true,calculationMethod:"manual",manualTaxRateBasisPoints:config.tax_basis_points,displayMode:"exclusive",defaultInvoiceItemTaxable:true};
+ const result=await finance.calculateMixedCheckoutFinance({lines,delivery:{id:"delivery",amountCents:0,taxable:false},discountCents:0,discountIncludesDelivery:false,settings,exempt:false,depositPercent:config.deposit_percent},async()=>{throw Error("Unexpected tax provider");});
+ const {subtotalCents,discountCents,deliveryFeeCents,taxCents,totalCents,depositCents,remainingBalanceCents}=result;
+ return {subtotalCents,discountCents,deliveryFeeCents,taxCents,totalCents,depositCents,remainingBalanceCents,displayMode:"exclusive",setupFeeCents:0,
+  consentTermsKey:finance.checkoutQuoteFingerprint({lines,settings,depositPercent:config.deposit_percent,offer:body.offer}),quoteToken:"seed-quote",expiresAt:Date.now()+60000};
+}
 
 async function open(width,mode,control={}){
  const page=await browser.newPage({viewport:{width,height:850}});
@@ -35,8 +57,8 @@ async function open(width,mode,control={}){
     quotes.push(body);
     if(control.failNext){control.failNext=false;await route.fulfill({status:503,json:{error:"Pricing unavailable"}});return;}
     const lifetime=control.lifetime??60000;control.lifetime=60000;
-    payload={quoteToken:"test-token",expiresAt:Date.now()+lifetime,subtotalCents:10000,discountCents:0,deliveryFeeCents:0,taxCents:800,totalCents:10800,depositCents:5400,remainingBalanceCents:5400,displayMode:"exclusive"};
-   }else {submits.push(body);await route.fulfill({status:409,json:{code:"CHECKOUT_QUOTE_CHANGED",error:"Pricing changed"}});return;}
+    payload=control.seeded?await seededQuote(body,control.seeded):{quoteToken:"test-token",consentTermsKey:control.termsKey??"terms-1",expiresAt:Date.now()+lifetime,subtotalCents:10000,discountCents:0,deliveryFeeCents:0,taxCents:800,totalCents:10800,depositCents:5400,remainingBalanceCents:5400,displayMode:"exclusive"};
+   }else {submits.push(body);if(control.seeded){await route.fulfill({json:{url:origin+"/payment",paymentMode:["deferred","free"].includes(control.seeded)?"invoice_later":"online",bookingId:"seed-booking",bookingNumber:"1",totalCents:body.acceptedTotalCents}});return;}await route.fulfill({status:409,json:{code:"CHECKOUT_QUOTE_CHANGED",error:"Pricing changed"}});return;}
   }else if(url.includes("/setup-service"))payload={enabled:false,standalonePackageCheckoutEnabled:true,mixedCheckoutEnabled:true};
   else if(url.includes("/mixed-cart")){
    const body=request.postDataJSON(),lines=(body?.selections??[]).map(line=>({...line,name:line.kind==="package"?"Package":"Table",unitPriceCents:10000,subtotalCents:10000*line.quantity}));
@@ -47,7 +69,8 @@ async function open(width,mode,control={}){
   else if(url.includes("smart-upsells"))payload={categories:[],available:[]};
   await route.fulfill({json:payload});
  });
- await page.goto(origin+"/?mode="+mode);
+ const percent={deposit:50,full:100,deferred:0,free:0}[control.seeded];
+ await page.goto(origin+"/?mode="+mode+(control.seeded?"&deposit="+percent+"&offline="+(control.seeded==="deferred"?"1":"0"):""));
  try{await page.getByRole("button",{name:mode==="rental"?"Continue to checkout":"Continue with package booking",exact:true}).first().click({timeout:7000});}
  catch(error){const text=await page.locator("body").innerText();await page.close();throw Error(error.message+"\n"+text.slice(-3500)+"\n"+requests.join("\n"));}
  for(const [name,value] of Object.entries({firstName:"Alex",lastName:"Smith",email:"alex@example.com",phone:"4805550123",address:"123 Main Street",city:"Mesa",zipCode:"85201"}))
@@ -70,7 +93,7 @@ test("automatic checkout pricing and renewed consent across layouts and cart typ
    await agreement.check();
    await page.locator('input[name="address"]').fill("456 Main Street");
    await page.waitForFunction(()=>!document.querySelector('input[name="agreementAccepted"]')?.disabled,{},{timeout:15000});
-   assert.equal(await agreement.isChecked(),false);
+   assert.equal(await agreement.isChecked(),true);
    assert.ok(quotes.length>=2);
    await agreement.check();
    await page.getByRole("button",{name:/Pay \$54\.00 & Reserve Now/}).evaluate(el=>{el.click();el.click();});
@@ -97,13 +120,59 @@ test("unrelated edits, rapid changes, recovery and expiration",async()=>{
   for(const address of ["1 Main","12 Main","123 Main"])await page.locator('input[name="address"]').fill(address);
   await page.getByRole("button",{name:"Retry pricing"}).waitFor();
   assert.equal(quotes.length,2);
-  assert.equal(await agreement.isChecked(),false);
+  assert.equal(await agreement.isChecked(),true);
+  control.termsKey="terms-2";
   control.lifetime=2200;
   await page.getByRole("button",{name:"Retry pricing"}).click();
   await page.waitForFunction(()=>!document.querySelector('input[name="agreementAccepted"]')?.disabled);
   await agreement.check();
+  control.termsKey="terms-3";
   await page.waitForFunction(()=>!document.querySelector('input[name="agreementAccepted"]')?.checked,{},{timeout:10000});
   await page.waitForFunction(()=>!document.querySelector('input[name="agreementAccepted"]')?.disabled,{},{timeout:10000});
   assert.equal(quotes.length,4);
  }finally{await page.close();}
+});
+
+test("seeded financial checkout supports consent and payment across carts and payment terms",async()=>{
+ for(const width of [390,1280])for(const mode of ["rental","furniture","mixed","christmas"])for(const payment of ["deposit","full","deferred","free"]){
+  let f;
+  try{
+   f=await open(width,mode,{seeded:payment});
+   const {page,quotes,submits}=f,agreement=page.locator('input[name="agreementAccepted"]');
+   await page.waitForFunction(()=>!document.querySelector('input[name="agreementAccepted"]')?.disabled,{},{timeout:15000});
+   await agreement.check();
+   assert.equal(await agreement.isChecked(),true);
+   assert.equal(quotes.length,1,"acceptance must not request another quote");
+   const button=page.getByRole("button",{name:/Reserve Now/});
+   assert.equal(await button.isEnabled(),true);
+   await button.click();
+   if(["deferred","free"].includes(payment))await page.getByText("Your reservation is confirmed").waitFor({timeout:10000});
+   else await page.waitForURL("**/payment",{timeout:10000});
+   assert.equal(submits.length,1);
+   assert.equal(submits[0].acceptedDepositCents===0,["deferred","free"].includes(payment));
+  }catch(error){throw Error(`${width}px ${mode} ${payment}: ${error.message}`);}
+  finally{await f?.page.close();}
+ }
+});
+
+test("a refreshed seeded quote preserves consent until its financial terms change",async()=>{
+ const {page,quotes}=await open(390,"mixed",{seeded:"deposit"});
+ const agreement=page.locator('input[name="agreementAccepted"]');
+ try{
+  await page.waitForFunction(()=>!document.querySelector('input[name="agreementAccepted"]')?.disabled);
+  await agreement.check();
+  await page.locator('input[name="email"]').fill("another@example.com");
+  await page.waitForFunction(()=>!document.querySelector('input[name="agreementAccepted"]')?.disabled);
+  assert.equal(quotes.length,2);
+  assert.equal(await agreement.isChecked(),true);
+  await seedDb.query("update checkout_seed_items set price_cents=price_cents+100 where kind='rental'");
+  await page.locator('input[name="email"]').fill("third@example.com");
+  await page.waitForFunction(()=>!document.querySelector('input[name="agreementAccepted"]')?.disabled);
+  assert.equal(quotes.length,3);
+  assert.equal(await agreement.isChecked(),false);
+  assert.equal(await page.getByRole("button",{name:/Reserve Now/}).isDisabled(),true);
+ }finally{
+  await seedDb.query("update checkout_seed_items set price_cents=1000 where kind='rental'");
+  await page.close();
+ }
 });

@@ -9,6 +9,19 @@ export function checkoutQuoteFingerprint(value:unknown):string {
   return createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
 }
 
+// Ignore request identity and quote expiry when comparing customer authorization.
+export function mixedConsentTermsKey(quote:Record<string,unknown>):string {
+  const snapshot=quote.snapshot as Record<string,unknown>|undefined;
+  const lines=Array.isArray(snapshot?.lines)?snapshot.lines.map((line:Record<string,unknown>)=>({
+    id:line.id,amountCents:line.amountCents,taxCents:line.taxCents,taxable:line.taxable,
+    taxCode:line.taxCode,discountCents:line.discountCents,discountEligible:line.discountEligible,
+  })):[];
+  return checkoutQuoteFingerprint({schedule:quote.schedule,seasonalOffer:quote.seasonalOffer,
+    paymentMode:quote.paymentMode,lines:quote.lines,setupService:quote.setupService,discount:quote.discount,
+    amounts:[quote.subtotalCents,quote.discountCents,quote.deliveryFeeCents,quote.taxCents,quote.totalCents,quote.depositCents,quote.remainingBalanceCents],
+    settings:snapshot?.settings,taxLines:lines,displayMode:quote.displayMode});
+}
+
 export function issueCheckoutQuoteToken(secret:string,fingerprint:string,now=Date.now()){
   if(Buffer.byteLength(secret)<32)throw Error("Checkout pricing is temporarily unavailable.");
   const expiresAt=now+CHECKOUT_QUOTE_LIFETIME_MS;
