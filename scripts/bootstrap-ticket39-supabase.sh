@@ -91,13 +91,22 @@ superseded_ticket39_copies=(
   20261210000600_ticket39_setup_amendment_evidence.sql
   20261210000700_ticket39_amendment_evidence_write_paths.sql
 )
-for production_migration in "${production_migrations[@]}" "${superseded_ticket39_copies[@]}" "${post_bundle_migrations[@]}" 20261213000200_ticket39_assisted_unpaid_booking.sql; do
+# The platform-admin entitlement rollout requires a separately owner-provisioned
+# admin_users table and reviewed legacy policies. Those production-only security
+# preconditions cannot be synthesized from Jira #39's two-tenant booking fixture.
+# Exclude the paired rollout only from this disposable financial rehearsal.
+production_only_admin_migrations=(
+  20261216183334_require_explicit_platform_admin_entitlement.sql
+  20261216213009_harden_legacy_platform_admin_policies.sql
+)
+for production_migration in "${production_migrations[@]}" "${superseded_ticket39_copies[@]}" "${post_bundle_migrations[@]}" "${production_only_admin_migrations[@]}" 20261213000200_ticket39_assisted_unpaid_booking.sql; do
   [[ -f "$repo_root/supabase/migrations/$production_migration" ]] || { echo "Expected Jira #39 migration missing: $production_migration" >&2; exit 1; }
   rm -f "$work_root/supabase/migrations/$production_migration"
   [[ ! -e "$work_root/supabase/migrations/$production_migration" ]] || { echo "Failed to exclude Jira #39 migration: $production_migration" >&2; exit 1; }
 done
 [[ "${#production_migrations[@]}" -eq 8 ]] || { echo "Expected exactly eight explicit Jira #39 production migrations" >&2; exit 1; }
 [[ "${#post_bundle_migrations[@]}" -eq 10 ]] || { echo "Expected ten post-bundle financial migrations" >&2; exit 1; }
+[[ "${#production_only_admin_migrations[@]}" -eq 2 ]] || { echo "Expected exactly two production-only admin migrations" >&2; exit 1; }
 
 # Current main contains two independently deployed migrations with the same
 # numeric version. Preserve both repository/hosted identities, but give the

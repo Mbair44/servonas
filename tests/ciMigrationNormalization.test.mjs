@@ -161,3 +161,13 @@ test("disposable Jira #8 lifecycle runs before Jira #116 refund review", async (
   }
   assert.match(await readFile(path.join(repository, "supabase/migrations", sequence[1]), "utf8"), /references public\.stripe_tax_lifecycle_jobs\(id\)/);
 });
+
+test("disposable booking fixture excludes only the paired owner-provisioned admin rollout", async () => {
+  const bootstrap = await readFile(path.join(repository, "scripts/bootstrap-ticket39-supabase.sh"), "utf8");
+  const excluded = bootstrap.match(/production_only_admin_migrations=\(([\s\S]*?)\n\)/)?.[1];
+  assert.deepEqual(excluded?.trim().split(/\s+/), [
+    "20261216183334_require_explicit_platform_admin_entitlement.sql",
+    "20261216213009_harden_legacy_platform_admin_policies.sql",
+  ]);
+  assert.match(await readFile(path.join(repository, "supabase/migrations", "20261216183334_require_explicit_platform_admin_entitlement.sql"), "utf8"), /Provision at least one approved, active platform administrator/);
+});
