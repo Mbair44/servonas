@@ -171,3 +171,11 @@ test("disposable booking fixture excludes only the paired owner-provisioned admi
   ]);
   assert.match(await readFile(path.join(repository, "supabase/migrations", "20261216183334_require_explicit_platform_admin_entitlement.sql"), "utf8"), /Provision at least one approved, active platform administrator/);
 });
+
+test("concurrency rehearsal restores synthetic table capacity before unpaid booking checks", async () => {
+  const script = await readFile(path.join(repository, "scripts/test-jira39-additive-behavior.sh"), "utf8");
+  const restricted = script.indexOf("set stock_quantity=4");
+  const asserted = script.indexOf('[[ "$winner_count" == 1 ]]');
+  const restored = script.indexOf("set stock_quantity=100");
+  assert.ok(restricted >= 0 && asserted > restricted && restored > asserted);
+});

@@ -64,6 +64,9 @@ if ! { [[ $rc_a -eq 0 && $rc_b -ne 0 ]] || [[ $rc_a -ne 0 && $rc_b -eq 0 ]]; }; 
 fi
 winner_count="$(psql "$DB_URL" -X -Atc "select count(*) from public.bookings where assisted_request_key in ('39000000-0000-4000-8000-000000000011','39000000-0000-4000-8000-000000000012')")"
 [[ "$winner_count" == 1 ]] || { echo "inventory competition persisted $winner_count bookings" >&2; exit 1; }
+# The following unpaid-booking rehearsal uses the same synthetic tables on
+# adjacent rental dates. Restore the seed capacity after proving the race.
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -c "update public.inventory_items set stock_quantity=100 where id='39e00000-0000-4000-8000-000000000001'" >/dev/null
 
 # Concurrent identical setup proposal writes must resolve to one parent, revision, and snapshot.
 proposal_call 'ticket39-setup-concurrent-0001' >/tmp/ticket39-proposal-a.out & proposal_a=$!
