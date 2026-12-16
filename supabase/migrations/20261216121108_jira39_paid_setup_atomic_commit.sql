@@ -86,6 +86,10 @@ begin
  if jsonb_typeof(s.tax_snapshot)<>'object' or (s.tax_snapshot->>'version')::int is distinct from 2
   or jsonb_typeof(s.tax_snapshot->'lines')<>'array'
   then raise exception 'Versioned proposed tax evidence is required' using errcode='23514'; end if;
+ -- Keep Jira #8's accepted booking recognition contract attached to its
+ -- original transaction; a setup amendment cannot create or rewrite it.
+ if s.tax_snapshot->'taxLifecycle' is distinct from b.tax_snapshot->'taxLifecycle'
+  then raise exception 'Original tax recognition evidence changed' using errcode='23514'; end if;
  -- Jira #8 must supply a recorded Stripe Tax transaction before automatic-tax
  -- paid amendments can pass this boundary. A calculation alone is insufficient.
  if exists(select 1 from public.business_billing_settings bs where bs.business_id=p_business_id and bs.tax_enabled and bs.tax_calculation_method='automatic')

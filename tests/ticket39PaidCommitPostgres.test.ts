@@ -55,6 +55,9 @@ test("paid setup commit atomically reconciles payment, invoice, acceptance and h
   await db.exec(`insert into public.payments values('${id(9)}','${business}','${booking}','${job}','pending',500,0,'USD')`);
   await assert.rejects(db.query(call),/Concurrent payment/);
   await db.exec(`delete from public.payments where id='${id(9)}'`);
+  await db.exec(`insert into public.payments values('${id(10)}','${business}','${booking}','${job}','succeeded',100,0,'USD')`);
+  await assert.rejects(db.query(call),/Payment ledger changed/);
+  await db.exec(`delete from public.payments where id='${id(10)}'`);
   await assert.rejects(db.query(`select public.commit_ticket39_paid_setup_amendment('${id(99)}','${amendment}','${revision}','${booking}')`),/Amendment identity mismatch/);
   await db.exec(`update public.business_members set role='manager' where user_id='${actor}'`);
   await assert.rejects(db.query(call),/Authorized staff proposal/);
@@ -68,6 +71,9 @@ test("paid setup commit atomically reconciles payment, invoice, acceptance and h
   await db.exec(`insert into public.business_billing_settings values('${business}',true,'automatic')`);
   await assert.rejects(db.query(call),/Stripe Tax transaction recording/);
   await db.exec(`delete from public.business_billing_settings`);
+  await db.exec(`update public.booking_amendment_financial_snapshots set tax_snapshot=jsonb_set(tax_snapshot,'{taxLifecycle}','{"version":1}'::jsonb) where revision_id='${revision}'`);
+  await assert.rejects(db.query(call),/Original tax recognition evidence changed/);
+  await db.exec(`update public.booking_amendment_financial_snapshots set tax_snapshot=${quote(newTax)} where revision_id='${revision}'`);
 
   await db.exec(`update public.bookings set balance_charge_scheduled_for=now()+interval '1 day' where id='${booking}'`);
   await assert.rejects(db.query(call),/renewed authorization/);

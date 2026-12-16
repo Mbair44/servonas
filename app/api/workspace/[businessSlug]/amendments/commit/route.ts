@@ -12,7 +12,10 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
  const db=getSupabaseAdmin(),body=await request.json().catch(()=>null);
  const ids=[body?.amendmentId,body?.revisionId,body?.bookingId];
  if(!db||ids.some(id=>typeof id!=="string"))return NextResponse.json({error:"Amendment identifiers are required."},{status:400});
- const {data,error}=await db.rpc("commit_ticket39_unpaid_setup_amendment",{p_business_id:business.id,p_amendment_id:body.amendmentId,p_revision_id:body.revisionId,p_booking_id:body.bookingId});
+ const {data:booking,error:lookupError}=await db.from("bookings").select("amount_paid_cents").eq("business_id",business.id).eq("id",body.bookingId).maybeSingle();
+ if(lookupError||!booking)return NextResponse.json({error:"Booking could not be found."},{status:404});
+ const rpc=Number(booking.amount_paid_cents??0)>0?"commit_ticket39_paid_setup_amendment":"commit_ticket39_unpaid_setup_amendment";
+ const {data,error}=await db.rpc(rpc,{p_business_id:business.id,p_amendment_id:body.amendmentId,p_revision_id:body.revisionId,p_booking_id:body.bookingId});
  if(error)return NextResponse.json({error:"Amendment could not be committed.",code:error.code},{status:409});
  if(process.env.TICKET39_REFUND_DISPATCH_ENABLED==="true"&&process.env.TICKET39_REFUND_EXECUTION_ENABLED==="true"&&data?.refund_intent_id){
   try{await processAmendmentRefundIntent({db:db as any,providerFactory:stripeAmendmentRefundProvider},{businessId:business.id,intentId:data.refund_intent_id});}

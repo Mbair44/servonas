@@ -35,7 +35,7 @@ test("normalization retains every unique body and excludes only reviewed exact s
       assert.equal(row.sha256.length, 64);
     }
     const mapping = JSON.parse(await readFile(mapPath, "utf8"));
-    assert.equal(mapping.reviewedVersionGroups.length, 8);
+    assert.equal(mapping.reviewedVersionGroups.length, 9);
     assert.equal(mapping.reviewedOverlaps.length, reviewedOverlaps.length);
     assert.equal(mapping.reviewedForwardCorrections.length, reviewedForwardCorrections.length);
     for (const pair of mapping.reviewedOverlaps) assert.equal(pair.canonicalSha256, pair.supersededSha256);
@@ -87,8 +87,8 @@ test("unknown exact body overlaps fail closed", async () => {
   });
 });
 
-test("reviewed disposition covers all eight known timestamp collision groups", () => {
-  assert.equal(reviewedDispositions.length, 8);
+test("reviewed disposition covers all nine known timestamp collision groups", () => {
+  assert.equal(reviewedDispositions.length, 9);
   for (const entry of reviewedDispositions) {
     assert.equal(new Set(entry.members).size, entry.members.length);
     assert.deepEqual(entry.order, entry.members);
