@@ -103,7 +103,7 @@ async function settleTarget(locator){
  await locator.page().evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
 }
 async function acceptTerms(page){
- const label=page.locator('.rental-checkout-agreement > span');
+ const label=page.locator('.rental-checkout-agreement:has(input[name="agreementAccepted"]) > span');
  await settleTarget(label);
  await label.click();
  await page.waitForFunction(()=>document.querySelector('input[name="agreementAccepted"]')?.checked===true);
