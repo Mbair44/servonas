@@ -115,6 +115,8 @@ test("server quote resolves tenant packages and eligible accessories and rejects
    item:{name:input.rentalItemId,category:input.rentalItemId===house?"Tables":"Chairs",is_taxable:input.rentalItemId===house},finalRentalPriceCents:setupScenario?0:input.rentalItemId===house?19500:2500,
   })},
   "./customerAddonEligibility":{eligibleCustomerAddons:async()=>[{id:accessory,name:"Accessory",max_customer_quantity:1,default_unit_price_cents:1000,is_taxable:false}]},
+  "./themedBannerEligibility":{loadBannerMatches:async()=>[]},
+  "./electricalConfiguration":{loadElectricalSnapshot:async()=>({state:"unknown",items:[]}),publicElectricalSnapshot:(snapshot:unknown)=>snapshot},
   "./discounts":{validateRentalPromo:async()=>({ok:true,discountCents:500,discountId:"coupon",snapshot:{appliesTo:"selected_items"}})},
   "./promotionEligibility":{loadPromotionEligibility:async()=>({eligibleIds:new Set([house])})},
   "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>({eligible:true,feeCents:2500})},

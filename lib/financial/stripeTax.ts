@@ -3,6 +3,7 @@ import type { BusinessTaxSettings, InvoiceTaxCustomer, InvoiceTaxSnapshot, TaxPr
 import type { InvoiceTaxAddress } from "./invoiceTaxAddress.ts";
 import { calculateInvoiceDocumentWithTax } from "./tax.ts";
 import type { Discount } from "./calculations.ts";
+import {assertStripeZeroTaxReason} from "../stripeTaxability.ts";
 
 export type AutomaticTaxReadinessStatus =
   | "unavailable_no_stripe"
@@ -62,6 +63,31 @@ export type StripeTaxLineResult = {
   externalTaxCalculationId: string | null;
 };
 
+/** Reject incomplete provider responses instead of recording missing line tax as $0. */
+export function assertCompleteStripeTaxLineResults(input:{
+  references:string[];
+  results:Map<string,StripeTaxLineResult>;
+  expectedTaxCents:number;
+}){
+  if(!Number.isSafeInteger(input.expectedTaxCents)||input.expectedTaxCents<0
+    ||new Set(input.references).size!==input.references.length
+    ||input.results.size!==input.references.length
+    ||input.references.some(reference=>!input.results.has(reference))
+    ||[...input.results.keys()].some(reference=>!input.references.includes(reference))
+    ||[...input.results.values()].some(line=>!Number.isSafeInteger(line.taxCents)||line.taxCents<0)
+    ||[...input.results.values()].reduce((sum,line)=>sum+line.taxCents,0)!==input.expectedTaxCents){
+    throw new InvoiceAutomaticTaxError("provider_request_failed","Stripe returned incomplete tax line results. Please retry this invoice.",true);
+  }
+  for(const result of input.results.values()){
+    const breakdown=Array.isArray(result.taxProviderMetadata.tax_breakdown)?result.taxProviderMetadata.tax_breakdown as Array<{taxability_reason?:unknown}>:[];
+    try{
+      assertStripeZeroTaxReason({taxCents:result.taxCents,reasons:breakdown.map(entry=>entry?.taxability_reason),context:"invoice"});
+    }catch{
+      throw new InvoiceAutomaticTaxError("provider_request_failed","Stripe returned zero invoice tax without a supported non-taxable or exemption reason. Please review tax setup before retrying.",true);
+    }
+  }
+}
+
 export async function calculateStripeTaxForInvoice(input: {
   stripeAccountId: string;
   address: InvoiceTaxAddress;
@@ -82,7 +108,7 @@ export async function calculateStripeTaxForInvoice(input: {
   deposit?: Discount;
   amountPaidCents?: number;
   amountRefundedCents?: number;
-}): Promise<{
+}, getClient:typeof stripeClient=stripeClient): Promise<{
   totals: ReturnType<typeof calculateInvoiceDocumentWithTax>;
   lineResults: StripeTaxLineResult[];
   taxSnapshot: InvoiceTaxSnapshot;
@@ -130,7 +156,7 @@ export async function calculateStripeTaxForInvoice(input: {
       taxSnapshot: totals.taxSnapshot,
     };
   }
-  const stripe = stripeClient() as any;
+  const stripe = getClient() as any;
   let calculation: any;
   try {
     calculation = await stripe.tax.calculations.create({
@@ -158,35 +184,44 @@ export async function calculateStripeTaxForInvoice(input: {
     const message = error instanceof Error ? error.message : "Unknown Stripe Tax error";
     throw new InvoiceAutomaticTaxError("provider_request_failed", "Automatic tax couldn't be calculated right now. Please try again or switch this invoice to manual tax.", true);
   }
-  const lineItems: any[] = Array.isArray(calculation?.line_items?.data)
-    ? calculation.line_items.data
-    : Array.isArray(calculation?.line_items)
-      ? calculation.line_items
-      : [];
+  if(typeof calculation?.id!=="string"||!calculation.id
+    ||!Number.isSafeInteger(calculation.tax_amount_exclusive)||calculation.tax_amount_exclusive<0
+    ||!Number.isSafeInteger(calculation.tax_amount_inclusive)||calculation.tax_amount_inclusive<0){
+    throw new InvoiceAutomaticTaxError("provider_request_failed","Stripe returned incomplete tax totals. Please retry this invoice.",true);
+  }
+  const lineItems: any[]=[];
+  try{
+    for await(const line of stripe.tax.calculations.listLineItems(calculation.id,{limit:100},{stripeAccount:input.stripeAccountId}))lineItems.push(line);
+  }catch{
+    throw new InvoiceAutomaticTaxError("provider_request_failed","Stripe tax line results could not be retrieved. Please retry this invoice.",true);
+  }
   const lineResultMap = new Map<string, StripeTaxLineResult>();
   for (const line of lineItems) {
     const reference = typeof line?.reference === "string" ? line.reference : null;
     if (!reference) continue;
-    const taxableAmount = Number(line.amount ?? 0);
-    const taxAmount = Number(line.amount_tax ?? 0);
+    if(!Number.isSafeInteger(line.amount)||line.amount<0||!Number.isSafeInteger(line.amount_tax)||line.amount_tax<0){
+      throw new InvoiceAutomaticTaxError("provider_request_failed","Stripe returned invalid tax line amounts. Please retry this invoice.",true);
+    }
+    const taxableAmount = line.amount;
+    const taxAmount = line.amount_tax;
+    const taxBreakdown=Array.isArray(line.tax_breakdown)?line.tax_breakdown:[];
     const effectiveRate = taxableAmount > 0 ? Math.round((taxAmount / taxableAmount) * 10_000) : 0;
+    if(lineResultMap.has(reference))throw new InvoiceAutomaticTaxError("provider_request_failed","Stripe returned duplicate tax line references. Please retry this invoice.",true);
     lineResultMap.set(reference, {
       taxCents: Number.isFinite(taxAmount) ? taxAmount : 0,
       taxRateBasisPoints: effectiveRate,
       taxProviderMetadata: {
         taxability_reason: line.taxability_reason ?? null,
-        tax_breakdown: Array.isArray(line.tax_breakdown) ? line.tax_breakdown : [],
+        tax_breakdown: taxBreakdown,
       },
       externalTaxCalculationId: calculation?.id ?? null,
     });
   }
+  const taxableReferences=taxableLines.map((line,index)=>line.id??`line_${index+1}`);
+  assertCompleteStripeTaxLineResults({references:taxableReferences,results:lineResultMap,
+    expectedTaxCents:calculation.tax_amount_exclusive+calculation.tax_amount_inclusive});
   const lineResults = input.lines.map((line, index) => line.taxable
-    ? lineResultMap.get(line.id ?? `line_${index + 1}`) ?? {
-        taxCents: 0,
-        taxRateBasisPoints: 0,
-        taxProviderMetadata: {},
-        externalTaxCalculationId: calculation?.id ?? null,
-      }
+    ? lineResultMap.get(line.id ?? `line_${index + 1}`)!
     : {
         taxCents: 0,
         taxRateBasisPoints: 0,

@@ -1,5 +1,6 @@
 import {stripeClient} from './stripeConnect.ts';
 import type {BookingTaxProvider} from './bookingTax.ts';
+import {assertStripeZeroTaxReason} from './stripeTaxability.ts';
 
 /** Temporary CSB diagnostic. Read-only and deliberately independent of checkout success. */
 export async function logInactiveBookingTaxSettings(
@@ -39,6 +40,8 @@ export function bookingTaxProvider(accountId:string|null|undefined,address:{line
   const results=[];
   for await(const line of stripe.tax.calculations.listLineItems(calculation.id,{limit:100},{stripeAccount:accountId})){
    if(!line.reference)throw new Error('Automatic tax line is missing its reference.');
+   const taxBreakdown=(line as typeof line&{tax_breakdown?:Array<{taxability_reason?:string|null}>|null}).tax_breakdown;
+   assertStripeZeroTaxReason({taxCents:line.amount_tax,reasons:Array.isArray(taxBreakdown)?taxBreakdown.map(entry=>entry.taxability_reason):[],context:'booking'});
    results.push({id:line.reference,taxCents:line.amount_tax,metadata:line});
   }
   const tax=results.reduce((sum,line)=>sum+line.taxCents,0);
