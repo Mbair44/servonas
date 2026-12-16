@@ -32,6 +32,7 @@ set +a
 # the disposable database before rehearsing the approved production package.
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/scripts/normalize-ticket39-production-fixture.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/docs/jira39-release2-production-package/combined.sql" >/dev/null
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261216224942_jira39_inventory_buffer_binding.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261211000300_ticket39_assisted_bundle_booking.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261211000400_ticket39_setup_amendment_proposals.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261215000600_jira39_unpaid_setup_commit.sql" >/dev/null

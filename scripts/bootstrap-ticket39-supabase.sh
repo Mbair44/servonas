@@ -86,6 +86,7 @@ post_bundle_migrations=(
   20261216162513_jira116_refund_evidence_guard.sql
   20261216163228_jira8_tenant_tax_activation.sql
   20261216164615_jira116_void_evidence_guard.sql
+  20261216224942_jira39_inventory_buffer_binding.sql
 )
 superseded_ticket39_copies=(
   20261210000600_ticket39_setup_amendment_evidence.sql
@@ -105,7 +106,7 @@ for production_migration in "${production_migrations[@]}" "${superseded_ticket39
   [[ ! -e "$work_root/supabase/migrations/$production_migration" ]] || { echo "Failed to exclude Jira #39 migration: $production_migration" >&2; exit 1; }
 done
 [[ "${#production_migrations[@]}" -eq 8 ]] || { echo "Expected exactly eight explicit Jira #39 production migrations" >&2; exit 1; }
-[[ "${#post_bundle_migrations[@]}" -eq 10 ]] || { echo "Expected ten post-bundle financial migrations" >&2; exit 1; }
+[[ "${#post_bundle_migrations[@]}" -eq 11 ]] || { echo "Expected eleven post-bundle financial migrations" >&2; exit 1; }
 [[ "${#production_only_admin_migrations[@]}" -eq 2 ]] || { echo "Expected exactly two production-only admin migrations" >&2; exit 1; }
 
 # Current main contains two independently deployed migrations with the same
