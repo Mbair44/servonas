@@ -138,6 +138,8 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   created=Array.isArray(data)?data[0]:data;
   if(!created?.booking_id){await finalizeManualBookingAllowance(db,{usageId:allowance.usageId,failed:true});throw new Error("Booking could not be created.");}
   await finalizeManualBookingAllowance(db,{usageId:allowance.usageId,bookingId:created.booking_id});
+  const origin=await db.rpc("register_booking_confirmation_origin",{p_business:business.id,p_booking:created.booking_id,p_source:"manual",p_actor:user.id});
+  if(origin.error)throw Error("Booking origin could not be recorded.");
   if(emailWasOmitted){
    const {data:createdBooking,error:bookingError}=await db.from("bookings").select("customer_id").eq("id",created.booking_id).eq("business_id",business.id).maybeSingle();
    if(bookingError||!createdBooking)throw new Error("Booking customer could not be updated.");

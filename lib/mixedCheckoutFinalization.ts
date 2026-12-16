@@ -14,7 +14,7 @@ export async function recordMixedReview(db:SupabaseClient,scope:Scope,reason:str
 }
 
 export async function finalizeMixedInvoiceLater(db:SupabaseClient,scope:Scope,fingerprint:string){
- const {data,error}=await db.rpc("finalize_mixed_checkout",{...scopeParams(scope),p_fingerprint:fingerprint,p_evidence:null});
+ const {data,error}=await db.rpc("finalize_mixed_checkout_with_confirmation_event",{...scopeParams(scope),p_fingerprint:fingerprint,p_evidence:null});
  if(error||data!=="finalized")throw Error("Invoice-later checkout requires review.");
  return data;
 }
@@ -65,7 +65,7 @@ export async function reconcileMixedStripeSession(db:SupabaseClient,stripe:Strip
   await recordMixedReview(db,scope,"session_pending");
   return "pending";
  }
- const {data,error}=await db.rpc("finalize_mixed_checkout",{...scopeParams(scope),p_fingerprint:attempt.quote_fingerprint,p_evidence:result.evidence});
+ const {data,error}=await db.rpc("finalize_mixed_checkout_with_confirmation_event",{...scopeParams(scope),p_fingerprint:attempt.quote_fingerprint,p_evidence:result.evidence});
  if(error){
   await recordMixedReview(db,scope,"finalization_requires_review");
   throw Error("Verified mixed checkout payment needs reconciliation.");

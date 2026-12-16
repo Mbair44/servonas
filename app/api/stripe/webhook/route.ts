@@ -449,13 +449,16 @@ export async function POST(request: Request) {
         requireDatabaseSuccess(ledgerPayment.error,"persist_payment_ledger","payments");
         jobId=await fulfillPaidRentalBooking({
           confirmBooking:async()=>{
-            const confirmed=await supabase.from("bookings").update({
-              status:"confirmed",stripe_checkout_session_id:session.id,stripe_payment_intent_id:paymentIntentId,
+            const result=await supabase.rpc("confirm_legacy_rental_booking",{
+              p_business:businessId,p_booking:bookingId,p_patch:{
+              stripe_checkout_session_id:session.id,stripe_payment_intent_id:paymentIntentId,
               deposit_cents:amountPaidCents,amount_paid_cents:amountPaidCents,discount_cents:discountCents,
               balance_due_cents:Math.max(0,finalTotalCents-amountPaidCents),discount_id:session.metadata?.discount_id||null,
               discount_code:session.metadata?.discount_code||null,discount_name:session.metadata?.discount_name||null,
               stripe_promotion_code_id:promotionCodeId,stripe_coupon_id:couponId,paid_at:new Date().toISOString(),
-            }).eq("id",bookingId).select("id,business_id,customer_id,job_id").maybeSingle();
+              }
+            });
+            const confirmed={error:result.error,data:(Array.isArray(result.data)?result.data[0]:result.data) as {business_id:string;customer_id:string|null;job_id:string|null}|null};
             requireDatabaseSuccess(confirmed.error,"confirm_paid_booking","bookings");
             if(!confirmed.data)throw new PaidRentalWebhookError("The paid booking record was not found.","confirm_paid_booking","bookings",404,null);
             if(businessId&&confirmed.data.business_id!==businessId)throw new PaidRentalWebhookError("The paid booking tenant does not match Stripe metadata.","verify_booking_tenant","bookings",409,null);
