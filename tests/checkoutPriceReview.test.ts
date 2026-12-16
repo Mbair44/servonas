@@ -27,4 +27,5 @@ test("checkout only shows and submits a reserve amount after an authoritative qu
  assert.match(client,/!updatedQuote\?"Review final pricing":onlinePaymentsReady&&updatedQuote\.depositCents>0\?`Reserve for \$\{money\(updatedQuote\.depositCents\)\}`/);
  assert.match(client,/!packageCartActive&&updatedQuote\?\{acceptedTotalCents:updatedQuote\.totalCents,acceptedDepositCents:onlinePaymentsReady\?updatedQuote\.depositCents:0\}:\{\}/);
  assert.match(client,/totalCents=\{updatedQuote\?\.totalCents\?\?provisionalTotal\} depositCents=\{updatedQuote\?\.depositCents\?\?provisionalDeposit\}/);
+ assert.match(client,/updatedQuote\?"Total":"Estimated total"/);
 });
