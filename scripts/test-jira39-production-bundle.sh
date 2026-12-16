@@ -39,6 +39,7 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261213
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261216000100_jira8_forward_tax_lifecycle.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261216121628_jira8_final_payment_tax_recognition.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261216121108_jira39_paid_setup_atomic_commit.sql" >/dev/null
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261216130000_jira116_refund_review.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/docs/jira39-release2-production-package/post-migration.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/scripts/assert-jira39-final-schema.sql" >/dev/null
 DB_URL="$DB_URL" bash "$repo_root/scripts/test-jira39-additive-behavior.sh"

@@ -138,3 +138,15 @@ test("bootstrap excludes the exact eight bundle bodies and preserves approved bu
     previous = markerPosition;
   }
 });
+
+test("disposable Jira #8 lifecycle runs before Jira #116 refund review", async () => {
+  const bootstrap = await readFile(path.join(repository, "scripts/bootstrap-ticket39-supabase.sh"), "utf8");
+  const postBundle = bootstrap.match(/post_bundle_migrations=\(([\s\S]*?)\n\)/)?.[1];
+  assert.ok(postBundle);
+  const lifecycle = "20261216000100_jira8_forward_tax_lifecycle.sql";
+  const refundReview = "20261216130000_jira116_refund_review.sql";
+  assert.ok(postBundle.indexOf(lifecycle) >= 0 && postBundle.indexOf(lifecycle) < postBundle.indexOf(refundReview));
+  const rehearsal = await readFile(path.join(repository, "scripts/test-jira39-production-bundle.sh"), "utf8");
+  assert.ok(rehearsal.indexOf(lifecycle) >= 0 && rehearsal.indexOf(lifecycle) < rehearsal.indexOf(refundReview));
+  assert.match(await readFile(path.join(repository, "supabase/migrations", refundReview), "utf8"), /references public\.stripe_tax_lifecycle_jobs\(id\)/);
+});
