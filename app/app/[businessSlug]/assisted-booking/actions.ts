@@ -1,4 +1,5 @@
 "use server";
+import {markNewBookingTaxLifecycle} from "@/lib/taxLifecycle/accepted";
 import {requireWorkspaceCapability} from "@/lib/workspace";
 import {canManageCustomers} from "@/lib/access";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
@@ -115,7 +116,7 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   if(setupQuote.selected&&setupRule)(snapshot as any).setupService=setupServiceSelectionSnapshot(setupRule,setupQuote);
   const fingerprint=createHash("sha256").update(JSON.stringify({date,first,last,email,phone,address,city,zip,customerId,bundleId:selectedPackage?.card.id??null,pricedLines,staffAddons,setupProductIds,subtotalOverride,totals,deposit,settings:snapshot.settings,exempt,lines:snapshot.lines.map(line=>Object.fromEntries(Object.entries(line).filter(([key])=>key!=="providerDetails")))})).digest("hex");
   if(text(form,"reviewedQuote")!==fingerprint)return {quote:{fingerprint,subtotalCents:totals.subtotalCents,taxCents:totals.taxCents,totalCents:totals.totalCents,depositCents:deposit,remainingBalanceCents:totals.totalCents-deposit}};
-  const amounts={subtotal:totals.subtotalCents,discount,delivery,tax:totals.taxCents,deposit,staffAddons,subtotalOverride,taxSnapshot:snapshot,setupService:setupQuote.selected&&setupRule?setupServiceSelectionSnapshot(setupRule,setupQuote):null,taxableSubtotalCents:totals.taxableSubtotalCents,quoteFingerprint:fingerprint};
+  const amounts={subtotal:totals.subtotalCents,discount,delivery,tax:totals.taxCents,deposit,staffAddons,subtotalOverride,taxSnapshot:markNewBookingTaxLifecycle(snapshot,process.env.STRIPE_TAX_LIFECYCLE_RECOGNITION,process.env.STRIPE_TAX_LIFECYCLE_START_AT),setupService:setupQuote.selected&&setupRule?setupServiceSelectionSnapshot(setupRule,setupQuote):null,taxableSubtotalCents:totals.taxableSubtotalCents,quoteFingerprint:fingerprint};
   // The canonical rental reservation function predates phone-first assisted
   // bookings and requires an email. Supply a deterministic internal placeholder
   // only for that call, then immediately clear it from the customer record.
