@@ -2,15 +2,20 @@
 
 ## Recognition and activation
 
-The proposed policy records the entire accepted Stripe calculation once the first
-successful Stripe payment is durably recorded in the payment ledger. A deposit
-and later balance share one transaction. This is an accrual policy assumption.
+The proposed policy records the entire accepted Stripe calculation only when
+the booking is fully paid and successful ledger collections net of refunds
+cover its total. Deposits and partial payments do not post. Cash/check must be
+recorded as successful authorized offline payments. A full upfront payment
+qualifies once the booking is confirmed and reconciled.
 The owner and tax adviser must approve the liability timing for each jurisdiction
 and business model before activation. Stripe calculations expire after 90 days.
-No tax transaction is created at quote time or for a failed payment.
+No tax transaction is created at quote time or for a failed payment. If a
+calculation expires before final payment, the job requires review. Do not
+reprice an accepted booking automatically. The original migration must remain
+unchanged. The correction aborts if any prior lifecycle jobs exist.
 
-Apply the migration before enabling the policy. Set
-`STRIPE_TAX_LIFECYCLE_RECOGNITION=first_successful_payment` and
+Apply the forward correction after the original migration before enabling the policy. Set
+`STRIPE_TAX_LIFECYCLE_RECOGNITION=final_payment` and
 `STRIPE_TAX_LIFECYCLE_START_AT` to an approved ISO UTC launch timestamp.
 Leave both unset until approval. Only new checkout and assisted-booking
 snapshots carry eligibility evidence. Bookings created before the cutoff and
@@ -18,8 +23,7 @@ legacy bookings without this evidence are excluded. Manual tax and zero-tax
 quotes without a Stripe calculation are excluded. No backfill is provided.
 
 The connected account recorded in the accepted evidence must match the
-payment ledger and current tenant account. The outbox is written in the same
-transaction as the ledger status change. The protected cron drains it every
+current tenant account and any Stripe collections. The outbox is written on the qualifying payment or booking balance update. The protected cron drains it every
 15 minutes. Monitor failures and the review queue. A lease protects workers,
 and stable Stripe idempotency keys and unique references protect retries.
 After 23 hours from the first attempt, ambiguous work requires manual
@@ -31,8 +35,8 @@ amounts and taxes are checked against the accepted snapshot.
 
 #39 can attach a separate additive calculation to the accepted preview only
 when setup is newly added, retained lines are unchanged, and there are no
-other added items. The committed revision must match the tax delta and a
-successful tenant-owned payment ledger entry. Other tax changes, missing
+other added items. The entire revised booking must be fully paid. The committed revision must
+match the tax delta and a successful tenant-owned Stripe payment ledger entry. Other tax changes, missing
 payment evidence, and negative deltas go to review. The original transaction
 is never recreated. #39 must provide delta-only calculations and durable
 payment linkage for other paid amendments before automatic coverage expands.
