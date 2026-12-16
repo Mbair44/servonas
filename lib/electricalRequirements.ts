@@ -5,7 +5,7 @@ export type PowerProfile={state:ElectricalState;devices:DeviceSpec[];customer_in
 export type GeneratorProfile={running_watts:number|null;surge_watts:number|null;voltage:number|null;circuits:CircuitSpec[]};
 export type ElectricalItem={id:string;name?:string;power_outlets_required?:number|null;power_instructions?:string|null;profile?:PowerProfile|null};
 export type EquipmentQuantity={inventoryItemId:string;quantity:number};
-export type ElectricalSnapshot={items:Array<{id:string;name:string;quantity:number;state:ElectricalState;devices:DeviceSpec[];customerInstructions:string|null;internalInstructions?:string|null}>;state:ElectricalState;deviceCount:number;assessment:"sufficient"|"insufficient"|"unknown";generatorSelected:boolean;customerAnswer:string|null;officeReview:boolean;approval?:unknown;generator?:{catalogId:string;quantity:number;specifications:GeneratorProfile|null}};
+export type ElectricalSnapshot={items:Array<{id:string;name:string;quantity:number;state:ElectricalState;devices:DeviceSpec[];customerInstructions:string|null;internalInstructions?:string|null;legacyOutlets?:number|null}>;legacy?:true;state:ElectricalState;deviceCount:number;assessment:"sufficient"|"insufficient"|"unknown";generatorSelected:boolean;customerAnswer:string|null;officeReview:boolean;approval?:unknown;generator?:{catalogId:string;quantity:number;specifications:GeneratorProfile|null}};
 export type PublicElectricalSnapshot=Omit<ElectricalSnapshot,"items">&{
  items:Array<Omit<ElectricalSnapshot["items"][number],"internalInstructions">>;
 };

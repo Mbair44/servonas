@@ -20,7 +20,7 @@ export type ManifestProgress = Pick<Progress, "quantity" | "damaged" | "notes">;
 export type ManifestRow = ManifestEquipment & { loading: ManifestProgress | null; pickup: ManifestProgress | null };
 export type RentalEquipmentManifest =
   | { status: "unavailable" }
-  | { status: "ready"; rows: ManifestRow[]; setup: ReturnType<typeof operationalSetup>; electricalDelivery?:string[]; electricalPickup?:string[]; pickupAt: string | null; editable: boolean };
+  | { status: "ready"; rows: ManifestRow[]; acceptedRentals?: Array<{id:string;name:string;quantity:number;resources:Array<{id:string;name:string;quantity:number}>}>; setup: ReturnType<typeof operationalSetup>; electricalDelivery?:string[]; electricalPickup?:string[]; pickupAt: string | null; editable: boolean };
 
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -133,7 +133,14 @@ export function buildRentalEquipmentManifest(input: {
       };
       return { ...item, loading: forPhase("loading"), pickup: forPhase("pickup") };
     });
-  return { status: "ready", rows, setup: operationalSetup(input.taxSnapshot, names), pickupAt: input.pickupAt, editable: input.editable };
+  const acceptedRentals = input.items.map(item => ({
+    id:item.inventory_item_id, name:names.get(item.inventory_item_id) ?? "Rental item", quantity:item.quantity,
+    resources:[...new Map(input.allocations.filter(a=>a.booking_item_id===item.id)
+      .map(a=>[a.resource_inventory_item_id,{id:a.resource_inventory_item_id,
+        name:label(a.resource_name_snapshot) ?? names.get(a.resource_inventory_item_id) ?? "Physical resource",
+        quantity:a.quantity}])).values()],
+  }));
+  return { status: "ready", rows, acceptedRentals, setup: operationalSetup(input.taxSnapshot, names), pickupAt: input.pickupAt, editable: input.editable };
 }
 
 export function operationalSetup(snapshot: unknown, names: ReadonlyMap<string, string>) {

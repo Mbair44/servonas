@@ -174,6 +174,7 @@ test("authorized persistence reads tenant-scoped observations and writes only ch
       select:()=>query,
       eq:(key:string,value:unknown)=>{rows=rows.filter(row=>row[key]===value);return query;},
       in:()=>query,
+      not:(key:string,operator:string,value:unknown)=>{if(operator==="is")rows=rows.filter(row=>row[key]!==value);return query;},
       maybeSingle:async()=>({data:rows[0]??null}),
       then:(resolve:(value:unknown)=>void)=>resolve({data:rows}),
       upsert:async(row:Record<string,unknown>)=>{

@@ -3,12 +3,12 @@ export function electricalOperations(snapshot:ElectricalSnapshot|null|undefined)
  if(!snapshot)return [];
  const lines=snapshot.items.filter(i=>i.state!=="nonpowered").map(i=>{
   const devices=i.devices.map(d=>[String(d.count*i.quantity)+(d.kind==="blower"?" blower(s)":" device(s)"),d.voltage?d.voltage+" V":"",d.amps?d.amps+" A":"",d.runningWatts?d.runningWatts+" W running":"",d.startingWatts?d.startingWatts+" W starting":""].filter(Boolean).join(" · ")).join("; ");
-  return [i.name+" × "+i.quantity,i.state==="unknown"?"Power unknown":devices||"Powered, specifications pending",i.internalInstructions].filter(Boolean).join(" · ");
+  return [i.name+" × "+i.quantity,snapshot.legacy?(i.legacyOutlets==null?"Outlet requirement unconfigured":(i.legacyOutlets*i.quantity)+" legacy outlet(s) required"):null,i.state==="unknown"?"Power unknown":devices||"Powered, specifications pending",i.internalInstructions].filter(Boolean).join(" · ");
  });
- lines.push("Required devices: "+snapshot.deviceCount);
+ if(!snapshot.legacy)lines.push("Required devices: "+snapshot.deviceCount);
  const blowers=snapshot.items.reduce((n,i)=>n+i.quantity*i.devices.filter(d=>d.kind==="blower").reduce((sum,d)=>sum+d.count,0),0);
  const unclassified=snapshot.items.some(i=>i.devices.some(d=>!d.kind));
- lines.push("Required blowers: "+blowers+(unclassified?" (some devices unclassified)":""));
+ if(!snapshot.legacy)lines.push("Required blowers: "+blowers+(unclassified?" (some devices unclassified)":""));
  lines.push("Generator: "+(snapshot.generatorSelected?("Included"+(snapshot.generator?.quantity?" × "+snapshot.generator.quantity:"")):"Not included"));
  const answers:Record<string,string>={electricity:"Customer reports suitable power available",unsure:"Customer unsure about power",generator_request:"Customer requested generator"};
  lines.push(answers[snapshot.customerAnswer??""]??"Customer power availability: not provided");
@@ -61,4 +61,25 @@ export function electricalCoverageLabel(snapshot:ElectricalSnapshot|null|undefin
  if(snapshot.state==="unknown"||snapshot.items.some(item=>item.state==="unknown"))
   return "Generator not requested · electrical requirements unknown · office review required";
  return "Generator not requested";
+}
+
+// Legacy outlet counts describe the booked listing only. They do not prove
+// device loads or generator capacity.
+export function legacyElectricalSnapshot(
+ lines:Array<{inventory_item_id:string;item_name_snapshot?:string|null;quantity:number;inventory_items?:unknown}>,
+ answer:string|null,generatorSelected:boolean
+):ElectricalSnapshot|null {
+ if(!lines.length)return null;
+ const items=lines.map(line=>{
+  const raw=Array.isArray(line.inventory_items)?line.inventory_items[0]:line.inventory_items;
+  const item=raw&&typeof raw==="object"?raw as Record<string,unknown>:{};
+  const outlets=typeof item.power_outlets_required==="number"&&Number.isSafeInteger(item.power_outlets_required)&&item.power_outlets_required>=0?item.power_outlets_required:null;
+  return {id:line.inventory_item_id,name:line.item_name_snapshot||String(item.name||"Rental item"),
+   quantity:line.quantity,state:outlets===null?"unknown" as const:outlets===0?"nonpowered" as const:"powered" as const,
+   devices:[],legacyOutlets:outlets,customerInstructions:null,
+   internalInstructions:typeof item.power_instructions==="string"?item.power_instructions:null};
+ });
+ const state=items.some(i=>i.state==="powered")?"powered":items.some(i=>i.state==="unknown")?"unknown":"nonpowered";
+ return {items,state,deviceCount:0,legacy:true,assessment:"unknown",generatorSelected,customerAnswer:answer,
+  officeReview:generatorSelected||answer==="unsure"||items.some(i=>i.state==="unknown")};
 }

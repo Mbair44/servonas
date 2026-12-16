@@ -89,6 +89,10 @@ export function RentalEquipmentManifestSection({ manifest, action, timeZone, sho
           {manifest.setup.equipment.length > 0 && <ul>{manifest.setup.equipment.map(item =>
             <li key={item.key}>{item.name}: {item.quantity}</li>)}</ul>}
         </div>}
+        <div><h3>Accepted rentals</h3><ul>{(manifest.acceptedRentals??[]).map((item,index)=>
+          <li key={index}>{item.name} × {item.quantity}
+            {item.resources.length>0&&<ul>{item.resources.map(resource=><li key={resource.id}>Physical requirement · {resource.name} × {resource.quantity}</li>)}</ul>}
+          </li>)}</ul></div>
         <Checklist key={manifest.bookingId} rows={manifest.rows} phase="loading" bookingId={manifest.bookingId} action={manifest.editable && !manifest.closedPhases?.includes("loading") ? action : undefined} />
         <Checklist rows={manifest.rows} phase="pickup" bookingId={manifest.bookingId} action={manifest.editable && !manifest.closedPhases?.includes("pickup") ? action : undefined} />
       </>}

@@ -32,9 +32,9 @@ begin
  select a.catalog_id,a.quantity,p.running_watts,p.surge_watts,p.voltage,p.circuits into g
  from public.job_addons a join public.job_addon_catalog c on c.id=a.catalog_id and c.business_id=a.business_id
  left join public.rental_generator_profiles p on p.catalog_id=c.id and p.business_id=c.business_id
- where a.business_id=p_business and a.booking_id=p_booking and c.is_power_generator order by a.id limit 1;
+ where a.business_id=p_business and (a.booking_id=p_booking or (a.booking_id is null and b.job_id is not null and a.job_id=b.job_id)) and c.is_power_generator order by a.id limit 1;
  if found and (select count(*) from public.job_addons a join public.job_addon_catalog c on c.id=a.catalog_id
-   and c.business_id=a.business_id where a.business_id=p_business and a.booking_id=p_booking and c.is_power_generator)=1
+   and c.business_id=a.business_id where a.business_id=p_business and (a.booking_id=p_booking or (a.booking_id is null and b.job_id is not null and a.job_id=b.job_id)) and c.is_power_generator)=1
   and state='powered' and g.running_watts is not null and g.surge_watts is not null
   and g.voltage is not null and jsonb_array_length(coalesce(g.circuits,'[]'::jsonb))=1 then
   circuit:=g.circuits->0; qty:=g.quantity; voltage:=g.voltage;
@@ -68,7 +68,7 @@ begin
  end if;
  select coalesce(bool_or(i->>'state'='unknown' or (i->>'state'='powered' and
    (jsonb_array_length(i->'devices')=0 or exists(select 1 from jsonb_array_elements(i->'devices') d
-    where d->>'voltage' is null or d->>'amps' is null or d->>'runningWatts' is null or d->>'startingWatts' is null)) )),false)
+    where d->>'voltage' is null or d->>'amps' is null or d->>'runningWatts' is null or d->>'startingWatts' is null or d->>'startingAmps' is null)) )),false)
  into review from jsonb_array_elements(items) i;
  s:=jsonb_build_object('items',items,'state',state,'deviceCount',devices,'assessment',assessment,
   'generatorSelected',g.catalog_id is not null,'customerAnswer',case when state<>'nonpowered' then
@@ -91,45 +91,169 @@ begin
  if s is not distinct from b.electrical_snapshot then return; end if;
  insert into public.booking_electrical_snapshot_history(business_id,booking_id,source,previous_snapshot,accepted_snapshot)
  values(p_business,p_booking,p_source,b.electrical_snapshot,s);
- update public.bookings set electrical_snapshot=s where business_id=p_business and id=p_booking;
+ update public.bookings set electrical_snapshot=s,
+  generator_coverage_confirmed=coalesce(s->>'assessment'='sufficient' and s ? 'approval'
+   and s->>'generatorSelected'='true' and s->>'officeReview'='false',false)
+ where business_id=p_business and id=p_booking;
+end $$;
+
+-- Keep the legacy flag aligned for all trusted snapshot writers, including
+-- approval and invalidation. No existing bookings are rewritten.
+create function public.sync_electrical_coverage_flag() returns trigger
+language plpgsql set search_path=pg_catalog,public as $$
+begin
+ new.generator_coverage_confirmed:=coalesce(
+  new.electrical_snapshot->>'generatorSelected'='true'
+  and new.electrical_snapshot->>'assessment'='sufficient'
+  and new.electrical_snapshot ? 'approval'
+  and new.electrical_snapshot->>'officeReview'='false',false);
+ return new;
+end $$;
+create trigger sync_electrical_coverage_flag before update of electrical_snapshot on public.bookings
+ for each row execute function public.sync_electrical_coverage_flag();
+
+-- Both sides of an update can refer to different bookings or catalogs.
+-- Job-only add-ons resolve through the tenant's booking. Inventory enforcement
+-- remains exclusively owned by the existing ledger triggers.
+create or replace function public.refresh_generator_electrical() returns trigger
+language plpgsql security definer set search_path=pg_catalog,public as $$
+declare old_row jsonb; new_row jsonb; target record;
+begin
+ if tg_op<>'INSERT' then old_row:=to_jsonb(old); end if;
+ if tg_op<>'DELETE' then new_row:=to_jsonb(new); end if;
+ if tg_op='UPDATE' and
+  (old_row->>'booking_id',old_row->>'job_id',old_row->>'business_id',old_row->>'catalog_id',old_row->>'quantity')
+  is not distinct from
+  (new_row->>'booking_id',new_row->>'job_id',new_row->>'business_id',new_row->>'catalog_id',new_row->>'quantity')
+ then return null; end if;
+ for target in
+  select distinct b.id,b.business_id from public.bookings b
+  where b.status in ('paid','confirmed') and b.electrical_snapshot is not null and (
+   (b.business_id=(old_row->>'business_id')::uuid and
+    (b.id=(old_row->>'booking_id')::uuid or
+     (old_row->>'booking_id' is null and b.job_id=(old_row->>'job_id')::uuid)))
+   or
+   (b.business_id=(new_row->>'business_id')::uuid and
+    (b.id=(new_row->>'booking_id')::uuid or
+     (new_row->>'booking_id' is null and b.job_id=(new_row->>'job_id')::uuid)))
+  ) and (
+   exists(select 1 from public.job_addon_catalog c where c.business_id=b.business_id
+    and c.is_power_generator and c.id in ((old_row->>'catalog_id')::uuid,(new_row->>'catalog_id')::uuid))
+   or (tg_op in ('DELETE','UPDATE') and old_row->>'catalog_id' is not null and not exists(select 1 from public.job_addon_catalog c
+    where c.id=(old_row->>'catalog_id')::uuid and c.business_id=b.business_id))
+  ) order by b.business_id,b.id
+ loop
+  perform public.refresh_booking_electrical_snapshot(target.business_id,target.id,'generator_change:'||gen_random_uuid()::text);
+ end loop;
+ return null;
+end $$;
+
+-- Re-evaluate approved coverage when generator specifications change.
+-- The ledger's mapping and classification guards remain authoritative.
+create function public.refresh_generator_profile_electrical() returns trigger
+language plpgsql security definer set search_path=pg_catalog,public as $$
+declare previous_row jsonb; current_row jsonb; target record;
+begin
+ if tg_op<>'INSERT' then previous_row:=to_jsonb(old); end if;
+ if tg_op<>'DELETE' then current_row:=to_jsonb(new); end if;
+ if tg_op='UPDATE' and
+  (previous_row->>'business_id',previous_row->>'catalog_id',previous_row->>'running_watts',
+   previous_row->>'surge_watts',previous_row->>'voltage',previous_row->'circuits')
+  is not distinct from
+  (current_row->>'business_id',current_row->>'catalog_id',current_row->>'running_watts',
+   current_row->>'surge_watts',current_row->>'voltage',current_row->'circuits')
+ then return null; end if;
+ for target in
+  select distinct b.id,b.business_id from public.bookings b
+  join public.job_addons a on a.business_id=b.business_id and
+   (a.booking_id=b.id or (a.booking_id is null and b.job_id is not null and a.job_id=b.job_id))
+  where b.status in ('paid','confirmed') and b.electrical_snapshot is not null and (
+   (a.business_id=(previous_row->>'business_id')::uuid and a.catalog_id=(previous_row->>'catalog_id')::uuid)
+   or (a.business_id=(current_row->>'business_id')::uuid and a.catalog_id=(current_row->>'catalog_id')::uuid))
+  order by b.business_id,b.id
+ loop
+  perform public.refresh_booking_electrical_snapshot(target.business_id,target.id,'generator_profile:'||gen_random_uuid()::text);
+ end loop;
+ return null;
+end $$;
+create trigger refresh_generator_profile_electrical after insert or update or delete on public.rental_generator_profiles
+ for each row execute function public.refresh_generator_profile_electrical();
+
+-- Managed electrical text only. Other tenant-authored reminder content stays
+-- intact. Sent or already-processing communications are never updated.
+create function public.operational_electrical_reminder_instruction(s jsonb) returns text
+language plpgsql immutable set search_path=pg_catalog,public as $$
+declare instruction text;
+begin
+ if s is null or s->>'state'='nonpowered' then return ''; end if;
+ if s->>'generatorSelected'='true' and s->>'assessment'='sufficient' and s ? 'approval'
+  and coalesce(s->>'officeReview','false')<>'true' and coalesce(s->>'customerAnswer','')<>'unsure'
+ then return ''; end if;
+ if s->>'generatorSelected'='true' or s->>'customerAnswer'='generator_request'
+ then return 'Our office will confirm electrical requirements and generator coverage before your event.'; end if;
+ if s->>'customerAnswer'='unsure' or s->>'officeReview'='true' or s->>'state'='unknown'
+  or exists(select 1 from jsonb_array_elements(coalesce(s->'items','[]'::jsonb)) i where i->>'state'='unknown')
+ then return 'Our office will confirm electrical requirements before your event.'; end if;
+ select string_agg(distinct i->>'customerInstructions',' ' order by i->>'customerInstructions') into instruction
+ from jsonb_array_elements(coalesce(s->'items','[]'::jsonb)) i
+ where i->>'state'='powered' and nullif(i->>'customerInstructions','') is not null;
+ return coalesce(instruction,'Please confirm suitable electrical power with our office before your event.');
 end $$;
 
 create or replace function public.refresh_pending_electrical_reminders() returns trigger
-language plpgsql security definer set search_path=public as $$
-declare s jsonb; instruction text; business_name text; rental_day text; item_names text;
+language plpgsql security definer set search_path=pg_catalog,public as $$
+declare previous_instruction text; next_instruction text;
 begin
  if new.job_id is null or new.electrical_snapshot is null or
   (new.electrical_snapshot is not distinct from old.electrical_snapshot and
    new.rental_starts_at is not distinct from old.rental_starts_at and
-   new.rental_ends_at is not distinct from old.rental_ends_at) then return new; end if;
- s:=new.electrical_snapshot;
- if s->>'state'='nonpowered' or
-  (s->>'generatorSelected'='true' and s->>'assessment'='sufficient' and s ? 'approval'
-   and coalesce(s->>'officeReview','false')<>'true' and coalesce(s->>'customerAnswer','')<>'unsure') then instruction:='';
- elsif s->>'generatorSelected'='true' or s->>'customerAnswer'='generator_request' then
- instruction:='Our office will confirm electrical requirements and generator coverage before your event.';
- elsif s->>'customerAnswer'='unsure' or s->>'officeReview'='true' or s->>'state'='unknown' or
-  exists(select 1 from jsonb_array_elements(s->'items') i where i->>'state'='unknown')
- then instruction:='Our office will confirm electrical requirements before your event.';
- else
-  select string_agg(distinct i->>'customerInstructions',' ') into instruction
-   from jsonb_array_elements(s->'items') i where i->>'state'='powered' and nullif(i->>'customerInstructions','') is not null;
-  instruction:=coalesce(instruction,'Please confirm suitable electrical power with our office before your event.');
- end if;
- select name into business_name from public.businesses where id=new.business_id;
- select to_char(new.rental_starts_at at time zone coalesce(timezone,'America/Phoenix'),'FMMonth DD, YYYY')
- into rental_day from public.booking_settings where business_id=new.business_id;
- select string_agg(item_name_snapshot,', ' order by item_name_snapshot) into item_names
- from public.booking_items where booking_id=new.id;
- update public.job_communication_events set message_body=concat_ws(' ',
-  coalesce(business_name,'Rental business')||': Reminder for '||coalesce(item_names,'your rental')||
-   case when rental_day is null then '.' else ' on '||rental_day||'.' end,
-  nullif(instruction,''), 'Please contact us with any questions.')
- where job_id=new.job_id and template_key='reminder' and status='queued' and processing_started_at is null;
+   new.rental_ends_at is not distinct from old.rental_ends_at)
+ then return new; end if;
+ previous_instruction:=public.operational_electrical_reminder_instruction(old.electrical_snapshot);
+ next_instruction:=public.operational_electrical_reminder_instruction(new.electrical_snapshot);
+ if previous_instruction is not distinct from next_instruction then return new; end if;
+ update public.job_communication_events e set message_body=
+  case when nullif(previous_instruction,'') is not null and position(previous_instruction in coalesce(e.message_body,''))>0
+   then replace(e.message_body,previous_instruction,coalesce(next_instruction,''))
+   when nullif(next_instruction,'') is not null and position(next_instruction in coalesce(e.message_body,''))=0
+   then concat_ws(' ',nullif(e.message_body,''),next_instruction)
+   else e.message_body end
+ from public.jobs j
+ where j.id=e.job_id and j.id=new.job_id and j.business_id=new.business_id
+  and e.template_key='reminder' and e.status='queued' and e.processing_started_at is null;
  return new;
 end $$;
 
+-- Approval remains available to authenticated tenant owners, admins and
+-- managers through the existing role check. Explicitly remove anon grants.
+create or replace function public.approve_booking_generator_coverage(p_business uuid,p_booking uuid)
+returns void language plpgsql security definer set search_path=pg_catalog,public as $$
+declare s jsonb;
+begin
+ if auth.uid() is null or not coalesce(public.has_business_role(p_business,array['owner','admin','manager']),false)
+ then raise exception 'Permission denied' using errcode='42501'; end if;
+ select electrical_snapshot into s from public.bookings where id=p_booking and business_id=p_business for update;
+ if s is null or s->>'assessment' is distinct from 'sufficient' or s->>'generatorSelected' is distinct from 'true'
+  or s->>'state' is distinct from 'powered' or s->>'customerAnswer'='unsure'
+  or exists(select 1 from jsonb_array_elements(coalesce(s->'items','[]'::jsonb)) i
+   where i->>'state'='unknown' or (i->>'state'='powered' and
+    (jsonb_array_length(coalesce(i->'devices','[]'::jsonb))=0 or exists(
+      select 1 from jsonb_array_elements(coalesce(i->'devices','[]'::jsonb)) d
+      where d->>'voltage' is null or d->>'amps' is null or d->>'runningWatts' is null
+       or d->>'startingWatts' is null or d->>'startingAmps' is null))))
+ then raise exception 'Verified sufficient generator coverage is required'; end if;
+ update public.bookings set generator_coverage_confirmed=true,
+ electrical_snapshot=jsonb_set(jsonb_set(s,'{officeReview}','false'::jsonb,true),
+  '{approval}',jsonb_build_object('userId',auth.uid(),'at',now()),true)
+ where id=p_booking and business_id=p_business;
+end $$;
+
 revoke all on function public.refresh_booking_electrical_snapshot(uuid,uuid,text),
- public.refresh_pending_electrical_reminders() from public,anon,authenticated;
+ public.refresh_pending_electrical_reminders(),public.refresh_generator_electrical(),
+ public.sync_electrical_coverage_flag(),public.refresh_generator_profile_electrical(),
+ public.operational_electrical_reminder_instruction(jsonb)
+ from public,anon,authenticated;
+revoke all on function public.approve_booking_generator_coverage(uuid,uuid) from public,anon;
+grant execute on function public.approve_booking_generator_coverage(uuid,uuid) to authenticated;
 notify pgrst,'reload schema';
 commit;
