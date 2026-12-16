@@ -16,11 +16,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ bus
   const setupEnabled = setupServiceCheckoutEnabledForBusiness(settings.business_id);
   const perProductSelectionEnabled = setupServicePerProductSelectionEnabledForBusiness(settings.business_id);
   const { data } = setupEnabled
-    ? await db.from("rental_setup_service_settings").select("enabled,service_name,service_description")
+    ? await db.from("rental_setup_service_settings").select("enabled,service_name,service_description,minimum_charge_cents")
       .eq("business_id", settings.business_id).maybeSingle()
     : { data: null };
   return NextResponse.json({
-    enabled: Boolean(data?.enabled), name: data?.service_name ?? "", description: data?.service_description ?? null,
+    enabled: Boolean(data?.enabled), name: data?.service_name ?? "", description: data?.service_description ?? null, minimumChargeCents: Number(data?.minimum_charge_cents ?? 0),
     perProductSelectionEnabled, mixedCheckoutEnabled, standalonePackageCheckoutEnabled: standalonePackageCheckoutEnabledForTenant,
   }, { headers });
 }
