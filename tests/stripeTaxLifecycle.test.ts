@@ -10,17 +10,18 @@ const snapshot={calculationId:"taxcalc_1",providerMetadata:{connectedAccountId:"
 ]};
 test("only opted-in automatic new quotes receive account-bound evidence",()=>{
  assert.equal(markNewBookingTaxLifecycle(snapshot,undefined).taxLifecycle,undefined);
- const marked=markNewBookingTaxLifecycle(snapshot,"first_successful_payment","2026-12-16T00:00:00Z");
- assert.deepEqual(marked.taxLifecycle,{version:1,recognition:"first_successful_payment",startAt:"2026-12-16T00:00:00.000Z",connectedAccountId:"acct_123",calculationId:"taxcalc_1",displayMode:"exclusive",taxCents:664,lines:[{reference:"rental",amountCents:8000,taxCents:664},{reference:"setup",amountCents:1800,taxCents:0}]});
- assert.throws(()=>markNewBookingTaxLifecycle({...snapshot,providerMetadata:null},"first_successful_payment","2026-12-16T00:00:00Z"));
- assert.equal(markNewBookingTaxLifecycle({...snapshot,settings:{...snapshot.settings,calculationMethod:"manual"}},"first_successful_payment","2026-12-16T00:00:00Z").taxLifecycle,undefined);
+ assert.equal(markNewBookingTaxLifecycle(snapshot,"first_successful_payment","2026-12-16T00:00:00Z").taxLifecycle,undefined);
+ const marked=markNewBookingTaxLifecycle(snapshot,"final_payment","2026-12-16T00:00:00Z");
+ assert.deepEqual(marked.taxLifecycle,{version:1,recognition:"final_payment",startAt:"2026-12-16T00:00:00.000Z",connectedAccountId:"acct_123",calculationId:"taxcalc_1",displayMode:"exclusive",taxCents:664,lines:[{reference:"rental",amountCents:8000,taxCents:664},{reference:"setup",amountCents:1800,taxCents:0}]});
+ assert.throws(()=>markNewBookingTaxLifecycle({...snapshot,providerMetadata:null},"final_payment","2026-12-16T00:00:00Z"));
+ assert.equal(markNewBookingTaxLifecycle({...snapshot,settings:{...snapshot.settings,calculationMethod:"manual"}},"final_payment","2026-12-16T00:00:00Z").taxLifecycle,undefined);
 });
 test("transaction lines must match accepted amounts, references and tax",()=>{
  const expected=[{reference:"rental",amountCents:8000,taxCents:664}];
  assert.equal(matchTaxLines(expected,[{id:"tax_li",reference:"rental",amount:8000,amount_tax:664}]).size,1);
  assert.throws(()=>matchTaxLines(expected,[{id:"tax_li",reference:"rental",amount:8000,amount_tax:0}]),TaxReviewError);
 });
-const job:TaxJob={id:"j",business_id:"b",booking_id:"booking",connected_account_id:"acct_123",kind:"booking",reference:"servonas:booking:booking",calculation_id:"taxcalc_1",original_job_id:null,lease_token:"lease",payload:markNewBookingTaxLifecycle(snapshot,"first_successful_payment","2026-12-16T00:00:00Z").taxLifecycle as TaxJob["payload"]};
+const job:TaxJob={id:"j",business_id:"b",booking_id:"booking",connected_account_id:"acct_123",kind:"booking",reference:"servonas:booking:booking",calculation_id:"taxcalc_1",original_job_id:null,lease_token:"lease",payload:markNewBookingTaxLifecycle(snapshot,"final_payment","2026-12-16T00:00:00Z").taxLifecycle as TaxJob["payload"]};
 function dbFor(account:string,original?:unknown){return {from:(table:string)=>({select:()=>({eq:()=>({eq:()=>({maybeSingle:async()=>({data:table==="business_payment_accounts"?{provider_account_id:account}:original,error:null})})})})})} as any;}
 test("posts once using stable connected-account idempotency and validates lines",async()=>{
  let options:any;const stripe={tax:{transactions:{createFromCalculation:async(_:unknown,o:unknown)=>{options=o;return {id:"tax_1",reference:job.reference,type:"transaction",currency:"usd"};},listLineItems:async function*(){yield {id:"l1",reference:"rental",amount:8000,amount_tax:664};yield {id:"l2",reference:"setup",amount:1800,amount_tax:0};}}}} as any;
