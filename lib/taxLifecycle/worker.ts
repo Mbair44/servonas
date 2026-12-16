@@ -18,6 +18,7 @@ export function matchTaxLines(expected:Line[],actual:Array<{id:string;reference:
  return map;
 }
 export async function postTaxJob(job:TaxJob,db:SupabaseClient,stripe:Stripe){
+ if(process.env.STRIPE_TAX_LIFECYCLE_RECOGNITION!=="final_payment")throw new Error("Tax lifecycle is paused.");
  const account=job.connected_account_id;
  const {data:owner,error:ownerError}=await db.from("business_payment_accounts").select("provider_account_id").eq("business_id",job.business_id).eq("provider","stripe").maybeSingle();
  if(ownerError)throw new Error("Account lookup failed");
@@ -35,6 +36,8 @@ export async function postTaxJob(job:TaxJob,db:SupabaseClient,stripe:Stripe){
   if(!job.calculation_id||job.calculation_id!==e.calculationId||e.lines.reduce((s,l)=>s+l.taxCents,0)!==e.taxCents)fail("Accepted calculation evidence does not reconcile");
   const postedAt=e.recognizedAt?Math.floor(Date.parse(e.recognizedAt)/1000):undefined;
   if(postedAt!==undefined&&!Number.isSafeInteger(postedAt))fail("Invalid recognition timestamp");
+  const gate=await db.rpc("authorize_forward_tax_job",{p_job_id:job.id,p_lease:job.lease_token});
+  if(gate.error||gate.data!==true)throw new Error("Tax lifecycle authorization paused or unavailable.");
   const transaction=await stripe.tax.transactions.createFromCalculation({calculation:job.calculation_id!,reference:job.reference,...(postedAt?{posted_at:postedAt}:{}),metadata:{business_id:job.business_id,booking_id:job.booking_id}},options);
   try{
    if(transaction.reference!==job.reference||transaction.type!=="transaction"||transaction.currency!=="usd")fail("Stripe transaction identity mismatch");
@@ -56,6 +59,8 @@ export async function postTaxJob(job:TaxJob,db:SupabaseClient,stripe:Stripe){
  });
  const full=job.payload.fullReversal===true;
  if(full&&(job.payload.lines.length!==map.size||job.payload.lines.some(l=>{const src=map.get(l.reference);return !src||src.amount!==l.amountCents||src.amount_tax!==l.taxCents;})))fail("Full reversal does not match original");
+ const gate=await db.rpc("authorize_forward_tax_job",{p_job_id:job.id,p_lease:job.lease_token});
+ if(gate.error||gate.data!==true)throw new Error("Tax lifecycle authorization paused or unavailable.");
  const reversal=await stripe.tax.transactions.createReversal({mode:full?"full":"partial",original_transaction:original!.stripe_transaction_id,reference:job.reference,...(full?{}:{line_items:reversalLines}),metadata:{business_id:job.business_id,booking_id:job.booking_id}},options);
  if(reversal.reference!==job.reference||reversal.type!=="reversal"||reversal.reversal?.original_transaction!==original!.stripe_transaction_id)fail("Stripe reversal identity mismatch");
  try{
@@ -74,6 +79,7 @@ export async function drainTaxJobs(db:SupabaseClient,stripe:Stripe,limit=20){
   try{transaction=await postTaxJob(job,db,stripe);}
   catch(error){
    const e=error as {type?:string;statusCode?:number;message?:string};
+   if(error instanceof TaxReviewError)transaction=error.transactionId;
    status=error instanceof TaxReviewError||(typeof e.statusCode==="number"&&e.statusCode>=400&&e.statusCode<500&&e.statusCode!==409&&e.statusCode!==429)?"review":"retry";
    message=error instanceof TaxReviewError?error.message:`Stripe or ledger error ${e.type??"unknown"}`;
   }

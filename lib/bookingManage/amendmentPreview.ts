@@ -1,4 +1,4 @@
-import {markNewBookingTaxLifecycle} from "../taxLifecycle/accepted.ts";
+import {bindTenantTaxLifecycle,loadTenantTaxEligibility} from "../taxLifecycle/accepted.ts";
 import {assertLegacyBookingChange} from "@/lib/rentalBookingPresentation";
 import {resolveRentalDatePrice} from "@/lib/rentalDatePricing";
 import {validateRentalPromo} from "@/lib/discounts";
@@ -84,7 +84,8 @@ export async function previewBookingItemAmendment(db:Db,input:{businessId:string
   if(setupAmendment.proposed.minimumChargeAdjustmentCents>0){const line=calculated.find((candidate:any)=>candidate.id==="rental_setup_service:minimum")!;const amount=setupAmendment.proposed.minimumChargeAdjustmentCents;allocations.push({id:"rental_setup:minimum",productId:"",description:"Setup minimum adjustment",quantity:1,unitRateCents:amount,grossCents:amount,discountCents:Number(line.discountCents??0),netCents:amount-Number(line.discountCents??0),taxCents:Number(line.taxCents??0),taxProviderMetadata:line.providerDetails??null,complimentary:false,originallyPaid:true});}
   if(allocations.reduce((sum:number,line:any)=>sum+line.grossCents,0)!==setupAmendment.proposed.feeCents)throw new Error("Setup amendment allocation could not be reconciled.");
   if(proposedTaxSnapshot.taxLifecycle?.version===1&&proposedTaxSnapshot.taxLifecycle?.recognition==="final_payment"&&automaticTax&&previousSetup.length===0&&allocation.changedRetained.length===0&&added.length===0){
-   const deltaSnapshot=markNewBookingTaxLifecycle({calculationId:automaticTax.calculationId,providerMetadata:automaticTax.metadata,settings:taxSettings,lines:calculated.filter(line=>taxChanged.some(changed=>changed.id===line.id))},"final_payment",proposedTaxSnapshot.taxLifecycle.startAt);
+   const scope=await loadTenantTaxEligibility(db,input.businessId);
+   const deltaSnapshot=bindTenantTaxLifecycle({calculationId:automaticTax.calculationId,providerMetadata:automaticTax.metadata,settings:taxSettings,lines:calculated.filter(line=>taxChanged.some(changed=>changed.id===line.id))},scope&&scope.activationId===proposedTaxSnapshot.taxLifecycle.activationId&&scope.businessId===proposedTaxSnapshot.taxLifecycle.businessId?scope:null);
    (proposedTaxSnapshot as any).taxLifecycleAmendment=(deltaSnapshot as any).taxLifecycle;
   } else {
    delete proposedTaxSnapshot.taxLifecycleAmendment;

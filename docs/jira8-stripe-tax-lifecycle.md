@@ -14,13 +14,11 @@ calculation expires before final payment, the job requires review. Do not
 reprice an accepted booking automatically. The original migration must remain
 unchanged. The correction aborts if any prior lifecycle jobs exist.
 
-Apply the forward correction after the original migration before enabling the policy. Set
-`STRIPE_TAX_LIFECYCLE_RECOGNITION=final_payment` and
-`STRIPE_TAX_LIFECYCLE_START_AT` to an approved ISO UTC launch timestamp.
-Leave both unset until approval. Only new checkout and assisted-booking
-snapshots carry eligibility evidence. Bookings created before the cutoff and
-legacy bookings without this evidence are excluded. Manual tax and zero-tax
-quotes without a Stripe calculation are excluded. No backfill is provided.
+For tenant-scoped activation and the current rollout procedure, see
+[tenant activation](jira8-tenant-tax-activation.md). The environment flag
+alone cannot activate a tenant. The former global start timestamp is retired.
+Only new automatic-tax snapshots with activation evidence are eligible.
+Legacy bookings without this evidence are excluded. No backfill is provided.
 
 The connected account recorded in the accepted evidence must match the
 current tenant account and any Stripe collections. The outbox is written on the qualifying payment or booking balance update. The protected cron drains it every
