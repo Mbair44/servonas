@@ -2057,3 +2057,6 @@ body:has(.embedded-booking)>.sv-header,body:has(.embedded-booking)>.sv-footer{di
  .checkout-order-panel{top:88px}
  .checkout-order-details{max-height:calc(100dvh - 340px)}
 }
+.rental-checkout .rental-checkout-agreement>span:has(input[name="agreementAccepted"]){display:flex;align-items:flex-start;gap:9px}
+.rental-checkout .rental-checkout-agreement input[name="agreementAccepted"]{width:20px;height:20px;flex:0 0 20px;margin:1px 0 0;cursor:pointer}
+.checkout-fields .rental-checkout-agreement,.checkout-fields input{scroll-margin-top:90px}

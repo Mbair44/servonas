@@ -21,7 +21,9 @@ export function CheckoutOrderPanel({quote,updating,onlinePaymentsReady,canSubmit
   if(!viewport)return;
   const update=()=>{
    const active=document.activeElement;
-   const editing=active instanceof HTMLInputElement||active instanceof HTMLTextAreaElement||active instanceof HTMLSelectElement;
+   const editing=window.matchMedia("(max-width: 999px)").matches&&(
+    active instanceof HTMLTextAreaElement||active instanceof HTMLSelectElement||
+    (active instanceof HTMLInputElement&&["text","email","tel","number","search","url","password"].includes(active.type)));
    const inset=Math.max(0,window.innerHeight-viewport.height-viewport.offsetTop);
    setKeyboardInset(editing&&inset>150?inset:0);
    if(editing&&inset>150&&active instanceof HTMLElement){
@@ -46,7 +48,7 @@ export function CheckoutOrderPanel({quote,updating,onlinePaymentsReady,canSubmit
   onlinePaymentsReady&&due&&due>0?`Pay ${money(due)} & Reserve Now`:"Reserve Now";
  function showDetails(){
   setExpanded(true);
-  requestAnimationFrame(()=>{details.current?.scrollIntoView({block:"start",behavior:"smooth"});details.current?.focus({preventScroll:true});});
+  requestAnimationFrame(()=>{details.current?.focus({preventScroll:true});details.current?.scrollIntoView({block:"start",behavior:"auto"});});
  }
  return <aside className={`checkout-order-panel${keyboardInset?" keyboard-open":""}${expanded?" details-expanded":""}`}
   style={{"--checkout-keyboard-inset":`${keyboardInset}px`} as CSSProperties} aria-label="Order summary">
