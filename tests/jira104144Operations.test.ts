@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {electricalSnapshot,assessGenerator} from "../lib/electricalRequirements.ts";
-import {electricalOperations,electricalPickupOperations} from "../lib/electricalOperations.ts";
+import {electricalOperations,electricalPickupOperations,electricalCoverageLabel,reconcileOperationalElectrical} from "../lib/electricalOperations.ts";
 import {canManageCustomers} from "../lib/access.ts";
 
 test("delivery and pickup expose separate operational details",()=>{
@@ -16,7 +16,7 @@ test("delivery and pickup expose separate operational details",()=>{
  assert.match(delivery,/120 V/);
  assert.match(delivery,/Customer unsure/);
  assert.match(delivery,/Generator: Included/);
- assert.match(delivery,/coverage: unknown/);
+ assert.match(delivery,/coverage unverified/);
  assert.match(delivery,/Office electrical review required/);
  assert.match(delivery,/marked circuit/);
  assert.match(pickup,/Castle × 2/);
@@ -30,4 +30,17 @@ test("configuration roles and incomplete specifications",()=>{
  const snapshot=electricalSnapshot([{id:"legacy",power_outlets_required:null}],[{inventoryItemId:"legacy",quantity:1}]);
  assert.equal(snapshot.officeReview,true);
  assert.equal(assessGenerator(snapshot,null,1),"unknown");
+});
+
+test("coverage distinguishes customer power, unverified requests and approval",()=>{
+ const snapshot=electricalSnapshot([{id:"mega",name:"Mega",profile:{state:"powered",devices:[]}}],
+  [{inventoryItemId:"mega",quantity:2}],false,"electricity");
+ assert.equal(electricalCoverageLabel(snapshot),"Generator not requested");
+ assert.match(electricalCoverageLabel({...snapshot,generatorSelected:true}),/coverage unverified/);
+ assert.equal(electricalCoverageLabel({...snapshot,generatorSelected:true,assessment:"sufficient",officeReview:false,approval:{approved:true}}),"Generator coverage approved");
+ const reconciled=reconcileOperationalElectrical({...snapshot,generatorSelected:true,assessment:"sufficient",approval:{approved:true}},
+  [{inventory_item_id:"mega",quantity:1}]);
+ assert.equal(reconciled?.items[0].quantity,1);
+ assert.equal(reconciled?.assessment,"unknown");
+ assert.equal(reconciled?.approval,undefined);
 });

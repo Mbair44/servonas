@@ -72,6 +72,14 @@ export function RentalEquipmentManifestSection({ manifest, action, timeZone, sho
         {manifest.customerRentalEndsAt && <p>Customer rental ends {new Intl.DateTimeFormat("en-US", {
           dateStyle: "medium", timeStyle: "short", timeZone,
         }).format(new Date(manifest.customerRentalEndsAt))}</p>}
+        {!!manifest.electricalDelivery?.length && <div>
+          <h3>Delivery electrical requirements</h3>
+          <ul>{manifest.electricalDelivery.map((line,index)=><li key={index}>{line}</li>)}</ul>
+        </div>}
+        {!!manifest.electricalPickup?.length && <div>
+          <h3>Pickup electrical collection</h3>
+          <ul>{manifest.electricalPickup.map((line,index)=><li key={index}>{line}</li>)}</ul>
+        </div>}
         {showSetup && manifest.setup && <div>
           <h3>Setup &amp; teardown — {manifest.setup.purchased ? "Purchased" : "Declined"}</h3>
           {manifest.setup.purchased ? <>
@@ -81,6 +89,10 @@ export function RentalEquipmentManifestSection({ manifest, action, timeZone, sho
           {manifest.setup.equipment.length > 0 && <ul>{manifest.setup.equipment.map(item =>
             <li key={item.key}>{item.name}: {item.quantity}</li>)}</ul>}
         </div>}
+        <div><h3>Accepted rentals</h3><ul>{(manifest.acceptedRentals??[]).map((item,index)=>
+          <li key={index}>{item.name} × {item.quantity}
+            {item.resources.length>0&&<ul>{item.resources.map(resource=><li key={resource.id}>Physical requirement · {resource.name} × {resource.quantity}</li>)}</ul>}
+          </li>)}</ul></div>
         <Checklist key={manifest.bookingId} rows={manifest.rows} phase="loading" bookingId={manifest.bookingId} action={manifest.editable && !manifest.closedPhases?.includes("loading") ? action : undefined} />
         <Checklist rows={manifest.rows} phase="pickup" bookingId={manifest.bookingId} action={manifest.editable && !manifest.closedPhases?.includes("pickup") ? action : undefined} />
       </>}

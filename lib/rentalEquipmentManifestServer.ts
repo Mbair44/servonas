@@ -1,3 +1,5 @@
+import {electricalOperations,electricalPickupOperations,reconcileOperationalElectrical,legacyElectricalSnapshot} from "./electricalOperations";
+import type {ElectricalSnapshot} from "./electricalRequirements";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { buildRentalEquipmentManifest, parseRentalManifestProgress, type RentalEquipmentManifest } from "./rentalEquipmentManifest";
 
@@ -12,7 +14,7 @@ async function loadAuthorizedRentalManifest(scope: AuthorizedJob) {
   const db = getSupabaseAdmin();
   if (!db) return { manifest: unavailable };
   const { data: booking, error } = await db.from("bookings")
-    .select("id,status,tax_snapshot,rental_ends_at,booking_items(id,inventory_item_id,quantity,item_name_snapshot),booking_bundle_selections(bundle_snapshot,selection_snapshot)")
+    .select("id,status,tax_snapshot,electrical_snapshot,power_selection,rental_ends_at,booking_items(id,inventory_item_id,quantity,item_name_snapshot,inventory_items(id,name,power_outlets_required,power_instructions)),booking_bundle_selections(bundle_snapshot,selection_snapshot)")
     .eq("business_id", scope.businessId).eq("job_id", scope.jobId).maybeSingle();
   if (error) return { manifest: unavailable };
   if (!booking) return { manifest: null };
@@ -79,6 +81,13 @@ async function loadAuthorizedRentalManifest(scope: AuthorizedJob) {
     pickupAt: pickupOperation?.schedule_confirmed ? pickupOperation.ends_at ?? null : null,
     editable: ["confirmed", "paid"].includes(booking.status),
   });
+  if (manifest.status === "ready") {
+    const electrical = booking.electrical_snapshot
+      ? reconcileOperationalElectrical(booking.electrical_snapshot as unknown as ElectricalSnapshot, items)
+      : legacyElectricalSnapshot(items,booking.power_selection,Boolean(generators.data?.length));
+    manifest.electricalDelivery = electricalOperations(electrical);
+    manifest.electricalPickup = electricalPickupOperations(electrical);
+  }
   return { manifest, bookingId: booking.id, db, closedPhases, customerRentalEndsAt: booking.rental_ends_at };
 }
 
