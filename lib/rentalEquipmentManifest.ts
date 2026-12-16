@@ -20,7 +20,7 @@ export type ManifestProgress = Pick<Progress, "quantity" | "damaged" | "notes">;
 export type ManifestRow = ManifestEquipment & { loading: ManifestProgress | null; pickup: ManifestProgress | null };
 export type RentalEquipmentManifest =
   | { status: "unavailable" }
-  | { status: "ready"; rows: ManifestRow[]; setup: ReturnType<typeof operationalSetup>; pickupAt: string | null; editable: boolean };
+  | { status: "ready"; rows: ManifestRow[]; setup: ReturnType<typeof operationalSetup>; electricalDelivery?:string[]; electricalPickup?:string[]; pickupAt: string | null; editable: boolean };
 
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -90,10 +90,20 @@ export function buildRentalEquipmentManifest(input: {
   if (input.allocations.length) {
     const items = new Map(input.items.map(item => [item.id, item]));
     const covered = new Set<string>();
+    const allocationKeys = new Map<string, number>();
     for (const allocation of [...input.allocations].sort((a,b) => a.booking_item_id.localeCompare(b.booking_item_id))) {
       const item = items.get(allocation.booking_item_id);
       if (!item || item.inventory_item_id !== allocation.listing_inventory_item_id) return unavailable;
       const id = allocation.resource_inventory_item_id;
+      const allocationKey = `${allocation.booking_item_id}:${id}`;
+      const previousQuantity = allocationKeys.get(allocationKey);
+      // The ledger permits one row per booking item and physical resource.
+      // Repeated projections must never double the employee checklist.
+      if (previousQuantity !== undefined) {
+        if (previousQuantity !== allocation.quantity) return unavailable;
+        continue;
+      }
+      allocationKeys.set(allocationKey, allocation.quantity);
       if (!add(`inventory:${id}`, id, label(allocation.resource_name_snapshot) ?? names.get(id) ?? null,
         allocation.quantity, input.photos.get(id) ?? null)) return unavailable;
       covered.add(item.id);

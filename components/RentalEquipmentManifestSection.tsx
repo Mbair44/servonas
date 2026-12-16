@@ -72,6 +72,14 @@ export function RentalEquipmentManifestSection({ manifest, action, timeZone, sho
         {manifest.customerRentalEndsAt && <p>Customer rental ends {new Intl.DateTimeFormat("en-US", {
           dateStyle: "medium", timeStyle: "short", timeZone,
         }).format(new Date(manifest.customerRentalEndsAt))}</p>}
+        {!!manifest.electricalDelivery?.length && <div>
+          <h3>Delivery electrical requirements</h3>
+          <ul>{manifest.electricalDelivery.map((line,index)=><li key={index}>{line}</li>)}</ul>
+        </div>}
+        {!!manifest.electricalPickup?.length && <div>
+          <h3>Pickup electrical collection</h3>
+          <ul>{manifest.electricalPickup.map((line,index)=><li key={index}>{line}</li>)}</ul>
+        </div>}
         {showSetup && manifest.setup && <div>
           <h3>Setup &amp; teardown — {manifest.setup.purchased ? "Purchased" : "Declined"}</h3>
           {manifest.setup.purchased ? <>

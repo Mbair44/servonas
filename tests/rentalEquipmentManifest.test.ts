@@ -6,6 +6,7 @@ import ts from "typescript";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as jsxRuntime from "react/jsx-runtime";
 import * as manifest from "../lib/rentalEquipmentManifest.ts";
+import * as electrical from "../lib/electricalOperations.ts";
 import { setupServiceSnapshot } from "../lib/rentalSetupService.ts";
 
 type Input = Parameters<typeof manifest.buildRentalEquipmentManifest>[0];
@@ -184,7 +185,7 @@ test("authorized persistence reads tenant-scoped observations and writes only ch
     return query;
   }};
   const server=useModule<typeof import("../lib/rentalEquipmentManifestServer")>("lib/rentalEquipmentManifestServer.ts",{
-    "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>db},"./rentalEquipmentManifest":manifest,
+    "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>db},"./rentalEquipmentManifest":manifest,"./electricalOperations":electrical,
   });
   const scope={businessId:"tenant",jobId:"job",userId:"employee"};
   assert.equal(await server.saveAuthorizedRentalManifestProgress(scope,form()),true);
@@ -299,4 +300,10 @@ test("mobile manifest is opt-in and the existing workspace and assignment checks
   assert.equal(Object.hasOwn(result,"rentalManifest"),false);
   assert.equal(result.rentalManifest,undefined);
   assert.ok(scopedFilters.some(([key,value])=>key==="business_id"&&value==="tenant"));
+});
+
+test("repeated ledger projections do not double a checklist",()=>{
+ const row=allocation("mega",1,"mega","Mega");
+ assert.deepEqual(physical(ready({items:[item("mega",1,"Mega")],allocations:[row,row]})),{Mega:1});
+ assert.equal(build({items:[item("mega",1)],allocations:[row,{...row,quantity:2}]}).status,"unavailable");
 });

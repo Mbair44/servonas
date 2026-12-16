@@ -13,10 +13,13 @@ import type {BookingTaxProvider} from "@/lib/bookingTax";
 import {allocateSetupAmendmentDiscount,type SavedTaxLine} from "@/lib/bookingManage/setupDiscountAllocation";
 import {resolveStripeTaxClassification} from "@/lib/stripeTaxCodes";
 
+import {loadElectricalSnapshot} from "@/lib/electricalConfiguration";
+import {electricalCoverageLabel} from "@/lib/electricalOperations";
+
 type Db=any;
 export async function previewBookingItemAmendment(db:Db,input:{businessId:string;bookingId:string;items:RentalItemAddition[];setupProductIds?:string[];actor?:{userId:string;role:"owner"|"admin"|"manager"|"staff"|"customer"};complimentaryReason?:string},taxProviderFactory:typeof bookingTaxProvider=bookingTaxProvider){
  if(!input.setupProductIds)await assertLegacyBookingChange(db,input.businessId,input.bookingId);
- const {data:booking,error}=await db.from("bookings").select("id,business_id,customer_id,status,updated_at,rental_starts_at,rental_ends_at,delivery_address,delivery_city,delivery_state,delivery_zip,subtotal_cents,discount_cents,tax_cents,delivery_fee_cents,total_cents,amount_paid_cents,refunded_cents,discount_code,discount_snapshot,tax_snapshot,balance_due_cents,booking_items(inventory_item_id,quantity,unit_price_cents,operator_charge_cents,inventory_items(category))").eq("id",input.bookingId).eq("business_id",input.businessId).maybeSingle();
+ const {data:booking,error}=await db.from("bookings").select("id,business_id,customer_id,status,updated_at,rental_starts_at,rental_ends_at,delivery_address,delivery_city,delivery_state,delivery_zip,subtotal_cents,discount_cents,tax_cents,delivery_fee_cents,total_cents,amount_paid_cents,refunded_cents,discount_code,discount_snapshot,tax_snapshot,electrical_snapshot,power_selection,balance_due_cents,booking_items(inventory_item_id,quantity,unit_price_cents,operator_charge_cents,inventory_items(category))").eq("id",input.bookingId).eq("business_id",input.businessId).maybeSingle();
  if(error||!booking||!["pending_payment","paid","confirmed"].includes(booking.status))throw new Error("This booking cannot be amended.");
  const ids=[...new Set(input.items.map(item=>item.inventoryItemId))];if((!ids.length&&!input.setupProductIds)||ids.length!==input.items.length)throw new Error("Choose rentals or change the setup selection.");
  const [{data:settings},{data:items,error:itemError},{data:options,error:optionsError},{data:setupSettings}]=await Promise.all([
@@ -89,5 +92,24 @@ export async function previewBookingItemAmendment(db:Db,input:{businessId:string
  const tax=Array.isArray(proposedTaxSnapshot.lines)?proposedTaxSnapshot.lines.reduce((sum:number,line:any)=>sum+Number(line.taxCents??0),0):Number(booking.tax_cents??0);
  const taxDelta=tax-Number(booking.tax_cents??0),total=Math.max(0,subtotal-discount)+Number(booking.delivery_fee_cents??0)+(taxSettings?.displayMode==="inclusive"?0:tax),paid=Number(booking.amount_paid_cents??0),dueNow=incrementalDepositCents({newTotalCents:total,amountPaidCents:paid,depositPercent:Number(settings.rental_deposit_percent??0)});
  const financial=amendmentFinancialConsequences({originalTotalCents:Number(booking.total_cents??0),newTotalCents:total,amountPaidCents:paid,refundedCents:Number(booking.refunded_cents??0)});
- return {booking,depositPercent:Number(settings.rental_deposit_percent??0),added,requestedItems:input.items,setupAmendment,requestedSetupProductIds:requestedSetupIds,pricingSnapshot:{added,discount_snapshot:snapshot,discount_cents:discount,setupAmendment,taxDeltaCents:taxDelta},oldTotals:{subtotal_cents:Number(booking.subtotal_cents??0),discount_cents:Number(booking.discount_cents??0),tax_cents:Number(booking.tax_cents??0),total_cents:Number(booking.total_cents??0),balance_due_cents:Number(booking.balance_due_cents??0),balance_charge_scheduled_for:booking.balance_charge_scheduled_for??null},newTotals:{subtotal_cents:subtotal,discount_cents:discount,tax_cents:tax,total_cents:total,balance_due_cents:financial.revisedUnpaidCents},requiredPaymentCents:Math.min(dueNow,financial.revisedUnpaidCents),remainingBalanceCents:Math.max(0,financial.revisedUnpaidCents-dueNow),eligibleRefundCents:financial.eligibleRefundCents,proposedTaxSnapshot,proposedSetupSnapshot:proposedTaxSnapshot.setupService??null};
+ // Preview uses the proposed accepted equipment, without changing the saved snapshot.
+ const electricalItems=new Map<string,number>();
+ for(const line of [...existing,...added]){
+  electricalItems.set(line.id,(electricalItems.get(line.id)??0)+line.quantity);
+ }
+ const savedGenerator=booking.electrical_snapshot?.generator;
+ let electricalImpact:{deviceCount:number|null;state:string;coverage:string;officeReview:boolean};
+ try {
+  const proposedElectrical=await loadElectricalSnapshot(db,input.businessId,
+   [...electricalItems].map(([inventoryItemId,quantity])=>({inventoryItemId,quantity})),
+   booking.power_selection??booking.electrical_snapshot?.customerAnswer??null,
+   savedGenerator?.catalogId&&Number.isSafeInteger(savedGenerator.quantity)&&savedGenerator.quantity>0
+    ?{id:savedGenerator.catalogId,quantity:savedGenerator.quantity}:undefined);
+  electricalImpact={deviceCount:proposedElectrical.deviceCount,state:proposedElectrical.state,
+   coverage:electricalCoverageLabel(proposedElectrical),officeReview:proposedElectrical.officeReview};
+ } catch {
+  electricalImpact={deviceCount:null,state:"unknown",coverage:"Electrical requirements unverified",officeReview:true};
+ }
+ const {electrical_snapshot:_internalElectrical,...previewBooking}=booking;
+ return {booking:previewBooking,electricalImpact,depositPercent:Number(settings.rental_deposit_percent??0),added,requestedItems:input.items,setupAmendment,requestedSetupProductIds:requestedSetupIds,pricingSnapshot:{added,discount_snapshot:snapshot,discount_cents:discount,setupAmendment,taxDeltaCents:taxDelta},oldTotals:{subtotal_cents:Number(booking.subtotal_cents??0),discount_cents:Number(booking.discount_cents??0),tax_cents:Number(booking.tax_cents??0),total_cents:Number(booking.total_cents??0),balance_due_cents:Number(booking.balance_due_cents??0),balance_charge_scheduled_for:booking.balance_charge_scheduled_for??null},newTotals:{subtotal_cents:subtotal,discount_cents:discount,tax_cents:tax,total_cents:total,balance_due_cents:financial.revisedUnpaidCents},requiredPaymentCents:Math.min(dueNow,financial.revisedUnpaidCents),remainingBalanceCents:Math.max(0,financial.revisedUnpaidCents-dueNow),eligibleRefundCents:financial.eligibleRefundCents,proposedTaxSnapshot,proposedSetupSnapshot:proposedTaxSnapshot.setupService??null};
 }

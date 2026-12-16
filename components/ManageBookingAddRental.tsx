@@ -223,6 +223,12 @@ export function ManageBookingAddRental({
             <>
               <h3>Review your changes</h3>
               <div className="manage-booking-amendment-review">
+                {preview.electricalImpact && <div>
+                  <h3>Electrical impact</h3>
+                  <p>Configured devices · {preview.electricalImpact.deviceCount??"Unverified"}</p>
+                  <p>{preview.electricalImpact.coverage}</p>
+                  {preview.electricalImpact.officeReview && <p>Office electrical review required.</p>}
+                </div>}
                 {preview.setupAmendment ? <>
                   <p><span>Original setup</span><b>{money(preview.setupAmendment.original.feeCents)}</b></p>
                   <p><span>Revised setup</span><b>{money(preview.setupAmendment.proposed.feeCents)}</b></p>

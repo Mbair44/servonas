@@ -108,8 +108,8 @@ export function assessGenerator(snapshot:ElectricalSnapshot,generator:GeneratorP
 }
 export function snapshotReminder(s:ElectricalSnapshot|null|undefined):string {
  if(!s||s.state==="nonpowered")return "";
- if(s.generatorSelected&&s.assessment==="sufficient"&&s.approval)return "";
+ if(s.generatorSelected&&s.assessment==="sufficient"&&s.approval&&!s.officeReview&&s.customerAnswer!=="unsure")return "";
  const instructions=[...new Set(s.items.filter(i=>i.state==="powered").map(i=>i.customerInstructions).filter((v):v is string=>Boolean(v?.trim())))];
- if(s.officeReview||s.customerAnswer==="unsure"||s.state==="unknown"||s.items.some(i=>i.state==="unknown"))return "Our office will confirm electrical requirements and generator coverage before your event.";
+ if(s.officeReview||s.customerAnswer==="unsure"||s.state==="unknown"||s.items.some(i=>i.state==="unknown"))return s.generatorSelected||s.customerAnswer==="generator_request"?"Our office will confirm electrical requirements and generator coverage before your event.":"Our office will confirm electrical requirements before your event.";
  return instructions.length?instructions.join(" "):"Please confirm suitable electrical power with our office before your event.";
 }
