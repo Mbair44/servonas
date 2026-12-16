@@ -50,7 +50,12 @@ create function public.generator_booking_reserves(b public.bookings)
 returns boolean language sql stable set search_path=pg_catalog,public as $$
  select b.status in ('paid','confirmed') or (b.status='pending_payment' and
   (coalesce(b.payment_request_never_expires,false) or b.payment_request_expires_at is null
-   or b.payment_request_expires_at>now() or coalesce(b.amount_paid_cents,0)>=coalesce(b.deposit_cents,0)))
+   or b.payment_request_expires_at>now() or coalesce(b.amount_paid_cents,0)>=coalesce(b.deposit_cents,0)
+   -- Conflicting payment evidence requires review rather than releasing stock.
+   or (select coalesce(sum(greatest(coalesce(p.amount_cents,0)-coalesce(p.refunded_amount_cents,0),0)),0) from public.payments p where p.business_id=b.business_id
+    and (p.booking_id=b.id or (p.booking_id is null and b.job_id is not null and p.job_id=b.job_id))
+    and p.status in ('succeeded','partially_refunded','refunded')
+   )>coalesce(b.amount_paid_cents,0)))
 $$;
 
 -- Called by both origins and by reconciliation. Job-only lines require a
@@ -270,7 +275,11 @@ addons as (
   b.status,b.rental_starts_at starts_at,b.rental_ends_at ends_at,b.payment_request_expires_at,
   b.payment_request_never_expires,b.amount_paid_cents,b.deposit_cents,
   p.inventory_item_id listing_id,i.active listing_active,coalesce(s.buffer_minutes,60) buffer_minutes,
-  coalesce(s.timezone,'America/Phoenix') zone
+  coalesce(s.timezone,'America/Phoenix') zone,
+  (select coalesce(sum(greatest(coalesce(pay.amount_cents,0)-coalesce(pay.refunded_amount_cents,0),0)),0) from public.payments pay where pay.business_id=a.business_id
+   and (pay.booking_id=b.id or (pay.booking_id is null and b.job_id is not null and pay.job_id=b.job_id))
+   and pay.status in ('succeeded','partially_refunded','refunded')
+  )>coalesce(b.amount_paid_cents,0) payment_evidence_conflict
  from public.job_addons a
  join public.job_addon_catalog c on c.id=a.catalog_id and c.business_id=a.business_id and c.is_power_generator
  left join lateral (
@@ -295,6 +304,9 @@ base as (
   when a.status not in ('pending_payment','paid','confirmed') then 'excluded_'||a.status
   when a.starts_at is null or a.ends_at is null or a.ends_at<=a.starts_at then 'invalid_window'
   when a.ends_at<=now() then 'historical'
+  when a.status='pending_payment' and not coalesce(a.payment_request_never_expires,false)
+   and a.payment_request_expires_at<=now() and coalesce(a.amount_paid_cents,0)<coalesce(a.deposit_cents,0)
+   and a.payment_evidence_conflict then 'payment_mismatch'
   when a.status='pending_payment' and not coalesce(a.payment_request_never_expires,false)
    and a.payment_request_expires_at is not null and a.payment_request_expires_at<=now()
    and coalesce(a.amount_paid_cents,0)<coalesce(a.deposit_cents,0) then 'expiry_due'
@@ -379,7 +391,7 @@ begin
  -- through sync_generator_inventory. Its locked checks are authoritative even
  -- if the report becomes stale after this preflight.
  if exists(select 1 from public.generator_inventory_reconciliation_report()
-  where reconciliation_state in ('conflict','existing_conflict','incomplete','unmapped','invalid_window','unlinked'))
+  where reconciliation_state in ('conflict','existing_conflict','incomplete','unmapped','invalid_window','unlinked','payment_mismatch'))
  then raise exception 'Generator reconciliation requires manual review. Run the read-only report.'; end if;
  for r in select addon_id from public.generator_inventory_reconciliation_report()
   where reconciliation_state='ready' order by business_id,booking_id,addon_id loop
@@ -389,7 +401,9 @@ begin
  return affected;
 end $$;
 
-revoke all on function public.assert_rental_resource_available_except(uuid,uuid,bigint,timestamptz,timestamptz,integer,uuid),
+revoke all on function public.assert_rental_resource_available(uuid,uuid,bigint,timestamptz,timestamptz,integer),
+ public.assert_rental_resource_available_except(uuid,uuid,bigint,timestamptz,timestamptz,integer,uuid),
+ public.prevent_captured_rental_inventory_mutation(),
  public.generator_booking_reserves(public.bookings),public.sync_generator_inventory(uuid),
  public.sync_generator_inventory_trigger(),public.sync_generator_booking_window(),
  public.guard_live_generator_mapping(),public.guard_live_generator_requirements(),public.guard_live_generator_catalog(),

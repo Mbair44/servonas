@@ -1,7 +1,7 @@
 -- Empty, disposable migrated database only. Destroy it after the concurrency gate.
 \set ON_ERROR_STOP on
 begin;
-\ir jira126_postgres_fixture.sql
+\ir jira144_153_generator_seed.sql
 insert into public.inventory_items(id,business_id,name,daily_price_cents,quantity_available,stock_quantity,active)
 values ('14400000-0000-0000-0000-000000000061','12600000-0000-0000-0000-000000000001','Concurrency generator',10000,1,1,true);
 insert into public.job_addon_catalog(id,business_id,name,default_unit_price_cents,is_power_generator)

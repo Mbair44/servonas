@@ -2,6 +2,10 @@
 # Empty disposable migrated database only. This commits fixture data.
 set -euo pipefail
 : "${JIRA144_DISPOSABLE_DATABASE_URL:?Set an empty disposable database URL}"
+if [[ ! "$JIRA144_DISPOSABLE_DATABASE_URL" =~ ^postgres(ql)?://[^/@]+@127[.]0[.]0[.]1:[0-9]+/[a-zA-Z0-9_]+$ ]]; then
+  echo "Use an explicit 127.0.0.1 PostgreSQL URL for the disposable database." >&2
+  exit 1
+fi
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

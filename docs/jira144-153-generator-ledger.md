@@ -12,7 +12,7 @@ booking. A job-only add-on without a linked booking is rejected.
    target environment. Review historical gaps separately. Resolve conflicts,
    incomplete rows, missing mappings and unlinked bookings manually before
    applying the migration. Check the booking #106 deadline, never-expire flag,
-   deposit and amount paid in the second result.
+   deposit, amount paid and payment evidence in the targeted results.
 2. Validate the migration and behavioral/concurrent fixtures on a disposable
    migrated Supabase database. The concurrency setup commits synthetic data
    and requires an empty disposable database. Destroy it afterward. The
@@ -44,7 +44,8 @@ backfill it into active capacity. Booking #143 is expired and excluded.
 Booking #106 is a pending-payment hold unless an unpaid request has passed its
 deadline and is not marked never-expiring. The assisted unpaid workflow can
 set the never-expire flag. The audit supplied no deadline or payment values,
-so its actual policy outcome requires the targeted read-only result. An
+so its actual policy outcome requires the targeted read-only result.
+Conflicting net payment evidence requires manual review and retains capacity. An
 expiry-due booking should be handled by the existing expiration workflow;
 this migration does not change booking statuses.
 
