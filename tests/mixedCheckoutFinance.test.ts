@@ -14,6 +14,7 @@ import {combinedEligibleAllocation} from "../lib/pricing/paymentAllocation.ts";
 import * as setupAdapter from "../lib/financial/setupCheckoutAdapter.ts";
 import * as checkoutObservability from "../lib/checkoutObservability.ts";
 import * as stripeTaxCodes from "../lib/stripeTaxCodes.ts";
+import * as packageSetupRestriction from "../lib/packageSetupRestriction.ts";
 
 const manual={taxEnabled:true,calculationMethod:"manual" as const,displayMode:"exclusive" as const,manualTaxRateBasisPoints:1000,defaultInvoiceItemTaxable:true};
 const unused:BookingTaxProvider=async()=>{throw Error("Unexpected automatic-tax call");};
@@ -109,11 +110,11 @@ test("Seating for 24 package setup selections preserve the approved financial ma
 test("server quote resolves tenant packages and eligible accessories and rejects unsupported input",async()=>{
  const tenant="business",id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
  const packageId=id(1),house=id(2),equipmentId=id(3),accessory=id(4);
- let setupScenario=false,seasonalScenario=false,perProductSetup=false,staleCategory=false,restrictPackageSetup=false;
+ let setupScenario=false,seasonalScenario=false,perProductSetup=false,staleCategory=false;
  const env:Record<string,string|undefined>={};
  const data:Record<string,unknown>={
   business_billing_settings:{tax_enabled:true,default_tax_rate_basis_points:1000},
-  booking_settings:{rental_deposit_percent:25},customers:null,delivery_fee_settings:{delivery_taxable:true},inventory_item_booking_options:[],rental_setup_service_settings:{enabled:true,service_name:"Furniture setup",minimum_charge_cents:1500,prices_by_category:{Tables:300,Chairs:50}},
+  booking_settings:{rental_deposit_percent:25},customers:null,delivery_fee_settings:{delivery_taxable:true},inventory_item_booking_options:[],rental_setup_service_settings:{enabled:true,allow_package_setup:true,service_name:"Furniture setup",minimum_charge_cents:1500,prices_by_category:{Tables:300,Chairs:50}},
   rental_inventory_categories:[{id:id(7),name:"Tables",tax_code:null},{id:id(8),name:"Chairs",tax_code:null}],
  };
  const db={from(table:string){
@@ -143,7 +144,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./rentalSetupService":setupService,
   "./rentalPaymentPolicy":{rentalPaymentModeFromDepositPercent:(percent:number)=>percent===0?{kind:"invoice_later"}:percent===100?{kind:"full_payment"}:{kind:"percentage_deposit",percent}},
   "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>env.SETUP_SERVICE_CHECKOUT_ENABLED==="true",setupServicePerProductSelectionEnabledForBusiness:()=>perProductSetup},
-  "./packageSetupRestriction":{packageSetupTemporarilyUnavailable:()=>restrictPackageSetup,PACKAGE_SETUP_UNAVAILABLE_MESSAGE:"Setup and teardown services for this package are temporarily unavailable online. Please contact us for assistance."},
+  "./packageSetupRestriction":packageSetupRestriction,
   "./rentalDeliveryRules":deliveryRules,
   "./pricing/paymentAllocation":{combinedEligibleAllocation},
   "./financial/setupCheckoutAdapter":setupAdapter,
@@ -216,7 +217,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
  await assert.rejects(byProduct([id(99)]),/does not match the current cart/);
  await assert.rejects(byProduct([house,house]),/does not match the current cart/);
  await assert.rejects(exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:false,setupProductIds:[house]}),/does not match the current cart/);
- restrictPackageSetup=true;
+ (data.rental_setup_service_settings as Record<string,unknown>).allow_package_setup=false;
  data.business_billing_settings={tax_enabled:true,tax_calculation_method:"manual",default_tax_rate_basis_points:1000};
  (data.rental_setup_service_settings as Record<string,unknown>).taxable=true;
  const mixedDirect=[{kind:"rental",id:house,quantity:4},{kind:"rental",id:equipmentId,quantity:24},{kind:"package",id:packageId,quantity:1}];
@@ -236,16 +237,16 @@ test("server quote resolves tenant packages and eligible accessories and rejects
  assert.equal(removedDirectChairs.setupService.feeCents,1500);
  await assert.rejects(byProduct([equipmentId],[mixedDirect[0],mixedDirect[2]]),/does not match the current cart/);
  await assert.rejects(byProduct([equipmentId],[{kind:"package",id:packageId,quantity:1}]),/temporarily unavailable/);
- restrictPackageSetup=false;
+ (data.rental_setup_service_settings as Record<string,unknown>).allow_package_setup=true;
  (data.rental_setup_service_settings as Record<string,unknown>).taxable=false;
  data.business_billing_settings={tax_enabled:false};
  perProductSetup=false;
- restrictPackageSetup=true;
+ (data.rental_setup_service_settings as Record<string,unknown>).allow_package_setup=false;
  const restrictedOrderLevel=await exports.quoteMixedCheckout!(db,context,{...selection,selections:mixedDirect,setupSelected:true});
  assert.equal(restrictedOrderLevel.setupService.feeCents,2400);
  assert.deepEqual(restrictedOrderLevel.setupService.quantities,{Tables:4,Chairs:24});
  await assert.rejects(exports.quoteMixedCheckout!(db,context,{...selection,selections:[{kind:"package",id:packageId,quantity:1}],setupSelected:true}),/temporarily unavailable/);
- restrictPackageSetup=false;
+ (data.rental_setup_service_settings as Record<string,unknown>).allow_package_setup=true;
  staleCategory=false;
  const declined=await exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:false});
  assert.equal(declined.setupService.selected,false);

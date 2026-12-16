@@ -15,7 +15,7 @@ import {calculateMixedCheckoutFinance,mixedCheckoutPaymentAllocation,mixedPackag
 import {resolveRentalStripeTaxCode,resolveStripeTaxClassification,resolveCatalogAddonTaxClassification} from "./stripeTaxCodes";
 import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRow} from "./rentalDeliveryRules";
 import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "./setupCheckoutGate";
-import {packageSetupTemporarilyUnavailable,PACKAGE_SETUP_UNAVAILABLE_MESSAGE} from "./packageSetupRestriction";
+import {packageSetupRestricted as isPackageSetupRestricted,PACKAGE_SETUP_UNAVAILABLE_MESSAGE} from "./packageSetupRestriction";
 import {attachSetupFinancialSnapshot} from "./financial/setupCheckoutAdapter";
 import {rentalPaymentModeFromDepositPercent} from "./rentalPaymentPolicy";
 import {safeCheckoutErrorCode,safeProviderErrorDetails} from "./checkoutObservability";
@@ -56,7 +56,10 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   throw Error("Product options, operators, themed banners, extended-hours selections and special event offers are unavailable in mixed checkout.");
  if(request.setupSelected!==undefined&&typeof request.setupSelected!=="boolean")throw Error("Invalid setup selection.");
  const selections=parseRentalSelections(request.selections),schedule=packagePreviewSchedule(request.start,request.end);
- const packageSetupRestricted=packageSetupTemporarilyUnavailable(context.businessId);
+ const {data:packageSetupSettings,error:packageSetupSettingsError}=await db.from("rental_setup_service_settings")
+  .select("allow_package_setup").eq("business_id",context.businessId).maybeSingle();
+ if(packageSetupSettingsError)throw Error("Setup eligibility could not be verified.");
+ const packageSetupRestricted=isPackageSetupRestricted(packageSetupSettings?.allow_package_setup);
  if(packageSetupRestricted&&!selections.some(line=>line.kind==="rental")&&
   (request.setupSelected===true||Array.isArray(request.setupProductIds)&&request.setupProductIds.length>0))throw Error(PACKAGE_SETUP_UNAVAILABLE_MESSAGE);
  if(request.setupProductIds!==undefined&&(!setupServicePerProductSelectionEnabledForBusiness(context.businessId)||!Array.isArray(request.setupProductIds)||request.setupProductIds.some(id=>typeof id!=="string")))throw Error("Per-product setup selection is unavailable.");
