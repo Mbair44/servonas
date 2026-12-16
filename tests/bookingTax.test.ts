@@ -46,7 +46,7 @@ test('pay later has zero deposit and full final balance',async()=>{const input=f
 test('changing settings for later quotes does not mutate saved snapshots',async()=>{const input=fixture();const r=await calculateBookingTax(input,provider);const saved=JSON.stringify(r);input.settings.manualTaxRateBasisPoints=900;await calculateBookingTax(input,provider);assert.equal(JSON.stringify(r),saved);});
 test('Stripe adapter sends discounted amounts, connected account, and reads all result pages',async()=>{
  let request:unknown,options:unknown;
- const client={tax:{calculations:{create:async (body:unknown,opts:unknown)=>{request=body;options=opts;return {id:'c',tax_amount_exclusive:1080,tax_amount_inclusive:0,tax_breakdown:[],expires_at:123};},listLineItems:async function*(){yield {reference:'rental',amount_tax:1080,tax_breakdown:[{jurisdiction:'fixture'}]};}}}};
+ const client={tax:{calculations:{create:async (body:unknown,opts:unknown)=>{request=body;options=opts;return {id:'c',amount_total:14580,tax_amount_exclusive:1080,tax_amount_inclusive:0,tax_breakdown:[],expires_at:123};},listLineItems:async function*(){yield {reference:'rental',amount:13500,tax_code:'txcd_99999999',amount_tax:1080,tax_breakdown:[{jurisdiction:'fixture'}]};}}}};
  const p=bookingTaxProvider('acct_tenant',{line1:'123 Main',city:'Mesa',state:'AZ',postal_code:'85201',country:'US'},'exclusive',()=>client as never);
  const r=await calculateBookingTax(fixture(),p);assert.equal(r.taxCents,1080);assert.deepEqual(options,{stripeAccount:'acct_tenant'});
  assert.deepEqual((request as {line_items:unknown}).line_items,[{reference:'rental',amount:13500,tax_behavior:'exclusive',tax_code:'txcd_99999999'}]);
@@ -54,29 +54,29 @@ test('Stripe adapter sends discounted amounts, connected account, and reads all 
 test('Stripe zero-tax reasons allow legitimate outcomes and reject non-collection',async()=>{
  let reason:string|undefined;
  let topLevelReason:string|undefined;
- const client={tax:{calculations:{create:async()=>({id:'c',tax_amount_exclusive:0,tax_amount_inclusive:0,tax_breakdown:[],expires_at:123}),listLineItems:async function*(){yield {reference:'rental',amount_tax:0,taxability_reason:topLevelReason,tax_breakdown:reason?[{taxability_reason:reason}]:[]};}}}};
+ const client={tax:{calculations:{create:async()=>({id:'c',amount_total:10000,tax_amount_exclusive:0,tax_amount_inclusive:0,tax_breakdown:[],expires_at:123}),listLineItems:async function*(){yield {reference:'rental',amount:10000,tax_code:'txcd_99999999',amount_tax:0,taxability_reason:topLevelReason,tax_breakdown:reason?[{taxability_reason:reason}]:[]};}}}};
  const p=bookingTaxProvider('acct_tenant',{line1:'123 Main',city:'Mesa',state:'AZ',postal_code:'85201',country:'US'},'exclusive',()=>client as never);
- await assert.rejects(p([{id:'rental',amountCents:10000,taxable:true}]),/zero booking tax without a supported non-taxable or exemption reason/);
+ await assert.rejects(p([{id:'rental',amountCents:10000,taxable:true,taxCode:'txcd_99999999'}]),/zero booking tax without a supported non-taxable or exemption reason/);
  topLevelReason='not_subject_to_tax';
- await assert.rejects(p([{id:'rental',amountCents:10000,taxable:true}]),/zero booking tax without a supported non-taxable or exemption reason/);
- for(const validReason of ['not_subject_to_tax','customer_exempt','product_exempt','product_exempt_holiday','zero_rated','reverse_charge','portion_product_exempt','standard_rated','reduced_rated','portion_standard_rated','taxable_basis_reduced','proportionally_rated']){
+ await assert.rejects(p([{id:'rental',amountCents:10000,taxable:true,taxCode:'txcd_99999999'}]),/zero booking tax without a supported non-taxable or exemption reason/);
+ for(const validReason of ['not_subject_to_tax','customer_exempt','product_exempt','product_exempt_holiday','zero_rated','reverse_charge','portion_product_exempt']){
   reason=validReason;
-  const result=await p([{id:'rental',amountCents:10000,taxable:true}]);
+  const result=await p([{id:'rental',amountCents:10000,taxable:true,taxCode:'txcd_99999999'}]);
   assert.equal(result.lines[0].taxCents,0,validReason);
  }
- for(const invalidReason of ['not_collecting','not_supported','future_unknown_reason']){
+ for(const invalidReason of ['not_collecting','not_supported','future_unknown_reason','standard_rated','reduced_rated','portion_standard_rated','taxable_basis_reduced','proportionally_rated']){
   reason=invalidReason;
-  await assert.rejects(p([{id:'rental',amountCents:10000,taxable:true}]),/zero booking tax without a supported non-taxable or exemption reason/,invalidReason);
+  await assert.rejects(p([{id:'rental',amountCents:10000,taxable:true,taxCode:'txcd_99999999'}]),/zero booking tax without a supported non-taxable or exemption reason/,invalidReason);
  }
 });
 test('setup checkout zero-tax evidence accepts legitimate zero tax and rejects Stripe not_collecting',async()=>{
  let setupReason='not_subject_to_tax';
  const submitted:Array<Array<{reference:string;amount:number;tax_behavior:string;tax_code?:string}>>=[];
  const client={tax:{calculations:{
-  create:async(body:any)=>{submitted.push(body.line_items);return {id:'setup-calc',tax_amount_exclusive:830,tax_amount_inclusive:0,tax_breakdown:[],expires_at:123};},
+  create:async(body:any)=>{submitted.push(body.line_items);return {id:'setup-calc',amount_total:12830,tax_amount_exclusive:830,tax_amount_inclusive:0,tax_breakdown:[],expires_at:123};},
   listLineItems:async function*(){
-   yield {reference:'rental',amount_tax:830,tax_breakdown:[{taxability_reason:'standard_rated'}]};
-   yield {reference:'rental_setup_service:product:rental',amount_tax:0,tax_breakdown:[{taxability_reason:setupReason}]};
+   yield {reference:'rental',amount:10000,tax_code:'txcd_99999999',amount_tax:830,tax_breakdown:[{taxability_reason:'standard_rated'}]};
+   yield {reference:'rental_setup_service:product:rental',amount:2000,tax_code:'txcd_10000000',amount_tax:0,tax_breakdown:[{taxability_reason:setupReason}]};
   },
  }}};
  const input={lines:[{id:'rental',amountCents:10000,taxable:true,taxCode:'txcd_99999999'},{id:'rental_setup_service:product:rental',amountCents:2000,taxable:true,taxCode:'txcd_10000000'}],

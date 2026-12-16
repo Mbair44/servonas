@@ -1,4 +1,5 @@
 import {NextResponse} from "next/server";
+import {notifyCheckoutTaxReview} from "@/lib/checkoutTaxNotification";
 import {loadPublicBookingSettings} from "@/app/book/[businessSlug]/loadPublicBookingData";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {mixedPackageCheckoutEnabled,mixedPackageCheckoutDisabledMessage,standalonePackageCheckoutEnabled} from "@/lib/mixedCheckoutGate";
@@ -75,6 +76,11 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     // below is checked against this same authoritative result.
     logCheckoutStage("quote_started",{attemptId,businessId:settings.business_id});
     const quote=await quoteMixedCheckout(db,{businessId:settings.business_id,destination:verified,onlinePaymentsReady:Boolean(accountId),connectedAccountId:accountId??undefined},quoteRequest as never) as Record<string,unknown>;
+    const warnings=(quote.snapshot as {providerMetadata?:{classificationWarnings?:Array<{reference:string;taxCode:string;reason:string}>}}|undefined)?.providerMetadata?.classificationWarnings;
+    if(warnings?.length){
+      const notification=await notifyCheckoutTaxReview({businessId:settings.business_id,businessSlug,kind:"exemption",warnings});
+      if(notification.status==="failed")throw Error("Sales tax review is temporarily unavailable.");
+    }
     logCheckoutStage("quote_completed",{attemptId,businessId:settings.business_id,durationMs:Date.now()-startedAt});
     if(!quote||typeof quote!=="object")throw Error("Review your checkout quote and try again.");
     const publicSchedule=quote.schedule as Record<string,unknown>|undefined;

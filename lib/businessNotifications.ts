@@ -11,8 +11,8 @@ export function reviewNotificationPriority(rating: number): NotificationPriority
  return "normal";
 }
 
-export async function createBusinessNotification(input: { businessId: string; type: string; category: NotificationCategory; title: string; body?: string; priority?: NotificationPriority; actionLabel?: string | null; actionUrl?: string | null; externalResourceId?: string | null; dedupeKey: string; metadata?: Record<string, unknown> }) {
- const db = getSupabaseAdmin(); if (!db) throw new Error("Notification storage is unavailable.");
+export async function createBusinessNotification(input: { businessId: string; type: string; category: NotificationCategory; title: string; body?: string; priority?: NotificationPriority; actionLabel?: string | null; actionUrl?: string | null; externalResourceId?: string | null; dedupeKey: string; metadata?: Record<string, unknown> }, db:ReturnType<typeof getSupabaseAdmin>=getSupabaseAdmin()) {
+ if (!db) throw new Error("Notification storage is unavailable.");
  const now = new Date().toISOString();
  const { data, error } = await db.from("business_notifications").upsert({ business_id: input.businessId, type: input.type, category: input.category, title: input.title.slice(0, 240), body: (input.body ?? "").slice(0, 2_000), priority: input.priority ?? "normal", action_label: input.actionLabel ?? null, action_url: input.actionUrl ?? null, external_resource_id: input.externalResourceId ?? null, dedupe_key: input.dedupeKey.slice(0, 300), metadata: input.metadata ?? {}, updated_at: now }, { onConflict: "business_id,dedupe_key", ignoreDuplicates: true }).select("*").maybeSingle();
  if (error) throw new Error("Notification could not be saved.");

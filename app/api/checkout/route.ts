@@ -1,3 +1,4 @@
+import {notifyCheckoutTaxReview} from "@/lib/checkoutTaxNotification";
 import {loadBannerMatches} from "@/lib/themedBannerEligibility";
 import {loadElectricalSnapshot,saveBookingElectricalSnapshot} from "@/lib/electricalConfiguration";
 import {calculateBookingTax,type BookingTaxLine} from "@/lib/bookingTax";
@@ -336,7 +337,7 @@ export async function POST(request: Request) {
     const promo=hasText(body.promoCode)&&business?await validateRentalPromo(supabase,{businessId:business.id,code:body.promoCode,email:body.email,items:promoItems,deliveryFeeCents:deliveryQuote?.feeCents??0}):null;
     if(promo&&!promo.ok)return NextResponse.json({error:promo.error},{status:400});
 
-    const notifyCheckoutTaxFailure=async(error:unknown)=>{try{await supabase.from("business_notifications").upsert({business_id:business.id,type:"checkout_tax_failure",category:"system",title:"Customer checkout could not verify sales tax",body:"A customer checkout stopped before booking or payment because automatic tax could not be verified. Review Stripe Tax readiness and the classifications for the selected products, add-ons, and services.",priority:"urgent",action_label:"Review tax settings",action_url:`/app/${business.slug}/settings?section=sales-tax`,dedupe_key:`checkout-tax-failure:${business.id}:${new Date().toISOString().slice(0,13)}`,metadata:{operation:"automatic_booking_tax",errorType:(error as {type?:unknown})?.type??"unknown"}},{onConflict:"business_id,dedupe_key",ignoreDuplicates:true});}catch{/* Notification failure never changes fail-closed checkout result. */}};
+    const notifyCheckoutTaxFailure=async(error:unknown)=>notifyCheckoutTaxReview({businessId:business.id,businessSlug:business.slug,kind:"failure",error});
     const [{data:billing,error:billingError},{data:taxCustomer,error:customerTaxError},{data:deliverySettings,error:deliverySettingsError}]=await Promise.all([
       supabase.from("business_billing_settings").select("tax_enabled,tax_calculation_method,tax_display_mode,default_tax_rate_basis_points,default_invoice_item_taxable,default_stripe_tax_code,default_addon_stripe_tax_code,default_service_stripe_tax_code,default_delivery_stripe_tax_code").eq("business_id",business.id).maybeSingle(),
       supabase.from("customers").select("id,tax_exempt").eq("business_id",business.id).eq("is_deleted",false).ilike("email",body.email!.trim().replace(/[\\%_]/g,character=>"\\"+character)).maybeSingle(),
@@ -423,6 +424,11 @@ export async function POST(request: Request) {
       await notifyCheckoutTaxFailure(error);
       const customerMessage="We couldn’t verify sales tax for this selection. No booking or payment was created. Please contact the business to complete your booking.";
       return NextResponse.json({error:error instanceof TaxClassificationConfigurationError?customerMessage:"We couldn’t confirm the total for this booking. No booking or payment was created. Please contact the business or try again later."},{status:503});
+    }
+    const providerMetadata=taxCalculation.snapshot.providerMetadata as {classificationWarnings?:Array<{reference:string;taxCode:string;reason:string}>}|null;
+    if(providerMetadata?.classificationWarnings?.length){
+      const notification=await notifyCheckoutTaxReview({businessId:business.id,businessSlug:business.slug,kind:"exemption",warnings:providerMetadata.classificationWarnings});
+      if(notification.status==="failed")return NextResponse.json({error:"We couldn’t verify sales tax for this selection. No booking or payment was created. Please contact the business."},{status:503});
     }
     if(deliveryRule){
       const rentalIds=new Set(rentalTaxLines.map(line=>line.id));
