@@ -1928,3 +1928,20 @@ body:has(.embedded-booking)>.sv-header,body:has(.embedded-booking)>.sv-footer{di
   .refund-review-page { padding-inline: 1rem; }
   .refund-review-form { width: 100%; }
 }
+
+/* Refund review controls */
+.refund-mode-actions { display:flex; flex-wrap:wrap; gap:.6rem; }
+.refund-review-page, .refund-review-page .workspace-panel, .refund-review-form,
+.refund-review-form fieldset, .refund-tax-summary { min-width:0; overflow-wrap:anywhere; }
+.refund-review-form { grid-template-columns:minmax(0,1fr); }
+.refund-review-form [hidden] { display:none !important; }
+.refund-review-form button, .refund-mode-actions button { white-space:normal; max-width:100%; }
+.refund-review-form label { min-width:0; }
+.refund-review-form textarea { resize:vertical; }
+.refund-review-form fieldset { margin:0; padding:.75rem; }
+@media (max-width: 600px) {
+ .refund-review-page { padding-inline:.75rem; }
+ .refund-review-page .workspace-panel { padding:.85rem; }
+ .refund-mode-actions { flex-direction:column; align-items:stretch; }
+ .refund-review-form input, .refund-review-form select, .refund-review-form textarea { box-sizing:border-box; }
+}

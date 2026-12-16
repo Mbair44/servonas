@@ -60,7 +60,7 @@ export default async function RefundReviewPage({params,searchParams}:{params:Pro
  <section className="workspace-panel"><h2>Review activity</h2>
  {(requests.data??[]).map(r=><article key={r.id}><p>{formatCents(r.amount_cents)} · {r.status} · {r.reason}</p>
   <ul>{(events.data??[]).filter(e=>e.request_id===r.id).map((e,i)=><li key={i}>{e.created_at} · {e.event.replaceAll("_"," ")} · {e.actor_id}</li>)}</ul>
-  {r.status!=="withdrawn"&&(["approve","withdraw"] as const).filter(op=>op!=="approve"||r.status==="review").map(op=><form key={op} action={action(op)}>
+  {r.status!=="withdrawn"&&(["approve","withdraw"] as const).filter(op=>op!=="approve"||(r.status==="review"&&evidence.reconciled)).map(op=><form key={op} action={action(op)}>
    <input type="hidden" name="requestId" value={r.id}/><label><input type="checkbox" name="confirm" value="yes" required/> Confirm {op}</label>
    <button>{op==="approve"?"Approve for review":"Withdraw request"}</button>
   </form>)}

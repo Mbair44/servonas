@@ -1,3 +1,5 @@
+import {loadInvoiceRefundEvidence} from "@/lib/financial/invoiceRefundEvidence";
+import {canVoidInvoicePayment} from "@/lib/financial/invoiceDisplayStatus";
 "use server";
 
 import { readAcceptedRentalSetup } from "@/lib/rentalSetupService";
@@ -751,6 +753,9 @@ export async function voidOfflinePayment(slug:string,invoiceId:string,paymentId:
   if(!canManageFinancials(role))redirect(path(slug,invoiceId,"error","Permission denied"));
   const reason=text(data,"reason");
   if(reason.length<3)redirect(path(slug,invoiceId,"error","Enter a payment void reason"));
+  const evidence=await loadInvoiceRefundEvidence(supabase,business.id,{invoiceId}).catch(()=>null);
+  const payment=evidence?.payments.find(p=>p.id===paymentId);
+  if(!evidence||!payment||!canVoidInvoicePayment(payment,invoiceId,evidence.reconciled,evidence.refunds))redirect(path(slug,invoiceId,"error","Payment requires reconciliation or cannot be voided"));
   const {error}=await supabase.rpc("void_invoice_offline_payment",{
     p_business_id:business.id,p_payment_id:paymentId,p_reason:reason,
   });
