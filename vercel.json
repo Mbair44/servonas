@@ -12,6 +12,7 @@
     { "path": "/api/cron/meta-ads-spend", "schedule": "45 16 * * *" },
     { "path": "/api/cron/google-reviews", "schedule": "15 17 * * *" },
     { "path": "/api/cron/smart-upsells", "schedule": "0 16 * * *" },
+    { "path": "/api/cron/stripe-tax-lifecycle", "schedule": "*/15 * * * *" },
     { "path": "/api/cron/platform-fee-reconciliation", "schedule": "*/15 * * * *" }
     ,{ "path": "/api/cron/recruiting-emails", "schedule": "*/15 * * * *" }
   ]

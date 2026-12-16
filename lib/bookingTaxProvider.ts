@@ -59,6 +59,6 @@ export function bookingTaxProvider(accountId:string|null|undefined,address:{line
   }
   const tax=results.reduce((sum,line)=>sum+line.taxCents,0);
   if(seen.size!==expected.size||tax!==calculation.tax_amount_exclusive+calculation.tax_amount_inclusive||calculation.amount_total!==lines.reduce((sum,line)=>sum+line.amountCents,0)+calculation.tax_amount_exclusive)throw new Error('Automatic tax totals did not reconcile.');
-  return {calculationId:calculation.id,lines:results,metadata:{tax_breakdown:calculation.tax_breakdown,expires_at:calculation.expires_at,address,classificationWarnings}};
+  return {calculationId:calculation.id,lines:results,metadata:{connectedAccountId:accountId,tax_breakdown:calculation.tax_breakdown,expires_at:calculation.expires_at,address,classificationWarnings}};
  };
 }
