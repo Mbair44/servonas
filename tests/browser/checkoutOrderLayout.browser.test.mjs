@@ -96,6 +96,18 @@ async function fill(page){
  for(const [name,value] of Object.entries({firstName:"Alex",lastName:"Smith",email:"alex@example.com",phone:"4805550123",address:"123 Main Street",city:"Mesa",zipCode:"85201"}))
   await page.locator('input[name="'+name+'"]').fill(value);
 }
+// WebKit can finish a scroll after a click has been dispatched, especially with
+// the fixed payment bar visible. Center the real target before interacting.
+async function settleTarget(locator){
+ await locator.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+ await locator.page().evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+}
+async function acceptTerms(page){
+ const label=page.locator('.rental-checkout-agreement > span');
+ await settleTarget(label);
+ await label.click();
+ await page.waitForFunction(()=>document.querySelector('input[name="agreementAccepted"]')?.checked===true);
+}
 async function ready(page){await page.waitForFunction(()=>Boolean(document.querySelector('input[name="agreementAccepted"]:not(:disabled)')),{}, {timeout:15000});}
 
 test("responsive checkout and payment modes across browsers, widths and booking flows",async()=>{
@@ -115,7 +127,7 @@ test("responsive checkout and payment modes across browsers, widths and booking 
     assert.equal(await page.locator("#checkout-order-details").isVisible(),true);
    }
    assert.ok(await page.getByText("Total booking amount",{exact:true}).isVisible());
-   await page.locator('input[name="agreementAccepted"]').check();
+   await acceptTerms(page);
    await page.getByRole("button",{name:/Reserve Now/}).click();
    if(["deferred","free"].includes(payment))await page.getByText("Your reservation is confirmed").waitFor();
    else await page.waitForURL("**/payment?amount=*");
@@ -132,7 +144,7 @@ test("itemization updates, stale payment is blocked, and contact and consent sur
   const {page,quotes,setDelay}=await open(browser,390,"rental");
   try{
    await fill(page);await ready(page);
-   await page.locator('input[name="agreementAccepted"]').check();
+   await acceptTerms(page);
    await page.getByRole("button",{name:/Add \$5\.00/}).click();
    await ready(page);
    await page.getByRole("button",{name:"Order details",exact:true}).click();
@@ -145,8 +157,10 @@ test("itemization updates, stale payment is blocked, and contact and consent sur
    await ready(page);
    assert.equal(await page.locator('input[name="firstName"]').inputValue(),"Alex");
    assert.ok(quotes.length>=3);
-   await page.locator('input[name="agreementAccepted"]').check();
-   await page.getByText("Add event notes",{exact:false}).click();
+   await acceptTerms(page);
+   const notes=page.locator(".rental-event-notes summary");
+   await settleTarget(notes);await notes.click();
+   await page.locator(".rental-event-notes[open]").waitFor();
    await page.locator('textarea[name="notes"]').fill("Gate code");
    assert.equal(await page.locator('input[name="agreementAccepted"]').isChecked(),true);
   }finally{await page.close();}
@@ -176,7 +190,7 @@ test("capture checkout summary screenshots",async()=>{
   const {page}=await open(browsers[0][1],width,"mixed");
   try{
    await fill(page);await ready(page);
-   await page.locator('input[name="agreementAccepted"]').check();
+   await acceptTerms(page);
    if(process.env.CHECKOUT_BASELINE_COMPONENT){
     await page.locator(".selected-summary").evaluate(el=>window.scrollTo({top:el.getBoundingClientRect().top+scrollY-90,behavior:"instant"}));
    }else if(width<1000){
