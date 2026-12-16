@@ -56,6 +56,7 @@ export async function previewBookingItemAmendment(db:Db,input:{businessId:string
   discount=allocation.revisedDiscountCents;
   if(snapshot){snapshot={...snapshot,discountCents:discount,...(snapshot.appliesTo==="order"?{eligibleSubtotalCents:allocation.retained.filter(line=>line.discountEligible!==false).reduce((sum,line)=>sum+line.amountCents+line.discountCents,0)+setupLines.reduce((sum,line)=>sum+line.amountCents,0)}:{})};}
   const taxChanged=[...allocation.proposed,...allocation.changedRetained].filter(line=>taxEnabled&&line.taxable&&line.amountCents>0);
+  if(taxSettings?.calculationMethod==="automatic"&&taxChanged.some(line=>line.id.startsWith("rental_setup_service:")&&!line.taxCode))throw new Error("Setup tax classification is required before an automatic-tax amendment can be previewed.");
   let automaticTax:Awaited<ReturnType<ReturnType<typeof bookingTaxProvider>>>|null=null;
   if(taxSettings?.calculationMethod==="automatic"&&taxChanged.length){
    const {data:account,error:accountError}=await db.from("business_payment_accounts").select("provider_account_id").eq("business_id",input.businessId).eq("provider","stripe").maybeSingle();

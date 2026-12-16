@@ -42,6 +42,6 @@ test("unpaid, partially paid, fully paid, and removal previews retain collected 
  assert.equal(removed.proposedTaxSnapshot.setupService.selected,false);
 });
 
-test("automatic-tax provider failures abort setup previews",async()=>{
- await assert.rejects(previewBookingItemAmendment(fixture({automatic:true}),{businessId,bookingId,items:[],setupProductIds:[table],actor},(()=>async()=>{throw new Error("Stripe Tax unavailable");}) as never),/Stripe Tax unavailable/);
+test("automatic-tax setup previews fail closed while shared tax classification is unavailable",async()=>{
+ await assert.rejects(previewBookingItemAmendment(fixture({automatic:true}),{businessId,bookingId,items:[],setupProductIds:[table],actor}),/Setup tax classification is required/);
 });
