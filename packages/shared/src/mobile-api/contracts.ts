@@ -196,7 +196,26 @@ export const mobileClockOutResponseSchema = mobileSuccessEnvelopeSchema(mobileCl
 export const mobileStartBreakResponseSchema = mobileSuccessEnvelopeSchema(mobileStartBreakDataSchema);
 export const mobileEndBreakResponseSchema = mobileSuccessEnvelopeSchema(mobileEndBreakDataSchema);
 
+const operationalEquipmentSchema=z.object({name:z.string(),quantity:z.number().int().positive()}).strict();
+const mobileRentalManifestSchema=z.discriminatedUnion("status",[
+ z.object({status:z.literal("unavailable")}).strict(),
+ z.object({status:z.literal("ready"),
+  rentals:z.array(operationalEquipmentSchema.extend({resources:z.array(operationalEquipmentSchema)}).strict()),
+  collection:z.array(operationalEquipmentSchema),
+  electrical:z.object({
+   requirements:z.array(operationalEquipmentSchema.extend({
+    state:z.enum(["unknown","nonpowered","powered"]),outlets:z.number().int().positive().nullable(),
+    deviceCount:z.number().int().positive().nullable(),loadSpecified:z.boolean(),instructions:z.string().nullable()
+   }).strict()),
+   powerAnswer:z.enum(["available","unsure","generator","unreported"]),
+   generatorStatus:z.enum(["approved","unverified","not_requested"]),
+   generators:z.array(operationalEquipmentSchema),officeReview:z.boolean()
+  }).strict().nullable()
+ }).strict()
+]);
+
 export const jobDetailDataSchema = z.object({
+  rentalManifest: mobileRentalManifestSchema.nullable().optional(),
   electrical: z.array(z.string()).optional(),
   electricalPickup: z.array(z.string()).optional(),
   workspace: workspaceSchema,
