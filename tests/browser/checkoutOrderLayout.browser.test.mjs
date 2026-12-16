@@ -15,9 +15,13 @@ before(async()=>{
  const engine=await build({stdin:{contents:'export {calculateMixedCheckoutFinance} from "./lib/mixedCheckoutFinance.ts"; export {checkoutOrderSummary,rentalOrderSummaryLines} from "./lib/checkoutOrderSummary.ts";',resolveDir:process.cwd()},bundle:true,platform:"node",format:"esm",write:false});
  finance=await import("data:text/javascript;base64,"+Buffer.from(engine.outputFiles[0].contents).toString("base64"));
  const baseline=process.env.CHECKOUT_BASELINE_COMPONENT;
+ const baselinePanel=process.env.CHECKOUT_BASELINE_PANEL;
  const bundle=await build({entryPoints:["tests/browser/checkoutNavigationHarness.tsx"],bundle:true,platform:"browser",format:"iife",jsx:"automatic",
   define:{"process.env.NODE_ENV":'"test"',"process.env":"{}"},write:false,outfile:"/tmp/checkout-layout.js",
-  plugins:baseline?[{name:"baseline",setup(build){build.onLoad({filter:/PartyRentalBookingClient\.tsx$/},async()=>({contents:await readFile(baseline,"utf8"),loader:"tsx",resolveDir:process.cwd()+"/components"}));}}]:[]});
+  plugins:baseline||baselinePanel?[{name:"baseline",setup(build){
+   if(baseline)build.onLoad({filter:/PartyRentalBookingClient\.tsx$/},async()=>({contents:await readFile(baseline,"utf8"),loader:"tsx",resolveDir:process.cwd()+"/components"}));
+   if(baselinePanel)build.onLoad({filter:/CheckoutOrderPanel\.tsx$/},async()=>({contents:await readFile(baselinePanel,"utf8"),loader:"tsx",resolveDir:process.cwd()+"/components"}));
+  }}]:[]});
  const css=await readFile(process.env.CHECKOUT_BASELINE_CSS??"app/globals.css");
  server=createServer((req,res)=>{
   if(req.url==="/bundle.js"){res.setHeader("content-type","text/javascript");res.end(bundle.outputFiles[0].contents);}
@@ -71,7 +75,9 @@ async function open(browser,width,mode,payment="deposit",keyboard=false){
  });
  await page.route("**/api/**",async route=>{
   const request=route.request(),url=request.url();let result={};
-  if(url.includes("/api/checkout")){
+  if(url.includes("/api/checkout/promo")){
+   result={code:"SAVE",name:"Save",discountCents:100,totalCents:1100};
+  }else if(url.includes("/api/checkout")){
    const body=request.postDataJSON();
    if(body.action==="quote"){quotes.push(body);if(delay)await new Promise(done=>setTimeout(done,delay));result=await quote(body,payment);}
    else{submits.push(body);result={url:origin+"/payment?amount="+body.acceptedDepositCents,paymentMode:["deferred","free"].includes(payment)?"invoice_later":"online",bookingId:"local",bookingNumber:"1"};}
@@ -79,9 +85,10 @@ async function open(browser,width,mode,payment="deposit",keyboard=false){
   else if(url.includes("/setup-service"))result={enabled:true,name:"Setup and teardown",allowPackageSetup:true,standalonePackageCheckoutEnabled:true,mixedCheckoutEnabled:true};
   else if(url.includes("/customer-addons"))result={addons:[addon],themedBanners:[],generatorAvailability:"not_configured",electrical:{items:[],state:"nonpowered",deviceCount:0,assessment:"unknown",generatorSelected:false,customerAnswer:null,officeReview:false}};
   else if(url.includes("/mixed-cart")){
-   const body=request.postDataJSON(),lines=(body.selections??[]).map(line=>({...line,name:line.kind==="package"?"Package":"Table",unitPriceCents:line.kind==="package"?10000:line.kind==="addon"?500:1000,subtotalCents:10000*line.quantity}));
+   const body=request.postDataJSON(),lines=(body.selections??[]).map(line=>({...line,name:line.kind==="package"?"Package":"Table",unitPriceCents:line.kind==="package"?10000:line.kind==="addon"?500:1000,subtotalCents:(line.kind==="package"?10000:line.kind==="addon"?500:1000)*line.quantity}));
    const rentalSubtotalCents=lines.filter(l=>l.kind!=="addon").reduce((s,l)=>s+l.unitPriceCents*l.quantity,0),addonSubtotalCents=lines.filter(l=>l.kind==="addon").reduce((s,l)=>s+l.unitPriceCents*l.quantity,0);
-   result={lines,rentalSubtotalCents,addonSubtotalCents,discountCents:0,totalCents:rentalSubtotalCents+addonSubtotalCents,available:true,issues:[],eligibleAddons:[addon],equipment:[{inventoryItemId:rentalId,quantity:1}]};
+   const discountCents=body.promoCode?100:0;
+   result={lines,rentalSubtotalCents,addonSubtotalCents,discountCents,totalCents:rentalSubtotalCents+addonSubtotalCents-discountCents,available:true,issues:[],eligibleAddons:[addon],equipment:[{inventoryItemId:rentalId,quantity:1}]};
   }else if(url.includes("/rental-prices"))result={prices:[{rentalItemId:rentalId,baseUnitPriceCents:1000,additionalDayUnitPriceCents:1000,rentalDays:1,totalUnitPriceCents:1000}]};
   else if(url.includes("/rental-availability"))result={availability:{[rentalId]:50},bufferMinutes:0};
   else if(url.includes("smart-upsells"))result={categories:[],available:[]};
@@ -154,6 +161,8 @@ test("itemization updates, stale payment is blocked, and contact and consent sur
    await page.locator('input[name="address"]').fill("456 Main Street");
    await page.getByText("Updating pricing…",{exact:true}).first().waitFor();
    assert.equal(await page.getByRole("button",{name:/Reserve Now|Updating pricing/}).isDisabled(),true);
+   assert.equal(await page.getByText("Total booking amount",{exact:true}).count(),0);
+   assert.ok(await page.getByText("Table covers × 1",{exact:true}).isVisible());
    await ready(page);
    assert.equal(await page.locator('input[name="firstName"]').inputValue(),"Alex");
    assert.ok(quotes.length>=3);
@@ -201,6 +210,59 @@ test("capture checkout summary screenshots",async()=>{
    }
    await page.waitForTimeout(250);
    await page.screenshot({path:`${dir}/checkout-${width}.png`});
+  }finally{await page.close();}
+ }
+});
+
+test("initial cart is visible without contact details and final totals wait for a quote",async()=>{
+ for(const [name,browser] of browsers)for(const width of [390,1280])for(const mode of ["rental","furniture","mixed","christmas"]){
+  const {page,quotes}=await open(browser,width,mode);
+  try{
+   const panel=page.getByRole("complementary",{name:"Order summary"});
+   await panel.waitFor();
+   assert.equal(await panel.getByText("Total booking amount",{exact:true}).count(),0);
+   assert.equal(await panel.getByText("Remaining balance",{exact:true}).count(),0);
+   assert.equal(await panel.getByText("Due today",{exact:true}).count(),0);
+   assert.equal(await panel.getByText("Pending",{exact:true}).count(),0);
+   assert.ok(await panel.getByText(/package|Table/i).first().isVisible());
+   if(mode!=="christmas")assert.ok(await panel.getByText("Subtotal",{exact:true}).isVisible());
+   assert.equal(quotes.length,0);
+   await fill(page);await ready(page);
+   if(width<1000)await page.getByRole("button",{name:"Order details",exact:true}).click();
+   await panel.getByText("Total booking amount",{exact:true}).waitFor();
+   assert.ok(await panel.getByText("Due today",{exact:true}).isVisible());
+  }catch(error){throw Error(name+" "+width+" "+mode+": "+error.stack);}
+  finally{await page.close();}
+ }
+});
+
+test("initial checkout screenshots",async()=>{
+ const dir=process.env.CHECKOUT_INITIAL_SCREENSHOT_DIR;if(!dir)return;
+ await mkdir(dir,{recursive:true});
+ for(const width of [390,1280]){
+  const {page}=await open(browsers[0][1],width,"mixed");
+  try{
+   const panel=page.getByRole("complementary",{name:"Order summary"});
+   await panel.waitFor();
+   if(process.env.CHECKOUT_BASELINE_PANEL){
+    if(width<1000)await page.getByRole("button",{name:"Show details"}).click();
+    await panel.evaluate(el=>el.scrollIntoView({block:"start",behavior:"instant"}));
+   }else await panel.evaluate(el=>window.scrollTo({top:Math.max(0,el.getBoundingClientRect().top+scrollY-90),behavior:"instant"}));
+   await page.screenshot({path:dir+"/initial-"+width+".png"});
+  }finally{await page.close();}
+ }
+});
+
+test("validated discounts appear in the cart before final pricing",async()=>{
+ for(const [,browser] of browsers)for(const mode of ["rental","mixed"]){
+  const {page}=await open(browser,390,mode);
+  try{
+   await page.getByRole("textbox",{name:"Promo code"}).fill("SAVE");
+   await page.getByRole("button",{name:"Apply",exact:true}).click();
+   const panel=page.getByRole("complementary",{name:"Order summary"});
+   await panel.getByText(/Discount/).waitFor();
+   assert.ok(await panel.getByText("−$1.00",{exact:true}).isVisible());
+   assert.equal(await panel.getByText("Total booking amount",{exact:true}).count(),0);
   }finally{await page.close();}
  }
 });

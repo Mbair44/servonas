@@ -2060,3 +2060,15 @@ body:has(.embedded-booking)>.sv-header,body:has(.embedded-booking)>.sv-footer{di
 .rental-checkout .rental-checkout-agreement>span:has(input[name="agreementAccepted"]){display:flex;align-items:flex-start;gap:9px}
 .rental-checkout .rental-checkout-agreement input[name="agreementAccepted"]{width:20px;height:20px;flex:0 0 20px;margin:1px 0 0;cursor:pointer}
 .checkout-fields .rental-checkout-agreement,.checkout-fields input{scroll-margin-top:90px}
+
+/* Show cart contents before customer details and final pricing are available. */
+.checkout-order-breakdown,.checkout-cart-totals{display:grid;gap:8px}
+.checkout-order-details{align-content:start}
+@media(max-width:999px){
+ .checkout-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+ .checkout-fields{display:contents}
+ .checkout-order-panel{grid-row:1;margin-top:0}
+ .checkout-order-details{display:grid}
+ .checkout-order-breakdown,.checkout-order-totals{display:none}
+ .checkout-order-details.expanded .checkout-order-breakdown,.checkout-order-panel.details-expanded .checkout-order-totals{display:grid}
+}
