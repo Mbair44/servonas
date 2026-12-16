@@ -1,3 +1,4 @@
+import {invoiceDisplayStatus} from "@/lib/financial/invoiceDisplayStatus";
 import {isOutstandingInvoice,isOverdueInvoice} from "@/lib/financial/invoiceReceivables";
 import {dateInTimeZone} from "@/lib/bookingTime";
 import Link from "next/link";
@@ -85,7 +86,7 @@ export default async function InvoicesPage({
       : invoice.customers;
     return {
       ...invoice,
-      status: Number(invoice.amount_paid_cents)>0&&Number(invoice.amount_refunded_cents)>=Number(invoice.amount_paid_cents)?"refunded":Number(invoice.amount_refunded_cents)>0?"partially_refunded":invoice.status,
+      status: invoiceDisplayStatus(invoice.status,Number(invoice.amount_paid_cents),Number(invoice.amount_refunded_cents)),
       customer,
       customerName:
         customer?.company_name ||

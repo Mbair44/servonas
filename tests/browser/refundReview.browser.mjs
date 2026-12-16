@@ -11,21 +11,36 @@ let esbuild;
 try{esbuild=require("esbuild");}catch{esbuild=require(join(process.cwd(),"node_modules/.pnpm/esbuild@0.25.12/node_modules/esbuild"));}
 
 test("refund review controls work on desktop and mobile and remain hidden for staff",async()=>{
- const bundle=await esbuild.build({stdin:{resolveDir:process.cwd(),loader:"tsx",contents:`
+ const fixture=`
  import React from "react";
- import {createRoot} from "react-dom/client";
  import RefundReviewForm from "./components/RefundReviewForm";
- const role=new URLSearchParams(location.search).get("role");
- createRoot(document.getElementById("root")!).render(role==="owner"||role==="admin"?
+ export function Fixture({role,phase}:{role:string;phase:string}){
+ const source={id:"tax",label:"Booking tax",displayMode:"exclusive",lines:[{reference:"rent",amountCents:12000,taxCents:250}]};
+ return <main className="epic3-content refund-review-page">{role==="owner"||role==="admin"?
  <RefundReviewForm paymentId="11111111-1111-4111-8111-111111111111" available={12250} currency="USD" requiresTax={true} amendments={[]}
- deferred={null} sources={[{id:"tax",label:"Booking tax",displayMode:"exclusive",lines:[{reference:"rent",amountCents:12000,taxCents:250}]}]}
- action={async form=>{(window as any).submitted=Object.fromEntries(form.entries());}}/>:<p>Financial access restricted</p>);
- `},bundle:true,write:false,platform:"browser",define:{"process.env.NODE_ENV":'"production"'},jsx:"automatic"});
+ deferred={phase==="deferred"?{...source,id:"deferred"}:null} sources={phase==="deferred"?[]:[source]}
+ action={async form=>{(window as any).submitted=Object.fromEntries(form.entries());}}/> :<p>Financial access restricted</p>}</main>;
+ }`;
+ const serverBundle=await esbuild.build({stdin:{resolveDir:process.cwd(),loader:"tsx",contents:fixture},bundle:true,packages:"external",write:false,platform:"node",format:"cjs",jsx:"automatic"});
+ const mod={exports:{}};
+ new Function("require","module","exports",serverBundle.outputFiles[0].text)(require,mod,mod.exports);
+ const React=require("react"),{renderToString}=require("react-dom/server");
+ const bundle=await esbuild.build({stdin:{resolveDir:process.cwd(),loader:"tsx",contents:fixture+`
+ import {hydrateRoot} from "react-dom/client";
+ const params=new URLSearchParams(location.search);
+ function Hydrated(){React.useEffect(()=>{(window as any).hydrated=true;},[]);return <Fixture role={params.get("role")??""} phase={params.get("phase")??""}/>;}
+ hydrateRoot(document.getElementById("root")!,<Hydrated/>,
+ {onRecoverableError:(error)=>{(window as any).hydrationError=String(error);}});
+ `},bundle:true,write:false,platform:"browser",define:{"process.env.NODE_ENV":'"development"'},jsx:"automatic"});
  const css=await readFile("app/globals.css","utf8");
  const server=createServer((req,res)=>{
   if(req.url==="/bundle.js"){res.setHeader("Content-Type","text/javascript");res.end(bundle.outputFiles[0].text);}
   else if(req.url==="/style.css"){res.setHeader("Content-Type","text/css");res.end(css);}
-  else{res.setHeader("Content-Type","text/html");res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root"></div><script src="/bundle.js"></script>');}
+  else{res.setHeader("Content-Type","text/html; charset=utf-8");
+   const params=new URL(req.url,"http://localhost").searchParams;
+   const html=renderToString(React.createElement(mod.exports.Fixture,{role:params.get("role")??"",phase:params.get("phase")??""}));
+   if(["owner","admin"].includes(params.get("role")))assert.match(html,/Loading refund controls/);
+   res.end('<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><div id="root">'+html+'</div><script src="/bundle.js"></script>');}
  });
  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
  const address=server.address(),dir=await mkdtemp(join(tmpdir(),"refund-browser-"));
@@ -49,18 +64,31 @@ test("refund review controls work on desktop and mobile and remain hidden for st
   for(const width of [1440,390]){
    await send("Emulation.setDeviceMetricsOverride",{width,height:900,deviceScaleFactor:1,mobile:width===390});
    await send("Page.navigate",{url:`http://127.0.0.1:${address.port}/?role=owner`});
-   await wait('!!document.querySelector("button")');await click("Request refund");
+   await wait('!!window.hydrated && location.search.includes("role=owner")');await click("Partial Refund");
+   await wait('!!document.querySelector("input[inputmode=decimal]")');
+   assert.ok(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"));
    await click("Use maximum");await fill("Refund amount","999999");await fill("Reason","Customer request");await click("Review request");
    await wait('!!document.querySelector("[role=alert]")');
-   await click("Use maximum");await fill("Original tax evidence","tax");await fill("Line amount","12000");await fill("Tax (cents)","250");
+   for(const amount of ["0","-1"]){await fill("Refund amount",amount);await click("Review request");await wait('!!document.querySelector("[role=alert]")');}
+   await fill("Refund amount","61.25");await click("Review request");
+   await wait('document.body.textContent.includes("Select the original tax evidence")');
+   await fill("Original tax evidence","tax");await fill("Line amount","6000");await fill("Tax (cents)","125");
    await click("Review request");await wait('document.body.textContent.includes("Review refund request")');
-   await click("Cancel");await click("Request refund");await wait('!!document.querySelector("button")');
-   await click("Use maximum");await fill("Reason","Customer request");await fill("Original tax evidence","tax");
+   await click("Cancel");await click("Full Refund");await wait('!!document.querySelector("button")');
+   await wait('document.querySelector("input[inputmode=decimal]")?.value==="122.50"');await fill("Reason","Customer request");await fill("Original tax evidence","tax");
    await fill("Line amount","12000");await fill("Tax (cents)","250");await click("Review request");
    await wait('!!document.querySelector("input[name=confirm]")');
+   assert.ok(await evaluate('document.body.textContent.includes("Proposed tax reversal") && document.body.textContent.includes("Non-tax refund amount")'));
    await evaluate('document.querySelector("input[name=confirm]").click()');await click("Submit for review");
    await wait('window.submitted?.amountCents==="12250"');
+   assert.equal(await evaluate("window.hydrationError || false"),false);
    assert.equal(await evaluate("window.submitted.paymentId"),"11111111-1111-4111-8111-111111111111");
+   await send("Page.navigate",{url:`http://127.0.0.1:${address.port}/?role=admin&phase=deferred`});
+   await wait('!!window.hydrated && location.search.includes("phase=deferred")');
+   await click("Full Refund");await fill("Reason","Deferred tax refund");await fill("Original tax evidence","deferred");
+   await fill("Line amount","12000");await fill("Tax (cents)","250");await click("Review request");
+   await wait('!!document.querySelector("input[name=confirm]")');
+   assert.equal(await evaluate("window.hydrationError || false"),false);
    await send("Page.navigate",{url:`http://127.0.0.1:${address.port}/?role=staff`});
    await wait('document.body.textContent.includes("Financial access restricted")');
    assert.equal(await evaluate('document.querySelectorAll("button").length'),0);
