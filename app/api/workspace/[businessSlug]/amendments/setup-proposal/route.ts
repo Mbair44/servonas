@@ -5,6 +5,7 @@ import {requireWorkspace} from "@/lib/workspace";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {previewBookingItemAmendment} from "@/lib/bookingManage/amendmentPreview";
 import {readAcceptedRentalSetup} from "@/lib/rentalSetupService";
+import {setupAmendmentCommitEnabled} from "@/lib/bookingManage/setupAmendmentExecutionGates";
 
 const hash=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export async function POST(request:Request,{params}:{params:Promise<{businessSlug:string}>}){
@@ -28,6 +29,6 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   const normalized={kind:"setup_change",selectedSetupProductIds:[...body.setupProductIds].sort(),financialFingerprint,displayedSummaryHash:summaryHash};
   const {data,error}=await db.rpc("create_ticket39_setup_amendment_proposal",{p_business_id:business.id,p_booking_id:body.bookingId,p_actor:user.id,p_idempotency_key:idempotencyKey,p_base_booking_revision:String(preview.booking.updated_at),p_normalized_proposal:normalized,p_original_setup:{snapshot:originalSetup??{},feeCents:Number(originalSetup?.feeCents??0)},p_proposed_setup:proposedSetup,p_original_financial:originalFinancial,p_proposed_financial:proposedFinancial,p_tax_snapshot:preview.proposedTaxSnapshot??preview.booking.tax_snapshot??{},p_financial_fingerprint:financialFingerprint});
   if(error||!data?.length)throw new Error(error?.message??"Setup proposal could not be saved.");
-  return NextResponse.json({amendmentId:data[0].amendment_id,revisionId:data[0].revision_id,summary,displayedSummaryHash:summaryHash,previewFingerprint:financialFingerprint,proposalSaved:true,acceptanceRequired:true,commitEnabled:process.env.TICKET39_AMENDMENT_COMMIT_ENABLED==="true",refundEnabled:false,collectionInitialized:false});
+  return NextResponse.json({amendmentId:data[0].amendment_id,revisionId:data[0].revision_id,summary,displayedSummaryHash:summaryHash,previewFingerprint:financialFingerprint,proposalSaved:true,acceptanceRequired:true,commitEnabled:setupAmendmentCommitEnabled(Number(preview.booking.amount_paid_cents??0)),refundEnabled:false,collectionInitialized:false});
  }catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Setup preview unavailable."},{status:409});}
 }

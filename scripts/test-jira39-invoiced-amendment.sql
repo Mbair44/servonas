@@ -44,6 +44,14 @@ begin
  perform public.record_booking_amendment_acceptance_evidence(b.business_id,proposal.amendment_id,proposal.revision_id,
   'staff_recorded',null,jsonb_build_object('totalCents',3000,'setupFeeCents',1500),null,
   'Disposable CI customer acceptance','{"channel":"ci"}'::jsonb);
+ begin
+  update public.bookings set stripe_checkout_session_id='cs_jira39_disposable_pending_payment'
+   where business_id=b.business_id and id=b.id;
+  perform public.commit_ticket39_unpaid_setup_amendment(b.business_id,proposal.amendment_id,proposal.revision_id,b.id);
+  raise exception 'Pending checkout bypassed the unpaid amendment guard';
+ exception when sqlstate '55000' then null; end;
+ if exists(select 1 from public.booking_amendment_financial_adjustments where revision_id=proposal.revision_id)
+  then raise exception 'Rejected pending checkout changed amendment evidence'; end if;
  result:=public.commit_ticket39_unpaid_setup_amendment(b.business_id,proposal.amendment_id,proposal.revision_id,b.id);
  if result->>'committed'<>'true' or not exists(select 1 from public.invoices i where i.id=first_invoice
   and i.subtotal_cents=3000 and i.discount_total_cents=0 and i.tax_total_cents=0

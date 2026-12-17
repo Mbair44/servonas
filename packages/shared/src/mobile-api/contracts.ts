@@ -216,6 +216,7 @@ const mobileRentalManifestSchema=z.discriminatedUnion("status",[
 
 export const jobDetailDataSchema = z.object({
   rentalManifest: mobileRentalManifestSchema.nullable().optional(),
+  rentalSetup: z.object({required:z.boolean(),name:z.string(),description:z.string().nullable(),equipment:z.array(z.object({inventoryItemId:uuidSchema,name:z.string(),quantity:z.number().int().positive()}).strict())}).strict().nullable().optional(),
   electrical: z.array(z.string()).optional(),
   electricalPickup: z.array(z.string()).optional(),
   workspace: workspaceSchema,
