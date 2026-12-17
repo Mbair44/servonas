@@ -31,7 +31,7 @@ async function executeStandaloneHttpAcceptance(options:{rpcHandler?:(name:string
    if(name==="bookings")return chain({booking_number:4242});
    return baseDb.from(name);
   },
-  rpc:async(name:string,params:any)=>{bookingRpcPayloads.push({name,params});if(options.rpcHandler)return options.rpcHandler(name,params);if(name==="finalize_mixed_checkout")return {data:"finalized",error:null};return {data:{status:params?.p_quote?.depositCents===0?"invoice_later":"pending_payment",booking_id:"booking-http-fixture"},error:null};}
+  rpc:async(name:string,params:any)=>{bookingRpcPayloads.push({name,params});if(options.rpcHandler)return options.rpcHandler(name,params);if(name==="finalize_mixed_checkout_with_confirmation_event")return {data:"finalized",error:null};return {data:{status:params?.p_quote?.depositCents===0?"invoice_later":"pending_payment",booking_id:"booking-http-fixture"},error:null};}
  };
  function chain(data:unknown){const q:any={};for(const method of ["select","eq","ilike","in","limit","order","maybeSingle","single"])q[method]=()=>q;q.then=(resolve:(value:unknown)=>unknown)=>Promise.resolve(resolve({data,error:null}));return q;}
  const destination={streetAddress:"123 Main",city:"Mesa",state:"AZ",postalCode:"85201",country:"US",formattedAddress:"123 Main, Mesa, AZ 85201"};
