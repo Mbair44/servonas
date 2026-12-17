@@ -2,6 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {previewBookingItemAmendment} from "../lib/bookingManage/amendmentPreview.ts";
 import {quoteSetupServiceSelection,setupServiceSelectionSnapshot} from "../lib/rentalSetupService.ts";
+import {setupProposalFingerprint} from "../lib/bookingManage/setupProposalFingerprint";
 
 const businessId="39000000-0000-4000-8000-000000000001",bookingId="39000000-0000-4000-8000-000000000002";
 const table="39000000-0000-4000-8000-000000000003",chair="39000000-0000-4000-8000-000000000004";
@@ -53,4 +54,23 @@ test("automatic-tax setup amendment inherits the shared service default without 
  assert.equal(providerLines[0].taxCode,"txcd_10000000");
  assert.equal(result.proposedTaxSnapshot.calculationId,"amendment_tax");
  assert.equal(result.proposedTaxSnapshot.lines.find((line:any)=>line.id==="rental")?.amountCents,10000);
+});
+
+test("fresh automatic-tax calculations from the real preview produce equivalent proposal terms",async()=>{
+ let calculation=0;
+ const factory=()=>async (lines:any[])=>{
+  const id=`taxcalc_${++calculation}`;
+  return {calculationId:id,metadata:{connectedAccountId:"acct_test",expires_at:Math.floor(Date.now()/1000)+1800+calculation},
+   lines:lines.map(line=>({id:line.id,taxCents:line.id.endsWith(":minimum")?25:100,
+    metadata:{id:`taxline_${id}_${line.id}`,calculation:id,tax_breakdown:[{amount:line.id.endsWith(":minimum")?25:100,taxability_reason:"standard_rated",jurisdiction:{state:"AZ"},tax_rate_details:{percentage_decimal:"8.3"}}]}}))};
+ };
+ const args={businessId,bookingId,items:[],setupProductIds:[table],actor};
+ const first=await previewBookingItemAmendment(fixture({automatic:true,serviceCode:"txcd_10000000"}),args,factory as any);
+ const second=await previewBookingItemAmendment(fixture({automatic:true,serviceCode:"txcd_10000000"}),args,factory as any);
+ const fingerprint=(value:typeof first)=>setupProposalFingerprint({businessId,bookingId,base:value.booking.updated_at,
+  proposedSetup:value.proposedSetupSnapshot,originalFinancial:{tax_snapshot:value.booking.tax_snapshot,amount_paid_cents:value.booking.amount_paid_cents,total_cents:value.booking.total_cents},
+  proposedFinancial:value.newTotals,proposedTaxSnapshot:value.proposedTaxSnapshot});
+ assert.notEqual(first.proposedTaxSnapshot.calculationId,second.proposedTaxSnapshot.calculationId);
+ assert.equal(fingerprint(first),fingerprint(second));
+ assert.equal(first.newTotals.total_cents,second.newTotals.total_cents);
 });
