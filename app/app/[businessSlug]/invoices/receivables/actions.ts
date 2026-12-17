@@ -1,6 +1,7 @@
 "use server";
 import {redirect} from "next/navigation";
 import {canManageFinancials as canManageCustomers} from "@/lib/access";
+import {prepareCompletedPaymentRetry} from "@/lib/financial/prepareCompletedPaymentRetry";
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
 import {requireWorkspace} from "@/lib/workspace";
 
@@ -27,6 +28,7 @@ export async function chargeBookingBalanceNow(slug:string,bookingId:string){
  if(job?.status!=="completed")redirect(destination(slug,"error","Charge now is available after the job is completed."));
  const {error:scheduleError}=await supabase.rpc("reschedule_booking_balance_charge",{p_business_id:business.id,p_booking_id:bookingId,p_scheduled_for:new Date().toISOString()});
  if(scheduleError)redirect(destination(slug,"error","The charge could not be started."));
- const result=await processCompletedJobBilling(String(booking.job_id));
+ if(!await prepareCompletedPaymentRetry(business.id,String(booking.job_id)))redirect(destination(slug,"error","Payment needs reconciliation before retrying."));
+ const result=await processCompletedJobBilling(String(booking.job_id),{force:true});
  redirect(destination(slug,result.ok?"success":"error",result.ok?(result.action==="paid"?"Balance charged successfully.":result.action==="payment_failed"?"The charge failed. Review the payment details below.":"Balance charge started."):"The charge could not be started."));
 }

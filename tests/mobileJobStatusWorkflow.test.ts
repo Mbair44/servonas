@@ -17,7 +17,7 @@ test("web and mobile status changes share one authoritative workflow", async () 
   assert.match(workflow, /sendRentalLifecycleSms\(\{ jobId: input\.jobId, type: "technician_en_route" \}\)/);
   assert.match(workflow, /JobNotificationService\.jobCompleted/);
   assert.match(workflow, /JobNotificationService\.reviewRequest/);
-  assert.match(workflow, /processCompletedJobBilling\(input\.jobId\)/);
+  assert.match(workflow, /processCompletedJobBilling\(input\.jobId,/);
 });
 
 test("workflow uses compare-and-set and does not replay effects for same-status retries", async () => {

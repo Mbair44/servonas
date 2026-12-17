@@ -3,6 +3,7 @@
 import {redirect} from "next/navigation";
 import {canManageFinancials as canManageCustomers} from "@/lib/access";
 import {requireWorkspace} from "@/lib/workspace";
+import {prepareCompletedPaymentRetry} from "@/lib/financial/prepareCompletedPaymentRetry";
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
 
 const destination=(slug:string,kind:"success"|"error",message:string)=>`/app/${slug}/financials/scheduled-payments?${kind}=${encodeURIComponent(message)}`;
@@ -21,6 +22,7 @@ export async function retryScheduledPayment(slug:string,bookingId:string){
  if(captured)redirect(destination(slug,"success","Stripe already captured this payment. The scheduled payment has been reconciled."));
  const {data:job}=await supabase.from("jobs").select("status").eq("id",booking.job_id).eq("business_id",business.id).maybeSingle();
  if(job?.status!=="completed")redirect(destination(slug,"error","Automatic balance payment is available after the job is completed."));
+ if(!await prepareCompletedPaymentRetry(business.id,String(booking.job_id)))redirect(destination(slug,"error","Payment needs reconciliation before retrying."));
  const result=await processCompletedJobBilling(String(booking.job_id),{force:true});
  if(!result.ok)redirect(destination(slug,"error","The payment could not be retried. Review the payment details below."));
  redirect(destination(slug,result.action==="paid"?"success":"error",result.action==="paid"?"Payment succeeded.":"The payment failed. Review the payment details below."));

@@ -37,9 +37,9 @@ export default function JobDetail(){
     },
   });
   const statusMutation=useMutation({
-    mutationFn:async(status:string)=>{
+    mutationFn:async({status,collectPayment}:{status:string;collectPayment?:boolean})=>{
       statusRequestId.current??=noteRequestUuid();
-      return transitionJobStatus(businessId,jobId,{status:status as any,idempotencyKey:statusRequestId.current,expectedCurrentStatus:detail.data?.job.status});
+      return transitionJobStatus(businessId,jobId,{status:status as any,idempotencyKey:statusRequestId.current,expectedCurrentStatus:detail.data?.job.status,...(collectPayment!==undefined?{collectPayment}:{})});
     },
     retry:false,
     onSuccess:async()=>{
@@ -63,8 +63,16 @@ export default function JobDetail(){
   if(me.isError||detail.isError)return <SafeAreaView style={styles.safe}><Screen><Pressable accessibilityRole="button" onPress={()=>router.back()} style={styles.back}><Text style={styles.backText}>‹ Back</Text></Pressable><ErrorState message={(detail.error??me.error as Error)?.status===404?"This job is unavailable or you no longer have access.":(detail.error??me.error as Error)?.message??"This job could not be loaded."} onRetry={()=>{void me.refetch();void detail.refetch();}}/></Screen></SafeAreaView>;
   const data=detail.data!,job=data.job,open=(url:string)=>Linking.openURL(url).catch(()=>Alert.alert("Unable to open link"));
   const confirmStatus=(nextStatus:string)=>{
-    const consequence=nextStatus==="confirmed"?"This follows the same customer-confirmation notification workflow as the web app.":nextStatus==="en_route"?"This follows the existing on-the-way notification and customer SMS workflow.":nextStatus==="completed"?"This follows the existing completion workflow, including remaining-balance invoice/billing processing. Charging a card on file remains a separate web action.":"This follows the same status workflow as the web app.";
-    Alert.alert(`Mark job ${statusLabel(nextStatus as any)}?`,consequence,[{text:"Cancel",style:"cancel"},{text:"Update status",onPress:()=>statusMutation.mutate(nextStatus)}]);
+    if(nextStatus==="completed"&&data.completionChargeAvailable){
+      Alert.alert("Complete Job & Charge","Collect the authorized remaining balance now?",[
+        {text:"Cancel",style:"cancel"},
+        {text:"Complete without charging",onPress:()=>statusMutation.mutate({status:nextStatus,collectPayment:false})},
+        {text:"Complete Job & Charge",onPress:()=>statusMutation.mutate({status:nextStatus,collectPayment:true})},
+      ]);
+      return;
+    }
+    const consequence=nextStatus==="confirmed"?"This follows the same customer-confirmation notification workflow as the web app.":nextStatus==="en_route"?"This follows the existing on-the-way notification and customer SMS workflow.":nextStatus==="completed"?"This follows the existing completion workflow, including remaining-balance invoice/billing processing. Billing follows the configured authorization policy.":"This follows the same status workflow as the web app.";
+    Alert.alert(`Mark job ${statusLabel(nextStatus as any)}?`,consequence,[{text:"Cancel",style:"cancel"},{text:"Update status",onPress:()=>statusMutation.mutate({status:nextStatus})}]);
   };
   return <SafeAreaView style={styles.safe}><KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS==="ios"?"padding":"height"} keyboardVerticalOffset={0}><Screen refreshing={detail.isFetching} onRefresh={()=>detail.refetch()}>
     <Pressable accessibilityRole="button" onPress={()=>router.back()} style={styles.back}><Text style={styles.backText}>‹ Back to jobs</Text></Pressable>
