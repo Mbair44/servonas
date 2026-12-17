@@ -13,6 +13,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc --noEmit
+      - name: Mobile TypeScript
+        run: pnpm --filter @servonas/mobile typecheck
+      - name: Booking confirmation and mobile navigation
+        run: node --import tsx --test tests/jira171BookingConfirmation.test.ts tests/jira171MobileNavigation.test.ts tests/mobileApiAuth.test.ts tests/mobileNavigation.test.ts tests/mobileJobNotes.test.ts tests/mobileJobStatusWorkflow.test.ts tests/mobileNotificationPreferences.test.ts
       - name: Mocked delivery and existing messaging tests
         run: node --import tsx --test tests/jira171BookingPush.test.ts tests/mobilePushWorker.test.ts tests/mobilePushReceipts.test.ts tests/mobilePushRegression.test.ts tests/mobilePushDuplicatePrevention.test.ts tests/mobileInboundPushOutbox.test.ts
       - run: node scripts/test-jira171-pglite.mjs

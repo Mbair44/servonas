@@ -70,3 +70,12 @@ select jira171_assert_true(not has_function_privilege('anon','public.set_booking
  and has_function_privilege('authenticated','public.set_booking_notification_settings(uuid,uuid,boolean,boolean,boolean)','execute'),
  'settings RPC ACL preserved');
 select set_config('request.jwt.claim.sub','',false);
+
+-- The mobile and web settings interfaces use this same authenticated read RPC.
+select set_config('request.jwt.claim.sub',test171_id(105)::text,false);
+select jira171_assert_true((select manager_enabled from get_booking_notification_settings(test171_id(120),test171_id(106))),
+ 'null-owner administrator reads manager eligibility');
+select set_config('request.jwt.claim.sub',test171_id(106)::text,false);
+select jira171_assert_true((select privacy_mode and not receive_new_booking_notifications
+ from get_booking_notification_settings(test171_id(120),test171_id(106))), 'manager reads own saved preferences');
+select set_config('request.jwt.claim.sub','',false);

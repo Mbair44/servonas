@@ -139,12 +139,13 @@ export async function createMobileAuthorizationContext(request: Request): Promis
   const accessToken = parseMobileBearerToken(request);
   const user = await verifyMobileBearerToken(accessToken);
   const supabase = createMobileRlsClient(accessToken);
-  const [membershipsResult, techniciansResult, employeesResult] = await Promise.all([
+  const [membershipsResult, techniciansResult, employeesResult, ownedResult] = await Promise.all([
     supabase.from("business_members").select("business_id,user_id,role,businesses!inner(id,name,is_deleted)").eq("user_id", user.id).eq("businesses.is_deleted", false),
     supabase.from("technician_profiles").select("business_id,id,employee_id,is_active,is_technician,can_be_assigned_jobs").eq("member_user_id", user.id),
     supabase.from("employees").select("business_id,id,auth_user_id,is_active").eq("auth_user_id", user.id),
+    supabase.from("businesses").select("id,name,is_deleted").eq("owner_user_id",user.id).eq("is_deleted",false),
   ]);
-  if (membershipsResult.error || techniciansResult.error || employeesResult.error) {
+  if (membershipsResult.error || techniciansResult.error || employeesResult.error || ownedResult.error) {
     console.error("mobile_authorization_context_resolution_failed", {
       userId: user.id,
       membershipCode: membershipsResult.error?.code ?? null,
@@ -153,8 +154,14 @@ export async function createMobileAuthorizationContext(request: Request): Promis
     });
     throw new MobileApiError("SERVICE_UNAVAILABLE", "Mobile authorization is temporarily unavailable.", 503, true);
   }
+  const memberships=normalizeMobileMemberships((membershipsResult.data ?? []) as MembershipQueryRow[]);
+  for(const business of ownedResult.data??[]){
+    const existing=memberships.find(m=>m.business_id===business.id);
+    if(existing)existing.role="owner";
+    else memberships.push({business_id:business.id,user_id:user.id,role:"owner",businesses:business});
+  }
   const { workspaces, techniciansByBusinessId } = projectMobileWorkspaces(
-    normalizeMobileMemberships((membershipsResult.data ?? []) as MembershipQueryRow[]),
+    memberships,
     (techniciansResult.data ?? []) as TechnicianRow[],
     (employeesResult.data ?? []) as EmployeeRow[],
     user.id,
