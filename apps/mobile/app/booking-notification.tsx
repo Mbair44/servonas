@@ -1,16 +1,21 @@
+import {StyleSheet} from "react-native";
+import {createThemedStyles} from "../components/theme-provider";
 import {bookingDestination} from "@servonas/shared";
 import {useEffect,useState} from "react";
-import {SafeAreaView,Pressable,Text,View,StyleSheet} from "react-native";
+import {SafeAreaView,Pressable,Text} from "react-native";
 import {useRouter} from "expo-router";
 import {useQueryClient} from "@tanstack/react-query";
 import {readPendingBooking,clearPendingBooking,pendingAccountAllowed} from "../lib/bookingNotification";
 import {supabase} from "../lib/supabase";
 import {mobileMe,mobileBookingNotice,MobileApiError} from "../lib/api";
+import {clearBookingDraftForWorkspace} from "../lib/bookingDraft";
 import {preferences} from "../lib/preferences";
 import {clearForWorkspaceChange} from "../lib/queryState";
 import {deactivateIncomingMessageNotifications} from "../lib/deviceNotifications";
-import {Screen,LoadingState,ErrorState,colors} from "../components/mobile-ui";
+import {Screen,LoadingState,ErrorState} from "../components/mobile-ui";
 export default function BookingNotification(){
+ const styles=useStyles();
+
  const router=useRouter(),client=useQueryClient();
  const [error,setError]=useState<string>(),[retry,setRetry]=useState(0);
  useEffect(()=>{
@@ -32,7 +37,8 @@ export default function BookingNotification(){
     if(!active)return;
     const previous=await preferences.workspace();
     if(previous!==t.businessId){
-     if(previous)await deactivateIncomingMessageNotifications([previous]);
+     if(previous){clearBookingDraftForWorkspace(previous);await deactivateIncomingMessageNotifications([previous]);}
+     clearBookingDraftForWorkspace(t.businessId);
      await preferences.setWorkspace(t.businessId);
     }
     // Discard cached financial data even when the workspace did not change.
@@ -58,4 +64,4 @@ export default function BookingNotification(){
  return <SafeAreaView style={styles.safe}><Screen>{error?<><ErrorState message={error} onRetry={()=>{setError(undefined);setRetry(n=>n+1);}}/>
   <Pressable onPress={()=>{void clearPendingBooking();router.replace("/");}} style={styles.back}><Text style={styles.link}>Return to workspaces</Text></Pressable></>:<LoadingState/>}</Screen></SafeAreaView>;
 }
-const styles=StyleSheet.create({safe:{flex:1,backgroundColor:colors.background},back:{padding:14},link:{color:colors.blue,fontWeight:"700"}});
+const useStyles=createThemedStyles((colors)=>StyleSheet.create({safe:{flex:1,backgroundColor:colors.background},back:{padding:14},link:{color:colors.blue,fontWeight:"700" as const}}));

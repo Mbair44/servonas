@@ -1,9 +1,13 @@
-import {Text,View,StyleSheet} from "react-native";
+import {StyleSheet} from "react-native";
+import {createThemedStyles} from "./theme-provider";
+import {Text,View} from "react-native";
 import type {JobDetailData} from "@servonas/shared";
-import {colors} from "./mobile-ui";
+
 
 type Manifest=NonNullable<JobDetailData["rentalManifest"]>;
 export function RentalManifest({manifest}:{manifest:Manifest}){
+ const styles=useStyles();
+
  if(manifest.status==="unavailable")return <View style={styles.section}><Text style={styles.label}>Rental equipment</Text><Text style={styles.text}>Equipment details are unavailable. Confirm requirements with dispatch.</Text></View>;
  const electrical=manifest.electrical;
  const powerLabels={available:"Customer reports suitable power available",unsure:"Customer unsure about power",generator:"Customer requested a generator",unreported:"Customer power availability not provided"};
@@ -39,8 +43,8 @@ export function RentalManifest({manifest}:{manifest:Manifest}){
   </View>
  </>;
 }
-const styles=StyleSheet.create({
+const useStyles=createThemedStyles((colors)=>StyleSheet.create({
  section:{backgroundColor:colors.card,borderRadius:16,borderWidth:1,borderColor:colors.border,padding:17,gap:7},
- label:{fontSize:13,fontWeight:"800",letterSpacing:.6,textTransform:"uppercase",color:colors.muted},
+ label:{fontSize:13,fontWeight:"800" as const,letterSpacing:.6,textTransform:"uppercase",color:colors.muted},
  text:{fontSize:16,lineHeight:23,color:colors.navy},muted:{fontSize:14,lineHeight:20,color:colors.muted}
-});
+}));

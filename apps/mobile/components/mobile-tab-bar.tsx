@@ -1,0 +1,15 @@
+import {StyleSheet,View,Text,Pressable} from "react-native";
+import type {Destination,TabId} from "../lib/destinations";
+import {createThemedStyles} from "./theme-provider";
+export function MobileTabBar({tabs,active,onSelect}:{tabs:Destination[];active:TabId|null;onSelect:(id:TabId)=>void}){
+ const s=useStyles();
+ return <View style={s.bar} accessibilityRole="tablist">{tabs.map(tab=><Pressable key={tab.id} accessibilityRole="tab" accessibilityLabel={tab.label} accessibilityState={{selected:active===tab.id,disabled:!tab.available}} disabled={!tab.available} onPress={()=>onSelect(tab.id)} style={[s.tab,!tab.available&&s.disabled]}>
+ <View style={[s.icon,active===tab.id&&s.selected]}><Text importantForAccessibility="no" style={[s.symbol,active===tab.id&&s.active]}>{tab.symbol}</Text></View><Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} style={[s.label,active===tab.id&&s.active]}>{tab.label}</Text>
+ </Pressable>)}</View>;
+}
+const useStyles=createThemedStyles(c=>StyleSheet.create({
+ bar:{flexDirection:"row",backgroundColor:c.card,borderTopWidth:1,borderColor:c.border,paddingHorizontal:4,paddingTop:6,paddingBottom:6},
+ tab:{flex:1,minWidth:0,minHeight:52,alignItems:"center",justifyContent:"center",gap:2},icon:{minWidth:38,minHeight:30,alignItems:"center",justifyContent:"center",borderRadius:12},
+ selected:{backgroundColor:c.softBlue},disabled:{opacity:.55},symbol:{fontSize:22,color:c.muted,fontWeight:"700"},
+ label:{fontSize:12,textAlign:"center",color:c.muted,fontWeight:"600"},active:{color:c.blue}
+}));

@@ -1,13 +1,17 @@
-import { Pressable, SafeAreaView, StyleSheet, Text, View } from "react-native";
+import {StyleSheet} from "react-native";
+import {createThemedStyles} from "../../../components/theme-provider";
+import {Pressable,SafeAreaView,Text,View} from "react-native";
 // The group keeps office-only routes separate without changing the public path.
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { mobileJobs, mobileMe, ownerManagerHome } from "../../../lib/api";
 import { mobileMeQueryKey, tenantQueryKey } from "../../../lib/queryState";
-import { AppHeader, EmptyState, ErrorState, JobCard, LoadingState, Metric, Screen, colors } from "../../../components/mobile-ui";
+import {AppHeader,EmptyState,ErrorState,JobCard,LoadingState,Metric,Screen} from "../../../components/mobile-ui";
 
 export default function OfficeHome(){
+ const styles=useStyles();
+
   const {businessId}=useLocalSearchParams<{businessId:string}>(), router=useRouter();
   const [range,setRange]=useState<"today"|"upcoming"|"past">("today"),[scope,setScope]=useState<"all"|"assigned">("all");
   const me=useQuery({queryKey:mobileMeQueryKey(),queryFn:({signal})=>mobileMe(signal),retry:1});
@@ -30,4 +34,4 @@ export default function OfficeHome(){
     {listed.items.length?(range==="today"?listed.items.map(job=><JobCard key={job.id} job={job} timezone={listed.timezone} onPress={()=>router.push({pathname:"/jobs/[businessId]/[jobId]",params:{businessId,jobId:job.id}})}/>):Object.entries(groups).map(([date,jobs])=><View key={date} style={styles.group}><Text style={styles.groupTitle}>{date}</Text>{jobs.map(job=><JobCard key={job.id} job={job} timezone={listed.timezone} onPress={()=>router.push({pathname:"/jobs/[businessId]/[jobId]",params:{businessId,jobId:job.id}})}/>)}</View>)):<EmptyState title={`No ${range} jobs`} detail={range==="upcoming"?"No jobs are scheduled in the next 30 days.":range==="past"?"No jobs were scheduled in the previous 30 days.":"No jobs are scheduled for this business day."}/>}
   </Screen></SafeAreaView>;
 }
-const styles=StyleSheet.create({safe:{flex:1,backgroundColor:colors.background},create:{backgroundColor:colors.blue,borderRadius:12,minHeight:52,alignItems:"center",justifyContent:"center"},createText:{color:"#fff",fontWeight:"800",fontSize:16},messages:{borderWidth:1,borderColor:colors.blue,borderRadius:10,padding:11,alignItems:"center"},messagesText:{fontWeight:"800",color:colors.blue},metrics:{flexDirection:"row",flexWrap:"wrap",gap:10},sectionHeading:{gap:3,marginTop:4},sectionTitle:{fontSize:20,fontWeight:"800",color:colors.navy},sectionDetail:{fontSize:14,color:colors.muted},notice:{fontSize:14,lineHeight:20,color:colors.muted,backgroundColor:colors.softBlue,borderRadius:10,padding:12},tabs:{flexDirection:"row",gap:8},tab:{flex:1,minHeight:42,alignItems:"center",justifyContent:"center",borderWidth:1,borderColor:colors.border,borderRadius:10,backgroundColor:colors.card},selectedTab:{backgroundColor:colors.blue,borderColor:colors.blue},tabText:{fontWeight:"800",color:colors.navy},selectedTabText:{color:"#fff"},group:{gap:10},groupTitle:{fontSize:16,fontWeight:"800",color:colors.muted}});
+const useStyles=createThemedStyles((colors)=>StyleSheet.create({safe:{flex:1,backgroundColor:colors.background},create:{backgroundColor:colors.blue,borderRadius:12,minHeight:52,alignItems:"center" as const,justifyContent:"center" as const},createText:{color:colors.onPrimary,fontWeight:"800" as const,fontSize:16},messages:{borderWidth:1,borderColor:colors.blue,borderRadius:10,padding:11,alignItems:"center" as const},messagesText:{fontWeight:"800" as const,color:colors.blue},metrics:{flexDirection:"row" as const,flexWrap:"wrap" as const,gap:10},sectionHeading:{gap:3,marginTop:4},sectionTitle:{fontSize:20,fontWeight:"800" as const,color:colors.navy},sectionDetail:{fontSize:14,color:colors.muted},notice:{fontSize:14,lineHeight:20,color:colors.muted,backgroundColor:colors.softBlue,borderRadius:10,padding:12},tabs:{flexDirection:"row" as const,gap:8},tab:{flex:1,minHeight:42,alignItems:"center" as const,justifyContent:"center" as const,borderWidth:1,borderColor:colors.border,borderRadius:10,backgroundColor:colors.card},selectedTab:{backgroundColor:colors.blue,borderColor:colors.blue},tabText:{fontWeight:"800" as const,color:colors.navy},selectedTabText:{color:colors.onPrimary},group:{gap:10},groupTitle:{fontSize:16,fontWeight:"800" as const,color:colors.muted}}));
