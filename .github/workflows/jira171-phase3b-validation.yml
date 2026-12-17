@@ -19,7 +19,7 @@ jobs:
       - name: Mobile TypeScript
         run: pnpm --filter @servonas/mobile typecheck
       - name: Booking confirmation and mobile navigation
-        run: node --import tsx --test tests/jira171BookingConfirmation.test.ts tests/jira171MobileNavigation.test.ts tests/mobileApiAuth.test.ts tests/mobileNavigation.test.ts tests/mobileJobNotes.test.ts tests/mobileJobStatusWorkflow.test.ts tests/mobileNotificationPreferences.test.ts
+        run: node --import tsx --test tests/jira171BookingConfirmation.test.ts tests/jira171MobileNavigation.test.ts tests/mobileApiAuth.test.ts tests/mobileNavigation.test.ts tests/mobileJobNotes.test.ts tests/mobileJobStatusWorkflow.test.ts tests/mobileNotificationPreferences.test.ts tests/mobileRentalRecovery.test.ts
       - name: Application dispatch integration
         run: node --experimental-test-module-mocks --import tsx --test tests/jira171ServiceIntegration.test.ts tests/jira171DispatchIntegration.test.ts
       - name: Mocked delivery and existing messaging tests
