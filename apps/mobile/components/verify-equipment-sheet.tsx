@@ -11,7 +11,7 @@ type Props = {
   onConfirm: (items?: RentalReturnItemReport[]) => void;
 };
 
-/** Preview component. The completion flow remains disconnected until release approval. */
+/** The server gate controls availability. Existing completion guards still apply. */
 export function VerifyEquipmentSheet({visible, context, busy = false, error, onCancel, onConfirm}: Props) {
   const [reporting, setReporting] = useState(false);
   const [values, setValues] = useState<Record<string, {returned: string; damaged: string; missing: string}>>({});
@@ -53,7 +53,7 @@ export function VerifyEquipmentSheet({visible, context, busy = false, error, onC
         </ScrollView>
         {context.hasException && !context.returned && <Text style={styles.error}>A previous exception requires office review before bulk confirmation.</Text>}
         {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-        <Pressable accessibilityRole="button" disabled={busy || context.returned || (!reporting && context.hasException) || !context.manifest.length || (reporting && !valid)}
+        <Pressable accessibilityRole="button" disabled={busy || (context.returned && reporting) || (!reporting && context.hasException) || !context.manifest.length || (reporting && !valid)}
           onPress={() => onConfirm(reporting ? report : undefined)} style={[styles.primary,(busy || (reporting && !valid)) && styles.disabled]}>
           <Text style={styles.primaryText}>{busy ? "Saving…" : reporting ? "Submit item report" : "Confirm & Complete Job"}</Text>
         </Pressable>

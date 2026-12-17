@@ -8,6 +8,11 @@ on:
       - 'lib/financial/*'
       - 'lib/jobs/changeJobStatus.ts'
       - 'apps/mobile/components/verify-equipment-sheet.tsx'
+      - 'apps/mobile/app/**'
+      - 'apps/mobile/lib/api.ts'
+      - 'lib/mobileRentalCompletion.ts'
+      - 'packages/shared/src/mobile-api/rentalReturn.ts'
+      - 'app/api/v1/mobile/**'
       - '.github/workflows/p0-safeguards-validation.yml'
   workflow_dispatch:
 jobs:
@@ -49,6 +54,8 @@ jobs:
       - name: Embedded completion payment regression
         if: ${{ hashFiles('supabase/migrations/*_p0_completion_payment_claim.sql') != '' }}
         run: node --test tests/p0CompletionPayment.test.mjs
+      - name: Mobile rental completion contract
+        run: node --import tsx --test tests/p0MobileRentalCompletion.test.ts
       - name: Financial TypeScript checks
         if: ${{ hashFiles('supabase/migrations/*_p0_completion_payment_claim.sql') != '' }}
         run: |
