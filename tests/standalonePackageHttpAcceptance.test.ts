@@ -1,4 +1,6 @@
 import test from "node:test";
+import {PGlite} from "@electric-sql/pglite";
+import {execFileSync} from "node:child_process";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {createRequire} from "node:module";
@@ -15,7 +17,7 @@ const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 const nodeRequire=createRequire(import.meta.url);
 
-async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discountCents?:number;selectedSetupProductIds?:string[];taxLines?:Record<string,number>;depositPercent?:number;selections?:any[];expected?:{total:number;deposit:number;balance:number};setupPricesByCategory?:Record<string,number>;setupMinimum?:number;expectedTax?:{lines:any[];subtotal:number;total:number};packageComponentCategory?:string}={}){
+async function executeStandaloneHttpAcceptance(options:{rpcHandler?:(name:string,params:any)=>Promise<any>;discount?:boolean;discountCents?:number;selectedSetupProductIds?:string[];taxLines?:Record<string,number>;depositPercent?:number;selections?:any[];expected?:{total:number;deposit:number;balance:number};setupPricesByCategory?:Record<string,number>;setupMinimum?:number;expectedTax?:{lines:any[];subtotal:number;total:number};packageComponentCategory?:string}={}){
  const previousGate=process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED,previousIds=process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS,previousCheckout=process.env.SETUP_SERVICE_CHECKOUT_ENABLED;
  process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED="true";process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=tenant;process.env.SETUP_SERVICE_CHECKOUT_ENABLED="true";
  const isMixed=Boolean(options.selections&&options.selections.length>1);
@@ -29,7 +31,7 @@ async function executeStandaloneHttpAcceptance(options:{discount?:boolean;discou
    if(name==="bookings")return chain({booking_number:4242});
    return baseDb.from(name);
   },
-  rpc:async(name:string,params:any)=>{bookingRpcPayloads.push({name,params});if(name==="finalize_mixed_checkout")return {data:"finalized",error:null};return {data:{status:params?.p_quote?.depositCents===0?"invoice_later":"pending_payment",booking_id:"booking-http-fixture"},error:null};}
+  rpc:async(name:string,params:any)=>{bookingRpcPayloads.push({name,params});if(options.rpcHandler)return options.rpcHandler(name,params);if(name==="finalize_mixed_checkout")return {data:"finalized",error:null};return {data:{status:params?.p_quote?.depositCents===0?"invoice_later":"pending_payment",booking_id:"booking-http-fixture"},error:null};}
  };
  function chain(data:unknown){const q:any={};for(const method of ["select","eq","ilike","in","limit","order","maybeSingle","single"])q[method]=()=>q;q.then=(resolve:(value:unknown)=>unknown)=>Promise.resolve(resolve({data,error:null}));return q;}
  const destination={streetAddress:"123 Main",city:"Mesa",state:"AZ",postalCode:"85201",country:"US",formattedAddress:"123 Main, Mesa, AZ 85201"};
@@ -173,4 +175,44 @@ test("mixed-cart HTTP route accepts required full payment",async()=>{
 test("mixed-cart HTTP route preserves invoice-later obligations",async()=>{
  const mixed=[{kind:"package",id:packageId,quantity:2},{kind:"rental",id:table,quantity:2},{kind:"rental",id:chair,quantity:12}];
  await executeStandaloneHttpAcceptance({discount:true,discountCents:2070,depositPercent:0,selectedSetupProductIds:[table],selections:mixed,setupPricesByCategory:{Tables:120,Chairs:50},setupMinimum:1500,expected:{total:20120,deposit:0,balance:20120},taxLines:{[`package:${packageId}:${table}`]:1000,[`package:${packageId}:${chair}`]:200,[table]:82,[chair]:100,[`rental_setup_service:product:${table}`]:86,"rental_setup_service:minimum":22},expectedTax:{lines:[[table,82],[chair,100],[`package:${packageId}:${table}`,1000],[`package:${packageId}:${chair}`,200],["rental_setup_service:minimum",22],[`rental_setup_service:product:${table}`,86]],subtotal:18630,total:20120}});
+});
+
+test("Jira 171 HTTP checkout reaches the durable event for standalone and mixed invoice-later bookings",async(t)=>{
+ const bin=process.env.JIRA171_PSQL,db=bin?null:new PGlite();
+ t.after(async()=>{await db?.close();});
+ if(db)for(const path of ["scripts/jira171_fixture.sql","supabase/migrations/20261217000300_jira171_booking_confirmation_events.sql"])
+  await db.exec(readFileSync(new URL("../"+path,import.meta.url),"utf8"));
+ const sql=async(statement:string):Promise<string>=>{
+  if(bin)return execFileSync(bin,["-X","-qAt","-v","ON_ERROR_STOP=1","-c",statement],{encoding:"utf8"}).trim();
+  return ((await db!.exec(statement)).at(-1)?.rows??[]).map((row:any)=>Object.values(row).join("|")).join("\n");
+ };
+ await sql(`insert into businesses(id,name,timezone) values('${tenant}','Checkout fixture','UTC')`);
+ for(const [index,selections] of [
+  [{kind:"package",id:packageId,quantity:1}],
+  [{kind:"package",id:packageId,quantity:2},{kind:"rental",id:table,quantity:2},{kind:"rental",id:chair,quantity:12}],
+ ].entries()){
+  const booking="40000000-0000-4000-8000-00000000009"+index;
+  let calls:string[]=[];
+  await executeStandaloneHttpAcceptance({selections,depositPercent:0,
+   expected:index===0?{total:11400,deposit:0,balance:11400}:{total:25200,deposit:0,balance:25200},
+   rpcHandler:async(name,params)=>{
+    calls.push(name);
+    if(name==="accept_mixed_checkout_quote"){
+     await sql(`insert into bookings(id,business_id,booking_number,status,total_cents) values('${booking}','${tenant}',99,'pending_payment',${params.p_quote.totalCents})`);
+     return {data:{status:"invoice_later",booking_id:booking,quote_fingerprint:"fixture"},error:null};
+    }
+    if(name==="register_booking_confirmation_origin"){
+     await sql(`select register_booking_confirmation_origin('${tenant}','${booking}','customer',null)`);
+     return {data:null,error:null};
+    }
+    if(name==="finalize_mixed_checkout_with_confirmation_event"){
+     await sql(`select finalize_mixed_checkout_with_confirmation_event('${tenant}','${booking}','fixture',null)`);
+     return {data:"finalized",error:null};
+    }
+    throw Error(name);
+   }
+  });
+  assert.deepEqual(calls,["accept_mixed_checkout_quote","register_booking_confirmation_origin","finalize_mixed_checkout_with_confirmation_event"]);
+  assert.equal(await sql(`select count(*) from booking_confirmation_events where business_id='${tenant}' and booking_id='${booking}' and source='customer' and actor_user_id is null and state='suppressed'`),"1");
+ }
 });

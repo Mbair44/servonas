@@ -45,3 +45,7 @@ wait "$second"
 # Exercise the actual public booking action against the disposable server.
 JIRA171_PSQL="$pgbin/psql" PGHOST="$root" PGUSER=postgres PGDATABASE=postgres \
   node --experimental-test-module-mocks --import tsx --test tests/jira171PublicServiceIntegration.test.ts
+JIRA171_PSQL="$pgbin/psql" PGHOST="$root" PGUSER=postgres PGDATABASE=postgres \
+  node --experimental-test-module-mocks --import tsx --test tests/jira171BookingLifecycleIntegration.test.ts
+JIRA171_PSQL="$pgbin/psql" PGHOST="$root" PGUSER=postgres PGDATABASE=postgres \
+  node --import tsx --test --test-name-pattern 'Jira 171 HTTP checkout' tests/standalonePackageHttpAcceptance.test.ts

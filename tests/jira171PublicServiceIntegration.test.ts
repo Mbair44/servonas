@@ -26,6 +26,7 @@ test("public service action records customer confirmations and preserves pending
  const business="10000000-0000-0000-0000-000000000071";
  const customer="20000000-0000-0000-0000-000000000071";
  const service="30000000-0000-0000-0000-000000000071";
+ await sql("update booking_notification_control set enabled=false where singleton");
  await sql(`insert into businesses values ('${business}','Public fixture','UTC'); insert into customers values ('${customer}','${business}','Casey','Customer');`);
  let auto=true,submission=0,scheduled=0;
  const scheduleChecks:Promise<void>[]=[];
