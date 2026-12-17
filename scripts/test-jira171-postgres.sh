@@ -41,3 +41,7 @@ second=$!
 wait "$first"
 wait "$second"
 "${psql[@]}" -q -f scripts/jira171_dispatch_concurrency_assert.sql
+
+# Exercise the actual public booking action against the disposable server.
+JIRA171_PSQL="$pgbin/psql" PGHOST="$root" PGUSER=postgres PGDATABASE=postgres \
+  node --experimental-test-module-mocks --import tsx --test tests/jira171PublicServiceIntegration.test.ts

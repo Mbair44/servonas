@@ -195,6 +195,38 @@ begin
  return query select j,false;
 end;$$;
 
+-- Public service submissions have a reserved, unique submission ID. Preserve
+-- the website's auto-confirm policy and register customer origin atomically.
+create function public.create_public_service_job_with_confirmation_origin(
+ p_business uuid,p_submission uuid,p_payload jsonb)
+returns table(job_id uuid,duplicate boolean)
+language plpgsql security definer set search_path=public,pg_temp as $$
+declare j uuid; entry public.jobs;
+begin
+ entry:=jsonb_populate_record(null::public.jobs,p_payload);
+ if entry.status not in ('pending','confirmed') or entry.status is null then
+  raise exception 'Invalid public booking status' using errcode='22023';
+ end if;
+ perform pg_advisory_xact_lock(hashtextextended(p_business::text||p_submission::text,172));
+ select id into j from public.jobs where business_id=p_business and request_key=p_submission;
+ if found then
+  if not exists(select 1 from public.booking_confirmation_origins
+    where business_id=p_business and service_job_id=j and source='customer') then
+   raise exception 'Public booking request mismatch' using errcode='23505';
+  end if;
+  return query select j,true; return;
+ end if;
+ insert into public.jobs(business_id,request_key,customer_id,service_location_id,service_id,title,status,
+  starts_at,ends_at,service_address,description,subtotal,tax_amount,booking_source)
+ values(p_business,p_submission,entry.customer_id,entry.service_location_id,entry.service_id,entry.title,entry.status,
+  entry.starts_at,entry.ends_at,entry.service_address,entry.description,entry.subtotal,entry.tax_amount,'website')
+ returning id into j;
+ insert into public.booking_confirmation_origins(business_id,service_job_id,source,actor_user_id)
+ values(p_business,j,'customer',null);
+ if entry.status='confirmed' then perform public.record_booking_confirmation_event(p_business,null,j); end if;
+ return query select j,false;
+end;$$;
+
 create function public.confirm_registered_service_job(p_business uuid,p_job uuid,p_actor uuid,p_expected text)
 returns boolean language plpgsql security definer set search_path=public,pg_temp as $$
 declare previous_actor text;
@@ -216,11 +248,13 @@ revoke all on function public.register_booking_confirmation_origin(uuid,uuid,tex
  public.record_booking_confirmation_event(uuid,uuid,uuid),public.confirm_legacy_rental_booking(uuid,uuid,jsonb),
  public.finalize_mixed_checkout_with_confirmation_event(uuid,uuid,text,jsonb),
  public.create_service_job_with_confirmation_origin(uuid,uuid,uuid,jsonb),
+ public.create_public_service_job_with_confirmation_origin(uuid,uuid,jsonb),
  public.confirm_registered_service_job(uuid,uuid,uuid,text) from public,anon,authenticated;
 grant execute on function public.register_booking_confirmation_origin(uuid,uuid,text,uuid),
  public.record_booking_confirmation_event(uuid,uuid,uuid),public.confirm_legacy_rental_booking(uuid,uuid,jsonb),
  public.finalize_mixed_checkout_with_confirmation_event(uuid,uuid,text,jsonb),
  public.create_service_job_with_confirmation_origin(uuid,uuid,uuid,jsonb),
+ public.create_public_service_job_with_confirmation_origin(uuid,uuid,jsonb),
  public.confirm_registered_service_job(uuid,uuid,uuid,text) to service_role;
 notify pgrst,'reload schema';
 commit;
