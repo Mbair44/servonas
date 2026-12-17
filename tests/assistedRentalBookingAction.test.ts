@@ -13,6 +13,7 @@ function fixture(fail=false){
  const query:any={select:()=>query,eq:()=>query,ilike:()=>query,maybeSingle:()=>query,then:(resolve:any)=>resolve({data:items,error:null})};
  const db={from:()=>query,rpc:async(name:string,args:any)=>{calls.push({name,args});return fail?{error:{message:'Castle is already reserved for that rental period.'}}:{data:{booking_id:'booking',booking_number:123}};}};
  const modules:Record<string,any>={
+  '@/lib/bookingPush/schedule':{scheduleBookingPush:()=>undefined},
   '@/lib/workspace':{requireWorkspaceCapability:async()=>({supabase:db,business:{id:'tenant',name:'Business',industry_profile:'party_rental'},role:'owner',user:{id:'staff'}})},
   '@/lib/access':{canManageCustomers:()=>true},'@/lib/supabaseAdmin':{getSupabaseAdmin:()=>db},
   '@/lib/rentalBookingJob':{ensureRentalBookingJob:async(_:unknown,id:string)=>jobs.push(id)},
@@ -33,7 +34,7 @@ function fixture(fail=false){
  return {calls,jobs,payments,messages,form,run:async()=>{const first=await exports.createEmergencyAssistedBooking('business',form);if(first.quote){form.set('reviewedQuote',first.quote.fingerprint);return exports.createEmergencyAssistedBooking('business',form);}return first;}};
 }
 test('action sends all rentals and staff consent in one tenant-scoped atomic call before job/payment',async()=>{
- const f=fixture();const result=await f.run();assert.ok(result.url,JSON.stringify(result));assert.equal(f.calls.length,1);assert.equal(f.calls[0].name,'create_assisted_unpaid_booking_v1');assert.equal(f.calls[0].args.p_creation_mode,'payment_link');assert.equal(f.calls[0].args.p_business_id,'tenant');assert.equal(f.calls[0].args.p_items.length,2);assert.equal(f.calls[0].args.p_details.deposit,11250);assert.equal(f.calls[0].args.p_details.smsConsent,true);assert.deepEqual(f.jobs,['booking']);assert.deepEqual(f.payments,['booking']);
+ const f=fixture();const result=await f.run();assert.ok(result.url,JSON.stringify(result));assert.equal(f.calls.length,1);assert.equal(f.calls[0].name,'create_assisted_booking_with_confirmation_origin');assert.equal(f.calls[0].args.p_creation_mode,'payment_link');assert.equal(f.calls[0].args.p_business_id,'tenant');assert.equal(f.calls[0].args.p_actor,'staff');assert.equal(f.calls[0].args.p_items.length,2);assert.equal(f.calls[0].args.p_details.deposit,11250);assert.equal(f.calls[0].args.p_details.smsConsent,true);assert.deepEqual(f.jobs,['booking']);assert.deepEqual(f.payments,['booking']);
 });
 test('action carries selected staff add-ons into the atomic booking request before the payment link',async()=>{
  const f=fixture();f.form.set('staffAddons',JSON.stringify([{catalogId:'00000000-0000-4000-8000-000000000001',quantity:1}]));const result=await f.run();assert.ok(result.url,JSON.stringify(result));assert.equal(JSON.stringify(f.calls[0].args.p_details.staffAddons),JSON.stringify([{catalogId:'00000000-0000-4000-8000-000000000001',quantity:1}]));assert.deepEqual(f.payments,['booking']);
@@ -60,7 +61,7 @@ test('shared job builder includes all rental name snapshots and quantities',asyn
 });
 
 test('web assisted package booking uses one tenant-scoped atomic reservation and financial snapshot RPC',()=>{
- assert.match(source,/loadPublicRentalPackages/);assert.match(source,/allocateBundleRevenue/);assert.match(source,/create_assisted_unpaid_booking_v1/);
+ assert.match(source,/loadPublicRentalPackages/);assert.match(source,/allocateBundleRevenue/);assert.match(source,/create_assisted_booking_with_confirmation_origin/);
  assert.match(source,/p_bundle_snapshot/);assert.match(source,/p_selection_snapshot/);assert.match(source,/p_details:details/);
  assert.ok(source.indexOf('const {data,error}=selectedPackage?')<source.indexOf('await ensureRentalBookingJob'));
 });
@@ -68,8 +69,8 @@ test('web assisted package booking uses one tenant-scoped atomic reservation and
 test('create-only assisted booking reserves through the same tenant RPC without payment or communication',async()=>{
  const f=fixture();f.form.set('creationMode','create_only');const result=await f.run();
  assert.match(decodeURIComponent(result.url??''),/created unpaid/);
- assert.equal(f.calls.length,1);assert.equal(f.calls[0].name,'create_assisted_unpaid_booking_v1');
+ assert.equal(f.calls.length,1);assert.equal(f.calls[0].name,'create_assisted_booking_with_confirmation_origin');
  assert.equal(f.calls[0].args.p_creation_mode,'create_only');
- assert.equal(f.calls[0].args.p_business_id,'tenant');
+ assert.equal(f.calls[0].args.p_business_id,'tenant');assert.equal(f.calls[0].args.p_actor,'staff');
  assert.deepEqual(f.jobs,['booking']);assert.deepEqual(f.payments,[]);assert.deepEqual(f.messages,[]);
 });

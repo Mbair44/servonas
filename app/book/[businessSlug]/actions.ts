@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { scheduleBookingPush } from "@/lib/bookingPush/schedule";
 import type { BookingActionState } from "@/components/PublicBookingForm";
 import { zonedDateTimeToUtc } from "@/lib/bookingTime";
 import { getAvailability } from "@/lib/publicAvailability";
@@ -346,7 +347,8 @@ export async function submitPublicBooking(
   const start = zonedDateTimeToUtc(datePart, timePart, settings.timezone);
   const serviceEnd = new Date(start.getTime() + service.duration_minutes * 60_000);
   const status = settings.auto_confirm ? "confirmed" : "pending";
-  const { data: job, error: jobError } = await supabase.from("jobs").insert({
+  const { data: jobRows, error: jobError } = await supabase.rpc("create_public_service_job_with_confirmation_origin",{
+   p_business:settings.business_id,p_submission:submission.id,p_payload:{
     business_id: settings.business_id,
     customer_id: customerId,
     service_location_id: serviceLocationId,
@@ -363,7 +365,9 @@ export async function submitPublicBooking(
     subtotal: service.price_amount || 0,
     tax_amount: 0,
     booking_source: "website",
-  }).select("id,job_number").single();
+  }});
+  const createdJob=Array.isArray(jobRows)?jobRows[0]:jobRows;
+  const job=createdJob?{id:createdJob.job_id}:null;
   if (jobError || !job) {
     console.error("Public job creation failed", { code: jobError?.code, businessId: settings.business_id });
     if (createdServiceLocationId) {
@@ -390,6 +394,7 @@ export async function submitPublicBooking(
     });
     return fail("Your appointment was created, but confirmation could not be loaded. Please contact the business.");
   }
+  if (status === "confirmed") scheduleBookingPush();
   if (bookingPhoto) {
     const extension = bookingPhotoExtension(bookingPhoto.type);
     const storagePath = `${settings.business_id}/${job.id}/customer-${submission.id}.${extension}`;

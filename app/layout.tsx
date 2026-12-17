@@ -31,6 +31,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const cookieStore=await cookies();
   const requestHeaders=await headers();
   const barePublicShell=requestHeaders.get("x-servonas-public-shell")==="bare";
+  const privateAppointment=requestHeaders.get("x-servonas-private-appointment")==="true";
   let user:null|{id:string;email?:string|null;user_metadata?:Record<string,unknown>}=null;
   let profile:{full_name?:string|null;email?:string|null}|null=null;
   let employee:{preferred_name?:string|null}|null=null;
@@ -58,9 +59,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const organizationSchema={"@context":"https://schema.org","@type":"Organization",name:"Servonas",url:"https://servonas.com",logo:"https://servonas.com/servonas-logo.svg",description:"Field service management software for owner-led service businesses.",sameAs:sameAs.length>=3?sameAs:undefined};
   return <html lang="en"><body>
     <script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify(organizationSchema)}} />
-    <PhoneInputFormatter/>
-    <MarketingAnalytics/>
-    <ConsentAwareGoogleTag/>
+    {!privateAppointment&&<><PhoneInputFormatter/><MarketingAnalytics/><ConsentAwareGoogleTag/></>}
     {!barePublicShell&&<header className={`sv-header${user?" sv-header-authenticated":""}`}><div className="sv-container sv-nav">
       {user
         ? <div className="authenticated-ribbon-actions"><AssistantPopover/><NotificationBell/><AuthenticatedAccountMenu name={accountName} email={accountEmail}/></div>

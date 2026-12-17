@@ -162,6 +162,10 @@ export async function acceptServerMixedCheckout(db:SupabaseClient,secret:string,
   throw Error("The accepted checkout could not be reserved.");
  }
  const state=result.data;
+ if(["ready","invoice_later","submitted","session_attached","paid_review","terminal_review"].includes(state.status)){
+  const origin=await db.rpc("register_booking_confirmation_origin",{p_business:context.businessId,p_booking:state.booking_id,p_source:"customer",p_actor:null});
+  if(origin.error)throw Error("The booking origin could not be recorded.");
+ }
  const status=state.status==="invoice_later"?await finalizeMixedInvoiceLater(db,{
   businessId:context.businessId,bookingId:state.booking_id,
  },state.quote_fingerprint):state.status;

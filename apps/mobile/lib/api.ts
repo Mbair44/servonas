@@ -111,3 +111,24 @@ export async function mobileRentalBooking(businessId:string,input:MobileRentalBo
 export async function mobileServiceJobPreview(businessId:string,input:MobileServiceJobPreviewRequest):Promise<MobileServiceJobPreviewData>{return mobilePost(mobileApiPaths.serviceJobPreview.replace(":businessId",encodeURIComponent(businessId)),input,mobileServiceJobPreviewResponseSchema);}
 export async function createMobileServiceJob(businessId:string,input:MobileServiceJobCreateRequest):Promise<MobileServiceJobCreateData>{return mobilePost(mobileApiPaths.serviceJobCreate.replace(":businessId",encodeURIComponent(businessId)),input,mobileServiceJobCreateResponseSchema);}
 export async function mobileCustomerAddresses(businessId:string,customerId:string,signal?:AbortSignal):Promise<MobileCustomerAddressesData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/customers/${encodeURIComponent(customerId)}/addresses`,mobileCustomerAddressesResponseSchema,signal);}
+
+import type {BookingNotificationSettings,MobileBookingNoticeDetail} from "@servonas/shared";
+const noticeSchema={parse:(body:unknown)=>{
+ const envelope=body as {data?:MobileBookingNoticeDetail};
+ if(!envelope?.data||!["rental","service"].includes(envelope.data.kind)||typeof envelope.data.id!=="string")throw Error("Invalid booking");
+ return envelope as {data:MobileBookingNoticeDetail};
+}};
+const noticeSettingsSchema={parse:(body:unknown)=>{
+ const envelope=body as {data?:BookingNotificationSettings},d=envelope?.data;
+ if(!d||typeof d.receiveNewBookings!=="boolean"||typeof d.privacyMode!=="boolean"||typeof d.managerEnabled!=="boolean")throw Error("Invalid settings");
+ return envelope as {data:BookingNotificationSettings};
+}};
+export function mobileBookingNotice(businessId:string,kind:"rental"|"service",id:string,signal?:AbortSignal){
+ return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/booking-notifications/${kind}/${encodeURIComponent(id)}`,noticeSchema,signal);
+}
+export function mobileBookingSettings(businessId:string,signal?:AbortSignal){
+ return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/booking-notification-settings`,noticeSettingsSchema,signal);
+}
+export function saveMobileBookingSettings(businessId:string,input:Partial<Pick<BookingNotificationSettings,"receiveNewBookings"|"privacyMode">>){
+ return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/booking-notification-settings`,input,noticeSettingsSchema);
+}

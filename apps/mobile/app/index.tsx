@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Button, Image, KeyboardAvoidingView, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
+import {readPendingBooking,clearPendingBooking,pendingAccountAllowed} from "../lib/bookingNotification";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "../lib/supabase";
 import { mobileMe } from "../lib/api";
@@ -43,6 +44,24 @@ export default function FoundationScreen() {
     });
     return () => data.subscription.unsubscribe();
   }, [client]);
+
+  useFocusEffect(useCallback(()=>{
+    let active=true;
+    void Promise.all([preferences.workspace(),preferences.experience()]).then(([w,e])=>{
+      if(active){setSavedWorkspace(w);setSavedExperience(e);}
+    });
+    return()=>{active=false;};
+  },[]));
+  useEffect(()=>{
+    if(!ready||!session)return;
+    let active=true;
+    void readPendingBooking().then(async pending=>{
+      if(!active||!pending)return;
+      if(!pendingAccountAllowed(pending,session.user.id)){await clearPendingBooking();return;}
+      router.replace("/booking-notification" as never);
+    });
+    return()=>{active=false;};
+  },[ready,session?.user.id,router]);
 
   const me = useQuery({
     queryKey: mobileMeQueryKey(session?.user.id),
@@ -123,12 +142,13 @@ export default function FoundationScreen() {
       })}</View> : <Text style={styles.body}>No office or technician experience is assigned to this workspace.</Text>}
       <Text style={styles.body}>{homeLabel}</Text>
       <Text style={styles.body}>Connection verified: {workspaces.length} workspace(s)</Text>
+      {["owner","admin","manager"].includes(workspace.membershipRole) && <Pressable accessibilityRole="button" onPress={()=>router.push({pathname:"/booking-settings/[businessId]" as never,params:{businessId:workspace.id}} as never)} style={styles.openDashboard}><Text style={styles.openDashboardText}>Booking notification settings</Text></Pressable>}
       {experience && <Pressable accessibilityRole="button" onPress={openExperience} style={styles.openDashboard}><Text style={styles.openDashboardText}>Open {experience} home</Text></Pressable>}
       <Button title="Refresh" onPress={() => me.refetch()} />
       <Button title="Enable incoming text notifications" onPress={async()=>{const result=await enableIncomingMessageNotifications(workspace.id);setNotificationMessage(result.kind==="registered"?"Incoming-text notifications enabled for this device.":result.message);}} />
       {notificationMessage&&<Text style={styles.body}>{notificationMessage}</Text>}
       <MobileDiagnostics />
-      <Button title="Sign out" onPress={async () => { await deactivateIncomingMessageNotifications(workspaces.map(item=>item.id)); clearForAccountChange(client); await preferences.clear(); await supabase.auth.signOut(); }} />
+      <Button title="Sign out" onPress={async () => { await clearPendingBooking(); await deactivateIncomingMessageNotifications(workspaces.map(item=>item.id)); clearForAccountChange(client); await preferences.clear(); await supabase.auth.signOut(); }} />
     </ScrollView>
   </SafeAreaView>;
 }

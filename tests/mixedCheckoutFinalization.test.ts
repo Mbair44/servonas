@@ -62,7 +62,7 @@ test("mocked Stripe reconciliation resubmits verified evidence without another c
  let fail=true;
  const db={rpc:async(name:string,params:Record<string,unknown>)=>{
   calls.push(name);
-  if(name==="finalize_mixed_checkout"){
+  if(name==="finalize_mixed_checkout_with_confirmation_event"){
    assert.equal((params.p_evidence as {amount:number}).amount,8388);
    if(fail){fail=false;return {data:null,error:{code:"57014"}};}
   }
@@ -76,8 +76,8 @@ test("mocked Stripe reconciliation resubmits verified evidence without another c
  }}}} as unknown as Stripe;
  await assert.rejects(reconcileMixedStripeSession(db,stripe,attempt,"acct_fixture","cs_fixture"),/needs reconciliation/);
  assert.equal(await reconcileMixedStripeSession(db,stripe,attempt,"acct_fixture","cs_fixture"),"finalized");
- assert.deepEqual(calls,["retrieve","attach_mixed_checkout_session","finalize_mixed_checkout","record_mixed_checkout_review",
-  "retrieve","attach_mixed_checkout_session","finalize_mixed_checkout"]);
+ assert.deepEqual(calls,["retrieve","attach_mixed_checkout_session","finalize_mixed_checkout_with_confirmation_event","record_mixed_checkout_review",
+  "retrieve","attach_mixed_checkout_session","finalize_mixed_checkout_with_confirmation_event"]);
 });
 
 test("refund resolution checks the original full charge and unique successful refunds",()=>{
@@ -168,7 +168,7 @@ test("reservation payload preserves an unselected setup service as null",async()
  }};
  const token=issueMixedCheckoutIdentity(secret,context,accepted,now);
  let rpcQuote:Record<string,unknown>|undefined;
- const db={rpc:async(name:string,params:Record<string,unknown>)=>{assert.equal(name,"accept_mixed_checkout_quote");rpcQuote=params.p_quote as Record<string,unknown>;return {data:{status:"ready",booking_id:"booking"},error:null};}} as never;
+ const db={rpc:async(name:string,params:Record<string,unknown>)=>{if(name==="register_booking_confirmation_origin")return {data:null,error:null};assert.equal(name,"accept_mixed_checkout_quote");rpcQuote=params.p_quote as Record<string,unknown>;return {data:{status:"ready",booking_id:"booking"},error:null};}} as never;
  await acceptServerMixedCheckout(db,secret,context,accepted,token);
  assert.equal(rpcQuote?.setupService,null);
  assert.equal((rpcQuote?.snapshot as Record<string,unknown>).setupService,null);

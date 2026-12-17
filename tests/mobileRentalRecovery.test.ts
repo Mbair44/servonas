@@ -23,7 +23,7 @@ test("V2 retries recover a committed booking after a job link failure", async ()
    return query;
   },
   async rpc(name: string) {
-   assert.equal(name,"create_assisted_unpaid_booking_v1");
+   assert.equal(name,"create_assisted_booking_with_confirmation_origin");
    reservations++;
    booking = {id:"00000000-0000-4000-8000-000000000002",booking_number:"123",status:"pending_payment",total_cents:12345,assisted_pricing_snapshot:{quoteFingerprint:"quote"}};
    return {data:[{booking_id:booking.id,booking_number:"123"}]};
