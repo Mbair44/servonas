@@ -1,3 +1,4 @@
+import {createThemedStyles} from "./theme-provider";
 import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { RentalReturnContext, RentalReturnItemReport } from "../../../packages/shared/src/mobile-api/rentalReturn";
@@ -13,6 +14,7 @@ type Props = {
 
 /** The server gate controls availability. Existing completion guards still apply. */
 export function VerifyEquipmentSheet({visible, context, busy = false, error, onCancel, onConfirm}: Props) {
+  const styles=useStyles();
   const [reporting, setReporting] = useState(false);
   const [values, setValues] = useState<Record<string, {returned: string; damaged: string; missing: string}>>({});
   useEffect(() => {
@@ -66,22 +68,22 @@ export function VerifyEquipmentSheet({visible, context, busy = false, error, onC
   </Modal>;
 }
 
-const styles = StyleSheet.create({
+const useStyles=createThemedStyles(colors=>StyleSheet.create({
   overlay:{flex:1,justifyContent:"flex-end",backgroundColor:"rgba(15,23,42,0.46)"},
   backdrop:{position:"absolute",top:0,right:0,bottom:0,left:0},
-  sheet:{backgroundColor:"#fff",borderTopLeftRadius:24,borderTopRightRadius:24,paddingHorizontal:22,paddingTop:12,paddingBottom:30,maxHeight:"88%"},
-  handle:{width:38,height:4,borderRadius:3,backgroundColor:"#cbd5e1",alignSelf:"center",marginBottom:19},
-  title:{fontSize:24,fontWeight:"700",color:"#13243a"},
-  subtitle:{fontSize:15,lineHeight:21,color:"#52657a",marginTop:7,marginBottom:14},
+  sheet:{backgroundColor:colors.card,borderTopLeftRadius:24,borderTopRightRadius:24,paddingHorizontal:22,paddingTop:12,paddingBottom:30,maxHeight:"88%"},
+  handle:{width:38,height:4,borderRadius:3,backgroundColor:colors.border,alignSelf:"center",marginBottom:19},
+  title:{fontSize:24,fontWeight:"700",color:colors.navy},
+  subtitle:{fontSize:15,lineHeight:21,color:colors.muted,marginTop:7,marginBottom:14},
   list:{flexGrow:0,marginBottom:16},
-  row:{borderBottomWidth:1,borderColor:"#e2e8f0",paddingVertical:13},
-  item:{fontSize:16,fontWeight:"600",color:"#13243a"},
+  row:{borderBottomWidth:1,borderColor:colors.border,paddingVertical:13},
+  item:{fontSize:16,fontWeight:"600",color:colors.navy},
   fields:{flexDirection:"row",gap:9,marginTop:10},
-  field:{flex:1},label:{fontSize:12,color:"#52657a",textTransform:"capitalize"},
-  input:{borderWidth:1,borderColor:"#cbd5e1",borderRadius:8,padding:8,color:"#13243a"},
-  primary:{backgroundColor:"#2164d6",borderRadius:12,minHeight:52,alignItems:"center",justifyContent:"center",paddingHorizontal:10},
-  primaryText:{color:"#fff",fontSize:16,fontWeight:"700"},
+  field:{flex:1},label:{fontSize:12,color:colors.muted,textTransform:"capitalize"},
+  input:{borderWidth:1,borderColor:colors.border,borderRadius:8,padding:8,color:colors.navy},
+  primary:{backgroundColor:colors.blue,borderRadius:12,minHeight:52,alignItems:"center",justifyContent:"center",paddingHorizontal:10},
+  primaryText:{color:colors.onPrimary,fontSize:16,fontWeight:"700"},
   secondary:{minHeight:42,alignItems:"center",justifyContent:"center"},
-  secondaryText:{color:"#2164d6",fontSize:14,fontWeight:"600"},cancel:{color:"#52657a",fontSize:15},
-  disabled:{opacity:0.5},error:{color:"#b42318",marginBottom:8},
-});
+  secondaryText:{color:colors.blue,fontSize:14,fontWeight:"600"},cancel:{color:colors.muted,fontSize:15},
+  disabled:{opacity:0.5},error:{color:colors.danger,marginBottom:8},
+}));

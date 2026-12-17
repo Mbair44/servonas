@@ -32,15 +32,15 @@ try{
  const call=(m,p)=>send(m,p,sessionId),evaluate=async expression=>(await call("Runtime.evaluate",{expression,returnByValue:true})).result.value;
  await call("Page.enable");await call("Runtime.enable");
  await mkdir(path.join(dir,"screenshots"),{recursive:true});
- for(const [name,mode,width,height,large] of [["before","light",390,844,false],["after","light",390,844,false],["after","dark",390,844,false],["after","dark",320,700,true]]){
+ for(const [name,mode,width,height,large,flow] of [["before","light",390,844,false],["after","light",390,844,false],["after","dark",390,844,false],["after","dark",320,700,true],["after","dark",390,844,false,"field"]]){
   await call("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
   await call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:mode}]});
-  await call("Page.navigate",{url:pathToFileURL(path.join(temp,name+".html")).href+"?"+(name==="before"?"before=1":large?"large=1":"")});
-  let ready=false;for(let i=0;i<100;i++){if(await evaluate('document.body.innerText.includes("Desert Events")')){ready=true;break;}await new Promise(r=>setTimeout(r,50));}
+  await call("Page.navigate",{url:pathToFileURL(path.join(temp,name+".html")).href+"?"+(name==="before"?"before=1":flow?"flow="+flow:large?"large=1":"")});
+  let ready=false;for(let i=0;i<100;i++){if(await evaluate('document.body.innerText.includes("Desert Events")||document.body.innerText.includes("Field Events")')){ready=true;break;}await new Promise(r=>setTimeout(r,50));}
   if(!ready)throw Error("Preview did not render: "+await evaluate("location.href+' '+document.body.innerText"));
   await new Promise(r=>setTimeout(r,120));
   const shot=await call("Page.captureScreenshot",{format:"png"});
-  await writeFile(path.join(dir,"screenshots",`${name}-${mode}-${width}${large?"-large":""}.png`),Buffer.from(shot.data,"base64"));
+  await writeFile(path.join(dir,"screenshots",`${name}-${mode}-${width}${large?"-large":flow?"-field":""}.png`),Buffer.from(shot.data,"base64"));
  }
- console.log("Rendered four browser previews");
+ console.log("Rendered browser previews");
 }finally{chrome?.kill();await rm(temp,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
