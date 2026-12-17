@@ -1,0 +1,102 @@
+{
+  "environment": "Local Chrome fixture; API routes intercepted, financial logic uses seeded PostgreSQL. Not production latency.",
+  "bundleBytes": 1529503,
+  "samples": [
+    {
+      "network": "desktop, unthrottled",
+      "loadMs": 125.04466699999989,
+      "navigationMs": 390.48758299999986,
+      "quoteAfterFillMs": 587.342208,
+      "requests": {
+        "/api/public-booking/test/setup-service": 1,
+        "/api/public-booking/test/smart-upsells": 1,
+        "/api/public-booking/test/rental-prices": 1,
+        "/api/public-booking/test/customer-addons": 1,
+        "/api/public-booking/test/rental-availability": 1,
+        "/api/public-booking/test/setup-service/quote": 1,
+        "/api/public-booking/test/funnel": 6,
+        "/api/checkout": 1
+      }
+    },
+    {
+      "network": "desktop, unthrottled",
+      "loadMs": 136.18237499999987,
+      "navigationMs": 344.5273750000001,
+      "quoteAfterFillMs": 521.2907909999999,
+      "requests": {
+        "/api/public-booking/test/setup-service": 1,
+        "/api/public-booking/test/smart-upsells": 1,
+        "/api/public-booking/test/rental-prices": 1,
+        "/api/public-booking/test/customer-addons": 1,
+        "/api/public-booking/test/rental-availability": 1,
+        "/api/public-booking/test/setup-service/quote": 1,
+        "/api/public-booking/test/funnel": 6,
+        "/api/checkout": 1
+      }
+    },
+    {
+      "network": "desktop, unthrottled",
+      "loadMs": 78.23654199999964,
+      "navigationMs": 287.3700409999992,
+      "quoteAfterFillMs": 571.0712919999996,
+      "requests": {
+        "/api/public-booking/test/setup-service": 1,
+        "/api/public-booking/test/smart-upsells": 1,
+        "/api/public-booking/test/rental-prices": 1,
+        "/api/public-booking/test/customer-addons": 1,
+        "/api/public-booking/test/rental-availability": 1,
+        "/api/public-booking/test/setup-service/quote": 1,
+        "/api/public-booking/test/funnel": 6,
+        "/api/checkout": 1
+      }
+    },
+    {
+      "network": "desktop, unthrottled",
+      "loadMs": 79.00854100000015,
+      "navigationMs": 196.01699999999983,
+      "quoteAfterFillMs": 592.9412919999995,
+      "requests": {
+        "/api/public-booking/test/setup-service": 1,
+        "/api/public-booking/test/smart-upsells": 1,
+        "/api/public-booking/test/rental-prices": 1,
+        "/api/public-booking/test/customer-addons": 1,
+        "/api/public-booking/test/rental-availability": 1,
+        "/api/public-booking/test/setup-service/quote": 1,
+        "/api/public-booking/test/funnel": 6,
+        "/api/checkout": 1
+      }
+    },
+    {
+      "network": "desktop, unthrottled",
+      "loadMs": 79.34758299999976,
+      "navigationMs": 217.42770799999926,
+      "quoteAfterFillMs": 572.5710420000005,
+      "requests": {
+        "/api/public-booking/test/setup-service": 1,
+        "/api/public-booking/test/smart-upsells": 1,
+        "/api/public-booking/test/rental-prices": 1,
+        "/api/public-booking/test/customer-addons": 1,
+        "/api/public-booking/test/rental-availability": 1,
+        "/api/public-booking/test/setup-service/quote": 1,
+        "/api/public-booking/test/funnel": 6,
+        "/api/checkout": 1
+      }
+    },
+    {
+      "network": "mobile viewport, unthrottled",
+      "loadMs": 90.56266600000072,
+      "navigationMs": 208.20479199999954,
+      "quoteAfterFillMs": 606.5701250000011,
+      "requests": {
+        "/api/public-booking/test/setup-service": 1,
+        "/api/public-booking/test/smart-upsells": 1,
+        "/api/public-booking/test/rental-prices": 1,
+        "/api/public-booking/test/customer-addons": 1,
+        "/api/public-booking/test/rental-availability": 1,
+        "/api/public-booking/test/setup-service/quote": 1,
+        "/api/public-booking/test/funnel": 6,
+        "/api/checkout": 1
+      }
+    }
+  ]
+}

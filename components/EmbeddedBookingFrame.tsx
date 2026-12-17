@@ -10,5 +10,25 @@ export function EmbeddedBookingFrame({src,title}:{src:string;title:string}){
   window.addEventListener("message",message);document.addEventListener("click",click);
   return()=>{window.removeEventListener("message",message);document.removeEventListener("click",click)};
  },[]);
+ useEffect(()=>{
+  let animation=0,last=-1;
+  const send=()=>{
+   animation=0;
+   const element=frame.current;if(!element)return;
+   const rect=element.getBoundingClientRect();
+   const header=document.querySelector<HTMLElement>(".business-site-header, .sv-header");
+   const headerRect=header?.getBoundingClientRect();
+   const headerBottom=headerRect&&headerRect.top<=1&&headerRect.bottom>0?headerRect.bottom:0;
+   const offset=Math.min(50000,Math.max(0,Math.round(headerBottom-rect.top)));
+   if(offset===last)return;last=offset;
+   element.contentWindow?.postMessage({type:"servonas:booking-viewport",offset},new URL(src,window.location.href).origin);
+  };
+  const schedule=()=>{if(!animation)animation=requestAnimationFrame(send);};
+  const loaded=()=>{last=-1;schedule();};
+  const element=frame.current;element?.addEventListener("load",loaded);
+  window.addEventListener("scroll",schedule,{passive:true});window.addEventListener("resize",schedule);
+  schedule();
+  return()=>{cancelAnimationFrame(animation);element?.removeEventListener("load",loaded);window.removeEventListener("scroll",schedule);window.removeEventListener("resize",schedule);};
+ },[src]);
  return <iframe ref={frame} src={src} title={title} loading="lazy" scrolling="no" style={{height}}/>;
 }

@@ -16,6 +16,7 @@ test("date pricing migration and reservation transactions in PostgreSQL",{skip:!
  await db.exec(original.slice(original.indexOf("create or replace function public.create_public_booking_quantities_timed("),original.indexOf("create or replace function public.rental_inventory_performance(")));
  await db.exec(await read("../supabase/migrations/20260921000100_add_rental_items_to_existing_booking.sql"));
  await db.exec(await read("../supabase/migrations/20260928000200_rental_date_pricing.sql"));
+ await db.exec(await read("../supabase/migrations/20261217020000_batch_public_rental_date_prices.sql"));
  const a="00000000-0000-4000-8000-000000000001",b="00000000-0000-4000-8000-000000000002",item="00000000-0000-4000-8000-000000000003",other="00000000-0000-4000-8000-000000000004";
  await db.exec(`insert into businesses values('${a}'),('${b}');insert into booking_settings(business_id) values('${a}'),('${b}');insert into inventory_items(id,business_id,daily_price_cents) values('${item}','${a}',22500),('${other}','${b}',10000);insert into rental_listing_inventory_requirements values('${item}','${item}',1);`);
  const resolve=async(date:string,id=item,biz=a)=>(await db.query("select resolve_rental_date_price($1,$2,$3) as price",[biz,id,date])).rows[0].price;
@@ -24,6 +25,16 @@ test("date pricing migration and reservation transactions in PostgreSQL",{skip:!
   assert.equal((await resolve("2026-10-26")).dateAdjustedBasePriceCents,22500);
   await assert.rejects(resolve("2026-10-26",other),/not found/);
   await assert.rejects(db.query("insert into rental_item_pricing_rules(business_id,rental_item_id,rule_type,day_of_week,fixed_price_cents) values($1,$2,'day_of_week',6,1)",[b,item]),/foreign key/);
+ });
+ await t.test("batch matches canonical pricing and rejects cross-tenant or duplicate items",async()=>{
+  const batch=async(ids:string[],business=a)=>(await db.query("select resolve_rental_date_prices($1,$2::uuid[],'2026-10-31') as prices",[business,ids])).rows[0].prices;
+  const prices=await batch([item]);
+  assert.deepEqual(prices,[{rentalItemId:item,price:await resolve("2026-10-31")}]);
+  await assert.rejects(batch([item,other]),/not found/);
+  await assert.rejects(batch([item,item]),/Invalid/);
+  await db.exec("select set_config('request.jwt.claim.role','authenticated',false)");
+  await assert.rejects(batch([item]),/Not authorized/);
+  await db.exec("select set_config('request.jwt.claim.role','service_role',false)");
  });
  await t.test("Saturday override; Monday falls back; duplicate weekday rejected",async()=>{
   await rule("day_of_week",27500,6,null,null);

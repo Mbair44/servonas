@@ -1,0 +1,19 @@
+{
+  "environment": "Local PGlite; SQL only, 24 rentals, no network",
+  "setupMs": 811,
+  "samples": 12,
+  "before": {
+    "firstMs": 19,
+    "warmP50Ms": 8,
+    "warmP95Ms": 10,
+    "queries": 97,
+    "responseBytes": 23240
+  },
+  "after": {
+    "firstMs": 3,
+    "warmP50Ms": 1,
+    "warmP95Ms": 2,
+    "queries": 3,
+    "responseBytes": 16487
+  }
+}

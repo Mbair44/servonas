@@ -1,3 +1,4 @@
+import {CheckoutTiming} from "@/lib/checkoutTiming";
 import {NextResponse} from "next/server";
 import {notifyCheckoutTaxReview} from "@/lib/checkoutTaxNotification";
 import {loadPublicBookingSettings} from "@/app/book/[businessSlug]/loadPublicBookingData";
@@ -28,7 +29,7 @@ import {authoritativeQuoteFailureMessage,isDeliveryQuoteFailure} from "@/lib/del
 export async function POST(request: Request, {params}:{params:Promise<{businessSlug:string}>}) {
   const {businessSlug}=await params;
   const attemptId=checkoutAttemptId(request.headers.get("x-checkout-attempt-id"));
-  const startedAt=Date.now();
+  const startedAt=Date.now(),timing=new CheckoutTiming("mixed_quote");
   logCheckoutStage("route_entered",{attemptId,outcome:"received"});
   const settings=await loadPublicBookingSettings(businessSlug);
   if (!settings) return NextResponse.json({error:"Booking page not found."},{status:404});
@@ -60,7 +61,7 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
   if(!entered.streetAddress||!entered.city||!entered.postalCode)return NextResponse.json({error:"Enter a complete delivery address."},{status:400});
   try {
     const placeId=typeof body.googlePlaceId==="string"?body.googlePlaceId.trim():"";
-    const verified=placeId&&process.env.GOOGLE_MAPS_API_KEY?await verifyGooglePlace(placeId)??entered:entered;
+    const verified=placeId&&process.env.GOOGLE_MAPS_API_KEY?await timing.measure("address",()=>verifyGooglePlace(placeId))??entered:entered;
     const {selections,start,end,promoCode,email,setupSelected,setupProductIds,options,operators,themedBanners,themedBannerSelections,additionalHours,overnight,offer}=body;
     let normalizedSetupProductIds=setupProductIds;
     if(typeof normalizedSetupProductIds==="string"){
@@ -75,7 +76,7 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     // price from a reduced/stale browser copy of the quote; the signed token
     // below is checked against this same authoritative result.
     logCheckoutStage("quote_started",{attemptId,businessId:settings.business_id});
-    const quote=await quoteMixedCheckout(db,{businessId:settings.business_id,destination:verified,onlinePaymentsReady:Boolean(accountId),connectedAccountId:accountId??undefined},quoteRequest as never) as Record<string,unknown>;
+    const quote=await quoteMixedCheckout(db,{businessId:settings.business_id,destination:verified,onlinePaymentsReady:Boolean(accountId),connectedAccountId:accountId??undefined,timing},quoteRequest as never) as Record<string,unknown>;
     const warnings=(quote.snapshot as {providerMetadata?:{classificationWarnings?:Array<{reference:string;taxCode:string;reason:string}>}}|undefined)?.providerMetadata?.classificationWarnings;
     if(warnings?.length){
       const notification=await notifyCheckoutTaxReview({businessId:settings.business_id,businessSlug,kind:"exemption",warnings});
@@ -92,7 +93,7 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
     const context={businessId:settings.business_id,verifiedCheckoutSessionId:sessionId,expiresAt:action==="quote"?Date.now()+30*60_000:Number(body.expiresAt)};
     if(action==="quote"){
       const token=issueMixedCheckoutIdentity(secret,context,{window,quote,account:accountId});
-      const response=NextResponse.json({quote,identity:token,expiresAt:context.expiresAt,checkoutSessionId:sessionId,identityDiagnostics:identityFieldFingerprints(secret,context,{window,quote,account:accountId})},{headers:{"Cache-Control":"no-store"}});
+      const response=NextResponse.json({quote,identity:token,expiresAt:context.expiresAt,checkoutSessionId:sessionId,identityDiagnostics:identityFieldFingerprints(secret,context,{window,quote,account:accountId})},{headers:{"Cache-Control":"no-store",...timing.headers()}});
       response.cookies.set("servonas-mixed-checkout",sessionId,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",maxAge:1800,path:"/"});
       return response;
     }
