@@ -5,7 +5,7 @@ import {readFileSync} from "node:fs";
 const source=readFileSync(new URL("../app/api/workspace/[businessSlug]/amendments/commit/route.ts",import.meta.url),"utf8");
 
 test("amendment commit route retains commit authorization and leaves refunds for review",()=>{
- assert.match(source,/TICKET39_AMENDMENT_COMMIT_ENABLED/);
+ assert.match(source,/setupAmendmentCommitEnabled/);
  assert.doesNotMatch(source,/processAmendmentRefundIntent|TICKET39_REFUND_DISPATCH_ENABLED/);
  assert.match(source,/commit_ticket39_unpaid_setup_amendment/);
  assert.match(source,/commit_ticket39_paid_setup_amendment/);
@@ -43,10 +43,11 @@ test("route selects paid or unpaid RPC from tenant booking and fails closed on e
  };
  const run=async(env:Record<string,string>,bookingId="booking")=>{
   const exports:Record<string,any>={};
+  modules["@/lib/bookingManage/setupAmendmentExecutionGates"]={setupAmendmentCommitEnabled:(amount:number)=>env.TICKET39_AMENDMENT_COMMIT_ENABLED==="true"&&(amount>0?env.TICKET39_PAID_AMENDMENT_COMMIT_ENABLED==="true":env.TICKET39_UNPAID_AMENDMENT_COMMIT_ENABLED==="true")};
   runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:(name:string)=>modules[name],process:{env}});
   return exports.POST(new Request("https://example.test/commit",{method:"POST",body:JSON.stringify({amendmentId:"amendment",revisionId:"revision",bookingId})}),{params:Promise.resolve({businessSlug:"tenant"})}) as Promise<Response>;
  };
- const enabled={TICKET39_AMENDMENT_COMMIT_ENABLED:"true",TICKET39_REFUND_DISPATCH_ENABLED:"true",TICKET39_REFUND_EXECUTION_ENABLED:"true"};
+ const enabled={TICKET39_AMENDMENT_COMMIT_ENABLED:"true",TICKET39_UNPAID_AMENDMENT_COMMIT_ENABLED:"true",TICKET39_PAID_AMENDMENT_COMMIT_ENABLED:"true",TICKET39_REFUND_DISPATCH_ENABLED:"true",TICKET39_REFUND_EXECUTION_ENABLED:"true"};
  assert.equal((await run({TICKET39_AMENDMENT_COMMIT_ENABLED:"false"})).status,409);
  assert.deepEqual(calls,[]);
  role="manager";
@@ -59,6 +60,7 @@ test("route selects paid or unpaid RPC from tenant booking and fails closed on e
  paid=0;
  assert.equal((await run(enabled)).status,200);
  paid=5000;
+ assert.equal((await run({...enabled,TICKET39_PAID_AMENDMENT_COMMIT_ENABLED:"false"})).status,409);
  assert.equal((await run(enabled)).status,200);
  assert.deepEqual(calls,["commit_ticket39_unpaid_setup_amendment","commit_ticket39_paid_setup_amendment"]);
  rpcError=true;

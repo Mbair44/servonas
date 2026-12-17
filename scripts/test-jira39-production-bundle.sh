@@ -36,6 +36,7 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261216
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261211000300_ticket39_assisted_bundle_booking.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261211000400_ticket39_setup_amendment_proposals.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261215000600_jira39_unpaid_setup_commit.sql" >/dev/null
+psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261217003418_jira39_unpaid_pending_payment_guard.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261213000200_ticket39_assisted_unpaid_booking.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261216000100_jira8_forward_tax_lifecycle.sql" >/dev/null
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$repo_root/supabase/migrations/20261216121628_jira8_final_payment_tax_recognition.sql" >/dev/null

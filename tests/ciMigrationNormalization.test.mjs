@@ -162,6 +162,15 @@ test("disposable Jira #8 lifecycle runs before Jira #116 refund review", async (
   assert.match(await readFile(path.join(repository, "supabase/migrations", sequence[1]), "utf8"), /references public\.stripe_tax_lifecycle_jobs\(id\)/);
 });
 
+test("unpaid payment guard follows the original commit in the disposable bundle", async () => {
+  const original = "20261215000600_jira39_unpaid_setup_commit.sql";
+  const guard = "20261217003418_jira39_unpaid_pending_payment_guard.sql";
+  for (const filename of ["scripts/bootstrap-ticket39-supabase.sh", "scripts/test-jira39-production-bundle.sh"]) {
+    const source = await readFile(path.join(repository, filename), "utf8");
+    assert.ok(source.indexOf(original) >= 0 && source.indexOf(guard) > source.indexOf(original));
+  }
+});
+
 test("disposable booking fixture excludes only the paired owner-provisioned admin rollout", async () => {
   const bootstrap = await readFile(path.join(repository, "scripts/bootstrap-ticket39-supabase.sh"), "utf8");
   const excluded = bootstrap.match(/production_only_admin_migrations=\(([\s\S]*?)\n\)/)?.[1];
