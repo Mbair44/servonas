@@ -1,9 +1,11 @@
-import {SafeAreaView,Pressable,Text,View,StyleSheet} from "react-native";
+import {StyleSheet} from "react-native";
+import {createThemedStyles} from "../../../components/theme-provider";
+import {SafeAreaView,Pressable,Text,View} from "react-native";
 import {useLocalSearchParams,useRouter} from "expo-router";
 import {useQuery} from "@tanstack/react-query";
 import {mobileBookingNotice,mobileMe} from "../../../lib/api";
 import {mobileMeQueryKey,tenantQueryKey} from "../../../lib/queryState";
-import {Screen,LoadingState,ErrorState,colors,StatusBadge} from "../../../components/mobile-ui";
+import {Screen,LoadingState,ErrorState,StatusBadge} from "../../../components/mobile-ui";
 function bookingDate(value:string,timezone:string,includeTime=false){
  try{
   const date=new Date(/^\d{4}-\d{2}-\d{2}$/.test(value)?value+"T12:00:00Z":value);
@@ -13,6 +15,8 @@ function bookingDate(value:string,timezone:string,includeTime=false){
  }catch{return "Date unavailable";}
 }
 export default function RentalNotice(){
+ const styles=useStyles();
+
  const {businessId,bookingId}=useLocalSearchParams<{businessId:string;bookingId:string}>(),router=useRouter();
  const me=useQuery({queryKey:mobileMeQueryKey(),queryFn:({signal})=>mobileMe(signal)});
  const detail=useQuery({queryKey:tenantQueryKey(me.data?.user.id??"pending",businessId,"booking-notice",bookingId),
@@ -32,4 +36,4 @@ export default function RentalNotice(){
   {d.totalCents!==null&&<View style={styles.card}><Text style={styles.heading}>Confirmed total</Text><Text style={styles.text}>{new Intl.NumberFormat("en-US",{style:"currency",currency:d.currency}).format(d.totalCents/100)}</Text></View>}
  </Screen></SafeAreaView>;
 }
-const styles=StyleSheet.create({safe:{flex:1,backgroundColor:colors.background},back:{minHeight:44,justifyContent:"center"},link:{color:colors.blue,fontWeight:"700"},card:{backgroundColor:colors.card,borderRadius:16,borderWidth:1,borderColor:colors.border,padding:18,gap:8},title:{fontSize:26,fontWeight:"800",color:colors.navy},heading:{fontSize:17,fontWeight:"800",color:colors.navy},text:{fontSize:16,color:colors.navy,lineHeight:23}});
+const useStyles=createThemedStyles((colors)=>StyleSheet.create({safe:{flex:1,backgroundColor:colors.background},back:{minHeight:44,justifyContent:"center" as const},link:{color:colors.blue,fontWeight:"700" as const},card:{backgroundColor:colors.card,borderRadius:16,borderWidth:1,borderColor:colors.border,padding:18,gap:8},title:{fontSize:26,fontWeight:"800" as const,color:colors.navy},heading:{fontSize:17,fontWeight:"800" as const,color:colors.navy},text:{fontSize:16,color:colors.navy,lineHeight:23}}));

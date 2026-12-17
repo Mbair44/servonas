@@ -1,6 +1,9 @@
+import {StyleSheet} from "react-native";
+import {createThemedStyles,useAppTheme} from "../components/theme-provider";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Button, Image, KeyboardAvoidingView, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {ActivityIndicator,Button,Image,KeyboardAvoidingView,Linking,Platform,Pressable,SafeAreaView,ScrollView,Text,TextInput,View} from "react-native";
 import { useRouter, useFocusEffect } from "expo-router";
+import {readPendingMessage,clearPendingMessage,messageAccountAllowed} from "../lib/messageNotification";
 import {readPendingBooking,clearPendingBooking,pendingAccountAllowed} from "../lib/bookingNotification";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "../lib/supabase";
@@ -10,12 +13,15 @@ import { allowedExperiences, selectedExperience, selectedWorkspace } from "../li
 import { clearForAccountChange, clearForExperienceChange, clearForWorkspaceChange, mobileMeQueryKey, refreshAuthorizedWorkspaces } from "../lib/queryState";
 import { deactivateIncomingMessageNotifications, enableIncomingMessageNotifications, watchIncomingMessagePushToken } from "../lib/deviceNotifications";
 import { clearBookingDraftForWorkspace } from "../lib/bookingDraft";
+import {ButtonAction,SectionHeader} from "../components/foundation-ui";
 import icon from "../assets/icon.png";
 import Constants from "expo-constants";
 import * as Updates from "expo-updates";
 import * as Clipboard from "expo-clipboard";
 
 export default function FoundationScreen() {
+ const styles=useStyles();
+
   const [session, setSession] = useState<any>();
   const [ready, setReady] = useState(false);
   const [email, setEmail] = useState("");
@@ -55,11 +61,18 @@ export default function FoundationScreen() {
   useEffect(()=>{
     if(!ready||!session)return;
     let active=true;
-    void readPendingBooking().then(async pending=>{
-      if(!active||!pending)return;
-      if(!pendingAccountAllowed(pending,session.user.id)){await clearPendingBooking();return;}
-      router.replace("/booking-notification" as never);
-    });
+    void (async()=>{
+      const pending=await readPendingBooking();
+      if(!active)return;
+      if(pending){
+        if(!pendingAccountAllowed(pending,session.user.id))await clearPendingBooking();
+        else {router.replace("/booking-notification" as never);return;}
+      }
+      const message=await readPendingMessage();
+      if(!active||!message)return;
+      if(!messageAccountAllowed(message,session.user.id)){await clearPendingMessage();return;}
+      router.replace("/message-notification" as never);
+    })();
     return()=>{active=false;};
   },[ready,session?.user.id,router]);
 
@@ -114,8 +127,8 @@ export default function FoundationScreen() {
     await preferences.setExperience(value);
   };
   const openExperience = () => {
-    if (experience === "office") router.push({ pathname: "/office/[businessId]", params: { businessId: workspace.id } });
-    if (experience === "technician") router.push({ pathname: "/technician/[businessId]", params: { businessId: workspace.id } });
+    if (experience === "office") router.replace({ pathname: "/office/[businessId]", params: { businessId: workspace.id } });
+    if (experience === "technician") router.replace({ pathname: "/technician/[businessId]", params: { businessId: workspace.id } });
   };
   const homeLabel = experience === "office"
     ? "Office experience selected."
@@ -147,13 +160,23 @@ export default function FoundationScreen() {
       <Button title="Refresh" onPress={() => me.refetch()} />
       <Button title="Enable incoming text notifications" onPress={async()=>{const result=await enableIncomingMessageNotifications(workspace.id);setNotificationMessage(result.kind==="registered"?"Incoming-text notifications enabled for this device.":result.message);}} />
       {notificationMessage&&<Text style={styles.body}>{notificationMessage}</Text>}
+      <AppearanceSettings />
       <MobileDiagnostics />
-      <Button title="Sign out" onPress={async () => { await clearPendingBooking(); await deactivateIncomingMessageNotifications(workspaces.map(item=>item.id)); clearForAccountChange(client); await preferences.clear(); await supabase.auth.signOut(); }} />
+      <Button title="Sign out" onPress={async () => { await clearPendingBooking(); await clearPendingMessage(); await deactivateIncomingMessageNotifications(workspaces.map(item=>item.id)); clearForAccountChange(client); await preferences.clear(); await supabase.auth.signOut(); }} />
     </ScrollView>
   </SafeAreaView>;
 }
 
+function AppearanceSettings(){
+ const {preference,setPreference}=useAppTheme();
+ return <View style={{gap:8}}><SectionHeader title="Appearance"/>
+ {(["system","light","dark"] as const).map(value=><ButtonAction key={value} label={`${value[0].toUpperCase()+value.slice(1)}${preference===value?" · Selected":""}`} secondary={preference!==value} onPress={()=>setPreference(value)}/>)}
+ </View>;
+}
+
 function MobileDiagnostics() {
+ const styles=useStyles();
+
   const fields = [
     ["App version", Constants.nativeAppVersion ?? Constants.expoConfig?.version ?? "Unknown"],
     ["Native build", Constants.nativeBuildVersion ?? "Unknown"],
@@ -170,6 +193,8 @@ function MobileDiagnostics() {
 }
 
 function Login({ email, password, error, onEmail, onPassword, onError }: { email: string; password: string; error?: string; onEmail: (value: string) => void; onPassword: (value: string) => void; onError: (value?: string) => void }) {
+ const styles=useStyles();
+
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const submit = async () => {
@@ -258,47 +283,53 @@ function Login({ email, password, error, onEmail, onPassword, onError }: { email
   </SafeAreaView>;
 }
 
-function Center({ text }: { text: string }) { return <View style={styles.container}><ActivityIndicator /><Text>{text}</Text></View>; }
-function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) { return <SafeAreaView style={styles.container}><Text>{message}</Text><Button title="Retry" onPress={onRetry} /><Button title="Sign out" onPress={() => supabase.auth.signOut()} /></SafeAreaView>; }
-function NoWorkspace() { return <SafeAreaView style={styles.container}><Text style={styles.title}>No workspace access</Text><Text style={styles.body}>You are signed in, but this account has no active Servonas membership.</Text><Button title="Sign out" onPress={() => supabase.auth.signOut()} /></SafeAreaView>; }
+function Center({ text }: { text: string }) {
+ const styles=useStyles();
+ return <View style={styles.container}><ActivityIndicator /><Text style={styles.body}>{text}</Text></View>; }
+function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
+ const styles=useStyles();
+ return <SafeAreaView style={styles.container}><Text style={styles.body}>{message}</Text><Button title="Retry" onPress={onRetry} /><Button title="Sign out" onPress={() => supabase.auth.signOut()} /></SafeAreaView>; }
+function NoWorkspace() {
+ const styles=useStyles();
+ return <SafeAreaView style={styles.container}><Text style={styles.title}>No workspace access</Text><Text style={styles.body}>You are signed in, but this account has no active Servonas membership.</Text><Button title="Sign out" onPress={() => supabase.auth.signOut()} /></SafeAreaView>; }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1 },
+const useStyles=createThemedStyles((colors)=>StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.background },
   container: { alignItems: "center", flex: 1, justifyContent: "center", padding: 24 },
-  loginSafe: { backgroundColor: "#FFFFFF", flex: 1 },
+  loginSafe: { backgroundColor: colors.card, flex: 1 },
   loginKeyboard: { flex: 1 },
   loginScroll: { flexGrow: 1, justifyContent: "center", paddingHorizontal: 24, paddingVertical: 32 },
   loginContent: { alignSelf: "center", maxWidth: 440, width: "100%" },
   brand: { alignItems: "center", marginBottom: 36 },
   logo: { height: 68, marginBottom: 16, resizeMode: "contain", width: 68 },
-  wordmark: { color: "#0B1739", fontSize: 25, fontWeight: "800", letterSpacing: -0.5 },
-  welcome: { color: "#0B1739", fontSize: 28, fontWeight: "700", letterSpacing: -0.7, marginTop: 28 },
-  loginDescription: { color: "#475569", fontSize: 16, lineHeight: 23, marginTop: 8, textAlign: "center" },
+  wordmark: { color: colors.navy, fontSize: 25, fontWeight: "800", letterSpacing: -0.5 },
+  welcome: { color: colors.navy, fontSize: 28, fontWeight: "700", letterSpacing: -0.7, marginTop: 28 },
+  loginDescription: { color: colors.muted, fontSize: 16, lineHeight: 23, marginTop: 8, textAlign: "center" },
   form: { gap: 18 },
   fieldGroup: { gap: 8 },
-  label: { color: "#0B1739", fontSize: 14, fontWeight: "700" },
-  loginInput: { backgroundColor: "#F8FAFC", borderColor: "#CBD5E1", borderRadius: 14, borderWidth: 1, color: "#0B1739", fontSize: 16, minHeight: 54, paddingHorizontal: 16 },
+  label: { color: colors.navy, fontSize: 14, fontWeight: "700" },
+  loginInput: { backgroundColor: colors.background, borderColor: colors.border, borderRadius: 14, borderWidth: 1, color: colors.navy, fontSize: 16, minHeight: 54, paddingHorizontal: 16 },
   passwordField: { position: "relative" },
   passwordInput: { paddingRight: 68 },
   passwordToggle: { alignItems: "center", bottom: 0, justifyContent: "center", position: "absolute", right: 14, top: 0 },
-  passwordToggleText: { color: "#2563EB", fontSize: 14, fontWeight: "700" },
+  passwordToggleText: { color: colors.blue, fontSize: 14, fontWeight: "700" },
   forgotPassword: { alignSelf: "flex-end", marginTop: -4, minHeight: 28, justifyContent: "center" },
-  forgotPasswordText: { color: "#2563EB", fontSize: 14, fontWeight: "700" },
-  errorBox: { backgroundColor: "#FEF2F2", borderColor: "#FECACA", borderRadius: 12, borderWidth: 1, padding: 12 },
-  errorText: { color: "#B91C1C", fontSize: 14, lineHeight: 20 },
-  signInButton: { alignItems: "center", backgroundColor: "#2563EB", borderRadius: 14, justifyContent: "center", minHeight: 54, shadowColor: "#2563EB", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.2, shadowRadius: 12 },
-  signInButtonDisabled: { backgroundColor: "#93C5FD", shadowOpacity: 0 },
-  signInButtonText: { color: "#FFFFFF", fontSize: 16, fontWeight: "800" },
+  forgotPasswordText: { color: colors.blue, fontSize: 14, fontWeight: "700" },
+  errorBox: { backgroundColor: colors.dangerSurface, borderColor: colors.border, borderRadius: 12, borderWidth: 1, padding: 12 },
+  errorText: { color: colors.danger, fontSize: 14, lineHeight: 20 },
+  signInButton: { alignItems: "center", backgroundColor: colors.blue, borderRadius: 14, justifyContent: "center", minHeight: 54, shadowColor: colors.blue, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.2, shadowRadius: 12 },
+  signInButtonDisabled: { backgroundColor: colors.softBlue, shadowOpacity: 0 },
+  signInButtonText: { color: colors.onPrimary, fontSize: 16, fontWeight: "800" },
   content: { padding: 24, gap: 12 },
-  title: { fontSize: 32, fontWeight: "700" },
-  sectionTitle: { fontSize: 18, fontWeight: "700", marginTop: 8 },
-  body: { marginTop: 12, textAlign: "center" },
-  input: { borderWidth: 1, borderColor: "#cbd5e1", borderRadius: 8, padding: 12, width: "100%" },
+  title: { color: colors.navy, fontSize: 32, fontWeight: "700" },
+  sectionTitle: { color: colors.navy, fontSize: 18, fontWeight: "700", marginTop: 8 },
+  body: { color: colors.muted, marginTop: 12, textAlign: "center" },
+  input: { borderWidth: 1, borderColor: colors.border, borderRadius: 8, padding: 12, width: "100%" },
   list: { width: "100%", gap: 8 },
-  choice: { borderWidth: 1, borderColor: "#cbd5e1", borderRadius: 8, minHeight: 44, justifyContent: "center", paddingHorizontal: 12 },
-  choiceSelected: { borderColor: "#2563eb", backgroundColor: "#dbeafe" },
-  choiceText: { fontSize: 16 },
-  choiceTextSelected: { fontWeight: "700", color: "#1d4ed8" },
-  openDashboard: { alignItems: "center", backgroundColor: "#2563eb", borderRadius: 10, justifyContent: "center", minHeight: 48, marginTop: 8 },
-  openDashboardText: { color: "#fff", fontSize: 16, fontWeight: "700" },
-});
+  choice: { borderWidth: 1, borderColor: colors.border, borderRadius: 8, minHeight: 44, justifyContent: "center", paddingHorizontal: 12 },
+  choiceSelected: { borderColor: colors.blue, backgroundColor: colors.softBlue },
+  choiceText: { color: colors.navy, fontSize: 16 },
+  choiceTextSelected: { fontWeight: "700", color: colors.blue },
+  openDashboard: { alignItems: "center", backgroundColor: colors.blue, borderRadius: 10, justifyContent: "center", minHeight: 48, marginTop: 8 },
+  openDashboardText: { color: colors.onPrimary, fontSize: 16, fontWeight: "700" },
+}));
