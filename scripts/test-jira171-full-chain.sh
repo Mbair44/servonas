@@ -149,6 +149,9 @@ values(
 on conflict (id) do nothing;
 SQL
 test "$(find "$ci_project_dir/supabase/migrations" -maxdepth 1 -type f -name '*.sql' -print | sort | head -1)" = "$legacy_baseline"
+# Reconstruct the explicitly provisioned legacy platform-admin state in the
+# disposable database only. The production security migrations remain intact.
+cp scripts/jira171_disposable_platform_admin_fixture.sql "$ci_project_dir/supabase/migrations/20261216183333_ci_jira171_platform_admin_fixture.sql"
 NORMALIZE_CI_MIGRATIONS_CLI=1 node scripts/normalize-ci-migrations.mjs "$ci_project_dir/supabase/migrations" "$ci_project_dir/normalized-migrations" "$ci_project_dir/jira126-migration-map.json"
 rm -rf "$ci_project_dir/supabase/migrations"
 mv "$ci_project_dir/normalized-migrations" "$ci_project_dir/supabase/migrations"
