@@ -1,4 +1,7 @@
+import {scheduleBookingPush} from "@/lib/bookingPush/schedule";
+import {validateAppointmentConfirmationSchedule} from "@/lib/bookingPush/appointmentOffer";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { JobNotificationService } from "@/lib/communications/jobNotificationService";
 import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms";
 import { processCompletedJobBilling } from "@/lib/financial/recurringBilling";
@@ -40,7 +43,7 @@ export async function changeJobStatusWorkflow(input: ChangeJobStatusInput): Prom
   const status = input.status as JobStatus;
   const { data: currentJob, error: currentError } = await input.supabase
     .from("jobs")
-    .select("status")
+    .select("status,booking_source")
     .eq("id", input.jobId)
     .eq("business_id", input.businessId)
     .eq("is_deleted", false)
@@ -65,19 +68,29 @@ export async function changeJobStatusWorkflow(input: ChangeJobStatusInput): Prom
   if (status === "arrived") timestamps.actual_arrival_at = now;
   if (status === "in_progress") timestamps.work_started_at = now;
   if (status === "completed") timestamps.work_completed_at = now;
-  const { data: updated, error } = await input.supabase
-    .from("jobs")
-    .update({ status, ...timestamps, updated_by: input.actorUserId })
-    .eq("id", input.jobId)
-    .eq("business_id", input.businessId)
-    .eq("is_deleted", false)
-    .eq("status", currentStatus)
-    .select("status")
-    .maybeSingle();
+  let updated:unknown,error:unknown;
+  if(status==="confirmed"){
+    const admin=getSupabaseAdmin();
+    if(!admin)throw new JobStatusWorkflowError("UPDATE_FAILED","Status service is unavailable.");
+    if(["assistant","missed_call_recovery"].includes(currentJob.booking_source)){
+      try{await validateAppointmentConfirmationSchedule(admin,input.businessId,input.jobId);}
+      catch{throw new JobStatusWorkflowError("UPDATE_FAILED","The appointment schedule could not be verified.");}
+    }
+    const result=await admin.rpc("confirm_registered_service_job",{
+      p_business:input.businessId,p_job:input.jobId,p_actor:input.actorUserId,p_expected:currentStatus,
+    });
+    updated=result.data;error=result.error;
+  }else{
+    const result=await input.supabase.from("jobs")
+      .update({ status, ...timestamps, updated_by: input.actorUserId })
+      .eq("id", input.jobId).eq("business_id", input.businessId)
+      .eq("is_deleted", false).eq("status", currentStatus).select("status").maybeSingle();
+    updated=result.data;error=result.error;
+  }
   if (error) throw new JobStatusWorkflowError("UPDATE_FAILED", "Status could not be updated.");
-  if (!updated) throw new JobStatusWorkflowError("STALE", "This job changed before your update. Refresh and try again.");
+  if (updated===false || !updated) throw new JobStatusWorkflowError("STALE", "This job changed before your update. Refresh and try again.");
 
-  if (status === "confirmed") await JobNotificationService.jobConfirmed(input.jobId);
+  if (status === "confirmed") {scheduleBookingPush();await JobNotificationService.jobConfirmed(input.jobId);}
   if (status === "en_route") {
     await JobNotificationService.technicianEnRoute(input.jobId);
     await sendRentalLifecycleSms({ jobId: input.jobId, type: "technician_en_route" })

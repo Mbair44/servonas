@@ -7,6 +7,7 @@ import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { calculateFinancialDocument, type Discount } from "@/lib/financial/calculations";
 import { parseCurrencyToCents } from "@/lib/financial/priceBook";
 import { requireWorkspaceCapability } from "@/lib/workspace";
+import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { generatePublicDocumentToken, publicDocumentTokenHash } from "@/lib/publicDocumentToken";
 import { EstimateEmailService } from "@/lib/communications/estimateEmailService";
 
@@ -364,15 +365,24 @@ export async function convertEstimateToJob(slug: string, estimateId: string) {
   const { data: existing } = await supabase.from("jobs").select("id").eq("business_id", business.id).eq("request_key", estimate.id).maybeSingle();
   let jobId = existing?.id;
   if (!jobId) {
-    const { data: job, error } = await supabase.from("jobs").insert({
-      business_id: business.id, customer_id: estimate.customer_id, service_location_id: estimate.service_location_id,
-      title: estimate.title, description: estimate.customer_message, internal_notes: estimate.internal_notes,
-      status: "pending", booking_source: "estimate", request_key: estimate.id,
-      subtotal: (estimate.subtotal_cents + estimate.fee_total_cents) / 100, tax_amount: estimate.tax_total_cents / 100,
-      discount_amount: estimate.discount_total_cents / 100, created_by: user.id, updated_by: user.id,
-    }).select("id").single();
-    if (error || !job) redirect(resultPath(slug, estimateId, "error", "Job could not be created"));
-    jobId = job.id;
+    // Conversion creates a pending manual job. Record its origin atomically so
+    // a later confirmation can notify other eligible workspace recipients.
+    const admin = getSupabaseAdmin();
+    if (!admin) redirect(resultPath(slug, estimateId, "error", "Job service unavailable"));
+    const { data: rows, error } = await admin.rpc("create_service_job_with_confirmation_origin", {
+      p_business: business.id, p_actor: user.id, p_request: estimate.id,
+      p_payload: {
+        customer_id: estimate.customer_id, service_location_id: estimate.service_location_id,
+        title: estimate.title, description: estimate.customer_message, internal_notes: estimate.internal_notes,
+        status: "pending", booking_source: "estimate", priority: "normal", schedule_commitment: "fixed",
+        payment_status: "unpaid", is_return_visit: false,
+        subtotal: (estimate.subtotal_cents + estimate.fee_total_cents) / 100,
+        tax_amount: estimate.tax_total_cents / 100, discount_amount: estimate.discount_total_cents / 100,
+      },
+    });
+    const job = Array.isArray(rows) ? rows[0] : rows;
+    if (error || !job?.job_id) redirect(resultPath(slug, estimateId, "error", "Job could not be created"));
+    jobId = job.job_id;
   }
   await supabase.from("estimates").update({ converted_job_id: jobId, conversion_key: estimate.id, status: "converted", updated_by: user.id }).eq("id", estimateId).eq("business_id", business.id);
   await supabase.from("estimate_events").insert({ business_id: business.id, estimate_id: estimateId, event_type: "converted_to_job", actor_user_id: user.id, metadata: { job_id: jobId } });

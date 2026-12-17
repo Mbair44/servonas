@@ -20,17 +20,23 @@ export async function enableIncomingMessageNotifications(businessId:string):Prom
  // Expo Go is deliberately not presented as production-push capable. Use a
  // development build or TestFlight build with an EAS project identifier.
  if(Constants.executionEnvironment==="storeClient")return {kind:"unsupported",message:"Use a Servonas development build or TestFlight to enable push notifications."};
+ try{
+ if(Platform.OS==="android"&&!await Notifications.getNotificationChannelAsync("default"))
+  await Notifications.setNotificationChannelAsync("default",{name:"Default",importance:Notifications.AndroidImportance.DEFAULT});
  const current=await Notifications.getPermissionsAsync();
  const permission=current.granted?current:await Notifications.requestPermissionsAsync();
  if(!permission.granted)return {kind:"denied",message:"Notification permission was not granted."};
  const projectId=Constants.easConfig?.projectId??Constants.expoConfig?.extra?.eas?.projectId??process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
  if(!projectId)return {kind:"unavailable",message:"Push credentials are not configured for this build."};
- try{const token=(await Notifications.getExpoPushTokenAsync({projectId})).data;await api(businessId,"POST",token);return {kind:"registered"};}
+ const token=(await Notifications.getExpoPushTokenAsync({projectId})).data;await api(businessId,"POST",token);return {kind:"registered"};}
  catch{return {kind:"unavailable",message:"This device could not be registered for notifications."};}
 }
 export async function deactivateIncomingMessageNotifications(businessIds:string[]){
  await Promise.allSettled(businessIds.map((businessId)=>api(businessId,"DELETE")));
 }
 export function watchIncomingMessagePushToken(businessId:string){
- return Notifications.addPushTokenListener((token)=>{void api(businessId,"POST",token.data).catch(()=>undefined);});
+ return Notifications.addPushTokenListener(()=>{
+  const projectId=Constants.easConfig?.projectId??Constants.expoConfig?.extra?.eas?.projectId??process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+  if(projectId)void Notifications.getExpoPushTokenAsync({projectId}).then(token=>api(businessId,"POST",token.data)).catch(()=>undefined);
+ });
 }

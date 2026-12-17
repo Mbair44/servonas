@@ -12,6 +12,18 @@ export async function middleware(request:NextRequest){
  // authentication lookup. This is intentionally evaluated before hostname
  // handling so custom-domain icons and images are served as files too.
  if(path.startsWith("/_next/")||publicMetadataPaths.has(path)||publicAssetExtension.test(path))return NextResponse.next();
+ // Appointment links contain a bearer token. Keep it out of analytics and
+ // referrer headers, including on custom domains.
+ if(path.startsWith("/appointment/")){
+  const headers=new Headers(request.headers);
+  headers.set("x-servonas-public-shell","bare");
+  headers.set("x-servonas-private-appointment","true");
+  const response=NextResponse.next({request:{headers}});
+  response.headers.set("Referrer-Policy","no-referrer");
+  response.headers.set("Cache-Control","private, no-store");
+  response.headers.set("X-Robots-Tag","noindex, nofollow");
+  return response;
+ }
  const hostname=request.nextUrl.hostname.toLowerCase(),productionHost=(process.env.NEXT_PUBLIC_APP_URL?new URL(process.env.NEXT_PUBLIC_APP_URL).hostname:"servonas.com").toLowerCase();
  const platformHosts=new Set([productionHost,`www.${productionHost}`,"localhost","127.0.0.1",process.env.VERCEL_URL?.toLowerCase()].filter(Boolean));
  if(!platformHosts.has(hostname)&&!hostname.endsWith(".vercel.app")){

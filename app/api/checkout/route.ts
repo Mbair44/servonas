@@ -1,3 +1,4 @@
+import {scheduleBookingPush} from "@/lib/bookingPush/schedule";
 import {checkoutOrderSummary,rentalOrderSummaryLines,type OrderSummaryLine} from "@/lib/checkoutOrderSummary";
 import {bindTenantTaxLifecycle,loadTenantTaxEligibility} from "@/lib/taxLifecycle/accepted";
 import {notifyCheckoutTaxReview} from "@/lib/checkoutTaxNotification";
@@ -551,6 +552,10 @@ export async function POST(request: Request) {
 
     const booking = Array.isArray(data) ? data[0] : data;
     if (!booking?.booking_id) return NextResponse.json({ error: "The reservation was not created. Please try again." }, { status: 500 });
+    if(business){
+      const origin=await supabase.rpc("register_booking_confirmation_origin",{p_business:business.id,p_booking:booking.booking_id,p_source:"customer",p_actor:null});
+      if(origin.error)throw origin.error;
+    }
 
     const smsConsent=body.smsConsent===true||body.smsConsent==="true";
     const disclosure=webBookingSmsConsentDisclosure(business?.name??"this business");
@@ -591,13 +596,13 @@ export async function POST(request: Request) {
       ]);
     }
     if(!onlinePaymentsReady||depositCents===0){
-      const {error:confirmationError}=await supabase.from("bookings").update({
-        ...(business?{business_id:business.id}:{}),status:"confirmed",deposit_cents:0,
-        amount_paid_cents:0,balance_due_cents:totalCents,
-      }).eq("id",booking.booking_id);
+      if(!business)throw Error("Booking workspace is unavailable.");
+      const {error:confirmationError}=await supabase.rpc("confirm_legacy_rental_booking",{
+        p_business:business.id,p_booking:booking.booking_id,
+        p_patch:{deposit_cents:0,amount_paid_cents:0,balance_due_cents:totalCents},
+      });
       if(confirmationError)throw confirmationError;
-      const {error:itemConfirmationError}=await supabase.from("booking_items").update({status:"confirmed"}).eq("booking_id",booking.booking_id);
-      if(itemConfirmationError)throw itemConfirmationError;
+      scheduleBookingPush();
       if(promo?.ok&&business)await supabase.rpc("finalize_discount_redemption",{p_business_id:business.id,p_booking_id:booking.booking_id});
       const jobId=await ensureRentalBookingJob(supabase,booking.booking_id);
       const emailResult=await sendRentalBookingConfirmationEmail(booking.booking_id,jobId);

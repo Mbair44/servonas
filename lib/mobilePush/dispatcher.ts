@@ -34,7 +34,7 @@ export async function dispatchInboundMessagePushes(db:Db):Promise<DispatchSummar
   logPushEvent("claimed",{traceId:item.trace_id??null,workerId:owner,deliveryId:item.id});
   const [{data:message},{data:device},{data:business}]=await Promise.all([
    db.from("customer_messages").select("id,business_id,direction,customer_id,counterparty_phone_e164,body").eq("id",item.message_id).eq("business_id",item.business_id).maybeSingle(),
-   db.from("mobile_device_registrations").select("id,user_id,expo_push_token,installation_id,is_active").eq("id",item.device_registration_id).eq("business_id",item.business_id).maybeSingle(),
+   db.from("mobile_device_registrations").select("id,user_id,expo_push_token,installation_id,is_active,updated_at").eq("id",item.device_registration_id).eq("business_id",item.business_id).maybeSingle(),
    db.from("businesses").select("name").eq("id",item.business_id).maybeSingle(),
   ]);
   if(!message||message.direction!=="inbound"||!device?.is_active||!device.installation_id||!business){await finish(db,item.id,owner,"terminal_failure",{provider_outcome:{reason:"source_or_device_unavailable"}});skipped++;continue;}
@@ -54,8 +54,8 @@ export async function dispatchInboundMessagePushes(db:Db):Promise<DispatchSummar
   ]);
   const preview=buildIncomingMessagePreview({customer,phone:message.counterparty_phone_e164,body:message.body,attachments,businessName:business.name});
   const result=await sendExpoIncomingMessagePush({token:device.expo_push_token,businessId:item.business_id,messageId:item.message_id,conversationKey:message.customer_id?`customer:${message.customer_id}`:null,...preview});
-  if(result.kind==="accepted"){await complete(db,item.id,owner,submissionToken,"delivered",{provider_outcome:{accepted:true}});logPushEvent("submission_accepted",{traceId:item.trace_id??null,deliveryId:item.id});accepted++;continue;}
-  if(result.kind==="invalid_token"){await db.from("mobile_device_registrations").update({is_active:false,deactivated_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",device.id).eq("business_id",item.business_id);await complete(db,item.id,owner,submissionToken,"terminal_failure",{provider_outcome:{reason:result.reason}});skipped++;continue;}
+  if(result.kind==="accepted"){await complete(db,item.id,owner,submissionToken,"delivered",{provider_outcome:{accepted:true,ticket_id:result.ticketId,device_registration_updated_at:device.updated_at}});logPushEvent("submission_accepted",{traceId:item.trace_id??null,deliveryId:item.id});accepted++;continue;}
+  if(result.kind==="invalid_token"){await db.from("mobile_device_registrations").update({is_active:false,deactivated_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",device.id).eq("business_id",item.business_id).eq("user_id",device.user_id).eq("updated_at",device.updated_at);await complete(db,item.id,owner,submissionToken,"terminal_failure",{provider_outcome:{reason:result.reason}});skipped++;continue;}
   if(result.kind==="rejected"){await complete(db,item.id,owner,submissionToken,"terminal_failure",{provider_outcome:{reason:result.reason,details:result.details}});skipped++;continue;}
   if(result.kind==="uncertain"){await complete(db,item.id,owner,submissionToken,"uncertain",{provider_outcome:{reason:"provider_outcome_uncertain",provider_reason:result.reason}});logPushEvent("submission_uncertain",{traceId:item.trace_id??null,deliveryId:item.id,reason:result.reason});uncertain++;continue;}
   const attempts=Number(item.retry_count??0)+1;
