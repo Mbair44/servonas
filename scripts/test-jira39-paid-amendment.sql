@@ -7,6 +7,9 @@ do $test$
 declare b public.bookings; proposal record; result jsonb; old_tax jsonb; new_tax jsonb;
  old_financial jsonb; new_financial jsonb; invoice_id uuid:='39000000-0000-4000-8000-000000000070';
 begin
+ insert into public.business_members(business_id,user_id,role)
+ values('39a00000-0000-4000-8000-000000000001','39000000-0000-4000-8000-000000000099','owner')
+ on conflict(business_id,user_id) do update set role='owner';
  select * into b from public.bookings where business_id='39a00000-0000-4000-8000-000000000001'
   and assisted_request_key='39000000-0000-4000-8000-000000000021' for update;
  if not found or b.total_cents<>3000 or b.amount_paid_cents<>0 then
