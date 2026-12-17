@@ -1,0 +1,50 @@
+name: P0 safeguards validation
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/*p0*'
+      - 'scripts/*p0*'
+      - 'tests/p0*'
+      - 'apps/mobile/components/verify-equipment-sheet.tsx'
+      - '.github/workflows/p0-safeguards-validation.yml'
+  workflow_dispatch:
+jobs:
+  safeguards:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify P0 migration versions
+        run: node scripts/check-p0-migration-versions.mjs
+      - name: Native PostgreSQL authorization
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y postgresql-16
+          PG_BIN_DIR=/usr/lib/postgresql/16/bin bash scripts/test-p0-lifecycle-security.sh
+      - name: Embedded authorization
+        run: node --test tests/p0LifecycleSecurity.test.mjs
+      - name: Full disposable Supabase migration rehearsal
+        run: bash scripts/test-jira171-full-chain.sh
+  financial-baseline:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Compare seven existing financial failures with main
+        run: |
+          git fetch origin main
+          bash scripts/test-p0-financial-baseline.sh "$(git rev-parse origin/main)"

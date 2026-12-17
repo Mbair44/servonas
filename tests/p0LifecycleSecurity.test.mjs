@@ -10,7 +10,7 @@ test("P0 lifecycle privileged RPC and financial permission boundaries",async()=>
     const parent=parentSource.slice(parentSource.indexOf("create or replace function public.reconcile_rental_parent_after_operation_v1"),parentSource.indexOf("create or replace function public.log_rental_operation_activity"));
     const paymentSource=await read("supabase/migrations/20260724000700_epic_6_checkpoint_9_online_payments.sql");
     const payment=paymentSource.slice(paymentSource.indexOf("create or replace function public.reconcile_invoice_online_payment"),paymentSource.indexOf("commit;"));
-    const migration=await read("supabase/migrations/20261217020000_p0_rpc_security_hotfix.sql");
+    const migration=await read("supabase/migrations/20261217040000_p0_rpc_security_hotfix.sql");
     const behavioral=(await read("scripts/p0_lifecycle_security_behavioral.sql")).replace(/^\\set.*$/gm,"");
     await db.exec(fixture);
     await db.exec(parent);

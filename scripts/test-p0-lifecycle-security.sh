@@ -31,5 +31,5 @@ awk '/^create or replace function public.reconcile_rental_parent_after_operation
 awk '/^create or replace function public.reconcile_invoice_online_payment/{copy=1} /^commit;/{copy=0} copy' \
   supabase/migrations/20260724000700_epic_6_checkpoint_9_online_payments.sql > "$fixture_dir/payment.sql"
 "${psql_local[@]}" -f "$fixture_dir/parent.sql" -f "$fixture_dir/payment.sql" >/dev/null
-"${psql_local[@]}" -f supabase/migrations/20261217020000_p0_rpc_security_hotfix.sql >/dev/null
+"${psql_local[@]}" -f supabase/migrations/20261217040000_p0_rpc_security_hotfix.sql >/dev/null
 "${psql_local[@]}" -f scripts/p0_lifecycle_security_behavioral.sql
