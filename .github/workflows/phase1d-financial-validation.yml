@@ -46,7 +46,7 @@ jobs:
         run: node --test tests/p0LifecycleSecurity.test.mjs
       - name: P0 RPC native PostgreSQL authorization regression
         env:
-          PG_BIN_DIR: /usr/lib/postgresql/16
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
         run: bash scripts/test-p0-lifecycle-security.sh
       - name: TypeScript
         run: pnpm exec tsc --noEmit
