@@ -106,5 +106,5 @@ Paths below are relative to the worktree.
 - `scripts/jira171_dispatch_fixture.sql`
 - `scripts/jira171_full_chain_assert.sql`
 - `scripts/test-jira171-full-chain.sh`
-- `supabase/migrations/20261217000200_jira171_booking_dispatch.sql`
+- `supabase/migrations/20261217000400_jira171_booking_dispatch.sql`
 - `tests/jira171BookingPush.test.ts`

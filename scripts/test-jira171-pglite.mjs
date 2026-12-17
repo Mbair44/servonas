@@ -5,10 +5,10 @@ const db = new PGlite();
 try {
   for (const path of [
     "scripts/jira171_fixture.sql",
-    "supabase/migrations/20261217000100_jira171_booking_confirmation_events.sql",
+    "supabase/migrations/20261217000300_jira171_booking_confirmation_events.sql",
     "scripts/jira171_behavioral.sql",
     "scripts/jira171_dispatch_fixture.sql",
-    "supabase/migrations/20261217000200_jira171_booking_dispatch.sql",
+    "supabase/migrations/20261217000400_jira171_booking_dispatch.sql",
     "scripts/jira171_dispatch_behavioral.sql",
     "scripts/jira171_authorization_regression.sql",
     "scripts/jira171_dispatch_concurrency_setup.sql",
@@ -18,6 +18,7 @@ try {
     if (path === "scripts/jira171_dispatch_concurrency_assert.sql") {
       // Sequentially validate the native harness assertions. Real concurrent
       // sessions are exercised only by test-jira171-postgres.sh.
+      await db.exec("select expand_booking_push(25)");
       await db.exec("insert into jira171_claim_audit select id,'one' from claim_booking_push(1,'concurrent-one',false)");
       await db.exec("insert into jira171_claim_audit select id,'two' from claim_booking_push(1,'concurrent-two',false)");
       await db.exec(sql);

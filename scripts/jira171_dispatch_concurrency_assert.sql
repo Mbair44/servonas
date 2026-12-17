@@ -1,3 +1,4 @@
+select jira171_assert_true((select count(*)=2 and count(distinct installation_id)=2 from booking_push_deliveries where event_id in (select id from booking_confirmation_events where booking_id=test171_id(60))),'expanded installations are distinct');
 select jira171_assert_true((select count(*)=2 and count(distinct worker)=2 from jira171_claim_audit),'concurrent claims are distinct');
 update booking_push_deliveries set lease_expires_at=now()-interval '1 second'
  where id in (select delivery_id from jira171_claim_audit);

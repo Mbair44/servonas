@@ -10,5 +10,5 @@ insert into bookings(id,business_id,booking_number,status,total_cents)
  values(test171_id(60),'10000000-0000-0000-0000-000000000001',600,'pending_payment',100);
 select register_booking_confirmation_origin('10000000-0000-0000-0000-000000000001',test171_id(60),'customer',null);
 select * from confirm_legacy_rental_booking('10000000-0000-0000-0000-000000000001',test171_id(60),'{}');
-select expand_booking_push(25);
+create table jira171_expansion_audit(worker text primary key,expanded integer not null);
 create table jira171_claim_audit(delivery_id uuid primary key,worker text not null);

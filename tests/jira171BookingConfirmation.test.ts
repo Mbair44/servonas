@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const read = (path: string) => readFile(new URL("../" + path, import.meta.url), "utf8");
-const migration = "supabase/migrations/20261217000100_jira171_booking_confirmation_events.sql";
+const migration = "supabase/migrations/20261217000300_jira171_booking_confirmation_events.sql";
 
 test("rental checkout and payment use the transactional confirmation boundary", async () => {
   const checkout = await read("app/api/checkout/route.ts");
