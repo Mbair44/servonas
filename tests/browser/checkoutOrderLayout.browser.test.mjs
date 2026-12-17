@@ -411,10 +411,14 @@ test("embedded progress follows the host viewport",async()=>{
    await frame.getByRole("button",{name:"Continue to checkout",exact:true}).first().click();
    const progress=frame.getByRole("navigation",{name:"Booking progress"});await progress.waitFor();
    const element=page.locator('iframe[title="Booking"]');
-   await element.evaluate(el=>window.scrollTo(0,el.getBoundingClientRect().top+window.scrollY+250));
+   await element.evaluate(el=>window.scrollTo({top:el.getBoundingClientRect().top+window.scrollY+250,behavior:"instant"}));
    await page.waitForFunction(()=>{
-    const doc=document.querySelector("iframe")?.contentDocument;
-    return Number.parseInt(doc?.documentElement.style.getPropertyValue("--embedded-progress-offset")??"0")>100;
+    const frame=document.querySelector("iframe"),doc=frame?.contentDocument;
+    const nav=doc?.querySelector(".checkout-progress");
+    if(!frame||!nav)return false;
+    const offset=Number.parseInt(doc?.documentElement.style.getPropertyValue("--embedded-progress-offset")??"0");
+    const top=frame.getBoundingClientRect().top+nav.getBoundingClientRect().top;
+    return offset>100&&Math.abs(offset+frame.getBoundingClientRect().top)<2&&top>=-2&&top<30;
    });
    const bounds=await progress.boundingBox();
    assert.ok(bounds&&bounds.y>=-2&&bounds.y<30,`${name}: ${JSON.stringify(bounds)}`);
