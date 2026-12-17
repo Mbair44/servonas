@@ -48,4 +48,6 @@ jobs:
       - name: Checkout navigation and radio cards
         env:
           CHECKOUT_REQUIRE_BROWSERS: '1'
-        run: node --test tests/browser/checkoutNavigation.browser.test.mjs tests/browser/checkoutRadioCards.browser.test.mjs
+        run: |
+          node --test tests/browser/checkoutNavigation.browser.test.mjs
+          node --test tests/browser/checkoutRadioCards.browser.test.mjs
