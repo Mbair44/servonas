@@ -60,7 +60,7 @@ export function calculateProfit(input: Inputs) {
     } : null,
     annual: { revenue: annualRevenue, expenses: annualExpenses, profit: annualProfit },
     average: { revenue: annualRevenue / 12, expenses: annualExpenses / 12, profit: annualProfit / 12 },
-    margin: annualRevenue > 0 ? annualProfit / annualRevenue * 100 : null,
+    margin: annualRevenue > 0 ? finite(annualProfit / annualRevenue * 100) : null,
     operatingBreakEven: breakEven(annualFixed),
     investmentBreakEven: breakEven(annualFixed + input.equipment),
     paybackMonths: input.equipment > 0 && annualProfit > 0 ? finite(12 * input.equipment / annualProfit) : null,

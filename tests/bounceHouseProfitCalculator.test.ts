@@ -75,3 +75,17 @@ test("reject invalid values and bounds", () => {
   assert.equal(calculateProfit({ ...defaults, months: 1.5 }), null);
   assert.ok(calculateProfit({ ...defaults, rentals: 1.25, months: 12 }));
 });
+
+test("nonfinite financial ratios are unavailable", () => {
+  const tinyRevenue = run({ price: 1e-310, additional: 0, rentals: 1, months: 1 });
+  assert.equal(tinyRevenue.margin, null);
+  assert.ok(tinyRevenue.annual.profit < 0);
+  assert.equal(tinyRevenue.operatingBreakEven, null);
+
+  const tinyInvestment = run({ equipment: 1e-310 });
+  assert.equal(tinyInvestment.roi, null);
+  assert.ok(Number.isFinite(tinyInvestment.paybackMonths));
+
+  const tinyProfit = calculateProfit({ ...zero, price: 1e-310, rentals: 1, months: 1, equipment: 1 })!;
+  assert.equal(tinyProfit.paybackMonths, null);
+});
