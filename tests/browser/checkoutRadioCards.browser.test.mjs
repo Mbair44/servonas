@@ -125,7 +125,11 @@ test("power cards, single questions, pricing and payment across layouts and flow
    assert.equal(await page.getByRole("radio",{name:/I need a generator/}).isChecked(),true,"generator retained");
    await fillContact(page);await waitQuote(page);
    await page.locator('input[name="agreementAccepted"]').check();
-   await page.getByText("Add event notes", {exact:false}).click();
+   const notesSummary=page.locator(".rental-event-notes summary");
+   await notesSummary.evaluate(element=>element.scrollIntoView({block:"center",behavior:"instant"}));
+   await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+   await notesSummary.click();
+   await page.locator(".rental-event-notes[open]").waitFor();
    await page.locator('textarea[name="notes"]').fill("Gate code available on arrival");
    assert.equal(await page.locator('input[name="agreementAccepted"]').isChecked(),true,"consent persists after notes");
    await page.getByRole("button",{name:/Reserve Now/}).click();
