@@ -22,7 +22,7 @@ begin
  -- Freeze existing payment rows while rechecking the unpaid state under the booking lock.
  perform 1 from public.payments p where p.business_id=p_business_id
   and (p.booking_id=p_booking_id or (b.job_id is not null and p.job_id=b.job_id)) for update;
- if not found or b.status<>'pending_payment' or coalesce(b.amount_paid_cents,0)<>0 or coalesce(b.refunded_cents,0)<>0
+ if b.id is null or b.status<>'pending_payment' or coalesce(b.amount_paid_cents,0)<>0 or coalesce(b.refunded_cents,0)<>0
   or b.stripe_checkout_session_id is not null
   or exists(select 1 from public.payments p where p.business_id=p_business_id and (p.booking_id=p_booking_id or (b.job_id is not null and p.job_id=b.job_id)) and p.status in ('pending','requires_action','processing','succeeded','partially_refunded','refunded'))
   then raise exception 'Only unpaid bookings can use this setup commit' using errcode='55000'; end if;
