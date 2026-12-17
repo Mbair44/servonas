@@ -138,3 +138,56 @@ test("bootstrap excludes the exact eight bundle bodies and preserves approved bu
     previous = markerPosition;
   }
 });
+
+test("disposable Jira #8 lifecycle runs before Jira #116 refund review", async () => {
+  const bootstrap = await readFile(path.join(repository, "scripts/bootstrap-ticket39-supabase.sh"), "utf8");
+  const postBundle = bootstrap.match(/post_bundle_migrations=\(([\s\S]*?)\n\)/)?.[1];
+  assert.ok(postBundle);
+  const sequence = [
+    "20261216000100_jira8_forward_tax_lifecycle.sql",
+    "20261216130000_jira116_refund_review.sql",
+    "20261216162513_jira116_refund_evidence_guard.sql",
+    "20261216163228_jira8_tenant_tax_activation.sql",
+    "20261216164615_jira116_void_evidence_guard.sql",
+  ];
+  const rehearsal = await readFile(path.join(repository, "scripts/test-jira39-production-bundle.sh"), "utf8");
+  for (const source of [postBundle, rehearsal]) {
+    let previous = -1;
+    for (const migration of sequence) {
+      const position = source.indexOf(migration);
+      assert.ok(position > previous, `${migration} must follow its dependency`);
+      previous = position;
+    }
+  }
+  assert.match(await readFile(path.join(repository, "supabase/migrations", sequence[1]), "utf8"), /references public\.stripe_tax_lifecycle_jobs\(id\)/);
+});
+
+test("disposable booking fixture excludes only the paired owner-provisioned admin rollout", async () => {
+  const bootstrap = await readFile(path.join(repository, "scripts/bootstrap-ticket39-supabase.sh"), "utf8");
+  const excluded = bootstrap.match(/production_only_admin_migrations=\(([\s\S]*?)\n\)/)?.[1];
+  assert.deepEqual(excluded?.trim().split(/\s+/), [
+    "20261216183334_require_explicit_platform_admin_entitlement.sql",
+    "20261216213009_harden_legacy_platform_admin_policies.sql",
+  ]);
+  assert.match(await readFile(path.join(repository, "supabase/migrations", "20261216183334_require_explicit_platform_admin_entitlement.sql"), "utf8"), /Provision at least one approved, active platform administrator/);
+});
+
+test("concurrency rehearsal restores synthetic table capacity before unpaid booking checks", async () => {
+  const script = await readFile(path.join(repository, "scripts/test-jira39-additive-behavior.sh"), "utf8");
+  const restricted = script.indexOf("set stock_quantity=4");
+  const asserted = script.indexOf('[[ "$winner_count" == 1 ]]');
+  const restored = script.indexOf("set stock_quantity=100");
+  assert.ok(restricted >= 0 && asserted > restricted && restored > asserted);
+});
+
+test("inventory buffer correction reapplies after the exact production bundle", async () => {
+  const migration = "20261216224942_jira39_inventory_buffer_binding.sql";
+  const bootstrap = await readFile(path.join(repository, "scripts/bootstrap-ticket39-supabase.sh"), "utf8");
+  assert.match(bootstrap, new RegExp(migration));
+  const rehearsal = await readFile(path.join(repository, "scripts/test-jira39-production-bundle.sh"), "utf8");
+  assert.ok(rehearsal.indexOf("combined.sql") < rehearsal.indexOf(migration));
+  const original = await readFile(path.join(repository, "supabase/migrations/20261210000900_ticket39_amendment_inventory_revalidation.sql"), "utf8");
+  const correction = await readFile(path.join(repository, "supabase/migrations", migration), "utf8");
+  assert.match(correction, /settings\.buffer_minutes/);
+  assert.match(original, /select coalesce\(buffer_minutes,60\) into buffer_minutes/);
+});

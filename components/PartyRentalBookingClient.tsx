@@ -3,7 +3,7 @@ import {publicMoney,finiteNumber,centsValue,normalizePublicRentalPrice,requirePu
 
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties} from "react";
 import {applyGooglePlaceSelection,parseGoogleAddressComponents,type GoogleAddressComponent} from "@/lib/googleAddressComponents";
-import {calculateRentalUnitPrice,rentalPricingMessage,resolveRentalPricingRules,type AdditionalDayPricingType} from "@/lib/rentalPricing";
+import {calculateRentalCalendarDays,calculateRentalUnitPrice,rentalPricingMessage,resolveRentalPricingRules,type AdditionalDayPricingType} from "@/lib/rentalPricing";
 import {operatorCharge,operatorSelection,type OperatorMode} from "@/lib/rentalOperators";
 type BookingFinalQuote={orderSummary?:CheckoutOrderSummary;expiresAt:number;quoteToken?:string;consentTermsKey:string;subtotalCents:number;discountCents:number;deliveryFeeCents:number;taxCents:number;totalCents:number;depositCents:number;remainingBalanceCents:number;displayMode:"inclusive"|"exclusive";customerAddonQuote?:boolean;setupFeeCents?:number;mixedAcceptance?:{quote:unknown;identity:string;expiresAt:number;identityDiagnostics?:Record<string,string>}};
 import {useAutomaticCheckoutQuote} from "./useAutomaticCheckoutQuote";
@@ -34,6 +34,8 @@ import {packageCheckoutAuthorization} from "@/lib/mixedCheckoutGate";
 import {reconcileRestrictedSetupSelection,setupEquipmentEligibilityKey,setupSelectionReadyToReconcile} from "@/lib/setupSelectionFreshness";
 import {packageQuoteSetupFields} from "@/lib/packageCheckoutDisplay";
 import {CheckoutOrderPanel} from "./CheckoutOrderPanel";
+import {checkoutCartPreview,type CheckoutCartPreviewLine} from "@/lib/checkoutCartPreview";
+import {rentalBundleUsesWeekendPrice} from "@/lib/rentalBundleResolver";
 import type {CheckoutOrderSummary} from "@/lib/checkoutOrderSummary";
 
 import {PACKAGE_SETUP_UNAVAILABLE_MESSAGE,packageSetupRestricted as isPackageSetupRestricted} from "@/lib/packageSetupRestriction";
@@ -358,6 +360,48 @@ const selectedCount=selected.reduce((count,item)=>count+(quantities[item.id]??0)
  const displayedSetupFee=setupSelectionActive?(updatedQuote?.setupFeeCents??(packageCartActive?packageSetupEstimate:activeSetupFee)):0;
  const displayedDeposit=deposit;
  const displayedRemaining=remainingBalance;
+ // Cart prices are useful before contact details can produce a financial quote.
+ // Keep this display-only data separate from the quote used for submission.
+ const previewLines:CheckoutCartPreviewLine[]=[];
+ for(const item of selected){
+  const quantity=quantities[item.id]??0;
+  const mixedLine=packageCartActive?mixed.quote?.lines.find(line=>line.kind==="rental"&&line.id===item.id):undefined;
+  const price=priced(item);
+  let unit=Number.isSafeInteger(price.totalUnitPriceCents)?price.totalUnitPriceCents:null;
+  if(unit===null&&!holidayOffer&&!item.has_custom_date_pricing&&date&&endDate){
+   const base=centsValue(item.daily_price_cents);
+   if(base!==null&&base>=0){
+    try{unit=calculateRentalUnitPrice(base,calculateRentalCalendarDays(date,endDate),resolveRentalPricingRules(businessPricing,item)).totalUnitPriceCents;}catch{/* Await the date price. */}
+   }
+  }
+  const amount=mixedLine?mixedLine.subtotalCents:unit===null?null:(unit+optionAdjustment(item))*quantity+operatorPricing(item).chargeCents;
+  previewLines.push({id:"rental:"+item.id,name:item.name,quantity,amountCents:amount});
+ }
+ for(const pkg of packages){
+  const quantity=mixed.packages[pkg.id]??0;if(!quantity)continue;
+  const line=mixed.quote?.lines.find(value=>value.kind==="package"&&value.id===pkg.id);
+  const unit=!holidayOffer&&date?(rentalBundleUsesWeekendPrice(date)?pkg.weekendCents:pkg.weekdayCents):null;
+  previewLines.push({id:"package:"+pkg.id,name:pkg.name,quantity,amountCents:line?.subtotalCents??(unit===null?null:unit*quantity)});
+ }
+ for(const [id,quantity] of Object.entries(billableCustomerAddonQuantities)){
+  const addon=customerCatalogAddons.find(item=>item.id===id);
+  const line=mixed.quote?.lines.find(item=>item.kind==="addon"&&item.id===id);
+  previewLines.push({id:"addon:"+id,name:line?.name??addon?.name??accessoryNames["addon:"+id]??"Accessory",quantity,
+   amountCents:line?.subtotalCents??(addon?addon.unitPriceCents*quantity:null)});
+ }
+ for(const [itemId,id] of Object.entries(themedBannerSelections)){
+  if(staleBannerSelections.includes(itemId))continue;
+  const banner=themedBanners.find(item=>item.id===id&&item.inventoryItemId===itemId);
+  previewLines.push({id:"banner:"+id+":"+itemId,name:banner?.name??accessoryNames["banner:"+itemId]??"Themed banner",quantity:1,amountCents:banner?.unitPriceCents??null});
+ }
+ if(setupSelectionActive&&(setupQuote.key!==setupSelectionKey||setupFeeCents>0))
+  previewLines.push({id:"setup",name:setupService.name??"Setup and teardown",quantity:1,
+   amountCents:setupQuote.key===setupSelectionKey?setupFeeCents:null});
+ const previewKey=JSON.stringify([businessSlug,date,endDate,holidayOffer,quantities,mixed.packages,billableCustomerAddonQuantities,
+  themedBannerSelections,optionSelections,operatorSelections,setupSelectionActive,selectedSetupProductIds,activePromoCode]);
+ const preview=checkoutCartPreview(previewKey,previewLines,
+  packageCartActive?(mixed.quote?.available&&!mixed.quote.promoError?mixed.quote.discountCents:0):(appliedPromo?.discountCents??0),
+  packageCartActive?activePromoCode||null:appliedPromo?.code||null);
  const setupPricingPending=setupSelectionActive&&setupService.enabled&&setupQuote.key!==setupSelectionKey;
  const themedBannerEstimate=accessoryReady?Object.entries(themedBannerSelections).filter(([itemId])=>!staleBannerSelections.includes(itemId)).reduce((sum,[itemId,bannerId])=>sum+(themedBanners.find(banner=>banner.inventoryItemId===itemId&&banner.id===bannerId)?.unitPriceCents??0),0):0;
  const addonEstimate=accessoryReady?customerAddonEstimateCents(billableCustomerAddonQuantities,customerCatalogAddons):0;
@@ -727,7 +771,7 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
    {policyDialog&&<div className="rental-policy-modal" role="dialog" aria-modal="true" aria-label={policyDialog.title}><div><button type="button" aria-label="Close policy" onClick={()=>setPolicyDialog(null)}>×</button><h3>{policyDialog.title}</h3><p style={{whiteSpace:"pre-wrap"}}>{policyDialog.text}</p></div></div>}{bookingError&&<div className="booking-submit-error" role="alert">{bookingError}</div>}
    <button type="button" className="button secondary" onClick={backToRentals}>Keep Shopping</button>
    </div>
-   <CheckoutOrderPanel quote={automaticQuote.quote===updatedQuote?updatedQuote:null} updating={automaticQuote.updating}
+   <CheckoutOrderPanel preview={preview} quote={automaticQuote.quote===updatedQuote?updatedQuote:null} updating={automaticQuote.updating}
     onlinePaymentsReady={onlinePaymentsReady} submitting={submitting} needsDetails={!requiredFieldsComplete}
     canSubmit={Boolean(updatedQuote&&automaticQuote.quote&&checkoutAgreementAccepted&&(!date||datePriceStatus==="ready")&&date&&startTime&&(selected.length||packageCartActive)&&!setupPricingPending&&cartConflicts.length===0)}
     onGuide={()=>checkoutRef.current?.reportValidity()}
