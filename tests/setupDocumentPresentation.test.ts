@@ -42,7 +42,8 @@ test("booking management and confirmation email render accepted setup services",
 test("individual Stripe confirmation renders the accepted setup snapshot",()=>{
   const success=fs.readFileSync("components/StripeCheckoutSuccess.tsx","utf8");
   assert.match(success,/bookingTotalCents/);
-  assert.match(success,/Non-refundable deposit paid/);
+  assert.match(success,/Payment received/);
+  assert.match(success,/paymentReturnStage\(paid,bookingConfirmed\)/);
   assert.match(success,/Remaining balance/);
 });
 

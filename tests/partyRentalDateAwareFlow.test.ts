@@ -165,7 +165,7 @@ test("party rental storefront and embedded website point checkout to the dedicat
  assert.match(checkoutPage,/const initialDateState=parseDateState\(query\.dateState\);/);
  assert.match(checkoutPage,/catalogUrl=\{`\/book\/\$\{businessSlug\}`\}/);
  assert.match(checkoutPage,/initialCartState=\{initialCartState\} initialDateState=\{initialDateState\}/);
- assert.match(checkoutPage,/Reservation checkout/);
+ assert.match(checkoutPage,/<CheckoutBrand name=\{businessName\} logo=\{bookingLogo\}/);
  assert.match(domainBookingPage,/checkoutUrl=\{query\.checkoutUrl\?\?"\/booking\/checkout"\}/);
  assert.match(domainBookingPage,/catalogUrl="\/booking"/);
  assert.match(domainCheckoutPage,/initialCheckout/);
