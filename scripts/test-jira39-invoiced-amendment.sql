@@ -40,6 +40,10 @@ begin
   'staff_recorded',null,jsonb_build_object('totalCents',3000,'setupFeeCents',1500),null,
   'Disposable CI customer acceptance','{"channel":"ci"}'::jsonb);
  result:=public.commit_ticket39_unpaid_setup_amendment(b.business_id,proposal.amendment_id,proposal.revision_id,b.id);
+ raise notice 'Jira 39 invoiced commit evidence: result=%, invoice=%, line_count=%, adjustment=%',result,
+  (select to_jsonb(i) from public.invoices i where i.id=first_invoice),
+  (select count(*) from public.invoice_line_items where invoice_id=first_invoice),
+  (select to_jsonb(a) from public.booking_amendment_financial_adjustments a where a.revision_id=proposal.revision_id);
  if result->>'committed'<>'true' or not exists(select 1 from public.invoices i where i.id=first_invoice
   and i.subtotal_cents=3000 and i.discount_total_cents=0 and i.tax_total_cents=0
   and i.grand_total_cents=3000 and i.balance_due_cents=3000)
