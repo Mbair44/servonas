@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import {after,before,test} from "node:test";
 import {createServer} from "node:http";
-import {readFile,mkdir} from "node:fs/promises";
+import {readFile,mkdir,writeFile} from "node:fs/promises";
 import {build} from "esbuild";
 import {chromium,webkit} from "playwright-core";
 import {PGlite} from "@electric-sql/pglite";
 
-let server,origin,db,finance,browsers=[];
+let server,origin,db,finance,bundleBytes=0,browsers=[];
 const rentalId="20000000-0000-4000-8000-000000000001";
 const addon={id:"30000000-0000-4000-8000-000000000001",name:"Table covers",description:null,imageUrl:null,unitPriceCents:500,maxQuantity:3};
 before(async()=>{
@@ -20,10 +20,13 @@ before(async()=>{
  const bundle=await build({entryPoints:["tests/browser/checkoutNavigationHarness.tsx"],bundle:true,platform:"browser",format:"iife",jsx:"automatic",
   define:{"process.env.NODE_ENV":'"test"',"process.env":"{}"},write:false,outfile:"/tmp/checkout-layout.js",
   plugins:baseline||baselinePanel||baselineDir?[{name:"baseline",setup(build){
+   const phase5bBaseline=process.env.CHECKOUT_PHASE5B_BASELINE_DIR;
+   if(phase5bBaseline)build.onLoad({filter:/(useAutomaticCheckoutQuote\.ts|RentalPricingFooter\.tsx)$/},async args=>({contents:await readFile(phase5bBaseline+"/"+args.path.split("/").at(-1),"utf8"),loader:args.path.endsWith(".tsx")?"tsx":"ts",resolveDir:process.cwd()+"/components"}));
    if(baselineDir)build.onLoad({filter:/(PartyRentalBookingClient|CustomerThemedBannerPicker|CustomerCatalogAddonPicker)\.tsx$/},async args=>({contents:await readFile(baselineDir+"/"+args.path.split("/").at(-1),"utf8"),loader:"tsx",resolveDir:process.cwd()+"/components"}));
    if(baseline)build.onLoad({filter:/PartyRentalBookingClient\.tsx$/},async()=>({contents:await readFile(baseline,"utf8"),loader:"tsx",resolveDir:process.cwd()+"/components"}));
    if(baselinePanel)build.onLoad({filter:/CheckoutOrderPanel\.tsx$/},async()=>({contents:await readFile(baselinePanel,"utf8"),loader:"tsx",resolveDir:process.cwd()+"/components"}));
   }}]:[]});
+ bundleBytes=bundle.outputFiles[0].contents.length;
  const css=await readFile(process.env.CHECKOUT_BASELINE_CSS??(baselineDir?baselineDir+"/globals.css":"app/globals.css"));
  server=createServer((req,res)=>{
   if(req.url==="/bundle.js"){res.setHeader("content-type","text/javascript");res.end(bundle.outputFiles[0].contents);}
@@ -69,7 +72,8 @@ async function quote(body,payment){
 }
 async function open(browser,width,mode,payment="deposit",keyboard=false,visual=false){
  const page=await browser.newPage({viewport:{width,height:850},reducedMotion:"reduce"});
- const quotes=[],submits=[];let delay=0;
+ const quotes=[],submits=[],requests=[];let delay=0,phase="load";
+ page.on("request",request=>{const url=new URL(request.url());if(url.pathname.startsWith("/api/"))requests.push({phase,path:url.pathname});});
  if(keyboard)await page.addInitScript(()=>{
   const viewport=new EventTarget();Object.assign(viewport,{height:850,offsetTop:0});
   Object.defineProperty(window,"visualViewport",{value:viewport,configurable:true});
@@ -92,15 +96,18 @@ async function open(browser,width,mode,payment="deposit",keyboard=false,visual=f
    const rentalSubtotalCents=lines.filter(l=>l.kind!=="addon").reduce((s,l)=>s+l.unitPriceCents*l.quantity,0),addonSubtotalCents=lines.filter(l=>l.kind==="addon").reduce((s,l)=>s+l.unitPriceCents*l.quantity,0);
    const discountCents=body.promoCode?100:0;
    result={lines,rentalSubtotalCents,addonSubtotalCents,discountCents,totalCents:rentalSubtotalCents+addonSubtotalCents-discountCents,available:true,issues:[],eligibleAddons:[addon],equipment:[{inventoryItemId:rentalId,quantity:1}]};
-  }else if(url.includes("/rental-prices"))result={prices:[{rentalItemId:rentalId,baseUnitPriceCents:1000,additionalDayUnitPriceCents:1000,rentalDays:1,totalUnitPriceCents:1000}]};
-  else if(url.includes("/rental-availability"))result={availability:{[rentalId]:50},bufferMinutes:0};
+  }else if(url.includes("/rental-prices"))result={prices:request.postDataJSON().itemIds.map(id=>({rentalItemId:id,baseUnitPriceCents:id===rentalId?1000:500,additionalDayUnitPriceCents:id===rentalId?1000:500,rentalDays:1,totalUnitPriceCents:id===rentalId?1000:500}))};
+  else if(url.includes("/rental-availability"))result={availability:{[rentalId]:50,"20000000-0000-4000-8000-000000000002":50},bufferMinutes:0};
   else if(url.includes("smart-upsells"))result={categories:[],available:[]};
   await route.fulfill({json:result});
  });
  const percent={deposit:50,full:100,deferred:0,free:0}[payment];
+ const loadStart=performance.now();
  await page.goto(origin+"/?mode="+mode+"&deposit="+percent+(payment==="deferred"?"&offline=1":"")+(visual?"&visual=1":"")+(process.env.CHECKOUT_PHASE5_BASELINE_DIR?"&before=1":""));
+ const loadMs=performance.now()-loadStart;phase="navigate";const navigationStart=performance.now();
  await page.getByRole("button",{name:mode==="rental"?"Continue to checkout":"Continue with package booking",exact:true}).first().click({timeout:15000});
- return {page,quotes,submits,setDelay:value=>{delay=value;}};
+ const navigationMs=performance.now()-navigationStart;phase="checkout";
+ return {page,quotes,submits,requests,metrics:{loadMs,navigationMs},setDelay:value=>{delay=value;}};
 }
 async function fill(page){
  for(const [name,value] of Object.entries({firstName:"Alex",lastName:"Smith",email:"alex@example.com",phone:"4805550123",address:"123 Main Street",city:"Mesa",zipCode:"85201"}))
@@ -332,6 +339,110 @@ test("phase 5 presentation screenshots",async()=>{
    const warning=page.getByText(/no longer compatible with this booking/);
    await warning.waitFor();
    await warning.screenshot({path:`${dir}/warning-${width}.png`});
+  }finally{await page.close();}
+ }
+});
+
+
+test("compact recommendations and sticky progress remain usable while scrolling",async()=>{
+ for(const [name,browser] of browsers)for(const width of [375,768,1280]){
+  const {page}=await open(browser,width,"rental","deposit",false,true);
+  try{
+   const section=page.getByRole("region",{name:"Recommended add-ons"});
+   await section.waitFor();
+   assert.ok(await section.getByText("Optional",{exact:true}).isVisible());
+   assert.equal(await section.getByText("No thanks, continue booking").count(),0);
+   const progress=page.getByRole("navigation",{name:"Booking progress"});
+   await page.locator('input[name="firstName"]').scrollIntoViewIfNeeded();
+   const bounds=await progress.boundingBox();
+   assert.ok(bounds&&bounds.y>=-1&&bounds.y<100,`${name} ${width} sticky position ${JSON.stringify(bounds)}`);
+   await section.getByRole("checkbox",{name:/Extra chairs/}).check();
+   await section.getByRole("button",{name:"Add selected items"}).click();
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   const dir=process.env.CHECKOUT_PHASE5B_SCREENSHOT_DIR;
+   if(dir){await mkdir(dir,{recursive:true});await page.screenshot({path:`${dir}/progress-${name}-${width}.png`});}
+  }finally{await page.close();}
+ }
+});
+
+test("phase 5B recommendation screenshots",async()=>{
+ const dir=process.env.CHECKOUT_PHASE5B_SCREENSHOT_DIR;if(!dir)return;
+ await mkdir(dir,{recursive:true});
+ for(const width of [390,1280]){
+  const {page}=await open(browsers[0][1],width,"rental","deposit",false,true);
+  try{
+   const section=page.locator(".recommended-addons, .rental-upsell-inline").first();await section.waitFor();
+   await section.screenshot({path:`${dir}/recommended-${width}.png`});
+   await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:`${dir}/header-${width}.png`});
+  }finally{await page.close();}
+ }
+});
+
+test("phase 5B local browser benchmark",async()=>{
+ const file=process.env.CHECKOUT_PHASE5B_BENCHMARK_FILE;if(!file)return;
+ const samples=[];
+ for(let i=0;i<6;i++){
+  const fixture=await open(browsers[0][1],i===5?390:1280,"rental");
+  try{
+   const start=performance.now();await fill(fixture.page);await ready(fixture.page);
+   const quoteAfterFillMs=performance.now()-start;
+   samples.push({network:i===5?"mobile viewport, unthrottled":"desktop, unthrottled",...fixture.metrics,quoteAfterFillMs,
+    requests:fixture.requests.reduce((counts,r)=>{counts[r.path]=(counts[r.path]??0)+1;return counts;},{})});
+  }finally{await fixture.page.close();}
+ }
+ await writeFile(file,JSON.stringify({environment:"Local Chrome fixture; API routes intercepted, financial logic uses seeded PostgreSQL. Not production latency.",bundleBytes,samples},null,2)+"\n");
+});
+
+test("embedded progress follows the host viewport",async()=>{
+ for(const [name,browser] of browsers){
+  const page=await browser.newPage({viewport:{width:390,height:850}});
+  try{
+   await page.route("**/api/**",async route=>{
+    const request=route.request(),url=request.url();let result={};
+    if(url.includes("/rental-prices"))result={prices:request.postDataJSON().itemIds.map(id=>({rentalItemId:id,baseUnitPriceCents:1000,additionalDayUnitPriceCents:1000,rentalDays:1,totalUnitPriceCents:1000}))};
+    else if(url.includes("/rental-availability"))result={availability:{[rentalId]:50,"20000000-0000-4000-8000-000000000002":50}};
+    else if(url.includes("/setup-service"))result={enabled:false,standalonePackageCheckoutEnabled:true,mixedCheckoutEnabled:true};
+    else if(url.includes("/customer-addons"))result={addons:[],themedBanners:[],generatorAvailability:"not_configured",electrical:{items:[{id:rentalId,name:"Table",quantity:1,state:"nonpowered",devices:[],customerInstructions:null}],state:"nonpowered",deviceCount:0,assessment:"unknown",generatorSelected:false,customerAnswer:null,officeReview:false}};
+    else if(url.includes("smart-upsells"))result={categories:[],available:[]};
+    await route.fulfill({json:result});
+   });
+   await page.goto(origin+"/?host=1");
+   const frame=page.frameLocator('iframe[title="Booking"]');
+   await frame.getByRole("button",{name:"Continue to checkout",exact:true}).first().click();
+   const progress=frame.getByRole("navigation",{name:"Booking progress"});await progress.waitFor();
+   const element=page.locator('iframe[title="Booking"]');
+   await element.evaluate(el=>window.scrollTo({top:el.getBoundingClientRect().top+window.scrollY+250,behavior:"instant"}));
+   await page.waitForFunction(()=>{
+    const frame=document.querySelector("iframe"),doc=frame?.contentDocument;
+    const nav=doc?.querySelector(".checkout-progress");
+    if(!frame||!nav)return false;
+    const offset=Number.parseInt(doc?.documentElement.style.getPropertyValue("--embedded-progress-offset")??"0");
+    const top=frame.getBoundingClientRect().top+nav.getBoundingClientRect().top;
+    return offset>100&&Math.abs(offset+frame.getBoundingClientRect().top)<2&&top>=-2&&top<30;
+   });
+   const bounds=await progress.boundingBox();
+   assert.ok(bounds&&bounds.y>=-2&&bounds.y<30,`${name}: ${JSON.stringify(bounds)}`);
+  }finally{await page.close();}
+ }
+});
+
+test("direct rental quotes ignore name and phone edits but recheck email",async()=>{
+ for(const [,browser] of browsers){
+  const {page,quotes}=await open(browser,390,"rental");
+  try{
+   const first=page.waitForResponse(r=>r.url().endsWith("/api/checkout")&&r.request().method()==="POST");
+   for(const [name,value] of Object.entries({email:"alex@example.com",address:"123 Main Street",city:"Mesa",zipCode:"85201"}))
+    await page.locator(`input[name="${name}"]`).fill(value);
+   await first;
+   await page.locator('input[name="firstName"]').fill("Alex");
+   await page.locator('input[name="lastName"]').fill("Smith");
+   await page.locator('input[name="phone"]').fill("4805550123");
+   await page.waitForTimeout(650);
+   assert.equal(quotes.length,1);
+   const second=page.waitForResponse(r=>r.url().endsWith("/api/checkout")&&r.request().method()==="POST");
+   await page.locator('input[name="email"]').fill("other@example.com");
+   await second;
+   assert.equal(quotes.length,2);
   }finally{await page.close();}
  }
 });

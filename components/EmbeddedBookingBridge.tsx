@@ -18,6 +18,13 @@ export function EmbeddedBookingBridge(){
   const postHeight=(force=false)=>{const next=measureHeight();if(!force&&Math.abs(next-lastHeight)<4)return;lastHeight=next;window.parent.postMessage({type:"servonas:booking-height",height:next},"*");};
   const send=(force=false)=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>postHeight(force));};
   const scheduleSettledSync=()=>[120,320,800,1600,2600,4000].forEach(delay=>timers.push(window.setTimeout(()=>send(true),delay)));
+  const handleViewport=(event:MessageEvent)=>{
+   if(event.source!==window.parent||event.data?.type!=="servonas:booking-viewport")return;
+   const offset=Number(event.data.offset);
+   if(Number.isFinite(offset)&&offset>=0&&offset<=50000)
+    document.documentElement.style.setProperty("--embedded-progress-offset",`${Math.round(offset)}px`);
+  };
+  window.addEventListener("message",handleViewport);
   const handleLoad=()=>send(true);
   const handlePageShow=()=>send(true);
   const handleResize=()=>send();
@@ -33,7 +40,7 @@ export function EmbeddedBookingBridge(){
   timers.push(window.setInterval(()=>send(),500) as unknown as number);
   if("fonts" in document)void (document as Document&{fonts?:{ready?:Promise<unknown>}}).fonts?.ready?.then(handleFontsReady);
   window.addEventListener("load",handleLoad);window.addEventListener("resize",handleResize);window.addEventListener("pageshow",handlePageShow);
-  return()=>{cancelAnimationFrame(frame);timers.forEach(timer=>{window.clearTimeout(timer);window.clearInterval(timer);});resizeObserver.disconnect();mutationObserver.disconnect();window.removeEventListener("load",handleLoad);window.removeEventListener("resize",handleResize);window.removeEventListener("pageshow",handlePageShow);};
+  return()=>{window.removeEventListener("message",handleViewport);document.documentElement.style.removeProperty("--embedded-progress-offset");cancelAnimationFrame(frame);timers.forEach(timer=>{window.clearTimeout(timer);window.clearInterval(timer);});resizeObserver.disconnect();mutationObserver.disconnect();window.removeEventListener("load",handleLoad);window.removeEventListener("resize",handleResize);window.removeEventListener("pageshow",handlePageShow);};
  },[]);
  return null;
 }

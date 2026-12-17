@@ -1,0 +1,42 @@
+name: Checkout Phase 5B
+on:
+  pull_request:
+    paths:
+      - 'app/api/checkout/**'
+      - 'app/api/public-booking/**'
+      - 'app/book/**'
+      - 'app/globals.css'
+      - 'components/EmbeddedBooking*.tsx'
+      - 'components/PartyRentalBookingClient.tsx'
+      - 'components/RentalPricingFooter.tsx'
+      - 'components/useAutomaticCheckoutQuote.ts'
+      - 'lib/*rental*'
+      - 'lib/*Rental*'
+      - 'lib/*Checkout*'
+      - 'lib/*checkout*'
+      - 'lib/bookingTaxProvider.ts'
+      - 'supabase/migrations/20261217020000_batch_public_rental_date_prices.sql'
+      - 'tests/browser/checkoutOrderLayout.browser.test.mjs'
+      - 'tests/browser/checkoutNavigationHarness.tsx'
+      - 'tests/*Checkout*.test.ts'
+      - 'tests/rentalDatePricing*.test.ts'
+      - '.github/workflows/checkout-phase5b.yml'
+jobs:
+  checkout:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Pricing, tax and tenant regression
+        run: PGLITE_TEST_ROOT="$PWD/node_modules/@electric-sql/pglite" node --import tsx --test tests/rentalDatePricingDatabase.test.ts tests/rentalDatePricing.test.ts tests/bookingTax.test.ts tests/stripeMixedExemption.test.ts tests/automaticCheckoutQuote.test.ts tests/checkoutProgress.test.ts tests/checkoutOrderSummary.test.ts tests/mixedCheckoutFinance.test.ts tests/mixedCheckoutTenantFixture.test.ts tests/checkoutAccessoryAcceptance.test.ts
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm exec playwright-core install --with-deps chrome webkit
+      - name: Browser acceptance
+        env:
+          CHECKOUT_REQUIRE_BROWSERS: '1'
+        run: node --test tests/browser/checkoutOrderLayout.browser.test.mjs tests/browser/checkoutNavigation.browser.test.mjs

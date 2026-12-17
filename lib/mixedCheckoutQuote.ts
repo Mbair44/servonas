@@ -1,9 +1,10 @@
+import type {CheckoutTiming} from "./checkoutTiming";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {loadPublicRentalPackages} from "./publicRentalPackages";
 import {mixedCartEquipment,mixedCartSetupEquipment,parseRentalSelections,mixedResourceShortfalls} from "./mixedRentalCart";
 import {packagePreviewSchedule} from "./packageAvailability";
 import {previewMobileRentalAvailability} from "./mobileRentalPreview";
-import {resolveRentalItemPrice} from "./rentalDatePricing";
+import {resolveRentalItemPrices} from "./rentalDatePricing";
 import {eligibleCustomerAddons} from "./customerAddonEligibility";
 import {validateRentalPromo} from "./discounts";
 import {loadPromotionEligibility} from "./promotionEligibility";
@@ -46,7 +47,7 @@ export class MixedCheckoutQuoteError extends Error {
 /** Internal read-only financial contract. Tenant, verified address, and
  * payment-account readiness come from the existing checkout server context. */
 export async function quoteMixedCheckout(db:SupabaseClient,context:{
- businessId:string;destination:VerifiedGoogleAddress;onlinePaymentsReady:boolean;connectedAccountId?:string;taxProvider?:BookingTaxProvider;
+ businessId:string;destination:VerifiedGoogleAddress;onlinePaymentsReady:boolean;connectedAccountId?:string;taxProvider?:BookingTaxProvider;timing?:CheckoutTiming;
 },request:QuoteRequest){
  let stage="request_validation";
  try {
@@ -69,6 +70,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const packageIds=selections.filter(line=>line.kind==="package").map(line=>line.id);
  if(!packageIds.length)throw Error("Choose a package for mixed checkout.");
  if(request.offer&&selections.some(line=>line.kind==="rental"))throw Error("Seasonal mixed carts are unavailable.");
+ context.timing?.mark("before_package_expansion");
  stage="package_expansion";
  const packages=new Map((await loadPublicRentalPackages(db,businessId,packageIds)).map(pkg=>[pkg.card.id,pkg]));
  if(packages.size!==packageIds.length||[...packages.values()].some(pkg=>!pkg.revision))throw Error("A selected package is unavailable.");
@@ -98,6 +100,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const electrical=publicElectricalSnapshot(generators.length
   ?await loadElectricalSnapshot(db,businessId,equipment,answer,{id:generators[0].id,quantity:generators[0].quantity})
   :baseElectrical);
+ context.timing?.mark("before_inventory_and_delivery");
  stage="inventory_and_delivery";
  const [availability,billing,customer,deliverySettings,bookingSettings,options,delivery]=await Promise.all([
   previewMobileRentalAvailability(db,businessId,{items:equipment,schedule,seasonalOffer:seasonalOffer?.code},true),
@@ -113,8 +116,9 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  if(delivery&&!delivery.eligible)throw Error("This address requires a delivery quote or is outside the service area.");
  const issue=availability.conflicts[0]?.message??mixedResourceShortfalls(availability.packageResources??[])[0];
  if(issue||!availability.packageResources?.length)throw Error(issue??"Equipment availability could not be verified.");
+ context.timing?.mark("before_rental_pricing");
  stage="rental_pricing";
- const rentals=new Map(await Promise.all(ids.map(async id=>[id,await resolveRentalItemPrice(db,{businessId,rentalItemId:id,rentalDate:seasonalOffer?.pricingDate??schedule.eventDate,rentalEndDate:seasonalOffer?.pricingDate??schedule.pickupDate})] as const)));
+ const rentals=await resolveRentalItemPrices(db,{businessId,rentalItemIds:ids,rentalDate:seasonalOffer?.pricingDate??schedule.eventDate,rentalEndDate:seasonalOffer?.pricingDate??schedule.pickupDate});
  if(seasonalOffer){
   const inventory=[...rentals].map(([id,price])=>({id,category:price.item.category}));
   if(eligibleSeasonalFurniturePackages([...packages.values()],inventory).length!==packages.size)throw Error("A selected package is not eligible for this seasonal offer.");
@@ -162,6 +166,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   return {kind:"banner" as const,id:match.id,inventoryItemId:match.inventoryItemId,name:match.name,quantity:1,unitPriceCents:match.unitPriceCents,isTaxable:match.isTaxable,taxCode:match.taxCode};
  });
  const allLines=[...lines,...bannerLines];
+ context.timing?.mark("before_delivery_policy");
  stage="delivery_policy";
  const deliveryFeeRule=await db.from("rental_delivery_rules").select("*").eq("business_id",businessId).eq("active",true).limit(1).maybeSingle();
  if(deliveryFeeRule.error&&deliveryFeeRule.error.code!=="42P01")throw Error("Rental delivery rules could not be verified.");
@@ -173,6 +178,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),pickup:false,zone:destination.city,
  });
  if(!ruleResult.eligible)throw Error(ruleResult.message);
+ context.timing?.mark("before_promotion");
  stage="promotion";
  const deliveryFee=ruleResult.feeCents??delivery?.feeCents??0,code=request.promoCode?.trim();
  if(code&&[...packages.values()].some(pkg=>!pkg.allowPromotions))throw Error("Promo codes do not apply to one or more selected packages.");
@@ -191,6 +197,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   return {taxable:item.is_taxable??taxableDefault,taxCode:resolveRentalStripeTaxCode({itemTaxCode:item.tax_code,
    categoryTaxCode:categoryTaxCodes.get(item.category_id),businessDefaultTaxCode:billing.data?.default_stripe_tax_code}).taxCode};
  };
+ context.timing?.mark("before_setup_pricing");
  stage="setup_pricing";
  const setupModule=await import("./rentalSetupService");
  const {data:setupSettings,error:setupError}=typeof request.setupSelected==="boolean"&&setupServiceCheckoutEnabledForBusiness(context.businessId)
@@ -230,12 +237,13 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const deliveryClassification=resolveStripeTaxClassification({component:"Delivery",taxable:deliverySettings.data?.delivery_taxable??false,defaultTaxable:taxableDefault,deliveryDefaultTaxCode:billing.data?.default_delivery_stripe_tax_code,automaticTax:settings.taxEnabled&&settings.calculationMethod==="automatic"&&!customer.data?.tax_exempt&&deliveryFee>0});
  const depositPercent=Math.max(0,Math.min(100,Number(bookingSettings.data.rental_deposit_percent??25)));
  if(depositPercent>0&&!context.onlinePaymentsReady)throw Error("Online payment is temporarily unavailable for this rental business.");
+ context.timing?.mark("before_tax_and_financial_quote");
  stage="tax_and_financial_quote";
  const tax=await calculateMixedCheckoutFinance({lines:taxLines,discountCents:promo?.ok?promo.discountCents:0,
   discountIncludesDelivery:Boolean(orderPromo),delivery:{id:"delivery",amountCents:deliveryFee,taxable:deliveryClassification.taxable,taxCode:deliveryClassification.taxCode},
   settings,exempt:Boolean(customer.data?.tax_exempt),depositPercent,
   depositExcludedLineIds:request.setupSelected&&setupFee.eligible?new Set([setupModule.RENTAL_SETUP_SERVICE_ID,...taxLines.filter(line=>line.id.startsWith(`${setupModule.RENTAL_SETUP_SERVICE_ID}:`)).map(line=>line.id)]):undefined
- },context.taxProvider??bookingTaxProvider(context.connectedAccountId,{line1:destination.streetAddress,city:destination.city,state:destination.state,postal_code:destination.postalCode,country:destination.country},settings.displayMode));
+ },context.taxProvider??bookingTaxProvider(context.connectedAccountId,{line1:destination.streetAddress,city:destination.city,state:destination.state,postal_code:destination.postalCode,country:destination.country},settings.displayMode,undefined,context.timing));
  let paymentQuote=tax;
  if(perProductSetup?.selected) {
   const setupLines=tax.snapshot.lines.filter(line=>line.id.startsWith("rental_setup_service:product:")||line.id==="rental_setup_service:minimum");
@@ -254,6 +262,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   const correctedDepositCents=paymentMode.kind==="full_payment"?tax.totalCents:paymentMode.kind==="invoice_later"?0:Math.min(tax.totalCents,Math.round(eligibleDepositBasis*paymentMode.percent/100));
   paymentQuote={...tax,depositCents:correctedDepositCents,remainingBalanceCents:tax.totalCents-correctedDepositCents};
  }
+ context.timing?.mark("before_financial_snapshot");
  stage="financial_snapshot";
  let setupSnapshot=perProductSetup?setupModule.setupServiceSelectionSnapshot(setupRule!,perProductSetup):setupRule&&setupFee.eligible&&typeof request.setupSelected==="boolean"?setupModule.setupServiceSnapshot(setupRule,setupQuantities,setupFee.feeCents,request.setupSelected):null;
  if(perProductSetup&&setupRule) {
