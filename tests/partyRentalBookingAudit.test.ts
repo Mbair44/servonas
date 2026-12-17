@@ -4,17 +4,12 @@ import {readFile} from "node:fs/promises";
 
 const read=(path:string)=>readFile(new URL(`../${path}`,import.meta.url),"utf8");
 
-test("public rental catalog uses a date-first four-step booking journey",async()=>{
- const source=await read("components/PartyRentalBookingClient.tsx");
- assert.match(source,/Step 1 of 4 · Event date/);
- assert.match(source,/When is your event\?/);
- assert.match(source,/1 <span>Date<\/span>/);
- assert.match(source,/2 <span>Rentals<\/span>/);
- assert.match(source,/3 <span>Review<\/span>/);
- assert.match(source,/4 <span>Checkout<\/span>/);
- assert.match(source,/Your event date/);
- assert.match(source,/Step 2 of 4 · Rentals/);
- assert.match(source,/Step 3 of 4 · Review/);
+test("public rental catalog and checkout expose the shared booking progress",async()=>{
+ const [source,progress]=await Promise.all([read("components/PartyRentalBookingClient.tsx"),read("components/CheckoutProgress.tsx")]);
+ assert.match(source,/<CheckoutProgress stage=\{/);
+ assert.match(source,/showCheckout\?\(submitting/);
+ for(const label of ["Select rentals","Booking details","Payment","Confirmed"])assert.ok(progress.includes(label));
+ assert.match(progress,/aria-current=\{index===current\?"step"/);
 });
 
 test("rentals remain browseable before a date without entering the booking",async()=>{
