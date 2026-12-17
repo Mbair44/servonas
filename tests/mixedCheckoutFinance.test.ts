@@ -131,9 +131,9 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./seasonalFurnitureOffer":{loadSeasonalFurnitureOffer:async()=>seasonalScenario?{id:"seasonal",code:"christmas",deliveryDate:"2031-07-11",pickupDate:"2031-07-14",pricingDate:"2031-07-13",includedDays:4}:null,eligibleSeasonalFurniturePackages:(packages:unknown[])=>packages,seasonalPackagePrice:()=>({unitPriceCents:9000,basePriceCents:9000,additionalDayUnitPriceCents:0,extraDays:0})},
   "./mixedRentalCart":cart,"./packageAvailability":schedule,
   "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({available:true,conflicts:[],packageResources:[{required:1,available:1}]})},
-  "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({
-   item:{name:input.rentalItemId,category:staleCategory?"Legacy category text":input.rentalItemId===house?"Tables":"Chairs",category_id:input.rentalItemId===house?id(7):id(8),is_taxable:input.rentalItemId===house},finalRentalPriceCents:setupScenario?0:input.rentalItemId===house?19500:2500,baseUnitPriceCents:setupScenario?0:input.rentalItemId===house?19500:2500,totalUnitPriceCents:setupScenario?0:input.rentalItemId===house?19500:2500,
-  })},
+  "./rentalDatePricing":{resolveRentalItemPrices:async(_db:unknown,input:{rentalItemIds:string[]})=>new Map(input.rentalItemIds.map(rentalId=>[rentalId,{
+   item:{name:rentalId,category:staleCategory?"Legacy category text":rentalId===house?"Tables":"Chairs",category_id:rentalId===house?id(7):id(8),is_taxable:rentalId===house},finalRentalPriceCents:setupScenario?0:rentalId===house?19500:2500,baseUnitPriceCents:setupScenario?0:rentalId===house?19500:2500,totalUnitPriceCents:setupScenario?0:rentalId===house?19500:2500,
+  }]))},
   "./customerAddonEligibility":{eligibleCustomerAddons:async()=>[{id:accessory,name:"Accessory",max_customer_quantity:1,default_unit_price_cents:1000,is_taxable:false}]},
   "./themedBannerEligibility":{loadBannerMatches:async()=>[]},
   "./electricalConfiguration":{loadElectricalSnapshot:async()=>({state:"unknown",items:[]}),publicElectricalSnapshot:(snapshot:unknown)=>snapshot},

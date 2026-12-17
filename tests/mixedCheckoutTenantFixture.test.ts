@@ -46,7 +46,7 @@ export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:a
   "./mixedRentalCart":cart,
   "./packageAvailability":schedule,
   "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({available:true,conflicts:[],packageResources:[{required:1,available:1}]})},
-  "./rentalDatePricing":{resolveRentalItemPrice:async(_db:unknown,input:{rentalItemId:string})=>({item:{name:input.rentalItemId===table?"Tables":"Chairs",category:input.rentalItemId===table?"Tables":"Chairs",is_taxable:Boolean(options.taxLines),category_id:null},finalRentalPriceCents:input.rentalItemId===table?300:50,baseUnitPriceCents:input.rentalItemId===table?300:50,totalUnitPriceCents:input.rentalItemId===table?300:50})},
+  "./rentalDatePricing":{resolveRentalItemPrices:async(_db:unknown,input:{rentalItemIds:string[]})=>new Map(input.rentalItemIds.map(id=>[id,{item:{name:id===table?"Tables":"Chairs",category:id===table?"Tables":"Chairs",is_taxable:Boolean(options.taxLines),category_id:null},finalRentalPriceCents:id===table?300:50,baseUnitPriceCents:id===table?300:50,totalUnitPriceCents:id===table?300:50}]))},
   "./electricalConfiguration":{loadElectricalSnapshot:async(_db:unknown,_tenant:string,equipment:any[],answer:string|null,generator?:any)=>{
    const device:DeviceSpec={kind:"blower",count:1,voltage:120,amps:5,startingAmps:10,runningWatts:600,startingWatts:1200};
    const snapshot=electricalSnapshot(equipment.map(e=>({id:e.inventoryItemId,profile:{state:options.powered&&e.inventoryItemId===chair?"powered":"nonpowered",devices:options.powered&&e.inventoryItemId===chair?[device]:[]}})),equipment,Boolean(generator),answer);

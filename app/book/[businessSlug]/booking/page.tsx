@@ -5,8 +5,9 @@ import type {Metadata} from "next";
 import PartyRentalBookingClient from "@/components/PartyRentalBookingClient";
 import {EmbeddedBookingBridge} from "@/components/EmbeddedBookingBridge";
 import {TenantBookingFunnelTracker} from "@/components/TenantBookingFunnelTracker";
+import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {browserGoogleMapsApiKey} from "@/lib/googleMapsKey";
-import {loadPublicBookingData} from "../loadPublicBookingData";
+import {loadPublicBookingData,loadPublicBookingSettings} from "../loadPublicBookingData";
 import {TenantMetaPixel} from "@/components/TenantMetaPixel";
 
 function parseCartState(value:string|undefined){
@@ -31,9 +32,14 @@ function parseDateState(value:string|undefined){
 }
 
 export async function generateMetadata({params}:{params:Promise<{businessSlug:string}>}):Promise<Metadata>{
-  const {businessSlug}=await params,data=await loadPublicBookingData(businessSlug);
-  if(!data)return {};
-  return {title:`Complete Reservation | ${data.businessName??"Business"}`,robots:{index:false,follow:true},icons:data.bookingLogo?{icon:[{url:data.bookingLogo}],shortcut:data.bookingLogo,apple:data.bookingLogo}:undefined};
+  const {businessSlug}=await params,settings=await loadPublicBookingSettings(businessSlug);
+  if(!settings)return {};
+  const relation=settings.businesses as {name?:string}|{name?:string}[]|null;
+  const name=(Array.isArray(relation)?relation[0]:relation)?.name;
+  const storage=settings.logo_path?getSupabaseAdmin()?.storage.from("booking-branding"):null;
+  const signed=storage?await storage.createSignedUrl(settings.logo_path!,3600):null;
+  const logo=signed?.data?.signedUrl??settings.logo_url;
+  return {title:`Complete Reservation | ${name??"Business"}`,robots:{index:false,follow:true},icons:logo?{icon:[{url:logo}],shortcut:logo,apple:logo}:undefined};
 }
 
 export default async function PublicBookingCheckoutPage({params,searchParams}:{params:Promise<{businessSlug:string}>;searchParams:Promise<{embed?:string;promotion?:string;sv_at?:string;cartState?:string;dateState?:string;offer?:string}>}){

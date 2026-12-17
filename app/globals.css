@@ -2125,3 +2125,36 @@ body:has(.embedded-booking)>.sv-header,body:has(.embedded-booking)>.sv-footer{di
 
 .rental-checkout-screen-header>.text-button{justify-self:start;padding:0;min-height:0;margin:0;text-align:left}
 .checkout-notice button{justify-self:start;padding:2px 0;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
+
+/* Keep progress within the booking scroll container and below site navigation. */
+:root{--booking-nav-offset:0px;--booking-progress-height:50px}
+body:has(>.sv-header:not(.sv-header-authenticated)):not(:has(.embedded-booking)){--booking-nav-offset:76px}
+.checkout-progress{position:sticky;top:var(--booking-nav-offset);z-index:15;background:#fff;padding:4px 0 7px;margin-bottom:12px;box-shadow:0 3px 5px -5px #34405480}
+.checkout-progress li{padding-top:5px}
+.rental-date-pill{top:calc(var(--booking-nav-offset) + var(--booking-progress-height) + 8px)}
+.checkout-order-panel{top:calc(var(--booking-nav-offset) + var(--booking-progress-height) + 12px)}
+.party-rental-booking :is(input,select,textarea,button,[tabindex]){scroll-margin-top:calc(var(--booking-nav-offset) + var(--booking-progress-height) + 12px)}
+.embedded-booking,.embedded-booking .public-booking-card{overflow:visible}
+.recommended-addons{gap:8px}
+.recommended-addon-list{display:grid;gap:6px}
+.recommended-addon-row{display:flex;align-items:center;gap:10px;min-width:0;padding:8px 10px;border:1px solid #d0d5dd;border-radius:10px;background:#fff}
+label.recommended-addon-row{cursor:pointer}
+.recommended-addon-row.selected{border-color:var(--booking-brand,#4f46e5);background:#f5f5ff}
+.recommended-addon-row img{width:44px;height:38px;object-fit:contain;flex:none;border-radius:5px}
+.recommended-addon-row>div,.recommended-addon-row>strong{flex:1;min-width:0}
+.recommended-addon-row small{display:block;color:#667085}
+.recommended-addon-row>span{font-size:.85rem;white-space:nowrap}
+.recommended-addon-row input{width:18px!important;height:18px!important;flex:none;accent-color:var(--booking-brand,#4f46e5)}
+.recommended-addon-row button,.recommended-addon-apply{width:auto!important;min-width:0!important;padding:6px 12px!important;justify-self:start}
+@media(max-width:760px){
+ :root{--booking-progress-height:57px}
+ .checkout-progress{padding-top:calc(4px + env(safe-area-inset-top,0px))}
+ .recommended-addon-row{gap:7px;padding:7px}
+ .recommended-addon-row img{width:36px;height:34px}
+}
+
+/* The host scrolls an auto-sized booking frame. Its bridge supplies the
+   visible top edge in frame coordinates. */
+.embedded-booking .checkout-progress{top:var(--embedded-progress-offset,0px)}
+.embedded-booking .rental-date-pill{top:calc(var(--embedded-progress-offset,0px) + var(--booking-progress-height) + 8px)}
+.embedded-booking .checkout-order-panel{top:calc(var(--embedded-progress-offset,0px) + var(--booking-progress-height) + 12px)}

@@ -15,7 +15,9 @@ export function useAutomaticCheckoutQuote<T extends ExpiringQuote>(key:string|nu
     let live=true;
     let expiry:ReturnType<typeof setTimeout>|undefined;
     let expiresAt=0;
+    const scheduledAt=performance.now();
     const timer=setTimeout(()=>{
+      performance.measure("checkout.quote.debounce",{start:scheduledAt,end:performance.now()});
       void current.request(key,signal=>loader.current(key,signal)).then(quote=>{
         if(!live)return;
         expiresAt=quote.expiresAt;
@@ -28,7 +30,7 @@ export function useAutomaticCheckoutQuote<T extends ExpiringQuote>(key:string|nu
       }).catch(error=>{
         if(live)setResult({key,error:error instanceof Error?error.message:"Pricing could not be confirmed."});
       });
-    },500);
+    },250);
     const resume=()=>{
       if(document.visibilityState==="visible"&&expiresAt>0&&expiresAt<=Date.now()+1000){
         current.clear(key);
