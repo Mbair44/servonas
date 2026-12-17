@@ -25,12 +25,26 @@ export async function GET(request:Request,{params}:{params:Promise<{businessId:s
   electricalPickup=electricalPickupOperations(result?.data?.electrical_snapshot);
  }
  const rentalManifest=query.get("manifest")==="1"?await loadMobileRentalManifest(businessId,jobId):undefined;
- const setupDb=getSupabaseAdmin();
- const {data:setupBooking,error:setupBookingError}=setupDb?await setupDb.from("bookings").select("id,tax_snapshot").eq("business_id",businessId).eq("job_id",jobId).maybeSingle():{data:null,error:null};
- if(setupBookingError)throw new MobileApiError("SERVICE_UNAVAILABLE","Rental setup instructions are temporarily unavailable.",503,true);
- const {data:setupItems,error:setupItemsError}=setupBooking&&setupDb?await setupDb.from("booking_items").select("inventory_item_id,item_name_snapshot,inventory_items(name)").eq("business_id",businessId).eq("booking_id",setupBooking.id):{data:[],error:null};
- if(setupItemsError)throw new MobileApiError("SERVICE_UNAVAILABLE","Rental setup instructions are temporarily unavailable.",503,true);
- const rentalSetup=setupBooking?mobileRentalSetupInstructions(setupBooking.tax_snapshot,(setupItems??[]) as Array<{inventory_item_id:string;item_name_snapshot:string|null;inventory_items:{name:string}|{name:string}[]|null}>):null;
+ const rentalSetup=await loadRentalSetup(businessId,jobId,requestId);
  const data=jobDetailDataSchema.parse({...(rentalSetup?{rentalSetup}:{}),...(rentalManifest!==undefined?{rentalManifest}:{}),...(electrical?{electrical,electricalPickup}:{}),workspace,job:{id:job.id,businessId:job.business_id,jobNumber:Number(job.job_number),title:job.title,description:job.description,status:job.status,priority:job.priority,startsAt:job.starts_at,endsAt:job.ends_at,arrivalWindowStart:job.arrival_window_start,arrivalWindowEnd:job.arrival_window_end,customer:customer?{id:customer.id,displayName:customer.company_name||[customer.first_name,customer.last_name].filter(Boolean).join(" "),phone:customer.phone}:null,service:service?{id:service.id,name:service.name}:null,serviceAddress:job.service_address||[location?.street_address,location?.city,location?.state].filter(Boolean).join(", ")||null},assignment:{role,allowedActions},payment,permittedStatusTransitions:office?availableJobTransitions(job.status):[],notes:(notes??[]).map(note=>({id:note.id,body:note.body,authorName:note.author_name||"Technician",createdAt:note.created_at}))});return mobileSuccess(data,requestId);
 }catch(error){return handleMobileApiError(error,requestId);}}
+// Setup instructions are supplementary to the authorized job. A failed lookup
+// must not prevent staff from opening the job or viewing its other details.
+async function loadRentalSetup(businessId:string,jobId:string,requestId:string){
+ try{
+  const db=getSupabaseAdmin();
+  if(!db)return null;
+  const {data:booking,error:bookingError}=await db.from("bookings").select("id,tax_snapshot").eq("business_id",businessId).eq("job_id",jobId).maybeSingle();
+  if(bookingError)throw bookingError;
+  if(!booking)return null;
+  // booking_items has no business_id. The parent booking was resolved using
+  // both the authorized business and job IDs above.
+  const {data:items,error:itemsError}=await db.from("booking_items").select("inventory_item_id,item_name_snapshot").eq("booking_id",booking.id);
+  if(itemsError)throw itemsError;
+  return mobileRentalSetupInstructions(booking.tax_snapshot,items??[]);
+ }catch{
+  console.warn("mobile_rental_setup_unavailable",{requestId});
+  return null;
+ }
+}
 const unsupported=()=>mobileError(new MobileApiError("NOT_FOUND","This method is not supported.",405),newMobileRequestId(),{headers:{allow:"GET"}});export const POST=unsupported;export const PUT=unsupported;export const PATCH=unsupported;export const DELETE=unsupported;
