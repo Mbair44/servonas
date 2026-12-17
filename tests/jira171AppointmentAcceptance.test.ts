@@ -5,6 +5,16 @@ import {execFileSync} from "node:child_process";
 import {PGlite} from "@electric-sql/pglite";
 import {formatBookingPush} from "../lib/bookingPush/format";
 import {parseBookingNotification} from "../packages/shared/src/bookingNotification";
+import {NextRequest} from "next/server";
+import {middleware} from "../middleware";
+
+test("appointment links suppress referrers and use the private public shell",async()=>{
+ const response=await middleware(new NextRequest("https://servonas.com/appointment/"+"a".repeat(43)));
+ assert.equal(response.headers.get("referrer-policy"),"no-referrer");
+ assert.match(response.headers.get("cache-control")??"",/no-store/);
+ assert.equal(response.headers.get("x-middleware-request-x-servonas-private-appointment"),"true");
+ assert.equal(response.headers.get("x-middleware-request-x-servonas-public-shell"),"bare");
+});
 
 test("Jira 171 appointment application acceptance and missed-call lifecycle",async(t)=>{
  const bin=process.env.JIRA171_PSQL,embedded=bin?null:new PGlite();
