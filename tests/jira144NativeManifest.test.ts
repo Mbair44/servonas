@@ -122,6 +122,7 @@ test("mobile route authorizes workspace and assignment before loading privileged
   techniciansByBusinessId:new Map([[business,{id:"tech"}]]),supabase:{from:makeQuery,rpc:async()=>({data:null})}};
  const route=moduleWith<typeof import("../app/api/v1/mobile/businesses/[businessId]/jobs/[jobId]/route.ts")>(
   "app/api/v1/mobile/businesses/[businessId]/jobs/[jobId]/route.ts",{
+   "@/lib/financial/completionCollectionAvailability":{completionCollectionAvailable:async()=>false},
    "@/lib/mobileApi":{...auth,createMobileAuthorizationContext:async()=>context,newMobileRequestId:()=>"request"},
    "@/lib/mobileRentalSetupInstructions":setupInstructions,"@/lib/mobileRentalManifest":{loadMobileRentalManifest:f.load},"@servonas/shared":{jobDetailDataSchema},
    "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>null},"@/lib/electricalOperations":operations,

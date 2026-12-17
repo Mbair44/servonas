@@ -5,11 +5,12 @@ import {jobAssignmentErrorMessage} from "@/lib/jobAssignmentErrors";
 import {validateRentalPromo,type DiscountSnapshot} from "@/lib/discounts";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { canManageCustomers } from "@/lib/access";
+import { canManageCustomers,canManageFinancials } from "@/lib/access";
 import { JobNotificationService } from "@/lib/communications/jobNotificationService";
 import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms";
 import { sendInvoiceFinancialEmail } from "@/lib/communications/invoiceEmailService";
 import { sendBookingPaymentReceiptEmail } from "@/lib/communications/bookingPaymentReceiptEmailService";
+import {prepareCompletedPaymentRetry} from "@/lib/financial/prepareCompletedPaymentRetry";
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
 import { zonedDateTimeToUtc } from "@/lib/bookingTime";
 import { checkJobSchedule, validateTechnicianAssignmentConflict } from "@/lib/jobScheduling";
@@ -273,7 +274,7 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   }
   if (statusChanged) {
     try {
-      await changeJobStatusWorkflow({ supabase, businessId: business.id, actorUserId: user.id, jobId, status: String(payload.status), expectedCurrentStatus: String(owned.status) });
+      await changeJobStatusWorkflow({ supabase, businessId: business.id, actorUserId: user.id, actorRole:context.role, jobId, status: String(payload.status), expectedCurrentStatus: String(owned.status) });
     } catch (error) {
       const message = error instanceof JobStatusWorkflowError ? error.message : "The job status could not be updated.";
       console.error("Job status workflow failed during edit", { code: error instanceof JobStatusWorkflowError ? error.code : undefined, message, businessId: business.id, jobId });
@@ -391,7 +392,8 @@ export async function changeJobStatus(slug: string, jobId: string, formData: For
   if(status==="canceled"&&await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
   let result;
   try {
-    result = await changeJobStatusWorkflow({ supabase, businessId: business.id, actorUserId: user.id, jobId, status });
+    result = await changeJobStatusWorkflow({ supabase, businessId: business.id, actorUserId: user.id, jobId, status, actorRole:role,
+      collectPayment:formData.get("deferPayment")==="on"?false:undefined });
   } catch (error) {
     const message = error instanceof JobStatusWorkflowError ? error.message : "Status could not be updated.";
     redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(message)}`);
@@ -491,9 +493,10 @@ export async function overrideBookingDeliveryFee(slug:string,jobId:string,formDa
 
 export async function chargeCompletedJobCardOnFile(slug:string,jobId:string){
  const {supabase,business,role}=await requireWorkspaceCapability(slug,"invoices");
- if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
+ if(!canManageFinancials(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
  const {data:job}=await supabase.from("jobs").select("id,status").eq("id",jobId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle();
  if(!job||job.status!=="completed")redirect(`/app/${slug}/jobs/${jobId}?error=Only+completed+jobs+can+be+charged`);
+ if(!await prepareCompletedPaymentRetry(business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Payment needs reconciliation before retrying.")}`);
  const result=await processCompletedJobBilling(jobId,{force:true,forceAutoCharge:true});
  if(!result.ok||result.action!=="paid")redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(result.error??"The card could not be charged. Confirm that the customer has an active card on file.")}`);
  revalidatePath(`/app/${slug}/jobs/${jobId}`);revalidatePath(`/app/${slug}/financials/scheduled-payments`);
