@@ -20,12 +20,13 @@ export default async function RefundReviewPage({params,searchParams}:{params:Pro
  const evidence=await loadInvoiceRefundEvidence(supabase,business.id,{bookingId});
  const admin=getSupabaseAdmin();
  if(!admin)throw Error("Tax evidence unavailable.");
- const [tax,requests,intents]=await Promise.all([
+ const [tax,requests,intents,latestAdjustment]=await Promise.all([
   admin.from("stripe_tax_lifecycle_jobs").select("id,kind,status,payload").eq("business_id",business.id).eq("booking_id",bookingId).in("kind",["booking","amendment"]),
   evidence.payments.length?supabase.from("refund_review_requests").select("*").eq("business_id",business.id).in("payment_id",evidence.payments.map(p=>p.id)):Promise.resolve({data:[],error:null}),
   supabase.from("booking_amendment_refund_intents").select("id,payment_id,allocation_cents,status").eq("business_id",business.id).eq("booking_id",bookingId).in("status",["pending","manual_review"]),
+  supabase.from("booking_amendment_invoice_adjustments").select("id,collected_overpayment_cents,revised_total_cents,net_collected_cents").eq("business_id",business.id).eq("booking_id",bookingId).order("created_at",{ascending:false}).limit(1).maybeSingle(),
  ]);
- if(tax.error||requests.error||intents.error)throw Error("Refund evidence unavailable.");
+ if(tax.error||requests.error||intents.error||latestAdjustment.error)throw Error("Refund evidence unavailable.");
  const ids=(requests.data??[]).map(r=>r.id);
  const events=ids.length?await supabase.from("refund_review_events").select("id,request_id,event,actor_id,created_at").eq("business_id",business.id).in("request_id",ids).order("created_at"):{data:[],error:null};
  if(events.error)throw Error("Refund history unavailable.");
@@ -40,6 +41,7 @@ export default async function RefundReviewPage({params,searchParams}:{params:Pro
  <Link href={evidence.invoice?`/app/${businessSlug}/invoices/${evidence.invoice.id}#reconciliation`:`/app/${businessSlug}/financials/reconciliation`}>Financial reconciliation</Link>
  <h1>Refund review · Booking #{b.booking_number}</h1>
  <p>Financial execution is disabled. Requests reserve funds for review.</p>
+ {Number(latestAdjustment.data?.collected_overpayment_cents??0)>0&&<section className="workspace-panel" role="status"><h2>Setup amendment overpayment</h2><p>{formatCents(Number(latestAdjustment.data!.collected_overpayment_cents))} remains collected above the revised booking total. Review the original payment and tax allocations below before requesting any refund. No refund is issued automatically.</p></section>}
  {q.error&&<p role="alert">{q.error}</p>}{q.saved&&<p role="status">Review saved.</p>}
  <section className="workspace-panel"><h2>Financial reconciliation</h2>
  <FinancialEvidenceSummary gross={evidence.gross} refunded={evidence.refunded} net={evidence.net} currency={evidence.invoice?.currency??evidence.payments[0]?.currency??"USD"}/>
