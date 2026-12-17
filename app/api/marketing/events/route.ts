@@ -37,6 +37,7 @@ export async function POST(request:Request){
   visitorId?:string;sessionId?:string;eventType?:string;path?:string;referrer?:string;label?:string;elementType?:string;href?:string;
   utmSource?:string;utmMedium?:string;utmCampaign?:string;utmContent?:string;utmTerm?:string;gclid?:string;gbraid?:string;wbraid?:string;
   browser?:string;operatingSystem?:string;deviceType?:string;
+  video?:{name?:string;videoId?:string;placement?:string;progress?:number;cta?:string};
  }|null;
  if(!body||!uuid(body.visitorId)||!uuid(body.sessionId)||!allowedEvents.has(String(body.eventType)))return new NextResponse(null,{status:400});
 
@@ -48,7 +49,13 @@ export async function POST(request:Request){
  const label=clean(body.label,300);
  const elementType=clean(body.elementType,20).toLowerCase();
  const href=clean(body.href,2000);
- if(eventType==="click"&&!allowedElementTypes.has(elementType))return new NextResponse(null,{status:204});
+ const video=body.video;
+ const validVideo=eventType==="click"&&elementType==="marketing_video"&&video&&
+  ["marketing_video_impression","marketing_video_play","marketing_video_progress","marketing_video_cta_click"].includes(video.name??"")&&
+  /^[A-Za-z0-9_-]{11}$/.test(video.videoId??"")&&/^[a-z0-9_-]{1,60}$/.test(video.placement??"")&&label===video.name&&
+  (video.name!=="marketing_video_progress"||[25,50,75,100].includes(video.progress??0))&&
+  (video.name!=="marketing_video_cta_click"||["primary","secondary","fallback"].includes(video.cta??""));
+ if(eventType==="click"&&!allowedElementTypes.has(elementType)&&!validVideo)return new NextResponse(null,{status:204});
 
  const now=new Date().toISOString();
  const visitorRow={
@@ -73,7 +80,11 @@ export async function POST(request:Request){
   device_type:nullish(clean(body.deviceType,50))??deviceType(ua),
  };
 
- const metadata=eventType==="click"?{
+ const metadata=validVideo?{
+  event_name:video!.name,video_id:video!.videoId,placement:video!.placement,page_location:path,
+  ...(video!.name==="marketing_video_progress"?{progress:video!.progress}:{}),
+  ...(video!.name==="marketing_video_cta_click"?{cta:video!.cta}:{}),
+ }:eventType==="click"?{
   href:nullish(href),
   fingerprint:eventFingerprint({visitorId:String(body.visitorId),sessionId:String(body.sessionId),eventType,path,label,elementType,href}),
  }:{};
