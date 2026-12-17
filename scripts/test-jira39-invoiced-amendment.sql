@@ -5,12 +5,17 @@ set request.jwt.claim.sub='39000000-0000-4000-8000-000000000099';
 set role service_role;
 do $test$
 declare b public.bookings; proposal record; result jsonb; first_invoice uuid:='39000000-0000-4000-8000-000000000070';
+ fixture_job uuid:='39000000-0000-4000-8000-000000000071';
  old_financial jsonb; new_financial jsonb; new_tax jsonb; proposed_setup jsonb; original_setup jsonb;
 begin
  select * into b from public.bookings where business_id='39a00000-0000-4000-8000-000000000001'
   and assisted_request_key='39000000-0000-4000-8000-000000000021' for update;
  if not found or b.status<>'pending_payment' or b.total_cents<>1500 or coalesce(b.amount_paid_cents,0)<>0
   then raise exception 'Disposable unpaid direct fixture is unavailable'; end if;
+ insert into public.jobs(id,business_id,customer_id,title,status)
+ values(fixture_job,b.business_id,b.customer_id,'Disposable invoiced rental','pending');
+ update public.bookings set job_id=fixture_job where id=b.id and business_id=b.business_id;
+ select * into b from public.bookings where id=b.id and business_id=b.business_id;
  insert into public.invoices(id,business_id,invoice_number,customer_id,job_id,status,title,currency,
   subtotal_cents,discount_total_cents,tax_total_cents,fee_total_cents,grand_total_cents,amount_paid_cents,balance_due_cents)
  values(first_invoice,b.business_id,'JIRA39-CI-INVOICE-1',b.customer_id,b.job_id,'draft','Disposable rental invoice','USD',1500,0,0,0,1500,0,1500);
@@ -40,10 +45,6 @@ begin
   'staff_recorded',null,jsonb_build_object('totalCents',3000,'setupFeeCents',1500),null,
   'Disposable CI customer acceptance','{"channel":"ci"}'::jsonb);
  result:=public.commit_ticket39_unpaid_setup_amendment(b.business_id,proposal.amendment_id,proposal.revision_id,b.id);
- raise notice 'Jira 39 invoiced commit evidence: result=%, invoice=%, line_count=%, adjustment=%',result,
-  (select to_jsonb(i) from public.invoices i where i.id=first_invoice),
-  (select count(*) from public.invoice_line_items where invoice_id=first_invoice),
-  (select to_jsonb(a) from public.booking_amendment_financial_adjustments a where a.revision_id=proposal.revision_id);
  if result->>'committed'<>'true' or not exists(select 1 from public.invoices i where i.id=first_invoice
   and i.subtotal_cents=3000 and i.discount_total_cents=0 and i.tax_total_cents=0
   and i.grand_total_cents=3000 and i.balance_due_cents=3000)
