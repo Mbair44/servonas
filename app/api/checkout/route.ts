@@ -16,7 +16,8 @@ import {DEFAULT_WEATHER_POLICY,DEFAULT_RENTAL_WAIVER_POLICY} from "@/lib/rentalP
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import {resolveGoogleAddress,verifyGooglePlace} from "@/lib/googleAddress";
+import {resolveGoogleAddress} from "@/lib/googleAddress";
+import {verifyCheckoutPlace} from "@/lib/checkoutGooglePlace";
 import {ensureRentalBookingJob} from "@/lib/rentalBookingJob";
 import {sendRentalBookingBusinessNotification,sendRentalBookingConfirmationEmail} from "@/lib/communications/rentalBookingEmailService";
 import {sendRentalBookingConfirmationSms} from "@/lib/communications/rentalBookingConfirmationSms";
@@ -183,7 +184,7 @@ export async function POST(request: Request) {
     let verifiedDestination:VerifiedGoogleAddress|null=null;
     if(process.env.GOOGLE_MAPS_API_KEY&&process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY){
       try{
-        const verified=hasText(body.googlePlaceId)?await timing.measure("address",()=>verifyGooglePlace(body.googlePlaceId!.trim())):null;
+        const verified=hasText(body.googlePlaceId)?await timing.measure("address",()=>verifyCheckoutPlace(String(body.businessSlug??"checkout"),body.googlePlaceId!.trim())):null;
         if(verified?.streetAddress&&verified.city&&verified.postalCode){
           body.address=verified.streetAddress;
           body.city=verified.city;

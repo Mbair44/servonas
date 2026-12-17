@@ -5,21 +5,24 @@ import {AutomaticCheckoutQuoteStore,type ExpiringQuote} from "@/lib/automaticChe
 export function useAutomaticCheckoutQuote<T extends ExpiringQuote>(key:string|null,load:(key:string,signal:AbortSignal)=>Promise<T>){
   const store=useRef<AutomaticCheckoutQuoteStore<T>|null>(null);
   if(!store.current)store.current=new AutomaticCheckoutQuoteStore<T>();
+  const hasCompleted=useRef(false);
   const loader=useRef(load);
   loader.current=load;
   const [cycle,setCycle]=useState(0);
   const [result,setResult]=useState<{key:string;quote?:T;error?:string}|null>(null);
   useEffect(()=>{
     const current=store.current!;
-    if(!key){current.cancel();return;}
+    if(!key){current.cancel();hasCompleted.current=false;return;}
     let live=true;
     let expiry:ReturnType<typeof setTimeout>|undefined;
     let expiresAt=0;
     const scheduledAt=performance.now();
+  const delay=hasCompleted.current?250:0;
     const timer=setTimeout(()=>{
       performance.measure("checkout.quote.debounce",{start:scheduledAt,end:performance.now()});
       void current.request(key,signal=>loader.current(key,signal)).then(quote=>{
         if(!live)return;
+        hasCompleted.current=true;
         expiresAt=quote.expiresAt;
         setResult({key,quote});
         expiry=setTimeout(()=>{
@@ -30,7 +33,7 @@ export function useAutomaticCheckoutQuote<T extends ExpiringQuote>(key:string|nu
       }).catch(error=>{
         if(live)setResult({key,error:error instanceof Error?error.message:"Pricing could not be confirmed."});
       });
-    },250);
+    },delay);
     const resume=()=>{
       if(document.visibilityState==="visible"&&expiresAt>0&&expiresAt<=Date.now()+1000){
         current.clear(key);

@@ -162,7 +162,7 @@ test("itemization updates, stale payment is blocked, and contact and consent sur
   try{
    await fill(page);await ready(page);
    await acceptTerms(page);
-   await page.getByRole("button",{name:/Add \$5\.00/}).click();
+   await page.getByRole("button",{name:"Add Table covers"}).click();
    await ready(page);
    await page.getByRole("button",{name:"Order details",exact:true}).click();
    await page.getByText("Table covers × 1",{exact:true}).waitFor({timeout:10000});
@@ -356,8 +356,10 @@ test("compact recommendations and sticky progress remain usable while scrolling"
    await page.locator('input[name="firstName"]').scrollIntoViewIfNeeded();
    const bounds=await progress.boundingBox();
    assert.ok(bounds&&bounds.y>=-1&&bounds.y<100,`${name} ${width} sticky position ${JSON.stringify(bounds)}`);
-   await section.getByRole("checkbox",{name:/Extra chairs/}).check();
-   await section.getByRole("button",{name:"Add selected items"}).click();
+   await section.getByRole("button",{name:"Add Extra chairs"}).click();
+   await section.getByRole("spinbutton",{name:"Extra chairs quantity"}).waitFor();
+   await page.waitForFunction(()=>document.querySelector('input[aria-label="Extra chairs quantity"]')?.value==="1");
+   assert.equal(await section.getByRole("spinbutton",{name:"Extra chairs quantity"}).inputValue(),"1");
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    const dir=process.env.CHECKOUT_PHASE5B_SCREENSHOT_DIR;
    if(dir){await mkdir(dir,{recursive:true});await page.screenshot({path:`${dir}/progress-${name}-${width}.png`});}

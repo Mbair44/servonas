@@ -46,7 +46,7 @@ test("navigation and submission share the resolution gate",()=>{
  assert.match(client,/onClick=\{goToCart\} disabled=\{!checkoutEntryAllowed\|\|handoffPending\}/);
  assert.match(client,/disabled=\{Boolean\(sharedCartConflict\)\|\|!checkoutEntryAllowed\}/);
  assert.match(client,/disabled=\{!checkoutEntryAllowed\|\|handoffPending\|\|mixed.loading\|\|mixed.changing/);
- assert.match(client,/if\(!initialCheckout\|\|initialCheckoutChecked[\s\S]*?setShowCheckout\(!hasCartEquipment\|\|checkoutEntryAllowed\)/);
+ assert.match(client,/if\(!initialCheckout\|\|initialCheckoutChecked[\s\S]*?setShowCheckout\(!hasCartEquipment\|\|!unresolvedForNavigation\)/);
  assert.match(client,/function completeBooking[\s\S]*?hasUnresolvedAccessories\(staleAddonSelections,staleBannerSelections\)/);
  assert.ok(client.includes("Remove or reselect the marked accessories before continuing."));
 });
