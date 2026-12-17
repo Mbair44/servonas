@@ -26,9 +26,11 @@ jobs:
         run: node --import tsx --test tests/jira171BookingPush.test.ts tests/mobilePushWorker.test.ts tests/mobilePushReceipts.test.ts tests/mobilePushRegression.test.ts tests/mobilePushDuplicatePrevention.test.ts tests/mobileInboundPushOutbox.test.ts
       - run: node scripts/test-jira171-pglite.mjs
       - name: Native PostgreSQL concurrency
+        if: always()
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-16
           PG_BIN=/usr/lib/postgresql/16/bin bash scripts/test-jira171-postgres.sh
       - name: Full disposable Supabase migration chain
+        if: always()
         run: bash scripts/test-jira171-full-chain.sh

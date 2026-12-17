@@ -4,9 +4,9 @@ import {performance} from "node:perf_hooks";
 test("post-commit scheduler isolates provider failures and leaves recovery available",async t=>{
  const callbacks:(()=>Promise<void>)[]=[];
  let dispatched=0,fail=false;
- mock.module("next/server",{exports:{after:(fn:()=>Promise<void>)=>callbacks.push(fn)}});
- mock.module(new URL("../lib/supabaseAdmin.ts",import.meta.url),{exports:{getSupabaseAdmin:()=>({})}});
- mock.module(new URL("../lib/bookingPush/worker.ts",import.meta.url),{exports:{
+ mock.module("next/server",{namedExports:{after:(fn:()=>Promise<void>)=>callbacks.push(fn)}});
+ mock.module(new URL("../lib/supabaseAdmin.ts",import.meta.url),{namedExports:{getSupabaseAdmin:()=>({})}});
+ mock.module(new URL("../lib/bookingPush/worker.ts",import.meta.url),{namedExports:{
   dispatchBookingPushes:async()=>{dispatched++;if(fail)throw Error("mock provider failure");},
  }});
  const log=mock.method(console,"error",()=>{});

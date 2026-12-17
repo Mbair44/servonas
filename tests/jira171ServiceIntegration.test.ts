@@ -7,7 +7,7 @@ test("confirmed service creation and transition schedule only after successful p
   const calls:string[]=[];
   let fail=false,existing=false;
   const moduleMock=(path:string,namedExports:Record<string,unknown>)=>
-    mock.module(new URL("../"+path,import.meta.url),{exports:namedExports});
+    mock.module(new URL("../"+path,import.meta.url),{namedExports:namedExports});
   moduleMock("lib/bookingPush/schedule.ts",{scheduleBookingPush:()=>calls.push("schedule")});
   moduleMock("lib/supabaseAdmin.ts",{getSupabaseAdmin:()=>({rpc:async(name:string)=>{
     calls.push(name);
