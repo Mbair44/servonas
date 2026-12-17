@@ -16,7 +16,11 @@ create function public.create_assisted_unpaid_booking_v1(
 returns table(booking_id uuid,booking_number bigint) language plpgsql as $$
 begin
  insert into bookings(id,business_id,booking_number,status,total_cents,assisted_request_key)
- values(p_request_key,p_business_id,700,case when p_details->>'zero'='true' then 'confirmed' else 'pending_payment' end,
-  case when p_details->>'zero'='true' then 0 else 100 end,p_request_key) on conflict(id) do nothing;
+ values(p_request_key,p_business_id,700,case when p_details->>'zero'='true' or
+  (p_details ? 'subtotal' and coalesce((p_details->>'subtotal')::bigint,0)-coalesce((p_details->>'discount')::bigint,0)
+   +coalesce((p_details->>'delivery')::bigint,0)+coalesce((p_details->>'tax')::bigint,0)=0) then 'confirmed' else 'pending_payment' end,
+  case when p_details ? 'subtotal' then greatest(0,coalesce((p_details->>'subtotal')::bigint,0)-coalesce((p_details->>'discount')::bigint,0)
+   +coalesce((p_details->>'delivery')::bigint,0)+coalesce((p_details->>'tax')::bigint,0)) when p_details->>'zero'='true' then 0 else 100 end,
+  p_request_key) on conflict(id) do nothing;
  return query select b.id,b.booking_number from bookings b where b.business_id=p_business_id and b.assisted_request_key=p_request_key;
 end;$$;

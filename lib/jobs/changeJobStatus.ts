@@ -1,4 +1,5 @@
 import {scheduleBookingPush} from "@/lib/bookingPush/schedule";
+import {validateAppointmentConfirmationSchedule} from "@/lib/bookingPush/appointmentOffer";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { JobNotificationService } from "@/lib/communications/jobNotificationService";
@@ -42,7 +43,7 @@ export async function changeJobStatusWorkflow(input: ChangeJobStatusInput): Prom
   const status = input.status as JobStatus;
   const { data: currentJob, error: currentError } = await input.supabase
     .from("jobs")
-    .select("status")
+    .select("status,booking_source")
     .eq("id", input.jobId)
     .eq("business_id", input.businessId)
     .eq("is_deleted", false)
@@ -71,6 +72,10 @@ export async function changeJobStatusWorkflow(input: ChangeJobStatusInput): Prom
   if(status==="confirmed"){
     const admin=getSupabaseAdmin();
     if(!admin)throw new JobStatusWorkflowError("UPDATE_FAILED","Status service is unavailable.");
+    if(["assistant","missed_call_recovery"].includes(currentJob.booking_source)){
+      try{await validateAppointmentConfirmationSchedule(admin,input.businessId,input.jobId);}
+      catch{throw new JobStatusWorkflowError("UPDATE_FAILED","The appointment schedule could not be verified.");}
+    }
     const result=await admin.rpc("confirm_registered_service_job",{
       p_business:input.businessId,p_job:input.jobId,p_actor:input.actorUserId,p_expected:currentStatus,
     });

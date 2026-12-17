@@ -44,5 +44,13 @@ do $$ begin
  or to_regclass('public.mobile_device_registrations') is null then
   raise exception 'Existing notification infrastructure missing';
  end if;
+ if to_regclass('public.booking_appointment_offers') is null
+ or not (select relrowsecurity from pg_class where oid='public.booking_appointment_offers'::regclass)
+ or has_table_privilege('authenticated','public.booking_appointment_offers','select')
+ or has_function_privilege('authenticated','public.resolve_booking_appointment_offer(text,boolean)','execute')
+ or not has_function_privilege('service_role','public.resolve_booking_appointment_offer(text,boolean)','execute')
+ or to_regprocedure('public.get_booking_appointment_schedule(uuid,uuid)') is null then
+  raise exception 'Appointment acceptance security or schema invalid';
+ end if;
  raise notice 'Jira 171 full-chain schema checks passed';
 end;$$;

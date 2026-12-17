@@ -49,3 +49,13 @@ JIRA171_PSQL="$pgbin/psql" PGHOST="$root" PGUSER=postgres PGDATABASE=postgres \
   node --experimental-test-module-mocks --import tsx --test tests/jira171BookingLifecycleIntegration.test.ts
 JIRA171_PSQL="$pgbin/psql" PGHOST="$root" PGUSER=postgres PGDATABASE=postgres \
   node --import tsx --test --test-name-pattern 'Jira 171 HTTP checkout' tests/standalonePackageHttpAcceptance.test.ts
+"${psql[@]}" -q -f scripts/jira171_appointment_fixture.sql
+"${psql[@]}" -q -f supabase/migrations/20261217013000_jira171_appointment_acceptance.sql
+JIRA171_PSQL="$pgbin/psql" PGHOST="$root" PGUSER=postgres PGDATABASE=postgres \
+  node --experimental-test-module-mocks --import tsx --test tests/jira171AppointmentAcceptance.test.ts
+JIRA171_PSQL="$pgbin/psql" PGHOST="$root" PGUSER=postgres PGDATABASE=postgres \
+  node --experimental-test-module-mocks --import tsx --test tests/jira171OfficeEntryPoints.test.ts
+JIRA171_PSQL="$pgbin/psql" PGHOST="$root" PGUSER=postgres PGDATABASE=postgres \
+  node --import tsx --test tests/jira171RentalCheckoutIntegration.test.ts
+JIRA171_PSQL="$pgbin/psql" PGHOST="$root" PGUSER=postgres PGDATABASE=postgres \
+  node --experimental-test-module-mocks --import tsx --test tests/jira171AssistedBookingIntegration.test.ts
