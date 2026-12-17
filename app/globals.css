@@ -491,6 +491,7 @@ code { background: #f1eff9; padding: 2px 6px; border-radius: 6px; }
 .quantity-picker span { font-size: .72rem; color: var(--muted, #666); }
 .quantity-picker-wrap { display: grid; gap: 10px; }
 .catalog-inline-cart-button { width: 100%; padding: 11px 14px; border: 1px solid color-mix(in srgb,var(--booking-brand,var(--site-primary,var(--purple))) 22%,#d7dfeb); border-radius: 10px; background: #fff; color: var(--booking-brand,var(--site-primary,var(--purple))); font: inherit; font-size: .8rem; font-weight: 900; cursor: pointer; }
+.business-site-package-price{display:grid;gap:5px;margin-top:14px;line-height:1.35}.business-site-package-price strong{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.business-site-package-price strong span{font-size:.78em;font-weight:700;white-space:nowrap}.business-site-package-price small{display:block;color:#667085;line-height:1.45}
 .catalog-inline-cart-button:hover { background: #f8fbff; }
 .inventory-stock-label { margin: .35rem 0; font-size: .82rem; font-weight: 650; }
 

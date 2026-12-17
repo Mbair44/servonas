@@ -51,6 +51,16 @@ test('Stripe adapter sends discounted amounts, connected account, and reads all 
  const r=await calculateBookingTax(fixture(),p);assert.equal(r.taxCents,1080);assert.deepEqual(options,{stripeAccount:'acct_tenant'});
  assert.deepEqual((request as {line_items:unknown}).line_items,[{reference:'rental',amount:13500,tax_behavior:'exclusive'}]);
 });
+test('Stripe adapter rejects a zero-tax line without provider taxability evidence',async()=>{
+ let reason:string|undefined;
+ const client={tax:{calculations:{create:async()=>({id:'c',tax_amount_exclusive:0,tax_amount_inclusive:0,tax_breakdown:[],expires_at:123}),listLineItems:async function*(){yield {reference:'rental',amount_tax:0,taxability_reason:reason};}}}};
+ const p=bookingTaxProvider('acct_tenant',{line1:'123 Main',city:'Mesa',state:'AZ',postal_code:'85201',country:'US'},'exclusive',()=>client as never);
+ await assert.rejects(p([{id:'rental',amountCents:10000,taxable:true}]),/zero tax without a taxability reason/);
+ reason='not_collecting';
+ const valid=await p([{id:'rental',amountCents:10000,taxable:true}]);
+ assert.equal(valid.lines[0].taxCents,0);
+ assert.equal((valid.lines[0].metadata as {taxability_reason:string}).taxability_reason,'not_collecting');
+});
 test('checkout persistence/payment wiring uses one final calculation before payment',()=>{
  const route=readFileSync(new URL('../app/api/checkout/route.ts',import.meta.url),'utf8');
  assert.match(route,/tax_cents:taxCents,total_cents:totalCents/);assert.match(route,/unit_amount: depositCents/);

@@ -29,7 +29,7 @@ export async function sendRentalLifecycleSms(input: { type: LifecycleType; booki
   if (error || !data) return { ok: true, skipped: true, reason: "payment_not_succeeded" };
   payment = data; jobId = jobId ?? data.job_id;
  }
- let bookingQuery = db.from("bookings").select("id,business_id,customer_id,job_id,status,sms_consent,booking_number,total_cents,amount_paid_cents,balance_due_cents,receipt_token,power_outlets_required,power_requirements_unconfigured,power_selection,generator_coverage_confirmed,customers(phone_normalized,sms_consent_status),businesses(name),booking_items(rental_date,inventory_items(name))");
+ let bookingQuery = db.from("bookings").select("id,business_id,customer_id,job_id,status,sms_consent,booking_number,total_cents,amount_paid_cents,refunded_cents,balance_due_cents,receipt_token,power_outlets_required,power_requirements_unconfigured,power_selection,generator_coverage_confirmed,customers(phone_normalized,sms_consent_status),businesses(name),booking_items(rental_date,inventory_items(name))");
  bookingQuery = input.bookingId ? bookingQuery.eq("id", input.bookingId) : bookingQuery.eq("job_id", jobId ?? "");
  const { data: booking, error: bookingError } = await bookingQuery.maybeSingle();
  if (bookingError || !booking || !booking.job_id || !["paid", "confirmed", "completed"].includes(booking.status)) return { ok: true, skipped: true, reason: "rental_booking_not_confirmed" };
@@ -45,7 +45,7 @@ export async function sendRentalLifecycleSms(input: { type: LifecycleType; booki
  if (consentError || phoneConsent?.status !== "express") return { ok: true, skipped: true, reason: "sms_consent_not_current" };
  // Booking totals and its payment ledger are authoritative for a rental
  // receipt. Do not use a potentially stale linked invoice balance here.
- const balanceDueCents = input.type === "payment_receipt" ? authoritativeBookingBalance(booking.total_cents,booking.amount_paid_cents,booking.balance_due_cents) : 0;
+ const balanceDueCents = input.type === "payment_receipt" ? authoritativeBookingBalance(booking.total_cents,booking.amount_paid_cents,booking.balance_due_cents,booking.refunded_cents) : 0;
  let reviewUrl: string | undefined;
  if (input.type === "review_request") {
   const { data: website } = await db.from("business_website_settings").select("google_review_url").eq("business_id", booking.business_id).maybeSingle();
@@ -87,7 +87,7 @@ export async function sendRentalLifecycleSms(input: { type: LifecycleType; booki
   const receiptUrl=input.type==="payment_receipt"&&appUrl&&booking.receipt_token?`${appUrl}/receipt/${encodeURIComponent(booking.receipt_token)}`:undefined;
   // A receipt is a current account summary, not merely the latest deposit or
   // balance transaction. The canonical booking totals stay correct on retries.
-  const receiptPayment = input.type === "payment_receipt" ? { amountCents: Number(booking.amount_paid_cents ?? 0), balanceDueCents, receiptUrl } : payment ? { amountCents: Number(payment.amount_cents), balanceDueCents, reviewUrl } : input.type === "review_request" ? { amountCents: 0, balanceDueCents: 0, reviewUrl } : undefined;
+  const receiptPayment = input.type === "payment_receipt" ? { amountCents: Math.max(0,Number(booking.amount_paid_cents ?? 0)-Math.min(Number(booking.refunded_cents ?? 0),Number(booking.amount_paid_cents ?? 0))), balanceDueCents, receiptUrl } : payment ? { amountCents: Number(payment.amount_cents), balanceDueCents, reviewUrl } : input.type === "review_request" ? { amountCents: 0, balanceDueCents: 0, reviewUrl } : undefined;
   const body = rentalLifecycleSmsBody(input.type, business?.name ?? "Your rental business", rentalItemNames, rentalDate, receiptPayment,{outlets:booking.power_outlets_required,unconfigured:Boolean(booking.power_requirements_unconfigured),selection:booking.power_selection,generatorConfirmed:Boolean(booking.generator_coverage_confirmed)});
   const sent = await sendTenantTwilioMessage({ businessId: booking.business_id, to: customer.phone_normalized, body, sourceType: `rental_${input.type}`, sourceId: eventId });
   await db.from("job_communication_events").update({ status: "sent", provider_message_id: sent.sid, sent_at: new Date().toISOString(), error_message: null,processing_started_at:null }).eq("id", eventId);

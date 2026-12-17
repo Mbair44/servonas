@@ -39,6 +39,8 @@ export function bookingTaxProvider(accountId:string|null|undefined,address:{line
   const results=[];
   for await(const line of stripe.tax.calculations.listLineItems(calculation.id,{limit:100},{stripeAccount:accountId})){
    if(!line.reference)throw new Error('Automatic tax line is missing its reference.');
+   const taxabilityReason=(line as typeof line&{taxability_reason?:string|null}).taxability_reason;
+   if(line.amount_tax===0&&!taxabilityReason)throw new Error('Stripe returned zero tax without a taxability reason.');
    results.push({id:line.reference,taxCents:line.amount_tax,metadata:line});
   }
   const tax=results.reduce((sum,line)=>sum+line.taxCents,0);

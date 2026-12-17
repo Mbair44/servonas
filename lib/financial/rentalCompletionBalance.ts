@@ -4,6 +4,7 @@ export type RentalCompletionBalanceInput={
  discountCents:number|null;
  amountPaidCents:number|null;
  balanceDueCents?:number|null;
+ refundedCents?:number|null;
 };
 
 const cents=(value:number|null|undefined)=>Math.max(0,Math.round(Number(value)||0));
@@ -19,9 +20,9 @@ export function rentalCompletionBalance(input:RentalCompletionBalanceInput){
 }
 
 /** The balance that may be collected from a booking at this instant. */
-export function authoritativeBookingBalance(totalCents:number|null,amountPaidCents:number|null,balanceDueCents:number|null){
+export function authoritativeBookingBalance(totalCents:number|null,amountPaidCents:number|null,balanceDueCents:number|null,refundedCents:number|null=0){
  const total=cents(totalCents);
- const paid=cents(amountPaidCents);
+ const paid=Math.max(0,cents(amountPaidCents)-Math.min(cents(refundedCents),cents(amountPaidCents)));
  const stored=cents(balanceDueCents);
  return Math.max(0,Math.min(total-paid,stored));
 }

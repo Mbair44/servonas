@@ -4,7 +4,7 @@ import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {mixedPackageCheckoutEnabled,mixedPackageCheckoutDisabledMessage,standalonePackageCheckoutEnabled} from "@/lib/mixedCheckoutGate";
 import {parseRentalSelections} from "@/lib/mixedRentalCart";
 import {quoteMixedCheckout} from "@/lib/mixedCheckoutQuote";
-import {issueMixedCheckoutIdentity,acceptServerMixedCheckout} from "@/lib/mixedCheckoutIdentity";
+import {issueMixedCheckoutIdentity,acceptServerMixedCheckout,verifyMixedCheckoutIdentity} from "@/lib/mixedCheckoutIdentity";
 import {startOrRecoverMixedStripe} from "@/lib/mixedCheckoutStripe";
 import {stripeClient} from "@/lib/stripeConnect";
 import {rentalPublicPaymentPolicy} from "@/lib/rentalPaymentPolicy";
@@ -12,7 +12,7 @@ import {verifyGooglePlace} from "@/lib/googleAddress";
 import {readAcceptedRentalSetup} from "@/lib/rentalSetupService";
 import {randomUUID} from "node:crypto";
 import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
-import {isStandaloneFurnitureCategory} from "@/lib/standaloneFurnitureEligibility";
+import {isStandaloneFurnitureQuote} from "@/lib/standaloneFurnitureEligibility";
 
 /**
  * Browser entry point for the mixed checkout contract.  The release gate is
@@ -59,13 +59,13 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
       .select("provider_account_id,charges_enabled,payouts_enabled,onboarding_status").eq("business_id",settings.business_id).eq("provider","stripe").maybeSingle();
     if(accountError)throw Error("The payment account could not be verified.");
     const accountId=rentalPublicPaymentPolicy({depositPercent:100,stripeSecretConfigured:Boolean(process.env.STRIPE_SECRET_KEY),paymentAccount:account}).onlinePaymentsReady?account?.provider_account_id??null:null;
-    const quote=action==="quote"?await quoteMixedCheckout(db,{businessId:settings.business_id,destination:verified,onlinePaymentsReady:Boolean(accountId),connectedAccountId:accountId??undefined},quoteRequest as never):body.quote as Record<string,unknown>;
+    // Always regenerate the quote on the server.  Submit must not authorize or
+    // price from a reduced/stale browser copy of the quote; the signed token
+    // below is checked against this same authoritative result.
+    const quote=await quoteMixedCheckout(db,{businessId:settings.business_id,destination:verified,onlinePaymentsReady:Boolean(accountId),connectedAccountId:accountId??undefined},quoteRequest as never) as Record<string,unknown>;
     if(!quote||typeof quote!=="object")throw Error("Review your checkout quote and try again.");
     if (standaloneAllowed) {
-      const lines=Array.isArray(quote.lines)?quote.lines as Record<string,unknown>[]:[];
-      const components=lines.flatMap(line=>Array.isArray(line.components)?line.components as Record<string,unknown>[]:[]);
-      const furnitureOnly=lines.length>0&&lines.every(line=>line.kind==="package"||(line.kind==="rental"&&isStandaloneFurnitureCategory(line.category)))&&components.every(line=>isStandaloneFurnitureCategory(line.category));
-      if(!furnitureOnly)throw Error("Standalone package checkout is limited to furniture-only carts.");
+      if(!isStandaloneFurnitureQuote(quote.lines))throw Error("Standalone package checkout is limited to furniture-only carts.");
     }
     const window={selections,firstName:body.firstName,lastName:body.lastName,email,phone:body.phone,address:verified.streetAddress,city:verified.city,zipCode:verified.postalCode,rentalDate:String((quote.schedule as Record<string,unknown>)?.eventDate),rentalEndDate:String((quote.schedule as Record<string,unknown>)?.pickupDate),startTime:String((quote.schedule as Record<string,unknown>)?.eventStartTime),endTime:String((quote.schedule as Record<string,unknown>)?.pickupTime)};
     const context={businessId:settings.business_id,verifiedCheckoutSessionId:sessionId,expiresAt:action==="quote"?Date.now()+30*60_000:Number(body.expiresAt)};
@@ -79,6 +79,7 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
       throw Error("Please accept the rental agreement and safety rules.");
     const token=String(body.identity??"");
     const accepted={window,quote,account:accountId};
+    verifyMixedCheckoutIdentity(secret,context,accepted,token);
     if(!setupServiceCheckoutEnabledForBusiness(settings.business_id)&&readAcceptedRentalSetup((quote as Record<string,unknown>).snapshot)?.selected)
       throw Error("Setup service checkout is not enabled.");
     const acceptedResult=await acceptServerMixedCheckout(db,secret,context,accepted,token);

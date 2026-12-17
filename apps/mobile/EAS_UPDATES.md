@@ -8,6 +8,37 @@ configuration or native dependency change still requires a new binary.
 the `testflight` profile, which inherits the `preview` channel and EAS
 environment, so beta users cannot receive production-channel updates.
 
+## OTA compatibility verification — #3 / #74
+
+**Status: verified; publication is held.** The owner successfully retrieved
+authenticated metadata for production Build 10:
+
+- Build ID: `9f2206e8-9771-4521-af07-17b1c25521ce`
+- Build number: `10`
+- Runtime version: `09de96518368c22efcfa309426151d114c188b50`
+- Native fingerprint: `09de96518368c22efcfa309426151d114c188b50`
+- Channel: `production`
+- Build baseline: `40f90478ef4c99841931c8b73aef4c3cdb8ff6f`
+
+The runtime version and native fingerprint exactly match the combined OTA
+candidate `b7c2063abb822c69aab6306539cbc7f5a1795329`. The scoped changes are
+therefore OTA-compatible and do not require a new native build.
+
+The release mapping and sequence are fixed as follows:
+
+1. The EAS `production` channel maps to the production release branch and
+   production environment; preview and TestFlight remain isolated on
+   `preview`.
+2. The known-good rollback target is the existing production update group;
+   rollback must republish that group’s Git revision to the `production`
+   channel, without switching channels.
+3. Backend PR #1034 at commit `c40364db` must release first, followed by the
+   required CI validation and explicit owner approval.
+4. Only after those gates pass may the combined OTA candidate be published.
+
+No publication or deployment has been performed. Do not publish or deploy
+until backend release, CI validation, and owner approval are complete.
+
 ## Prerequisite
 
 Create EAS environments named `preview` and `production`, then set the public

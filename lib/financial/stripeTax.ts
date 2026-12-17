@@ -62,6 +62,21 @@ export type StripeTaxLineResult = {
   externalTaxCalculationId: string | null;
 };
 
+/** Reject incomplete Stripe responses instead of converting missing line tax to $0. */
+export function assertCompleteStripeTaxLineResults(input:{
+  references:string[];
+  results:Map<string,StripeTaxLineResult>;
+  expectedTaxCents:number;
+}){
+  if(!Number.isSafeInteger(input.expectedTaxCents)||input.expectedTaxCents<0
+    ||new Set(input.references).size!==input.references.length
+    ||input.references.some(reference=>!input.results.has(reference))
+    ||[...input.results.values()].some(line=>!Number.isSafeInteger(line.taxCents)||line.taxCents<0)
+    ||[...input.results.values()].reduce((sum,line)=>sum+line.taxCents,0)!==input.expectedTaxCents){
+    throw new InvoiceAutomaticTaxError("provider_request_failed","Stripe returned incomplete tax line results. Please retry this invoice.",true);
+  }
+}
+
 export async function calculateStripeTaxForInvoice(input: {
   stripeAccountId: string;
   address: InvoiceTaxAddress;
@@ -170,6 +185,7 @@ export async function calculateStripeTaxForInvoice(input: {
     const taxableAmount = Number(line.amount ?? 0);
     const taxAmount = Number(line.amount_tax ?? 0);
     const effectiveRate = taxableAmount > 0 ? Math.round((taxAmount / taxableAmount) * 10_000) : 0;
+    if(lineResultMap.has(reference))throw new InvoiceAutomaticTaxError("provider_request_failed","Stripe returned duplicate tax line references. Please retry this invoice.",true);
     lineResultMap.set(reference, {
       taxCents: Number.isFinite(taxAmount) ? taxAmount : 0,
       taxRateBasisPoints: effectiveRate,
@@ -180,13 +196,14 @@ export async function calculateStripeTaxForInvoice(input: {
       externalTaxCalculationId: calculation?.id ?? null,
     });
   }
+  const taxableReferences=taxableLines.map((line,index)=>line.id??`line_${index+1}`);
+  assertCompleteStripeTaxLineResults({
+    references:taxableReferences,
+    results:lineResultMap,
+    expectedTaxCents:Number(calculation?.tax_amount_exclusive??0)+Number(calculation?.tax_amount_inclusive??0),
+  });
   const lineResults = input.lines.map((line, index) => line.taxable
-    ? lineResultMap.get(line.id ?? `line_${index + 1}`) ?? {
-        taxCents: 0,
-        taxRateBasisPoints: 0,
-        taxProviderMetadata: {},
-        externalTaxCalculationId: calculation?.id ?? null,
-      }
+    ? lineResultMap.get(line.id ?? `line_${index + 1}`)!
     : {
         taxCents: 0,
         taxRateBasisPoints: 0,

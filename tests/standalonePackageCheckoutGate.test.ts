@@ -16,3 +16,21 @@ test("standalone package checkout is disabled by default and tenant scoped",()=>
   if(oldEnabled===undefined)delete process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED;else process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED=oldEnabled;
   if(oldIds===undefined)delete process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS;else process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS=oldIds;
 });
+
+test("standalone release does not authorize mixed package plus rental carts",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const route=await readFile(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");
+  assert.match(route,/selections\.length>0&&selections\.every\(line=>line\.kind==="package"\)/);
+});
+
+test("standalone gate accepts JSON-array and quoted production allow-list values",()=>{
+  const oldEnabled=process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED;
+  const oldIds=process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS;
+  process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED="true";
+  process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS='["copper-state", "other"]';
+  assert.equal(standalonePackageCheckoutEnabled("copper-state"),true);
+  process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS='"copper-state"';
+  assert.equal(standalonePackageCheckoutEnabled("copper-state"),true);
+  if(oldEnabled===undefined)delete process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED;else process.env.STANDALONE_PACKAGE_CHECKOUT_ENABLED=oldEnabled;
+  if(oldIds===undefined)delete process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS;else process.env.STANDALONE_PACKAGE_CHECKOUT_BUSINESS_IDS=oldIds;
+});

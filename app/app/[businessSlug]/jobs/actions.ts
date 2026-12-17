@@ -10,7 +10,7 @@ import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms"
 import { sendInvoiceFinancialEmail } from "@/lib/communications/invoiceEmailService";
 import { sendBookingPaymentReceiptEmail } from "@/lib/communications/bookingPaymentReceiptEmailService";
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
-import {bookingBalanceAfterDeliveryChange,bookingBalanceForTotal,jobFinancialTotalCents} from "@/lib/financial/bookingBalance";
+import {bookingBalanceForTotal,jobFinancialTotalCents} from "@/lib/financial/bookingBalance";
 import { zonedDateTimeToUtc } from "@/lib/bookingTime";
 import { checkJobSchedule, validateTechnicianAssignmentConflict } from "@/lib/jobScheduling";
 import { jobPriorities, jobStatuses, nonNegativeMoney, paymentStatuses, validateJobTimes } from "@/lib/jobValidation";
@@ -203,13 +203,35 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   const prepared = await prepareJob(formData, context, jobId);
   if (!("payload" in prepared)) return { error: prepared.error, fieldErrors: prepared.errors, values: prepared.values, technicianIds: prepared.technicianIds };
   const payload = prepared.payload!;
+  const statusChanged = payload.status !== owned.status;
+  // Status transitions have lifecycle side effects (completion timestamps,
+  // notifications, and billing). Let the authoritative workflow own the
+  // status column instead of firing those effects from a generic edit update.
+  const editablePayload = statusChanged ? { ...payload, status: owned.status } : payload;
   // Linked rental bookings retain their agreed financial snapshot during a job
   // reschedule. The database trigger owns availability, reservation movement,
   // and the immutable scheduling audit in the same transaction as this update.
-  const { error } = await supabase.from("jobs").update({ ...payload, updated_by: user.id }).eq("id", jobId).eq("business_id", business.id);
+  const { error } = await supabase.from("jobs").update({ ...editablePayload, updated_by: user.id }).eq("id", jobId).eq("business_id", business.id);
   if (error) {
-    console.error("Office job update failed", { code: error.code, businessId: business.id, jobId });
-    return { error: "The job could not be saved.", values };
+    console.error("Office job update failed", {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+      businessId: business.id,
+      jobId,
+    });
+    const databaseMessage = [error.message, error.details].filter(Boolean).join(" ");
+    const userMessage = /arrival_window_order|arrival window/i.test(databaseMessage)
+      ? "The arrival window must end at or after it starts."
+      : /jobs_status_check|invalid.*status/i.test(databaseMessage)
+        ? "Choose a valid job status."
+        : /jobs_payment_status_check|invalid.*payment/i.test(databaseMessage)
+          ? "Choose a valid payment status."
+          : /completed.*invoice|invoice.*completed|billing/i.test(databaseMessage)
+            ? "The job could not be completed because its billing record is not ready."
+            : "The job could not be saved. Please review the fields and try again.";
+    return { error: userMessage, values };
   }
   const previousTotalCents=jobFinancialTotalCents({subtotal:Number(owned.subtotal),taxAmount:Number(owned.tax_amount),discountAmount:Number(owned.discount_amount)}),updatedTotalCents=jobFinancialTotalCents({subtotal:Number(payload.subtotal),taxAmount:Number(payload.tax_amount),discountAmount:Number(payload.discount_amount)});
   const {data:booking,error:bookingLookupError}=await supabase.from("bookings").select("id,total_cents,discount_cents,amount_paid_cents,balance_due_cents,balance_charge_scheduled_for").eq("business_id",business.id).eq("job_id",jobId).maybeSingle();
@@ -246,6 +268,22 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
     console.error("Job team update failed", {code:assignmentError.code,message:assignmentError.message,businessId:business.id,jobId});
     revalidatePath(`/app/${slug}/jobs`); revalidatePath(`/app/${slug}/jobs/${jobId}`);
     return { error: `Job details saved. ${jobAssignmentErrorMessage(assignmentError)}`, values, technicianIds:prepared.technicianIds };
+  }
+  if (statusChanged) {
+    try {
+      await changeJobStatusWorkflow({
+        supabase,
+        businessId: business.id,
+        actorUserId: user.id,
+        jobId,
+        status: String(payload.status),
+        expectedCurrentStatus: String(owned.status),
+      });
+    } catch (error) {
+      const message = error instanceof JobStatusWorkflowError ? error.message : "The job status could not be updated.";
+      console.error("Job status workflow failed during edit", { code: error instanceof JobStatusWorkflowError ? error.code : undefined, message, businessId: business.id, jobId });
+      return { error: message, values, technicianIds: prepared.technicianIds };
+    }
   }
   await Promise.allSettled([
     prepared.technicianId && prepared.technicianId !== owned.assigned_technician_id
@@ -400,25 +438,14 @@ export async function saveJobAddonCatalog(slug:string,jobId:string,formData:Form
 }
 
 export async function overrideBookingDeliveryFee(slug:string,jobId:string,formData:FormData){
- const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"job_management");
+ const {supabase,business,role}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
  if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
- const amount=Number(text(formData,"deliveryFee")),reason=text(formData,"overrideReason");
- if(!Number.isFinite(amount)||amount<0||amount>100000)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Enter a valid delivery fee.")}`);
- const [{data:booking},{data:invoice},{data:job}]=await Promise.all([
-  supabase.from("bookings").select("id,status,tax_cents,total_cents,amount_paid_cents,balance_due_cents,delivery_fee_cents,delivery_rule_snapshot").eq("business_id",business.id).eq("job_id",jobId).maybeSingle(),
-  supabase.from("invoices").select("id,status").eq("business_id",business.id).eq("job_id",jobId).neq("status","void").maybeSingle(),
-  supabase.from("jobs").select("subtotal,total_amount").eq("business_id",business.id).eq("id",jobId).maybeSingle(),
- ]);
- if(!booking)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("This job does not have a delivery-price snapshot.")}`);
- if(invoice&&invoice.status!=="draft")redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Delivery cannot be changed after the invoice has been finalized.")}`);
- const feeCents=Math.round(amount*100),rule=booking.delivery_rule_snapshot&&typeof booking.delivery_rule_snapshot==="object"?booking.delivery_rule_snapshot as Record<string,unknown>:{},taxRateBasisPoints=Number(rule.taxRateBasisPoints??0),oldTaxCents=Number(booking.tax_cents??0),newTaxCents=Math.round(feeCents*taxRateBasisPoints/10000),difference=feeCents-Number(booking.delivery_fee_cents??0)+newTaxCents-oldTaxCents,now=new Date().toISOString(),balance=bookingBalanceAfterDeliveryChange({totalCents:Number(booking.total_cents),amountPaidCents:booking.amount_paid_cents,oldDeliveryFeeCents:Number(booking.delivery_fee_cents??0),newDeliveryFeeCents:feeCents,oldTaxCents,newTaxCents});
- const {error}=await supabase.from("bookings").update({delivery_fee_cents:feeCents,tax_cents:newTaxCents,total_cents:balance.totalCents,balance_due_cents:balance.balanceDueCents,delivery_fee_override_reason:reason||null,delivery_fee_overridden_by:user.id,delivery_fee_overridden_at:now}).eq("id",booking.id).eq("business_id",business.id);
- if(error)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Delivery fee could not be updated.")}`);
- if(job)await supabase.from("jobs").update({subtotal:Number(job.subtotal)+difference/100,updated_by:user.id}).eq("id",jobId).eq("business_id",business.id);
- if(invoice?.status==="draft"){await supabase.from("invoices").update({fee_total_cents:feeCents,tax_total_cents:newTaxCents}).eq("id",invoice.id).eq("business_id",business.id);await supabase.from("invoice_fees").delete().eq("business_id",business.id).eq("invoice_id",invoice.id).eq("name_snapshot","Delivery");if(feeCents>0)await supabase.from("invoice_fees").insert({business_id:business.id,invoice_id:invoice.id,name_snapshot:"Delivery",amount_cents:feeCents,sort_order:900});}
- await supabase.from("booking_funnel_events").insert({business_id:business.id,booking_id:booking.id,event_name:"delivery_fee_overridden",metadata:{original_fee_cents:Number(booking.delivery_fee_cents??0),final_fee_cents:feeCents,has_reason:Boolean(reason),actor_user_id:user.id}});
- revalidatePath(`/app/${slug}/jobs/${jobId}`);redirect(`/app/${slug}/jobs/${jobId}?success=${encodeURIComponent("Delivery fee updated.")}`);
+ void formData;
+ // A delivery override changes taxable consideration. This legacy workflow
+ // has no versioned tax amendment or accepted quote, so reject it before any
+ // write instead of replacing total booking tax with delivery-only tax.
+ redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Delivery changes need a tax-aware booking amendment review. No financial records were changed.")}`);
 }
 
 
