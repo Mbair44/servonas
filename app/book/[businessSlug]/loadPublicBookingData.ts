@@ -1,3 +1,4 @@
+import {cache} from "react";
 import {loadPromotionEligibility,filterPromotionInventory} from "@/lib/promotionEligibility";
 import {loadPublicRentalPackages,type PublicRentalPackage} from "@/lib/publicRentalPackages";
 import {unstable_cache} from "next/cache";
@@ -38,9 +39,9 @@ const loadCachedPublicBookingSettings=unstable_cache(async(businessSlug:string)=
   return settings;
 },["public-booking-settings"],{revalidate:300});
 
-export async function loadPublicBookingSettings(businessSlug:string){
+export const loadPublicBookingSettings=cache(async(businessSlug:string)=>{
   try{return await loadCachedPublicBookingSettings(businessSlug);}catch(error){if(error===publicBookingCacheMiss)return null;throw error;}
-}
+});
 
 async function queryPublicBookingData(businessSlug:string,promotionCode?:string,promotionId?:string){
   const supabase=getSupabaseAdmin();

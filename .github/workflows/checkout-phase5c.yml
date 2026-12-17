@@ -1,0 +1,32 @@
+name: Checkout Phase 5C
+on:
+  pull_request:
+    paths:
+      - 'app/api/checkout/**'
+      - 'app/api/public-booking/**'
+      - 'app/book/**'
+      - 'app/globals.css'
+      - 'components/**'
+      - 'lib/**'
+      - 'tests/**'
+      - 'scripts/benchmark-checkout-phase5c.mjs'
+      - '.github/workflows/checkout-phase5c.yml'
+jobs:
+  checkout:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Checkout safeguards and delivery
+        run: node --import tsx --test tests/checkoutGooglePlace.test.ts tests/deliveryQuoteReadOnly.test.ts tests/checkoutAccessoryNavigation.test.ts tests/checkoutAccessoryAcceptance.test.ts tests/automaticCheckoutQuote.test.ts tests/checkoutCartPreview.test.ts tests/checkoutOrderSummary.test.ts tests/mixedCheckoutFinance.test.ts tests/mixedCheckoutTenantFixture.test.ts tests/standalonePackageCheckoutGate.test.ts tests/bookingTax.test.ts tests/stripeMixedExemption.test.ts
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm exec playwright-core install --with-deps chrome webkit
+      - name: Browser checkout regressions
+        env:
+          CHECKOUT_REQUIRE_BROWSERS: '1'
+        run: node --test tests/browser/checkoutPhase5c.browser.test.mjs tests/browser/checkoutOrderLayout.browser.test.mjs tests/browser/checkoutNavigation.browser.test.mjs

@@ -28,6 +28,8 @@ import {DEFAULT_WEATHER_POLICY,DEFAULT_RENTAL_WAIVER_POLICY} from "@/lib/rentalP
 import {addDays,dateInTimeZone} from "@/lib/bookingTime";
 import {CHRISTMAS_MESSAGE,christmasRentalWindow} from "@/lib/thanksgivingRentalOffer";
 import {customerAddonEstimateCents,type CustomerCatalogAddon} from "@/lib/customerCatalogAddonUi";
+import {saveCheckoutLoadingPreview} from "./CheckoutLoadingShell";
+import {CheckoutQuantityAction} from "./CheckoutQuantityAction";
 import {CustomerCatalogAddonPicker} from "./CustomerCatalogAddonPicker";
 import {SelectableRadioCards} from "./SelectableRadioCards";
 import {CustomerThemedBannerPicker,type CustomerThemedBanner} from "./CustomerThemedBannerPicker";
@@ -55,7 +57,7 @@ type Schedule=Record<string,{start:string;end:string}>;
 type CalendarAvailability=Record<string,{available:boolean;reason?:"reserved"|"blocked"}>;
 const isGeneratorAvailabilityStatus=(value:unknown):value is GeneratorAvailabilityStatus=>["not_checked","not_configured","unmapped","incompatible","unavailable","available","unverified"].includes(String(value));
 type AppliedPromo={quoteKey:string;snapshot?:import("@/lib/discounts").DiscountSnapshot;discountId:string;name:string;code:string;subtotalCents:number;deliveryFeeCents:number;discountCents:number;totalCents:number;automatic?:boolean};
-type DeliveryQuote={enabled:boolean;eligible:boolean;requiresQuote:boolean;distanceMiles:number;driveMinutes?:number|null;snapshot?:{pricingMethod?:string};feeCents:number;taxCents:number;ruleLabel?:string};
+type DeliveryQuote={requiresCartValidation?:boolean;enabled:boolean;eligible:boolean;requiresQuote:boolean;distanceMiles:number;driveMinutes?:number|null;snapshot?:{pricingMethod?:string};feeCents:number;taxCents:number;ruleLabel?:string};
 type InvoiceLaterConfirmation={bookingId:string;bookingNumber:string;setupService?:{name:string;feeCents:number;selected:boolean}};
 const money=publicMoney;
 const percentage=(value:number)=>new Intl.NumberFormat("en-US",{maximumFractionDigits:2}).format(finiteNumber(value)??0);
@@ -97,6 +99,7 @@ export default function PartyRentalBookingClient({fullDayRentalMessage,cancellat
  const [confirmedTotal,setConfirmedTotal]=useState<number|null>(null);
  const checkoutQuoteEpoch=useRef(0);
  const deliveryRequestEpoch=useRef(0);
+ const deliveryRequestController=useRef<AbortController|null>(null);
  const invalidateCheckoutQuote=()=>{checkoutQuoteEpoch.current+=1;setConfirmedTotal(null);};
  const [viewDate,setViewDate]=useState(()=>{const d=new Date();d.setDate(1);return d});
  const normalizePeriod=(period:BookingPeriod):BookingPeriod=>{
@@ -152,7 +155,7 @@ export default function PartyRentalBookingClient({fullDayRentalMessage,cancellat
  const billableCustomerAddonQuantities=Object.fromEntries(Object.entries(customerAddonQuantities).filter(([id,quantity])=>quantity>0&&!staleAddonSelections.includes(id)));
 
 const [upsells,setUpsells]=useState<Item[]>([]),dismissedUpsells=useRef(new Set<string>());
-const [selectedUpsellIds,setSelectedUpsellIds]=useState<string[]>([]);
+const recommendedRentalIds=useRef(new Set<string>()),recommendedPackageIds=useRef(new Set<string>());
  const [upsellStepResolved,setUpsellStepResolved]=useState(false);
 
 
@@ -188,7 +191,7 @@ const selected=inventory.filter(item=>(quantities[item.id]??0)>0);
   :{addons:staleAddonSelections,banners:staleBannerSelections};
  const unresolvedForNavigation=hasUnresolvedAccessories(navigationAccessories.addons,navigationAccessories.banners);
  const checkoutEntryAllowed=checkoutNavigationAllowed({
-  hydrated:cartStateHydrated&&mixed.hydrated&&accessoryStateHydrated,eligibilityReady:accessoryReady,
+  hydrated:cartStateHydrated&&mixed.hydrated&&accessoryStateHydrated,eligibilityReady:accessoryReady||(!Object.values(customerAddonQuantities).some(q=>q>0)&&!Object.keys(themedBannerSelections).length),
   unresolvedAddons:navigationAccessories.addons,unresolvedBanners:navigationAccessories.banners
  });
  const accessoryResolutionMessage="Remove or reselect the marked accessories before continuing.";
@@ -551,13 +554,13 @@ const selectedCount=selected.reduce((count,item)=>count+(quantities[item.id]??0)
  const [initialCheckoutChecked,setInitialCheckoutChecked]=useState(false);
  useEffect(()=>{
   if(!initialCheckout||initialCheckoutChecked||!cartStateHydrated||!mixed.hydrated||!accessoryStateHydrated)return;
-  if(hasCartEquipment&&accessoryKey&&!accessoryReady&&!customerAddonNotice&&!mixed.error)return;
+  // Display the shell while independent accessory validation runs. Payment remains gated.
   setInitialCheckoutChecked(true);
-  setShowCheckout(!hasCartEquipment||checkoutEntryAllowed);
+  setShowCheckout(!hasCartEquipment||!unresolvedForNavigation);
  },[initialCheckout,initialCheckoutChecked,cartStateHydrated,mixed.hydrated,accessoryStateHydrated,
-    hasCartEquipment,accessoryKey,accessoryReady,customerAddonNotice,mixed.error,checkoutEntryAllowed]);
+    hasCartEquipment,unresolvedForNavigation]);
  useEffect(()=>{
-  if(accessoryStateHydrated&&(unresolvedForNavigation||(!accessoryReady&&customerAddonNotice))&&showCheckout){
+  if(accessoryStateHydrated&&unresolvedForNavigation&&showCheckout){
    checkoutTransitionRef.current=false;setShowCheckout(false);
   }
  },[accessoryStateHydrated,unresolvedForNavigation,accessoryReady,customerAddonNotice,showCheckout]);
@@ -569,7 +572,7 @@ const selectedCount=selected.reduce((count,item)=>count+(quantities[item.id]??0)
  useEffect(()=>{if(!invoiceLaterConfirmation)return;const eventId=`purchase-${invoiceLaterConfirmation.bookingId}`,params={content_ids:selected.map(item=>item.id),content_type:"product",num_items:selected.reduce((count,item)=>count+(quantities[item.id]??0),0),value:total/100,currency:"USD"};if(trackMetaStandardEvent("Purchase",params,{eventId,storage:"local"}))trackMetaServerEvent(businessSlug,"Purchase",params,eventId,undefined,invoiceLaterConfirmation.bookingId);},[businessSlug,invoiceLaterConfirmation,quantities,selected,total]);
  useEffect(()=>{if(!showCheckout)checkoutTransitionRef.current=false;},[showCheckout]);
 
- useEffect(()=>{setSelectedUpsellIds([]);},[upsells]);
+
 
  useEffect(()=>{if(!showCheckout||!upsellStepResolved)return;if(upsells.length){trackBookingFunnel(businessSlug,"checkout_addons_viewed",{metadata:{item_count:upsells.length,source_flow:flowSource,date}});return;}trackBookingFunnel(businessSlug,"reservation_details_viewed",{metadata:{source_flow:flowSource,date}});},[businessSlug,date,flowSource,showCheckout,upsellStepResolved,upsells.length]);
  const availabilityReady=Boolean(date&&endDate&&startTime&&endTime);
@@ -590,8 +593,41 @@ const selectedCount=selected.reduce((count,item)=>count+(quantities[item.id]??0)
   setCartConflictMessage(conflicts.length?`Your current cart conflicts with ${formatLongDate(date)}: ${conflicts.join(", ")}. Remove or replace those items, or choose another date.`:"");
  },[date,timeCapacity,quantities,inventory,sharedCartConflict]);
  function trackCustomerInfoCompletion(form:HTMLFormElement){if(customerInfoTracked.current)return;const complete=["firstName","lastName","email","phone"].every(name=>{const field=form.elements.namedItem(name) as HTMLInputElement|null;return Boolean(field?.value.trim()&&field.matches(":valid"));});if(complete){customerInfoTracked.current=true;trackBookingFunnel(businessSlug,"customer_info_completed",{metadata:{source:"checkout_form"}});}}
- async function calculateDelivery(placeId:string){invalidateCheckoutQuote();const quoteEpoch=++deliveryRequestEpoch.current;setDeliveryStatus("calculating");setDeliveryError("");setDeliveryQuote(null);trackBookingFunnel(businessSlug,"delivery_address_entered",{metadata:{source:"google_places"}});trackBookingFunnel(businessSlug,"delivery_quote_requested",{metadata:{source:"google_places"}});try{const response=await fetch(`/api/public-booking/${encodeURIComponent(businessSlug)}/delivery-quote`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({googlePlaceId:placeId})}),result=await response.json();if(!response.ok)throw new Error(result.error||"Delivery could not be calculated.");requirePublicAmounts(result,["feeCents","taxCents"]);if(quoteEpoch!==deliveryRequestEpoch.current)return;setDeliveryQuote(result);setDeliveryStatus("ready");if(result.enabled){trackBookingFunnel(businessSlug,"delivery_distance_calculated",{metadata:{distance_miles:result.distanceMiles??null}});trackBookingFunnel(businessSlug,"delivery_fee_calculated",{metadata:{fee_cents:result.feeCents??0,inside_service_area:result.insideServiceArea??true}});if(!result.eligible){trackBookingFunnel(businessSlug,"outside_service_area",{metadata:{requires_quote:Boolean(result.requiresQuote)}});trackBookingFunnel(businessSlug,"delivery_address_ineligible",{metadata:{requires_quote:Boolean(result.requiresQuote)}});}}}catch(error){if(quoteEpoch!==deliveryRequestEpoch.current)return;trackBookingFunnel(businessSlug,"delivery_quote_failed",{metadata:{source:"google_places"}});setDeliveryStatus("error");setDeliveryError(error instanceof Error?error.message:"Delivery could not be calculated.");}}
- useEffect(()=>{if(!googleMapsApiKey||!showCheckout)return;addressRef.current=document.querySelector<HTMLInputElement>('.rental-checkout input[name="address"]');cityRef.current=document.querySelector<HTMLInputElement>('.rental-checkout input[name="city"]');zipRef.current=document.querySelector<HTMLInputElement>('.rental-checkout input[name="zipCode"]');if(!addressRef.current)return;const hidden=document.createElement("input");hidden.type="hidden";hidden.name="googlePlaceId";addressRef.current.form?.appendChild(hidden);let attempts=0,timer:ReturnType<typeof setTimeout>|undefined;const clearSelection=()=>{deliveryRequestEpoch.current+=1;invalidateCheckoutQuote();hidden.value="";setDeliveryQuote(null);setDeliveryStatus("idle");setDeliveryError("");};const initialize=()=>{const places=(window as typeof window&{google?:{maps?:{places?:{Autocomplete:new(input:HTMLInputElement,options:object)=>{addListener:(name:string,callback:()=>void)=>void;getPlace:()=>{place_id?:string;formatted_address?:string;address_components?:GoogleAddressComponent[]}}}}}}).google?.maps?.places;if(!places||!addressRef.current){if(++attempts<20)timer=setTimeout(initialize,150);else setAddressError("Google address suggestions could not be loaded. Please refresh and try again.");return;}const autocomplete=new places.Autocomplete(addressRef.current,{types:["address"],fields:["place_id","formatted_address","address_components"]});setAddressError("");const fields=[addressRef.current,cityRef.current,zipRef.current].filter((field):field is HTMLInputElement=>Boolean(field));fields.forEach(field=>field.addEventListener("input",clearSelection));autocomplete.addListener("place_changed",()=>{const place=autocomplete.getPlace();if(!place.place_id||!place.formatted_address)return;const selected=applyGooglePlaceSelection(place.place_id,parseGoogleAddressComponents(place.address_components,place.formatted_address));hidden.value=selected.placeId;cityEditedRef.current=false;zipEditedRef.current=false;if(addressRef.current)addressRef.current.value=selected.streetAddress||place.formatted_address;if(cityRef.current)cityRef.current.value=selected.city;if(zipRef.current)zipRef.current.value=selected.postalCode;trackBookingFunnel(businessSlug,"delivery_address_completed",{metadata:{source:"google_places"}});setAddressError("");if(checkoutRef.current)capturePricingFields(checkoutRef.current);void calculateDelivery(selected.placeId);});};if((window as typeof window&{google?:{maps?:{places?:unknown}}}).google?.maps?.places)initialize();else{const existing=document.querySelector<HTMLScriptElement>('script[data-servonas-google-places="true"]');if(existing)existing.addEventListener("load",initialize,{once:true});else{const script=document.createElement("script");script.src=`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(googleMapsApiKey)}&libraries=places`;script.async=true;script.defer=true;script.dataset.servonasGooglePlaces="true";script.addEventListener("load",initialize,{once:true});script.addEventListener("error",()=>setAddressError("Google address suggestions could not be loaded. Please refresh and try again."),{once:true});document.head.appendChild(script);}}return()=>{hidden.remove();if(timer)clearTimeout(timer);[addressRef.current,cityRef.current,zipRef.current].filter((field):field is HTMLInputElement=>Boolean(field)).forEach(field=>field.removeEventListener("input",clearSelection));};},[businessSlug,googleMapsApiKey,showCheckout]);
+ async function calculateDelivery(placeId:string){
+  const started=performance.now();
+  deliveryRequestController.current?.abort();
+  const controller=new AbortController();deliveryRequestController.current=controller;
+  invalidateCheckoutQuote();const quoteEpoch=++deliveryRequestEpoch.current;
+  setDeliveryStatus("calculating");setDeliveryError("");setDeliveryQuote(null);
+  trackBookingFunnel(businessSlug,"delivery_address_entered",{metadata:{source:"google_places"}});
+  trackBookingFunnel(businessSlug,"delivery_quote_requested",{metadata:{source:"google_places"}});
+  try{
+   const response=await fetch(`/api/public-booking/${encodeURIComponent(businessSlug)}/delivery-quote`,{
+    method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({googlePlaceId:placeId}),signal:controller.signal
+   });
+   const result=await response.json();
+   if(!response.ok)throw new Error(result.error||"Delivery could not be calculated.");
+   requirePublicAmounts(result,["feeCents","taxCents"]);
+   if(quoteEpoch!==deliveryRequestEpoch.current)return;
+   setDeliveryQuote(result);setDeliveryStatus("ready");
+   requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    performance.measure("checkout.delivery.selection_to_display",{start:started,end:performance.now()});
+   }));
+   if(result.enabled){
+    trackBookingFunnel(businessSlug,"delivery_distance_calculated",{metadata:{distance_miles:result.distanceMiles??null}});
+    trackBookingFunnel(businessSlug,"delivery_fee_calculated",{metadata:{fee_cents:result.feeCents??0,inside_service_area:result.insideServiceArea??true}});
+    if(!result.eligible){
+     trackBookingFunnel(businessSlug,"outside_service_area",{metadata:{requires_quote:Boolean(result.requiresQuote)}});
+     trackBookingFunnel(businessSlug,"delivery_address_ineligible",{metadata:{requires_quote:Boolean(result.requiresQuote)}});
+    }
+   }
+  }catch(error){
+   if(controller.signal.aborted||quoteEpoch!==deliveryRequestEpoch.current)return;
+   trackBookingFunnel(businessSlug,"delivery_quote_failed",{metadata:{source:"google_places"}});
+   setDeliveryStatus("error");setDeliveryError(error instanceof Error?error.message:"Delivery could not be calculated.");
+  }
+ }
+ useEffect(()=>{if(!googleMapsApiKey||!showCheckout)return;addressRef.current=document.querySelector<HTMLInputElement>('.rental-checkout input[name="address"]');cityRef.current=document.querySelector<HTMLInputElement>('.rental-checkout input[name="city"]');zipRef.current=document.querySelector<HTMLInputElement>('.rental-checkout input[name="zipCode"]');if(!addressRef.current)return;const hidden=document.createElement("input");hidden.type="hidden";hidden.name="googlePlaceId";addressRef.current.form?.appendChild(hidden);let attempts=0,timer:ReturnType<typeof setTimeout>|undefined;const clearSelection=()=>{deliveryRequestController.current?.abort();deliveryRequestEpoch.current+=1;invalidateCheckoutQuote();hidden.value="";setDeliveryQuote(null);setDeliveryStatus("idle");setDeliveryError("");};const initialize=()=>{const places=(window as typeof window&{google?:{maps?:{places?:{Autocomplete:new(input:HTMLInputElement,options:object)=>{addListener:(name:string,callback:()=>void)=>void;getPlace:()=>{place_id?:string;formatted_address?:string;address_components?:GoogleAddressComponent[]}}}}}}).google?.maps?.places;if(!places||!addressRef.current){if(++attempts<20)timer=setTimeout(initialize,150);else setAddressError("Google address suggestions could not be loaded. Please refresh and try again.");return;}const autocomplete=new places.Autocomplete(addressRef.current,{types:["address"],fields:["place_id","formatted_address","address_components"]});setAddressError("");const fields=[addressRef.current,cityRef.current,zipRef.current].filter((field):field is HTMLInputElement=>Boolean(field));fields.forEach(field=>field.addEventListener("input",clearSelection));autocomplete.addListener("place_changed",()=>{const place=autocomplete.getPlace();if(!place.place_id||!place.formatted_address)return;const selected=applyGooglePlaceSelection(place.place_id,parseGoogleAddressComponents(place.address_components,place.formatted_address));hidden.value=selected.placeId;cityEditedRef.current=false;zipEditedRef.current=false;if(addressRef.current)addressRef.current.value=selected.streetAddress||place.formatted_address;if(cityRef.current)cityRef.current.value=selected.city;if(zipRef.current)zipRef.current.value=selected.postalCode;trackBookingFunnel(businessSlug,"delivery_address_completed",{metadata:{source:"google_places"}});setAddressError("");if(checkoutRef.current)capturePricingFields(checkoutRef.current);void calculateDelivery(selected.placeId);});};if((window as typeof window&{google?:{maps?:{places?:unknown}}}).google?.maps?.places)initialize();else{const existing=document.querySelector<HTMLScriptElement>('script[data-servonas-google-places="true"]');if(existing)existing.addEventListener("load",initialize,{once:true});else{const script=document.createElement("script");script.src=`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(googleMapsApiKey)}&libraries=places`;script.async=true;script.defer=true;script.dataset.servonasGooglePlaces="true";script.addEventListener("load",initialize,{once:true});script.addEventListener("error",()=>setAddressError("Google address suggestions could not be loaded. Please refresh and try again."),{once:true});document.head.appendChild(script);}}return()=>{deliveryRequestController.current?.abort();hidden.remove();if(timer)clearTimeout(timer);[addressRef.current,cityRef.current,zipRef.current].filter((field):field is HTMLInputElement=>Boolean(field)).forEach(field=>field.removeEventListener("input",clearSelection));};},[businessSlug,googleMapsApiKey,showCheckout]);
  const chooseStart=useCallback((value:string,baseDate=date,rangeEndOverride=endDate)=>{setStartTime(value);if(!value){setEndTime("");return;}if(!baseDate){setEndTime("");setBookingError("Choose a valid event date.");return;}setBookingError("");setEndDate(rangeEndOverride&&rangeEndOverride>=baseDate?rangeEndOverride:baseDate);setEndTime(fullDayEndTime);},[date,endDate]);
  function setQuantity(item:Item,value:number){
   const current=quantities[item.id]??0;
@@ -619,6 +655,15 @@ function showReservationPage(itemCount:number,nextQuantities=quantities){
  if(!checkoutEntryAllowed){if(unresolvedForNavigation)setBookingError(accessoryResolutionMessage);return;}
  if(checkoutTransitionRef.current||!mixed.hydrated||mixed.changing)return;
  checkoutTransitionRef.current=true;
+ // A display-only preview survives a full-page checkout handoff. The server
+ // independently rebuilds all prices and validates inventory before payment.
+ const previewLines=[
+  ...selected.map(item=>({name:item.name,quantity:nextQuantities[item.id]??0,
+   amountCents:(priced(item).finalRentalPriceCents??priced(item).totalUnitPriceCents)*(nextQuantities[item.id]??0)})),
+  ...(mixed.quote?.lines??[]).filter(line=>line.kind==="package"||line.kind==="addon")
+   .map(line=>({name:line.name,quantity:line.quantity,amountCents:line.subtotalCents}))
+ ].filter(line=>line.quantity>0&&Number.isSafeInteger(line.amountCents)&&line.amountCents>=0);
+ saveCheckoutLoadingPreview(businessSlug,holidayOffer,previewLines);
  const carriedPromotionCode=appliedPromo?.code??activePromoCode;
  const metaParams={content_ids:selectionFromQuantities(nextQuantities).map(item=>item.id),content_type:"product",num_items:itemCount,value:total>0?total/100:undefined,currency:total>0?"USD":undefined};
  const metaEventId=createMetaEventId("InitiateCheckout");
@@ -753,7 +798,7 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
   checkoutInFlight.current=false;setSubmitting(false);return;
  }setConfirmedTotal(Number(result.totalCents??total));if(result.paymentMode==="invoice_later"){setInvoiceLaterConfirmation({bookingId:String(result.bookingId),bookingNumber:String(result.bookingNumber),setupService:result.setupService});setSubmitting(false);return;}trackBookingFunnel(businessSlug,"checkout_started",{metadata:{item_count:bookingItems.length,source_flow:flowSource,date}});if(window.top&&window.top!==window)window.top.location.href=result.url;else window.location.assign(result.url)}catch(error){setBookingError(error instanceof Error?error.message:"The reservation could not be started.");checkoutInFlight.current=false;setSubmitting(false)}}
  function submit(data:FormData){for(const name of ["firstName","lastName","email","phone","address","city","zipCode","googlePlaceId"]){const value=data.get(name);if(typeof value==="string")data.set(name,value.trim());}if(Object.keys(themedBannerSelections).length&&!themedBannerCheckoutRequestKey.current)themedBannerCheckoutRequestKey.current=typeof crypto!=="undefined"&&crypto.randomUUID?crypto.randomUUID():null;data.set("powerNeed",powerState==="nonpowered"?"":powerNeed);data.set("themedBannerSelections",JSON.stringify(Object.entries(themedBannerSelections).map(([inventoryItemId,bannerId])=>({inventoryItemId,bannerId}))));if(themedBannerCheckoutRequestKey.current)data.set("themedBannerRequestKey",themedBannerCheckoutRequestKey.current);setBookingError("");void completeBooking(data);}
- const backToRentals=()=>{checkoutTransitionRef.current=false;if(initialCheckout&&catalogUrl&&typeof window!=="undefined"){window.location.assign(resolveAbsoluteUrl(holidayOffer==="christmas"?`${catalogUrl}${catalogUrl.includes("?")?"&":"?"}offer=christmas`:catalogUrl));return;}setUpsells([]);checkoutNavigation.request("catalog");setShowCheckout(false);};
+ const backToRentals=()=>{checkoutTransitionRef.current=false;if(initialCheckout&&catalogUrl&&typeof window!=="undefined"){window.location.assign(resolveAbsoluteUrl(holidayOffer==="christmas"?`${catalogUrl}${catalogUrl.includes("?")?"&":"?"}offer=christmas`:catalogUrl));return;}recommendedRentalIds.current.clear();recommendedPackageIds.current.clear();setUpsells([]);checkoutNavigation.request("catalog");setShowCheckout(false);};
  const suggestedCheckoutUpsells=useMemo(()=>showCheckout||initialCheckout?findSuggestedUpsells():[],[findSuggestedUpsells,initialCheckout,showCheckout]);
 
  const [upsellCategories,setUpsellCategories]=useState<string[]|null>(null);
@@ -762,7 +807,12 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
  useEffect(()=>{if(!date||!startTime||!endDate||!endTime||packageCartActive||!selected.length){setAvailablePackageUpsells(null);return;}const candidates=packages.filter(pkg=>pkg.checkoutUpsellEligible===true&&!mixed.packages[pkg.id]).map(pkg=>pkg.id);if(!candidates.length){setAvailablePackageUpsells(null);return;}const controller=new AbortController();setAvailablePackageUpsells(null);fetch(`/api/public-booking/${encodeURIComponent(businessSlug)}/smart-upsells/availability`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({candidateIds:candidates,selections:cartSelections(quantities,mixed.packages,customerAddonQuantities),start:`${date}T${startTime}`,end:`${endDate}T${endTime}`}),signal:controller.signal}).then(response=>response.json()).then(value=>{if(!controller.signal.aborted)setAvailablePackageUpsells(Array.isArray(value.available)?value.available:[]);}).catch(()=>{if(!controller.signal.aborted)setAvailablePackageUpsells([]);});return()=>controller.abort();},[businessSlug,date,endDate,endTime,mixed.packages,packageCartActive,packages,quantities,customerAddonQuantities,startTime,selected.length]);
  const triggerMatched=selected.some(item=>upsellCategories?.includes(String(item.category??"")));
  const packageUpsells=useMemo(()=>availablePackageUpsells&&triggerMatched&&!packageCartActive&&selected.length?packages.filter(pkg=>availablePackageUpsells.includes(pkg.id)&&pkg.components.length):[],[availablePackageUpsells,mixed.packages,packageCartActive,packages,selected.length,triggerMatched]);
- useEffect(()=>{if(!suggestedCheckoutUpsells.length){setUpsells([]);setUpsellStepResolved(true);return;}setUpsellStepResolved(true);setUpsells(current=>current.length===suggestedCheckoutUpsells.length&&current.every((item,index)=>item.id===suggestedCheckoutUpsells[index]?.id)?current:suggestedCheckoutUpsells);},[suggestedCheckoutUpsells]);
+ useEffect(()=>{
+  setUpsellStepResolved(true);
+  const retained=inventory.filter(item=>recommendedRentalIds.current.has(item.id));
+  const next=[...retained,...suggestedCheckoutUpsells.filter(item=>!recommendedRentalIds.current.has(item.id))];
+  setUpsells(current=>current.length===next.length&&current.every((item,index)=>item.id===next[index]?.id)?current:next);
+ },[inventory,suggestedCheckoutUpsells]);
 
  if(invoiceLaterConfirmation)return <><CheckoutProgress stage="confirmed"/><section ref={confirmationRef} className="form-card rental-checkout booking-success" role="status" tabIndex={-1} aria-labelledby="rental-confirmation-title"><div className="success-check" aria-hidden="true">✓</div><small>Confirmation #{invoiceLaterConfirmation.bookingNumber}</small><h2 id="rental-confirmation-title">Your reservation is confirmed</h2><p>{businessName} will send an invoice separately. No online payment was required to complete this booking.</p>{holidayOffer==="christmas"&&<p>{CHRISTMAS_MESSAGE}</p>}{invoiceLaterConfirmation.setupService?.selected&&<p>{invoiceLaterConfirmation.setupService.name}: <strong>{money(invoiceLaterConfirmation.setupService.feeCents)}</strong></p>}</section></>;
  const bannerControls=<>
@@ -792,30 +842,37 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
    notice={customerAddonNotice} onChange={updateDirectAddon}/>}
   {!accessoryReady&&accessoryKey&&<p role="status">{customerAddonNotice||"Checking available booking options…"}</p>}
   {bannerControls}
-  {(packageUpsells.length>0||upsells.length>0)&&<section className="checkout-options recommended-addons" aria-labelledby="recommended-addons-title">
-   <h2 id="recommended-addons-title">Recommended add-ons <small>Optional</small></h2>
-   <div className="recommended-addon-list">
-    {packageUpsells.map(pkg=><article className="recommended-addon-row" key={pkg.id}>
-     <div><strong>{pkg.name}</strong><small>{pkg.components.map(item=>`${item.quantity} × ${item.name}`).join(", ")}</small></div>
-     <span>{money(pkg.weekdayCents)}</span><button type="button" className="button secondary" onClick={()=>mixed.setPackageQuantity(pkg.id,1)}>Add</button>
-    </article>)}
-    {upsells.map(item=>{const checked=selectedUpsellIds.includes(item.id);return <label className={`recommended-addon-row${checked?" selected":""}`} key={item.id}>
-     {item.image_url&&<img src={storageImageThumbUrl(item.image_url)??item.image_url} alt="" loading="lazy"/>}
-     <strong>{item.name}</strong><span>{money(item.daily_price_cents)}{item.allow_quantity?" each":""}</span>
-     <input type="checkbox" checked={checked} onChange={()=>setSelectedUpsellIds(current=>current.includes(item.id)?current.filter(value=>value!==item.id):[...current,item.id])}/>
-    </label>})}
-   </div>
-   {upsells.length>0&&selectedUpsellIds.length>0&&<button type="button" className="button secondary recommended-addon-apply" onClick={()=>{
-    const nextQuantities={...quantities};
-    for(const item of upsells.filter(upsell=>selectedUpsellIds.includes(upsell.id))){
-     const max=item.allow_quantity?available(item):Math.min(1,available(item));
-     if(max>0)nextQuantities[item.id]=Math.min((quantities[item.id]??0)+1,max);
-     dismissedUpsells.current.add(item.id);
-    }
-    trackBookingFunnel(businessSlug,"checkout_addons_added",{metadata:{item_count:selectedUpsellIds.length,source_flow:flowSource,date}});
-    setQuantities(nextQuantities);setSelectedUpsellIds([]);setUpsells([]);
-   }}>Add selected items</button>}
-  </section>}
+  {accessoryKey&&!accessoryReady&&<p className="checkout-notice info" role="status">
+   {customerAddonNotice||"Checking available add-ons and equipment requirements…"}
+  </p>}
+  {([...packageUpsells,...packages.filter(pkg=>recommendedPackageIds.current.has(pkg.id))].length>0||upsells.length>0)&&
+   <section className="checkout-options recommended-addons" aria-labelledby="recommended-addons-title">
+    <h2 id="recommended-addons-title">Recommended add-ons <small>Optional</small></h2>
+    <div className="recommended-addon-list">
+     {[...packageUpsells,...packages.filter(pkg=>recommendedPackageIds.current.has(pkg.id)&&!packageUpsells.some(p=>p.id===pkg.id))].map(pkg=>
+      <article className="recommended-addon-row" key={pkg.id}>
+       <div><strong>{pkg.name}</strong><small>{pkg.components.map(item=>`${item.quantity} × ${item.name}`).join(", ")}</small></div>
+       <span>{money(pkg.weekdayCents)}</span>
+       <CheckoutQuantityAction name={pkg.name} quantity={mixed.packages[pkg.id]??0} max={10000} disabled={mixed.changing}
+        onChange={quantity=>{recommendedPackageIds.current.add(pkg.id);mixed.setPackageQuantity(pkg.id,quantity);}}/>
+      </article>)}
+     {upsells.map(item=>{
+      const quantity=quantities[item.id]??0,max=item.allow_quantity?available(item):Math.min(1,available(item));
+      return <article className={`recommended-addon-row${quantity?" selected":""}`} key={item.id}>
+       {item.image_url&&<img src={storageImageThumbUrl(item.image_url)??item.image_url} alt="" loading="lazy"/>}
+       <strong>{item.name}</strong><span>{money(priced(item).finalRentalPriceCents??priced(item).totalUnitPriceCents)}{item.allow_quantity?" each":""}</span>
+       <CheckoutQuantityAction name={item.name} quantity={quantity} max={max} disabled={mixed.changing}
+        onChange={value=>{
+         recommendedRentalIds.current.add(item.id);
+         dismissedUpsells.current.add(item.id);
+         setQuantity(item,value);
+         if(!quantity&&value>0)trackBookingFunnel(businessSlug,"checkout_addons_added",{metadata:{item_count:1,source_flow:flowSource,date}});
+        }}/>
+       {quantity>0&&<small role="status">Added to booking</small>}
+      </article>;
+     })}
+    </div>
+   </section>}
   {selected.some(item=>item.operator_mode&&item.operator_mode!=="none")&&<section className="rental-operator-options" aria-labelledby="operator-options-title"><span className="eyebrow">Operator</span><h2 id="operator-options-title">Professional operator</h2><p>Choose whether you would like an operator for your rental.</p>{selected.filter(item=>item.operator_mode&&item.operator_mode!=="none").map(item=>{const pricing=operatorPricing(item),required=item.operator_mode==="required",selectedOperator=operatorFor(item);return <div key={item.id}><SelectableRadioCards name={`operator-${item.id}`} legend={item.name} value={selectedOperator?"operator":"none"}
     options={[{value:"operator",label:required?"Professional operator":"Professional operator — Recommended",description:"We’ll provide an operator for the full rental period.",icon:"user",price:`+${money(Number(item.operator_hourly_rate_cents??0))}/hour`},
      ...(!required?[{value:"none",label:"No operator",description:"I’ll operate the equipment myself.",icon:"minus" as const}]:[])]}
@@ -833,6 +890,13 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
    <div className="form-grid"><label><span className="booking-field-title">First name <span className="booking-required" aria-hidden="true">*</span></span><input name="firstName" required aria-required="true" onFocus={()=>trackBookingFunnel(businessSlug,"customer_info_started",{metadata:{source:"checkout_form",date}})}/></label><label><span className="booking-field-title">Last name <span className="booking-required" aria-hidden="true">*</span></span><input name="lastName" required aria-required="true"/></label><label><span className="booking-field-title">Email <span className="booking-required" aria-hidden="true">*</span></span><input name="email" type="email" onChange={event=>setPromoEmail(event.target.value)} required aria-required="true"/></label><label><span className="booking-field-title">Phone <span className="booking-required" aria-hidden="true">*</span></span><input name="phone" type="tel" required aria-required="true"/></label></div>
    <label className="sms-consent-option"><span><input className="inline-checkbox" type="checkbox" name="smsConsent" value="true" aria-describedby="rental-sms-consent-disclosure"/> Text me updates about my booking <small>Optional</small></span><small id="rental-sms-consent-disclosure">{webBookingSmsConsentDisclosure(businessName)} <a href={`${policyBase}/privacy`} target="_blank" rel="noreferrer">Privacy Policy</a> · <a href={`${policyBase}/terms`} target="_blank" rel="noreferrer">Terms of Service</a></small></label>
    <label><span className="booking-field-title">Delivery address <span className="booking-required" aria-hidden="true">*</span></span><input name="address" required aria-required="true"/></label><div className="form-grid"><label><span className="booking-field-title">City <span className="booking-required" aria-hidden="true">*</span></span><input name="city" required aria-required="true" onChange={()=>{cityEditedRef.current=true;}}/></label><label><span className="booking-field-title">ZIP code <span className="booking-required" aria-hidden="true">*</span></span><input name="zipCode" required aria-required="true" onChange={()=>{zipEditedRef.current=true;}}/></label></div>
+   {deliveryStatus==="calculating"&&<p className="checkout-notice info" role="status">Calculating delivery…</p>}
+   {deliveryStatus==="error"&&<p className="checkout-notice error" role="alert">{deliveryError}</p>}
+   {deliveryStatus==="ready"&&deliveryQuote?.requiresCartValidation&&<p className="checkout-notice info" role="status">{updatedQuote?`Delivery fee: ${money(updatedQuote.deliveryFeeCents)}. Final taxes are confirmed with your booking total.`:"Delivery pricing will be confirmed with your booking."}</p>}
+   {deliveryStatus==="ready"&&!deliveryQuote?.requiresCartValidation&&deliveryQuote?.enabled&&<p className={`checkout-notice ${deliveryQuote.eligible?"info":"warning"}`} role="status">
+    {deliveryQuote.eligible?`Delivery fee: ${money(deliveryQuote.feeCents)}. Final taxes are confirmed with your booking total.`:
+      deliveryQuote.requiresQuote?"This address requires a delivery quote.":"This address is outside the delivery area."}
+   </p>}
    <details className="rental-event-notes"><summary>Add event notes <small>Optional</small></summary><textarea name="notes" rows={2}/></details>{powerQuestion}{powerState!=="nonpowered"&&powerNeed&&<input type="hidden" name="powerNeed" value={powerNeed}/>}
    {!pricingReady&&!automaticQuote.error&&<p className="checkout-notice info" role="status">{googleMapsApiKey&&!pricingFields.googlePlaceId?"Select a delivery address from the suggestions.":!["firstName","lastName","email","phone","address","city","zipCode"].every(name=>pricingFields[name])?"Complete the contact and delivery details to see your total.":"Finish your booking selections to see your total."}</p>}{automaticQuote.error&&<p className="checkout-notice error" role="alert">{automaticQuote.error} <button type="button" onClick={automaticQuote.retry}>Retry pricing</button></p>}
    <input type="hidden" name="depositAccepted" value={checkoutAgreementAccepted?"true":"false"}/><input type="hidden" name="finalPaymentAccepted" value={checkoutAgreementAccepted?"true":"false"}/><input type="hidden" name="cancellationPolicyAccepted" value={checkoutAgreementAccepted?"true":"false"}/>
@@ -847,12 +911,12 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
     onGuide={()=>checkoutRef.current?.reportValidity()}
     onPay={()=>{trackBookingFunnel(businessSlug,"payment_cta_clicked",{metadata:{date}});checkoutRef.current?.requestSubmit();}}/>
 </form>
-   {deliveryQuote?.enabled&&deliveryQuote.eligible&&deliveryFee>0&&<div className="checkout-notice info" role="status"><strong>{money(deliveryFee)} delivery fee</strong><span>Included in your booking total.</span></div>}
+
  </>;
  const checkoutEmptyState=<section className="rental-checkout-screen"><section className="rental-checkout-screen-header"><h1>Your booking is empty</h1><p>Choose your rentals first, then come back here to finish your reservation.</p>{catalogUrl?<a className="button secondary" href={holidayOffer==="christmas"?`${catalogUrl}${catalogUrl.includes("?")?"&":"?"}offer=christmas`:catalogUrl}>Back to rentals</a>:<button type="button" className="button secondary" onClick={backToRentals}>Back to rentals</button>}</section></section>;
  // Package carts share this same checkout screen; legacy marker retained for regression coverage.
  // shouldRenderCheckoutScreen=mixed.hydrated&&!packageCartActive
- const shouldRenderCheckoutScreen=mixed.hydrated&&showCheckout&&(!hasCartEquipment||checkoutEntryAllowed);
+ const shouldRenderCheckoutScreen=mixed.hydrated&&showCheckout;
  const resumeBookingUrl=checkoutUrl?new URL(resolveAbsoluteUrl(checkoutUrl),typeof window!=="undefined"?window.location.origin:"http://localhost"):null;
  if(resumeBookingUrl&&holidayOffer)resumeBookingUrl.searchParams.set("offer",holidayOffer);
  if(handoffPending&&resumeBookingUrl&&typeof window!=="undefined"&&window.parent!==window)
@@ -863,7 +927,11 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
  return <div className="party-rental-booking">
   {!initialCheckoutChecked&&initialCheckout?null:<CheckoutProgress stage={showCheckout?(submitting&&onlinePaymentsReady&&Number(updatedQuote?.depositCents)>0?"payment":"details"):"rentals"}/>}
 
-  {(initialCheckout&&!initialCheckoutChecked)||(showCheckout&&hasCartEquipment&&!accessoryReady&&!unresolvedForNavigation&&!customerAddonNotice)?<section role="status" aria-live="polite" className="rental-checkout-screen"><h1>Loading your booking…</h1></section>:shouldRenderCheckoutScreen?((selected.length||packageCartActive)?<section className="rental-checkout-screen">{reservationContent}</section>:checkoutEmptyState):<>
+  {(initialCheckout&&!initialCheckoutChecked)?<section className="rental-checkout-screen" aria-busy="true">
+   <h1>Complete your reservation</h1>
+   {Object.entries(initialCartState??{}).map(([id,quantity])=>{const item=inventory.find(row=>row.id===id);return item&&quantity>0?<p key={id}>{quantity} × {item.name} · {money(item.daily_price_cents*quantity)}</p>:null;})}
+   <p className="checkout-notice info" role="status">Restoring your booking details…</p>
+  </section>:shouldRenderCheckoutScreen?((selected.length||packageCartActive)?<section className="rental-checkout-screen">{reservationContent}</section>:checkoutEmptyState):<>
    {holidayOffer&&<p className="thanksgiving-booking-offer" role="status">{holidayOffer==="christmas"?CHRISTMAS_MESSAGE:"Thanksgiving special: qualifying inflatables are delivered Wednesday and picked up Friday for the one-day rental price."}</p>}
    {holidayOffer==="christmas"?<section className="rental-storefront-header"><div className="rental-storefront-intro"><span className="eyebrow">Christmas special</span><h1>Choose your Christmas rental</h1><p>{seasonalWindow?eventDateLabel:CHRISTMAS_MESSAGE}</p>{seasonalWindow&&packageCartActive&&allowMultiDay&&<label>Pickup date <input type="date" value={endDate} min={seasonalWindow.pickupDate} max={addDays(seasonalWindow.deliveryDate,30)} onChange={event=>{if(event.target.value>=seasonalWindow.pickupDate){setEndDate(event.target.value);setEndTime(fullDayEndTime);setUpdatedQuote(null);}}}/></label>}</div></section>:   <section className="rental-storefront-header"><div className="rental-storefront-intro"><span className="eyebrow">Step 1 of 4 · Event date</span><h1>When is your event?</h1><p>Choose your date to see what&apos;s available. You can still browse every rental below.</p><p>Need a multi-day rental? {contactPhone?<><a href={`tel:${contactPhone}`}>Call</a> or <a href={`sms:${contactPhone}`}>text</a> {businessName} at {contactPhone}.</>:<>Contact <a href={`/sites/${encodeURIComponent(businessSlug)}`}>{businessName}</a> for help.</>}</p><FullDayRentalMessage message={fullDayRentalMessage}/><ol className="rental-booking-journey" aria-label="Booking steps"><li className={date?"complete":"current"}>1 <span>Date</span></li><li className={date?"current":""}>2 <span>Rentals</span></li><li>3 <span>Review</span></li><li>4 <span>Checkout</span></li></ol></div><div className="rental-storefront-date" ref={calendarRef} tabIndex={-1}>{date?<div className="rental-date-pill" role="status"><span>Your event date</span><strong>{eventDateLabel}</strong><button type="button" className="text-button" onClick={()=>focusDatePicker("date_first")}>Change</button></div>:<div className="rental-date-prompt"><strong>Choose your event date</strong><small>Select a date to check live availability.</small></div>}<section className="calendar" aria-label={availabilityItem?`Availability calendar for ${availabilityItem.name}`:"Choose your event date"}><div className="calendar-head"><button type="button" aria-label="Previous month" disabled={viewDate<=currentMonth} onClick={()=>setViewDate(new Date(viewDate.getFullYear(),viewDate.getMonth()-1,1))}>‹</button><h3>{availabilityItem?.name??"Choose a date"}<small>{viewDate.toLocaleDateString("en-US",{month:"long",year:"numeric"})}</small></h3><button type="button" aria-label="Next month" onClick={()=>setViewDate(new Date(viewDate.getFullYear(),viewDate.getMonth()+1,1))}>›</button></div><div className="weekdays" aria-hidden="true">{weekdays.map(day=><span key={day}>{day}</span>)}</div>{availabilityItem&&calendarAvailabilityLoading&&!activeCalendarAvailability?<div className="booking-calendar-skeleton" aria-label="Loading rental availability">{Array.from({length:35},(_,index)=><span key={index}/>)}</div>:<div className="days">{calendarDays.map((day,index)=>{if(!day)return <span className="day blank" key={`blank-${index}`}/>;const value=iso(year,month,day),dayAvailability=activeCalendarAvailability?.[value],isPast=value<todayIso,isStart=date===value,inRange=Boolean(date&&endDate&&value>date&&value<endDate),isEnd=endDate===value&&endDate!==date,blockedByCart=blockedDateSet.has(value),statusClass=isPast?"past":dayAvailability?.available===false?dayAvailability.reason==="blocked"?"blocked":"unavailable":blockedByCart?"blocked":"",disabled=isPast||dayAvailability?.available===false||(!availabilityItem&&blockedByCart);return <button type="button" key={value} className={`day ${statusClass}${isStart||isEnd?" selected":""}${inRange?" in-range":""}`} disabled={disabled} aria-label={`${value}${disabled?", unavailable":""}`} data-funnel-click-owned="true" onClick={()=>{setDatePickerContext(availabilityItem?"item":"shopping");chooseCalendarDay(value);}}>{day}{dayAvailability?.available===false&&<small>{dayAvailability.reason==="blocked"?"Blocked":"Booked"}</small>}</button>;})}</div>}{calendarNotice&&<p className="rental-calendar-notice" role="status"><strong>{calendarNotice.startsWith("Unavailable")?"Unavailable":calendarNotice.startsWith("Past")?"Past date":"Availability"}</strong><span>{calendarNotice.replace(/^[^:]+:\s*/,"")}</span></p>}</section></div></section>}
    {unresolvedForNavigation&&<p id="accessory-navigation-guidance" role="alert">{accessoryResolutionMessage}</p>}
