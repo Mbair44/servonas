@@ -1,0 +1,57 @@
+.servonas-video-overview {
+ position:relative;
+ isolation:isolate;
+ z-index:1;
+ padding: clamp(52px, 7vw, 104px) 0;
+ background: radial-gradient(ellipse at 90% 10%, #e8e6ff 0, transparent 42%), linear-gradient(135deg,#f7fbff,#edf4ff);
+ border-block: 1px solid #dce7f8;
+}
+.servonas-video-grid {
+ display:grid;
+ grid-template-columns:minmax(0,.77fr) minmax(0,1.23fr);
+ gap:clamp(30px,5vw,76px);
+ align-items:center;
+}
+.servonas-video-copy h2 {
+ margin:12px 0 16px;
+ color:#111b3c;
+ font-size:clamp(2.2rem,4.1vw,4rem);
+ line-height:1.03;
+ letter-spacing:-.055em;
+}
+.servonas-video-copy h2 span { color:#3158db; }
+.servonas-video-copy p { color:#465775; line-height:1.7; font-size:clamp(1rem,1.35vw,1.15rem); margin:0 0 24px; }
+.marketing-video { min-width:0; }
+.marketing-video-screen {
+ aspect-ratio:16 / 9;
+ position:relative;
+ overflow:hidden;
+ border-radius:22px;
+ background:#091a3a;
+ box-shadow:0 22px 55px #17335d30,0 0 0 1px #172f5740;
+}
+.marketing-video-screen iframe,.marketing-video-facade { width:100%; height:100%; border:0; display:block; }
+.marketing-video-facade { position:relative; padding:0; background:#091a3a; cursor:pointer; }
+.marketing-video-facade img { object-fit:cover; }
+.marketing-video-play {
+ position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+ display:grid; place-items:center; width:clamp(52px,6vw,78px); aspect-ratio:1;
+ border-radius:50%; color:white; background:#3459e9; border:2px solid #ffffffc9;
+ box-shadow:0 6px 22px #07143280;
+}
+.marketing-video-play svg { width:38%; height:38%; margin-left:4%; }
+.marketing-video-facade:hover .marketing-video-play { background:#5038d4; }
+.marketing-video-facade:focus-visible { outline:3px solid #75cfff; outline-offset:-5px; }
+.marketing-video-caption { display:flex; justify-content:space-between; gap:12px; align-items:center; margin-top:14px; color:#475b79; font-size:.86rem; font-weight:650; }
+.marketing-video-caption span { display:inline-flex; align-items:center; gap:7px; }
+.marketing-video-caption svg { width:18px; height:18px; }
+.marketing-video-caption a { color:#254bc1; text-decoration:underline; text-underline-offset:3px; }
+@media(max-width:850px) {
+ .servonas-video-grid { grid-template-columns:1fr; gap:26px; }
+ .servonas-video-copy { max-width:650px; }
+ .marketing-video { width:100%; }
+}
+@media(max-width:520px) {
+ .marketing-video-screen { border-radius:14px; }
+ .marketing-video-caption { flex-wrap:wrap; }
+}

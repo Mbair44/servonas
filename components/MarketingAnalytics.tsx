@@ -15,21 +15,29 @@ const analyticsEnabled=publicOptionalAnalyticsEnabled();
 const dedupe=(key:string,ttlMs:number)=>{try{const raw=sessionStorage.getItem(EVENT_DEDUPE),now=Date.now(),store=raw?JSON.parse(raw) as Record<string,number>:{};for(const [entry,expiresAt] of Object.entries(store))if(expiresAt<=now)delete store[entry];if((store[key]??0)>now){sessionStorage.setItem(EVENT_DEDUPE,JSON.stringify(store));return true;}store[key]=now+ttlMs;sessionStorage.setItem(EVENT_DEDUPE,JSON.stringify(store));}catch{/* ignore storage issues */}return false;};
 
 type MarketingEventType="page_view"|"click"|"signup_completed"|"lead_capture_popup_viewed"|"lead_capture_popup_dismissed"|"lead_capture_popup_submitted"|"lead_capture_popup_converted";
+export type MarketingVideoEvent={name:"marketing_video_impression"|"marketing_video_play"|"marketing_video_progress"|"marketing_video_cta_click";videoId:string;placement:string;progress?:25|50|75|100;cta?:"primary"|"secondary"|"fallback"};
 
 const stored=(params:URLSearchParams,key:string)=>params.get(key)||localStorage.getItem(`servonas.${key}`)||"";
 
-export function trackMarketingEvent(eventType:MarketingEventType,options:{label?:string;elementType?:string;href?:string;path?:string;ttlMs?:number}={}){
- if(typeof window==="undefined"||!analyticsEnabled||!platform())return;
- if(localStorage.getItem(CONSENT)!=="granted")return;
+export function trackMarketingEvent(eventType:MarketingEventType,options:{label?:string;elementType?:string;href?:string;path?:string;ttlMs?:number;video?:MarketingVideoEvent}={}){
+ if(typeof window==="undefined"||!analyticsEnabled||!platform())return false;
+ try{if(localStorage.getItem(CONSENT)!=="granted")return false;}catch{return false;}
  const visitorId=id(VISITOR,localStorage),sessionId=id(SESSION,sessionStorage),search=location.search.slice(1),params=new URLSearchParams(search);
  const label=(options.label||"").trim();
  const elementType=options.elementType||"";
  const href=options.href||"";
  const path=options.path||`${location.pathname}${search?`?${search}`:""}`;
- const dedupeKey=[eventType,path,label.slice(0,120),elementType,href].join("|");
+ const dedupeKey=[eventType,path,label.slice(0,120),elementType,href,options.video?JSON.stringify(options.video):""].join("|");
  const ttlMs=options.ttlMs??(eventType==="page_view"?180000:10000);
- if(dedupe(dedupeKey,ttlMs))return;
- void fetch("/api/marketing/events",{method:"POST",headers:{"content-type":"application/json"},keepalive:true,body:JSON.stringify({visitorId,sessionId,eventType,path,referrer:document.referrer,label,elementType,href,utmSource:stored(params,"utm_source"),utmMedium:stored(params,"utm_medium"),utmCampaign:stored(params,"utm_campaign"),utmContent:stored(params,"utm_content"),utmTerm:stored(params,"utm_term"),gclid:stored(params,"gclid"),gbraid:stored(params,"gbraid"),wbraid:stored(params,"wbraid"),...device()})}).catch(()=>undefined);
+ if(dedupe(dedupeKey,ttlMs))return true;
+ void fetch("/api/marketing/events",{method:"POST",headers:{"content-type":"application/json"},keepalive:true,body:JSON.stringify({visitorId,sessionId,eventType,path,referrer:document.referrer,label,elementType,href,video:options.video,utmSource:stored(params,"utm_source"),utmMedium:stored(params,"utm_medium"),utmCampaign:stored(params,"utm_campaign"),utmContent:stored(params,"utm_content"),utmTerm:stored(params,"utm_term"),gclid:stored(params,"gclid"),gbraid:stored(params,"gbraid"),wbraid:stored(params,"wbraid"),...device()})}).catch(()=>undefined);
+ return true;
+}
+
+// The existing event store permits click records; video events use a distinct
+// element type and structured metadata so they can be queried separately.
+export function trackMarketingVideo(event:MarketingVideoEvent){
+ return trackMarketingEvent("click",{label:event.name,elementType:"marketing_video",video:event,ttlMs:1800000});
 }
 
 export function MarketingAnalytics(){
@@ -42,7 +50,7 @@ export function MarketingAnalytics(){
   for(const key of ["utm_source","utm_medium","utm_campaign","utm_content","utm_term","gclid","gbraid","wbraid"]){const value=params.get(key);if(value)localStorage.setItem(`servonas.${key}`,value);}
   trackMarketingEvent("page_view",{path:`${pathname}${search?`?${search}`:""}`});
   const content=params.get("utm_content");if(content&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(content))void fetch("/api/marketing/content-lead",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({content}),keepalive:true});
-  const click=(event:MouseEvent)=>{const element=(event.target as Element)?.closest("a,button") as HTMLElement|null;if(element)trackMarketingEvent("click",{label:(element.innerText||element.getAttribute("aria-label")||"").trim(),elementType:element.tagName.toLowerCase(),href:element instanceof HTMLAnchorElement?element.href:"",path:`${pathname}${search?`?${search}`:""}`});};
+  const click=(event:MouseEvent)=>{const element=(event.target as Element)?.closest("a,button") as HTMLElement|null;if(element&&!element.hasAttribute("data-marketing-video-control"))trackMarketingEvent("click",{label:(element.innerText||element.getAttribute("aria-label")||"").trim(),elementType:element.tagName.toLowerCase(),href:element instanceof HTMLAnchorElement?element.href:"",path:`${pathname}${search?`?${search}`:""}`});};
   document.addEventListener("click",click,true);return()=>document.removeEventListener("click",click,true);
  },[consent,pathname]);
  if(!ready||!analyticsEnabled||typeof window==="undefined"||!consentSurface()||consent)return null;
