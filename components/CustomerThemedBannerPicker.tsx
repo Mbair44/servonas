@@ -6,5 +6,25 @@ export type CustomerThemedBanner={id:string;name:string;description:string|null;
 
 export function CustomerThemedBannerPicker({rentals,banners,selections,loading,notice,onChange}:{rentals:{id:string;name:string}[];banners:CustomerThemedBanner[];selections:Record<string,string>;loading?:boolean;notice?:string;onChange:(inventoryItemId:string,bannerId:string|null)=>void}){
  if(!loading&&!banners.length)return null;
- return <section className="rental-booking-step rental-party-panel" aria-labelledby="themed-banner-title"><div className="rental-party-panel-head"><div><span className="eyebrow">Optional themed banners</span><h2 id="themed-banner-title">Add a theme to your inflatable</h2><p>Each banner is matched to the inflatable it fits. Availability is confirmed when you reserve.</p></div></div>{loading?<p className="field-help">Loading compatible banners…</p>:rentals.map(rental=>{const choices=banners.filter(banner=>banner.inventoryItemId===rental.id);if(!choices.length)return null;return <div className="rental-upsell-list" key={rental.id}><strong>{rental.name}</strong><article className={`rental-upsell-item${!selections[rental.id]?" selected":""}`}><div><strong>No banner</strong><small>Keep this inflatable as-is.</small></div><button type="button" className="button secondary" onClick={()=>onChange(rental.id,null)}>No thanks</button></article>{choices.map(banner=>{const selected=selections[rental.id]===banner.id;return <article className={`rental-upsell-item${selected?" selected":""}`} key={banner.id}>{banner.imageUrl&&<img src={storageImageThumbUrl(banner.imageUrl)??banner.imageUrl} alt="" loading="lazy"/>}<div><strong>{banner.name}</strong>{banner.description&&<small>{banner.description}</small>}<span>{publicMoney(banner.unitPriceCents)}</span></div><button type="button" className="button secondary" onClick={()=>onChange(rental.id,selected?null:banner.id)}>{selected?"Selected":"Add"}</button></article>;})}</div>;})}{notice&&<p className="field-help" role="status">{notice}</p>}</section>;
+ return <section className="checkout-options" aria-labelledby="themed-banner-title">
+  <h2 id="themed-banner-title">Themed banners <small>Optional</small></h2>
+  {loading?<p role="status" className="checkout-notice info">Checking available banners…</p>:rentals.map(rental=>{
+   const choices=banners.filter(banner=>banner.inventoryItemId===rental.id);
+   if(!choices.length)return null;
+   return <fieldset className="checkout-banner-group" key={rental.id}><legend>{rental.name}</legend>
+    <div className="checkout-banner-choices">
+     <label className={`checkout-banner-choice${!selections[rental.id]?" selected":""}`}>
+      <input type="radio" name={`banner-${rental.id}`} checked={!selections[rental.id]} onChange={()=>onChange(rental.id,null)}/>
+      <span><strong>No thanks</strong><small>Keep this inflatable as-is.</small></span>
+     </label>
+     {choices.map(banner=><label className={`checkout-banner-choice${selections[rental.id]===banner.id?" selected":""}`} key={banner.id}>
+      <input type="radio" name={`banner-${rental.id}`} checked={selections[rental.id]===banner.id} onChange={()=>onChange(rental.id,banner.id)}/>
+      {banner.imageUrl&&<img src={storageImageThumbUrl(banner.imageUrl)??banner.imageUrl} alt="" loading="lazy"/>}
+      <span><strong>{banner.name}</strong>{banner.description&&<small>{banner.description}</small>}<b>{publicMoney(banner.unitPriceCents)}</b></span>
+     </label>)}
+    </div>
+   </fieldset>;
+  })}
+  {notice&&<p className="checkout-notice info" role="status">{notice}</p>}
+ </section>;
 }

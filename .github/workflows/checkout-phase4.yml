@@ -5,10 +5,20 @@ on:
       - 'app/api/checkout/**'
       - 'app/globals.css'
       - 'components/CheckoutOrderPanel.tsx'
+      - 'components/CheckoutProgress.tsx'
+      - 'components/CustomerThemedBannerPicker.tsx'
+      - 'components/CustomerCatalogAddonPicker.tsx'
+      - 'components/StripeCheckoutSuccess.tsx'
+      - 'app/book/**/booking/page.tsx'
+      - 'app/sites/domain/**/booking/checkout/page.tsx'
+      - 'tests/browser/checkoutNavigationHarness.tsx'
       - 'components/PartyRentalBookingClient.tsx'
       - 'lib/checkoutOrderSummary.ts'
       - 'lib/checkoutCartPreview.ts'
       - 'tests/checkoutCartPreview.test.ts'
+      - 'tests/checkoutProgress.test.ts'
+      - 'tests/browser/checkoutNavigation.browser.test.mjs'
+      - 'tests/browser/checkoutRadioCards.browser.test.mjs'
       - 'lib/mixedCheckoutQuote.ts'
       - 'tests/checkoutOrderSummary.test.ts'
       - 'tests/mixedCheckout*.test.ts'
@@ -26,7 +36,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Checkout pricing and summary tests
-        run: pnpm exec tsx --test tests/checkoutCartPreview.test.ts tests/checkoutOrderSummary.test.ts tests/mixedCheckoutFinance.test.ts tests/mixedCheckoutTenantFixture.test.ts tests/automaticCheckoutQuote.test.ts tests/checkoutAccessoryAcceptance.test.ts
+        run: pnpm exec tsx --test tests/checkoutCartPreview.test.ts tests/checkoutOrderSummary.test.ts tests/mixedCheckoutFinance.test.ts tests/mixedCheckoutTenantFixture.test.ts tests/automaticCheckoutQuote.test.ts tests/checkoutAccessoryAcceptance.test.ts tests/checkoutProgress.test.ts
       - name: Type check
         run: pnpm exec tsc --noEmit
       - name: Install browser runtimes
@@ -35,3 +45,7 @@ jobs:
         env:
           CHECKOUT_REQUIRE_BROWSERS: '1'
         run: node --test tests/browser/checkoutOrderLayout.browser.test.mjs
+      - name: Checkout navigation
+        env:
+          CHECKOUT_REQUIRE_BROWSERS: '1'
+        run: node --test tests/browser/checkoutNavigation.browser.test.mjs
