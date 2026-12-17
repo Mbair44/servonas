@@ -2158,3 +2158,17 @@ label.recommended-addon-row{cursor:pointer}
 .embedded-booking .checkout-progress{top:var(--embedded-progress-offset,0px)}
 .embedded-booking .rental-date-pill{top:calc(var(--embedded-progress-offset,0px) + var(--booking-progress-height) + 8px)}
 .embedded-booking .checkout-order-panel{top:calc(var(--embedded-progress-offset,0px) + var(--booking-progress-height) + 12px)}
+
+/* Compact quantity entry for checkout add-ons. */
+.checkout-quantity-action input {
+ width: 3.5rem;
+ min-width: 0;
+ text-align: center;
+ border: 0;
+ background: transparent;
+ color: inherit;
+ font: inherit;
+ appearance: textfield;
+}
+.checkout-quantity-action input::-webkit-inner-spin-button,
+.checkout-quantity-action input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }

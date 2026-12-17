@@ -1,0 +1,173 @@
+{
+  "environment": "Local browser, synthetic API responses with 450ms accessory delay; click to visible form",
+  "results": [
+    {
+      "browser": "Chrome",
+      "width": 390,
+      "sample": 0,
+      "interactiveMs": 874,
+      "apiRequests": {
+        "setup-service": 1,
+        "smart-upsells": 1,
+        "rental-prices": 1,
+        "customer-addons": 1,
+        "rental-availability": 1,
+        "funnel": 1
+      }
+    },
+    {
+      "browser": "Chrome",
+      "width": 390,
+      "sample": 1,
+      "interactiveMs": 888,
+      "apiRequests": {
+        "setup-service": 1,
+        "smart-upsells": 1,
+        "rental-prices": 1,
+        "customer-addons": 1,
+        "rental-availability": 1,
+        "funnel": 1
+      }
+    },
+    {
+      "browser": "Chrome",
+      "width": 390,
+      "sample": 2,
+      "interactiveMs": 870,
+      "apiRequests": {
+        "setup-service": 1,
+        "smart-upsells": 1,
+        "rental-prices": 1,
+        "customer-addons": 1,
+        "rental-availability": 1,
+        "funnel": 1
+      }
+    },
+    {
+      "browser": "Chrome",
+      "width": 1280,
+      "sample": 0,
+      "interactiveMs": 900,
+      "apiRequests": {
+        "setup-service": 1,
+        "smart-upsells": 1,
+        "rental-prices": 1,
+        "customer-addons": 1,
+        "rental-availability": 1,
+        "funnel": 1
+      }
+    },
+    {
+      "browser": "Chrome",
+      "width": 1280,
+      "sample": 1,
+      "interactiveMs": 896,
+      "apiRequests": {
+        "setup-service": 1,
+        "smart-upsells": 1,
+        "rental-prices": 1,
+        "customer-addons": 1,
+        "rental-availability": 1,
+        "funnel": 1
+      }
+    },
+    {
+      "browser": "Chrome",
+      "width": 1280,
+      "sample": 2,
+      "interactiveMs": 904,
+      "apiRequests": {
+        "setup-service": 1,
+        "smart-upsells": 1,
+        "rental-prices": 1,
+        "customer-addons": 1,
+        "rental-availability": 1,
+        "funnel": 1
+      }
+    },
+    {
+      "browser": "WebKit",
+      "width": 390,
+      "sample": 0,
+      "interactiveMs": 817,
+      "apiRequests": {
+        "setup-service": 1,
+        "smart-upsells": 1,
+        "rental-prices": 1,
+        "customer-addons": 1,
+        "rental-availability": 1,
+        "funnel": 1
+      }
+    },
+    {
+      "browser": "WebKit",
+      "width": 390,
+      "sample": 1,
+      "interactiveMs": 854,
+      "apiRequests": {
+        "setup-service": 1,
+        "smart-upsells": 1,
+        "rental-prices": 1,
+        "customer-addons": 1,
+        "rental-availability": 1,
+        "funnel": 1
+      }
+    },
+    {
+      "browser": "WebKit",
+      "width": 390,
+      "sample": 2,
+      "interactiveMs": 832,
+      "apiRequests": {
+        "setup-service": 1,
+        "smart-upsells": 1,
+        "rental-prices": 1,
+        "customer-addons": 1,
+        "rental-availability": 1,
+        "funnel": 1
+      }
+    },
+    {
+      "browser": "WebKit",
+      "width": 1280,
+      "sample": 0,
+      "interactiveMs": 833,
+      "apiRequests": {
+        "setup-service": 1,
+        "smart-upsells": 1,
+        "rental-prices": 1,
+        "customer-addons": 1,
+        "rental-availability": 1,
+        "funnel": 1
+      }
+    },
+    {
+      "browser": "WebKit",
+      "width": 1280,
+      "sample": 1,
+      "interactiveMs": 827,
+      "apiRequests": {
+        "setup-service": 1,
+        "smart-upsells": 1,
+        "rental-prices": 1,
+        "customer-addons": 1,
+        "rental-availability": 1,
+        "funnel": 1
+      }
+    },
+    {
+      "browser": "WebKit",
+      "width": 1280,
+      "sample": 2,
+      "interactiveMs": 815,
+      "apiRequests": {
+        "setup-service": 1,
+        "smart-upsells": 1,
+        "rental-prices": 1,
+        "customer-addons": 1,
+        "rental-availability": 1,
+        "funnel": 1
+      }
+    }
+  ]
+}

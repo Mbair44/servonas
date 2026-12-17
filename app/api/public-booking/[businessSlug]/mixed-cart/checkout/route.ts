@@ -10,7 +10,7 @@ import {issueMixedCheckoutIdentity,acceptServerMixedCheckout,verifyMixedCheckout
 import {startOrRecoverMixedStripe} from "@/lib/mixedCheckoutStripe";
 import {stripeClient} from "@/lib/stripeConnect";
 import {rentalPublicPaymentPolicy} from "@/lib/rentalPaymentPolicy";
-import {verifyGooglePlace} from "@/lib/googleAddress";
+import {verifyCheckoutPlace} from "@/lib/checkoutGooglePlace";
 import {readAcceptedRentalSetup} from "@/lib/rentalSetupService";
 import {randomUUID} from "node:crypto";
 import {setupServiceCheckoutEnabledForBusiness} from "@/lib/setupCheckoutGate";
@@ -61,7 +61,7 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
   if(!entered.streetAddress||!entered.city||!entered.postalCode)return NextResponse.json({error:"Enter a complete delivery address."},{status:400});
   try {
     const placeId=typeof body.googlePlaceId==="string"?body.googlePlaceId.trim():"";
-    const verified=placeId&&process.env.GOOGLE_MAPS_API_KEY?await timing.measure("address",()=>verifyGooglePlace(placeId))??entered:entered;
+    const verified=placeId&&process.env.GOOGLE_MAPS_API_KEY?await timing.measure("address",()=>verifyCheckoutPlace(businessSlug,placeId))??entered:entered;
     const {selections,start,end,promoCode,email,setupSelected,setupProductIds,options,operators,themedBanners,themedBannerSelections,additionalHours,overnight,offer}=body;
     let normalizedSetupProductIds=setupProductIds;
     if(typeof normalizedSetupProductIds==="string"){
