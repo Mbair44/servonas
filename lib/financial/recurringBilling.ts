@@ -13,20 +13,52 @@ import {effectiveBookingObligation} from "@/lib/bookingManage/effectiveObligatio
 type CompletionResult={
   ok:boolean;
   invoiceId?:string;
-  action?:"draft"|"sent"|"paid"|"payment_failed"|"scheduled";
+  action?:"draft"|"sent"|"paid"|"payment_failed"|"scheduled"|"deferred"|"unauthorized";
   error?:string;
 };
 
-export async function processCompletedJobBilling(jobId:string,options:{force?:boolean;forceAutoCharge?:boolean}={}):Promise<CompletionResult>{
+type CompletionBillingOptions={force?:boolean;forceAutoCharge?:boolean;completionCollection?:"charge"|"defer"};
+
+export async function processCompletedJobBilling(jobId:string,options:CompletionBillingOptions={}):Promise<CompletionResult>{
  const db=getSupabaseAdmin();
  if(!db)return{ok:false,error:"Supabase is unavailable."};
- const {data:scheduledBooking}=await db.from("bookings").select("id,business_id,balance_charge_scheduled_for,final_payment_authorized_at,balance_due_cents").eq("job_id",jobId).maybeSingle();
+ if(options.force)return runCompletedJobBilling(jobId,options);
+ const {data:claim,error}=await db.rpc("claim_p0_completion_billing",{p_job:jobId,p_mode:options.completionCollection??"default"});
+ if(error)return{ok:false,error:"completion_billing_claim_failed"};
+ if(claim==="finished"){
+  const {data:receipt}=await db.from("p0_completion_billing_receipts").select("outcome").eq("job_id",jobId).maybeSingle();
+  const outcomes=["draft","sent","paid","scheduled","deferred"] as const;
+  const action=outcomes.find(value=>value===receipt?.outcome);
+  return action?{ok:true,action}:{ok:false,error:"completion_billing_requires_review"};
+ }
+ if(claim!=="claimed"&&claim!=="legacy")return{ok:false,error:"completion_billing_requires_review"};
+ try{
+  const result=await runCompletedJobBilling(jobId,options);
+  if(claim==="claimed"){
+   const {error:finishError}=await db.rpc("finish_p0_completion_billing",{
+    p_job:jobId,p_outcome:result.error??result.action??"unknown",
+    p_attention:!result.ok||result.action==="payment_failed"||result.action==="unauthorized",
+   });
+   if(finishError)return{ok:false,error:"completion_billing_receipt_failed"};
+  }
+  return result;
+ }catch(error){
+  if(claim==="claimed")await db.rpc("finish_p0_completion_billing",{p_job:jobId,p_outcome:"unexpected_error",p_attention:true});
+  throw error;
+ }
+}
+
+async function runCompletedJobBilling(jobId:string,options:CompletionBillingOptions):Promise<CompletionResult>{
+ const db=getSupabaseAdmin();
+ if(!db)return{ok:false,error:"Supabase is unavailable."};
+ const {data:scheduledBooking,error:bookingLookupError}=await db.from("bookings").select("id,business_id,balance_charge_scheduled_for,final_payment_authorized_at,balance_due_cents").eq("job_id",jobId).maybeSingle();
+ if(bookingLookupError)return{ok:false,error:"booking_lookup_failed"};
  if(scheduledBooking&&isMixedBookingSnapshot(await loadRentalBundlePresentation(db,scheduledBooking.business_id,scheduledBooking.id))){
   if(options.forceAutoCharge)return {ok:false,error:"Mixed booking payments require review."};
   const result=await db.rpc("create_mixed_booking_invoice",{p_business:scheduledBooking.business_id,p_job:jobId});
   return result.error||!result.data?{ok:false,error:"Mixed booking invoicing requires review."}:{ok:true,invoiceId:String(result.data),action:"draft"};
  }
- if(!options.force&&scheduledBooking?.final_payment_authorized_at&&Number(scheduledBooking.balance_due_cents)>0&&scheduledBooking.balance_charge_scheduled_for&&new Date(scheduledBooking.balance_charge_scheduled_for).getTime()>Date.now())return{ok:true,action:"scheduled"};
+ if(options.completionCollection!=="charge"&&!options.force&&scheduledBooking?.final_payment_authorized_at&&Number(scheduledBooking.balance_due_cents)>0&&scheduledBooking.balance_charge_scheduled_for&&new Date(scheduledBooking.balance_charge_scheduled_for).getTime()>Date.now())return{ok:true,action:"scheduled"};
  const {data:created,error:createError}=await db.rpc("create_completed_job_invoice",{p_job_id:jobId});
  if(createError){
   console.error("Completed-job billing invoice creation failed",{jobId,code:createError.code,message:createError.message});
@@ -57,12 +89,14 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
  let autoSend=useBusinessDefaults
   ?!Boolean(businessBilling?.review_before_processing)
   :customerBilling.auto_send_invoice??!Boolean(businessBilling?.review_before_processing);
- const {data:rentalBooking}=await db.from("bookings").select("id,discount_snapshot,subtotal_cents,tax_cents,total_cents,discount_cents,amount_paid_cents,refunded_cents,balance_due_cents,delivery_fee_cents,final_payment_authorized_at,stripe_customer_id,stripe_payment_method_id").eq("business_id",invoice.business_id).eq("job_id",jobId).maybeSingle();
+ const {data:rentalBooking,error:rentalLookupError}=await db.from("bookings").select("id,discount_snapshot,subtotal_cents,tax_cents,total_cents,discount_cents,amount_paid_cents,refunded_cents,balance_due_cents,delivery_fee_cents,final_payment_authorized_at,stripe_customer_id,stripe_payment_method_id").eq("business_id",invoice.business_id).eq("job_id",jobId).maybeSingle();
+ if(rentalLookupError)return{ok:false,invoiceId,error:"booking_lookup_failed"};
  let latestEffective:{collectableBalanceCents:number}|null=null;
  if(rentalBooking){
   const {error:lockError}=await db.rpc("lock_booking_financial_operations",{p_business_id:invoice.business_id,p_booking_id:rentalBooking.id});
   if(lockError)return{ok:true,invoiceId,action:"payment_failed",error:"financial_operation_locked"};
-  const {data:effectiveAdjustments}=await db.from("booking_amendment_financial_adjustments").select("adjustment_snapshot").eq("business_id",invoice.business_id).eq("booking_id",rentalBooking.id);
+  const {data:effectiveAdjustments,error:adjustmentError}=await db.from("booking_amendment_financial_adjustments").select("adjustment_snapshot").eq("business_id",invoice.business_id).eq("booking_id",rentalBooking.id);
+  if(adjustmentError)return{ok:false,invoiceId,error:"adjustment_lookup_failed"};
   const rentalBalance=effectiveBookingObligation({base:{subtotalCents:Number(rentalBooking.subtotal_cents??0),discountCents:Number(rentalBooking.discount_cents??0),taxCents:Number(rentalBooking.tax_cents??0),totalCents:Number(rentalBooking.total_cents??0),amountPaidCents:Number(rentalBooking.amount_paid_cents??0),refundedCents:Number(rentalBooking.refunded_cents??0)},adjustments:(effectiveAdjustments??[]).map((row:any)=>({status:"committed",...((row.adjustment_snapshot??{}) as Record<string,number>)}))});
   const {error:rentalInvoiceError}=await db.from("invoices").update({
    billing_method_snapshot:rentalBooking.final_payment_authorized_at&&rentalBooking.stripe_customer_id&&rentalBooking.stripe_payment_method_id?"auto_charge_after_completion":"invoice_after_completion",subtotal_cents:Number(rentalBooking.subtotal_cents??rentalBalance.subtotalCents),discount_total_cents:rentalBalance.discountCents,discount_snapshot:rentalBooking.discount_snapshot,
@@ -81,6 +115,16 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
   autoSend=!rentalAutopayAuthorized;
   await db.from("invoice_events").insert({business_id:invoice.business_id,invoice_id:invoiceId,event_type:"updated",metadata:{automatic:true,source:"rental_job_completion",booking_id:rentalBooking.id,deposit_applied_cents:rentalBalance.amountPaidCents,remaining_balance_cents:rentalBalance.balanceDueCents}});
  }
+ if(options.completionCollection==="charge"&&!rentalBooking&&Number(invoice.balance_due_cents)>0){
+  const {data:authorization,error:authorizationError}=await db.from("customer_billing_profiles")
+   .select("autopay_enabled,provider_customer_id,default_payment_method_id")
+   .eq("business_id",invoice.business_id).eq("customer_id",invoice.customer_id).maybeSingle();
+  if(authorizationError)return{ok:false,invoiceId,error:"authorization_lookup_failed"};
+  if(!authorization?.autopay_enabled||!authorization.provider_customer_id||!authorization.default_payment_method_id)
+   return{ok:true,invoiceId,action:"unauthorized",error:"customer_authorization_required"};
+  billingMethod="auto_charge_after_completion";autoSend=false;
+ }
+ if(options.completionCollection==="charge"&&rentalBooking&&Number(invoice.balance_due_cents)>0&&billingMethod!=="auto_charge_after_completion")return{ok:true,invoiceId,action:"unauthorized",error:"customer_authorization_required"};
  if(options.forceAutoCharge){billingMethod="auto_charge_after_completion";autoSend=false;}
  if(invoice.billing_method_snapshot!==billingMethod){
   await db.from("invoices").update({billing_method_snapshot:billingMethod}).eq("id",invoiceId);
@@ -91,6 +135,7 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
   await db.from("invoice_events").insert({business_id:invoice.business_id,invoice_id:invoiceId,event_type:"paid",metadata:{automatic:true,source:"rental_job_completion",deposit_covered_balance:true}});
   return{ok:true,invoiceId,action:"paid"};
  }
+ if(options.completionCollection==="defer")return{ok:true,invoiceId,action:"deferred"};
  if(billingMethod==="manual_billing")return{ok:true,invoiceId,action:"draft"};
 
  if(billingMethod==="invoice_after_completion"){
@@ -147,7 +192,8 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
  // authoritative source of the amount that may be collected; invoice snapshots
  // can legitimately lag a payment recorded through another path.
  if(rentalBooking){
-  const {data:latestAdjustments}=await db.from("booking_amendment_financial_adjustments").select("adjustment_snapshot").eq("business_id",invoice.business_id).eq("booking_id",rentalBooking.id);
+  const {data:latestAdjustments,error:latestAdjustmentError}=await db.from("booking_amendment_financial_adjustments").select("adjustment_snapshot").eq("business_id",invoice.business_id).eq("booking_id",rentalBooking.id);
+  if(latestAdjustmentError)return{ok:false,invoiceId,error:"adjustment_lookup_failed"};
   latestEffective=effectiveBookingObligation({base:{subtotalCents:Number(rentalBooking.subtotal_cents??0),discountCents:Number(rentalBooking.discount_cents??0),taxCents:Number(rentalBooking.tax_cents??0),totalCents:Number(rentalBooking.total_cents??0),amountPaidCents:Number(rentalBooking.amount_paid_cents??0),refundedCents:Number(rentalBooking.refunded_cents??0)},adjustments:(latestAdjustments??[]).map((row:any)=>({status:"committed",...((row.adjustment_snapshot??{}) as Record<string,number>)}))});
   const currentBalance=latestEffective.collectableBalanceCents;
   if(currentBalance<=0){
@@ -172,14 +218,14 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
  const {data:method}=profile?.default_payment_method_id?await db.from("customer_payment_methods")
   .select("id,provider_payment_method_id").eq("business_id",invoice.business_id)
   .eq("id",profile.default_payment_method_id).eq("status","active").maybeSingle():{data:null};
- const autopayEnabled=rentalBooking?Boolean(rentalBooking.final_payment_authorized_at&&rentalBooking.stripe_customer_id&&rentalBooking.stripe_payment_method_id):options.forceAutoCharge?Boolean(profile?.provider_customer_id&&method?.provider_payment_method_id):Boolean(profile?.autopay_enabled);
+ const autopayEnabled=rentalBooking?Boolean(rentalBooking.final_payment_authorized_at&&rentalBooking.stripe_customer_id&&rentalBooking.stripe_payment_method_id):Boolean(profile?.autopay_enabled);
  const providerCustomerId=rentalBooking?.stripe_customer_id??profile?.provider_customer_id??null;
  const providerPaymentMethodId=rentalBooking?.stripe_payment_method_id??method?.provider_payment_method_id??null;
  if(!autopayEnabled||!providerCustomerId||!providerPaymentMethodId||!account?.provider_account_id||!account.charges_enabled){
   const reason=!autopayEnabled?"autopay_not_enabled":!providerPaymentMethodId?"payment_method_missing":"stripe_account_unavailable";
   await db.from("billing_audit_events").insert({business_id:invoice.business_id,customer_id:invoice.customer_id,job_id:invoice.job_id,invoice_id:invoiceId,event_type:"automatic_payment_failed",metadata:{reason,office_attention_required:true}});
-  await sendInvoiceFinancialEmail(invoiceId,"payment_failed");
-  return{ok:true,invoiceId,action:"payment_failed"};
+  if(autopayEnabled)await sendInvoiceFinancialEmail(invoiceId,"payment_failed");
+  return{ok:true,invoiceId,action:!autopayEnabled?"unauthorized":"payment_failed"};
  }
  await db.from("invoices").update({status:"ready",auto_charge_attempted_at:new Date().toISOString()})
   .eq("id",invoiceId).in("status",["draft","ready"]);
@@ -196,11 +242,15 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
  }
  if(operation.status==="quarantined")return{ok:true,invoiceId,action:"payment_failed",error:"payment_operation_quarantined"};
  if(operation.status==="succeeded")return{ok:true,invoiceId,action:"paid"};
- if(["quarantined","processing","requires_action","provider_pending"].includes(operation.status))return{ok:true,invoiceId,action:"payment_failed",error:"payment_operation_requires_reconciliation"};
+ if(["quarantined","processing","requires_action","provider_pending","failed","canceled"].includes(operation.status))return{ok:true,invoiceId,action:"payment_failed",error:"payment_operation_requires_reconciliation"};
  const payment={id:String(operation.payment_id)};
  const attempt={id:String(operation.payment_attempt_id)};
  const attemptKey=String(operation.stripe_idempotency_key);
- await db.from("completed_job_payment_operations").update({status:"provider_pending",updated_at:new Date().toISOString()}).eq("id",operation.operation_id).in("status",["ready","provider_pending"]);
+ const {data:started,error:startError}=await db.from("completed_job_payment_operations")
+  .update({status:"provider_pending",updated_at:new Date().toISOString()})
+  .eq("id",operation.operation_id).eq("status","ready").select("id").maybeSingle();
+ if(startError||!started)return{ok:true,invoiceId,action:"payment_failed",error:"payment_operation_requires_reconciliation"};
+ let providerIntentId:string|null=null;
  try{
  const allocation=await persistPaymentAllocation(db,{businessId:invoice.business_id,paymentKey:`recurring:${attemptKey}`,sourceReference:`invoice:${invoiceId}`,allocation:combinedEligibleAllocation("recurring_off_session",collectibleAmount,invoice.currency)});
  const fee=await preparePlatformFee(db,{businessId:invoice.business_id,idempotencyKey:`recurring:${attemptKey}`,allocation:{eligibleAmountCents:collectibleAmount,excludedAmountCents:0,reason:"allocation_v1"},expiresAt:new Date(Date.now()+60*60_000).toISOString()});
@@ -210,20 +260,23 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
    confirm:true,off_session:true,
    metadata:{servonas_kind:rentalBooking?"rental_completion_autopay":"recurring_visit_autopay",business_id:invoice.business_id,invoice_id:invoiceId,payment_id:payment.id,job_id:jobId,...(fee.applicationFeeCents?{servonas_fee_reservation_id:fee.reservationId!}:{})},...(fee.applicationFeeCents?{application_fee_amount:fee.applicationFeeCents}:{}),
   },{stripeAccount:account.provider_account_id,idempotencyKey:attemptKey});
+  providerIntentId=intent.id;
   await associatePaymentAllocationIntent(db,{allocationId:allocation?.id??null,businessId:invoice.business_id,paymentIntentId:intent.id});
   const status=intent.status==="succeeded"?"succeeded":intent.status==="canceled"?"canceled":intent.status==="processing"?"processing":"requires_action";
-  await db.rpc("reconcile_invoice_online_payment",{
+  const {error:reconcileError}=await db.rpc("reconcile_invoice_online_payment",{
    p_business_id:invoice.business_id,p_payment_id:payment.id,p_status:status,
    p_payment_intent_id:intent.id,p_charge_id:null,p_payment_method_type:"card",p_receipt_url:null,
    p_failure_code:null,p_failure_message:null,p_occurred_at:new Date().toISOString(),
   });
+  if(reconcileError)throw new Error("Payment ledger reconciliation failed.");
   if(attempt?.id)await db.from("payment_attempts").update({
    payment_id:payment.id,provider_payment_intent_id:intent.id,status:status==="succeeded"?"succeeded":"pending",
    completed_at:status==="succeeded"?new Date().toISOString():null,
   }).eq("id",attempt.id);
-  await db.rpc("resolve_completed_job_payment_operation",{p_payment_id:payment.id,p_payment_intent_id:intent.id,p_status:status,p_evidence:{source:"application_response",status}});
+  const {error:resolveError}=await db.rpc("resolve_completed_job_payment_operation",{p_payment_id:payment.id,p_payment_intent_id:intent.id,p_status:status,p_evidence:{source:"application_response",status}});
+  if(resolveError)throw new Error("Payment operation reconciliation failed.");
   if(status==="succeeded"){
-   await sendInvoiceFinancialEmail(invoiceId,"receipt_sent",{paymentId:payment.id});
+   await sendInvoiceFinancialEmail(invoiceId,"receipt_sent",{paymentId:payment.id}).catch(()=>console.error("Payment receipt email failed",{invoiceId}));
    await sendRentalLifecycleSms({ jobId, paymentId: payment.id, type: "payment_receipt" }).catch(() => console.error("Rental payment receipt SMS failed", { businessId: invoice.business_id, jobId, paymentId: payment.id }));
    return{ok:true,invoiceId,action:"paid"};
   }
@@ -232,7 +285,12 @@ export async function processCompletedJobBilling(jobId:string,options:{force?:bo
   const detail=stripeProviderError(error);
   // A timeout or process failure is not evidence that Stripe declined the card.
   // Keep the same payment identity and require verified provider reconciliation.
-  await db.rpc("quarantine_completed_job_payment_operation",{p_payment_id:payment.id,p_reason:detail.code??"ambiguous_provider_outcome"});
+  if(providerIntentId){
+   await db.from("completed_job_payment_operations").update({
+    status:"quarantined",provider_payment_intent_id:providerIntentId,
+    quarantine_reason:"provider_response_requires_reconciliation",updated_at:new Date().toISOString(),
+   }).eq("id",operation.operation_id).in("status",["ready","provider_pending"]);
+  }else await db.rpc("quarantine_completed_job_payment_operation",{p_payment_id:payment.id,p_reason:detail.code??"ambiguous_provider_outcome"});
   await db.from("billing_audit_events").insert({business_id:invoice.business_id,customer_id:invoice.customer_id,job_id:invoice.job_id,invoice_id:invoiceId,payment_id:payment.id,event_type:"automatic_payment_quarantined",metadata:{reason:detail.code??"ambiguous_provider_outcome",office_attention_required:true}});
   console.error("Automatic recurring payment quarantined",{jobId,invoiceId,paymentId:payment.id,code:detail.code});
   return{ok:true,invoiceId,action:"payment_failed",error:"payment_operation_quarantined"};

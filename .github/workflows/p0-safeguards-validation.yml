@@ -5,6 +5,8 @@ on:
       - 'supabase/migrations/*p0*'
       - 'scripts/*p0*'
       - 'tests/p0*'
+      - 'lib/financial/*'
+      - 'lib/jobs/changeJobStatus.ts'
       - 'apps/mobile/components/verify-equipment-sheet.tsx'
       - '.github/workflows/p0-safeguards-validation.yml'
   workflow_dispatch:
@@ -30,6 +32,29 @@ jobs:
           PG_BIN_DIR=/usr/lib/postgresql/16/bin bash scripts/test-p0-lifecycle-security.sh
       - name: Embedded authorization
         run: node --test tests/p0LifecycleSecurity.test.mjs
+      - name: Native inventory return and allocation concurrency
+        if: ${{ hashFiles('supabase/migrations/*_p0_rental_return_custody.sql') != '' }}
+        run: PG_BIN_DIR=/usr/lib/postgresql/16/bin bash scripts/test-p0-rental-return.sh
+      - name: Embedded inventory return regression
+        if: ${{ hashFiles('supabase/migrations/*_p0_rental_return_custody.sql') != '' }}
+        run: node --test tests/p0RentalReturn.test.mjs
+      - name: Shared inventory and package regressions
+        if: ${{ hashFiles('supabase/migrations/*_p0_rental_return_custody.sql') != '' }}
+        run: |
+          node --import tsx --test tests/rentalSharedInventory.test.ts tests/rentalPackageAvailability.test.ts tests/rentalEquipmentManifest.test.ts tests/rentalInventoryPackagesIntegration.test.ts tests/mixedPackageReservationContract.test.ts tests/jira144NativeManifest.test.ts
+          pnpm --filter @servonas/mobile typecheck
+      - name: Native completion payment concurrency
+        if: ${{ hashFiles('supabase/migrations/*_p0_completion_payment_claim.sql') != '' }}
+        run: PG_BIN_DIR=/usr/lib/postgresql/16/bin bash scripts/test-p0-completion-payment.sh
+      - name: Embedded completion payment regression
+        if: ${{ hashFiles('supabase/migrations/*_p0_completion_payment_claim.sql') != '' }}
+        run: node --test tests/p0CompletionPayment.test.mjs
+      - name: Financial TypeScript checks
+        if: ${{ hashFiles('supabase/migrations/*_p0_completion_payment_claim.sql') != '' }}
+        run: |
+          pnpm exec tsc --noEmit --incremental false
+          pnpm --filter @servonas/mobile typecheck
+          node --import tsx --test tests/scheduledPayments.test.ts tests/completedJobCardCharge.test.ts tests/mobileJobStatusWorkflow.test.ts
       - name: Full disposable Supabase migration rehearsal
         run: bash scripts/test-jira171-full-chain.sh
   financial-baseline:
