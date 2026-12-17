@@ -1,3 +1,4 @@
+import {CheckoutBrand} from "@/components/CheckoutProgress";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import type {Metadata} from "next";
@@ -53,16 +54,7 @@ export default async function PublicBookingCheckoutPage({params,searchParams}:{p
       style={{ "--booking-brand": settings.brand_color } as React.CSSProperties}
     >
       <section className="public-booking-card">
-        {!embedded && <header>
-          {bookingLogo ? (
-            <img src={bookingLogo} alt={`${businessName ?? "Business"} logo`} />
-          ) : (
-            <div className="booking-mark">{businessName?.slice(0, 1)}</div>
-          )}
-          <small>Reservation checkout</small>
-          <h1>{businessName}</h1>
-          <p>Review your party cart, confirm your event details, and finish booking.</p>
-        </header>}
+        {!embedded&&<CheckoutBrand name={businessName} logo={bookingLogo}/>}
 
         {rentalInventory.length ? <PartyRentalBookingClient holidayOffer={query.offer==="christmas"||query.offer==="thanksgiving"?query.offer:undefined} packages={data.rentalPackages} fullDayRentalMessage={data.fullDayRentalMessage} cancellationPolicy={data.cancellationPolicy} businessSlug={businessSlug} businessName={businessName ?? "this business"} inventory={rentalInventory} capacityByItem={rentalCapacity} blockedDates={rentalBlockedDates} relatedItems={rentalUpsells} schedule={schedule} timezone={settings.timezone??"America/Phoenix"} standardDurationMinutes={Number(settings.rental_duration_minutes??240)} standardRentalHours={Number(settings.standard_rental_hours??24)} allowMultiDay={Boolean(settings.allow_multi_day_rentals)} additionalDayPricingType={settings.additional_day_pricing_type??"full_price"} additionalDayDiscountPercent={Number(settings.additional_day_discount_percent??0)} additionalDayFlatRateCents={settings.additional_day_flat_rate_cents==null?null:Number(settings.additional_day_flat_rate_cents)} maxRentalDays={settings.max_rental_days==null?null:Number(settings.max_rental_days)} depositPercent={Number(settings.rental_deposit_percent??25)} onlinePaymentsReady={rentalOnlinePaymentsReady} googleMapsApiKey={googleMapsApiKey} initialPromotionCode={query.promotion} attributionSessionId={query.sv_at} initialCheckout catalogUrl={`/book/${businessSlug}`} initialCartState={initialCartState} initialDateState={initialDateState} /> : <div className="booking-empty">No rental items are available for online booking yet.</div>}
       </section>

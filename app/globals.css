@@ -2072,3 +2072,56 @@ body:has(.embedded-booking)>.sv-header,body:has(.embedded-booking)>.sv-footer{di
  .checkout-order-breakdown,.checkout-order-totals{display:none}
  .checkout-order-details.expanded .checkout-order-breakdown,.checkout-order-panel.details-expanded .checkout-order-totals{display:grid}
 }
+
+/* Compact checkout presentation */
+.checkout-brand{display:flex;align-items:center;gap:10px;margin-bottom:18px;color:#344054;font-size:1rem;font-weight:700;text-align:left}
+.checkout-brand img,.checkout-brand-mark{width:36px;height:36px;object-fit:contain;border-radius:9px}
+.checkout-brand-mark{display:grid;place-items:center;background:var(--booking-brand,#4f46e5);color:white;font-size:1.1rem}
+.public-booking:has(.checkout-brand){padding-top:20px;padding-bottom:20px}
+.public-booking:has(.checkout-brand) .public-booking-card{padding:clamp(16px,2.5vw,30px)}
+.checkout-progress{margin:0 0 18px;min-width:0}
+.checkout-progress ol{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;list-style:none;margin:0;padding:0}
+.checkout-progress li{display:flex;align-items:center;gap:7px;border-top:2px solid #d0d5dd;padding:9px 2px 0;color:#667085;font-size:.85rem;font-weight:600;min-width:0}
+.checkout-progress-number{display:grid;place-items:center;flex:none;width:23px;height:23px;border-radius:50%;background:#f2f4f7;color:#475467;font-size:.75rem}
+.checkout-progress li[aria-current=step]{border-color:var(--booking-brand,#4f46e5);color:#17203a;font-weight:750}
+.checkout-progress li[aria-current=step] .checkout-progress-number{background:var(--booking-brand,#4f46e5);color:white}
+.checkout-progress li.complete{border-color:#16835a;color:#067647}
+.checkout-progress li.complete .checkout-progress-number{background:#dcfae6;color:#067647}
+.rental-checkout-screen-header{padding:0;border:0;border-radius:0;background:none;gap:6px}
+.rental-checkout-screen-header h1{margin:0;font-size:clamp(1.65rem,3vw,2.25rem);line-height:1.18;letter-spacing:-.025em}
+.rental-checkout-screen:has(.checkout-layout){gap:12px}
+.rental-checkout-screen .checkout-layout{padding:clamp(12px,2vw,24px)}
+.checkout-fields{gap:12px}
+.checkout-fields>h2{font-size:1.25rem;margin:0}
+.checkout-options{display:grid;gap:9px;min-width:0;margin:0 0 4px}
+.checkout-options h2{font-size:1.15rem;margin:0;line-height:1.3}
+.checkout-options h2 small{font-size:.75rem;color:#667085;font-weight:500;margin-left:4px}
+.checkout-banner-group{border:0;padding:0;margin:0;min-width:0}
+.checkout-banner-group legend{font-size:.9rem;font-weight:700;margin-bottom:7px}
+.checkout-banner-choices{display:grid;gap:7px}
+.checkout-banner-choice{display:flex!important;align-items:center;gap:10px;padding:9px 12px;border:1px solid #d0d5dd;border-radius:10px;cursor:pointer;background:#fff;min-width:0}
+.checkout-banner-choice.selected,.checkout-addon-item.selected{border-color:var(--booking-brand,#4f46e5);background:#f5f5ff}
+.checkout-banner-choice:focus-within{outline:2px solid var(--booking-brand,#4f46e5);outline-offset:2px}
+.checkout-banner-choice input{width:18px!important;height:18px!important;flex:none;margin:0;accent-color:var(--booking-brand,#4f46e5)}
+.checkout-banner-choice img{width:48px;height:40px;object-fit:contain;border-radius:5px}
+.checkout-banner-choice span{display:grid;gap:2px;min-width:0}
+.checkout-banner-choice small,.checkout-banner-choice b{font-size:.8rem;line-height:1.35}
+.checkout-banner-choice small{color:#667085;font-weight:400}
+.checkout-options .rental-upsell-list{margin-top:0;gap:7px}
+.checkout-addon-item{padding:9px 12px!important;gap:10px!important}
+.checkout-addon-item .checkout-option-action{width:auto;min-width:60px;padding:6px 12px}
+.checkout-notice{display:grid;gap:3px;padding:10px 12px;border:1px solid #d0d5dd;border-radius:9px;font-size:.88rem;line-height:1.45;margin:0;background:#f8fafc;color:#344054}
+.checkout-notice.info{background:#f8fafc;border-color:#dbe3ef;color:#344054}
+.checkout-notice.success,.promo-code-box-applied{background:#ecfdf3;border-color:#abefc6;color:#067647}
+.checkout-notice.warning{background:#fffaeb;border-color:#fedf89;color:#854a0e}
+.checkout-notice.error,.checkout-field-error{background:#fff1f3;border-color:#fda4af;color:#b42318}
+.checkout-fields .booking-submit-error{background:#fff1f3;border-color:#fda4af;color:#b42318}
+@media(max-width:600px){
+ .checkout-progress li{display:grid;justify-items:start;align-content:start;gap:4px;font-size:.7rem;line-height:1.25}
+ .checkout-progress-number{width:20px;height:20px}
+ .checkout-brand,.checkout-progress{margin-bottom:12px}
+ .rental-checkout-screen .checkout-layout{padding:10px}
+}
+
+.rental-checkout-screen-header>.text-button{justify-self:start;padding:0;min-height:0;margin:0;text-align:left}
+.checkout-notice button{justify-self:start;padding:2px 0;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}

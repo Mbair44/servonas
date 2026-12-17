@@ -1,3 +1,4 @@
+import {CheckoutBrand} from "@/components/CheckoutProgress";
 import {christmasBookingOpen,christmasRentalWindow,isThanksgivingInflatable} from "@/lib/thanksgivingRentalOffer";
 import {notFound} from "next/navigation";
 import Link from "next/link";
@@ -69,12 +70,7 @@ export default async function CustomDomainBookingCheckoutPage({params,searchPara
  return (
   <>{record.kind==="ok"&&record.site.metaPixelId&&<TenantMetaPixel pixelId={record.site.metaPixelId} defaultMeasurementEnabled={Boolean(record.site.metaPixelDefaultMeasurementEnabled)}/>} {metaEventId&&<TenantMetaInitiateCheckoutTracker eventId={metaEventId} contentIds={metaItems.map(entry=>entry.item.id)} numItems={metaItemCount} value={metaValue}/>} {embedded&&<EmbeddedBookingBridge/>}<TenantBookingFunnelTracker businessSlug={bookingSlug} initialSessionId={query.sv_at}/><main className={`public-booking public-booking-checkout${embedded?" embedded-booking":""}`} style={{"--booking-brand":settings.brand_color} as React.CSSProperties}>
    <section className="public-booking-card">
-    {!embedded&&<header>
-     {bookingLogo?<img src={bookingLogo} alt={`${businessName??"Business"} logo`}/>:<div className="booking-mark">{businessName?.slice(0,1)}</div>}
-     <small>Reservation checkout</small>
-     <h1>{businessName}</h1>
-     <p>Review your party cart, confirm your event details, and finish booking.</p>
-    </header>}
+    {!embedded&&<CheckoutBrand name={businessName} logo={bookingLogo}/>}
 
 
     {rentalInventory.length?<PartyRentalBookingClient holidayOffer={query.offer==="christmas"&&christmasBookingOpen(settings.business_id)?"christmas":query.offer==="thanksgiving"?"thanksgiving":undefined} packages={query.offer==="christmas"?[]:data.rentalPackages} fullDayRentalMessage={data.fullDayRentalMessage} cancellationPolicy={data.cancellationPolicy} businessSlug={bookingSlug} businessName={businessName??"this business"} contactPhone={data.businessPhone} inventory={query.offer==="christmas"&&christmasBookingOpen(settings.business_id)?rentalInventory.filter(isThanksgivingInflatable):rentalInventory} capacityByItem={rentalCapacity} blockedDates={rentalBlockedDates} relatedItems={rentalUpsells} schedule={schedule} timezone={settings.timezone??"America/Phoenix"} standardDurationMinutes={Number(settings.rental_duration_minutes??240)} standardRentalHours={Number(settings.standard_rental_hours??24)} allowMultiDay={Boolean(settings.allow_multi_day_rentals)} additionalDayPricingType={settings.additional_day_pricing_type??"full_price"} additionalDayDiscountPercent={Number(settings.additional_day_discount_percent??0)} additionalDayFlatRateCents={settings.additional_day_flat_rate_cents==null?null:Number(settings.additional_day_flat_rate_cents)} maxRentalDays={settings.max_rental_days==null?null:Number(settings.max_rental_days)} depositPercent={Number(settings.rental_deposit_percent??25)} onlinePaymentsReady={rentalOnlinePaymentsReady} googleMapsApiKey={googleMapsApiKey} initialPromotionCode={query.promotion} attributionSessionId={query.sv_at} initialCheckout catalogUrl="/booking" policyBasePath="" initialCartState={initialCartState} initialDateState={query.offer==="christmas"&&christmasBookingOpen(settings.business_id)?{...initialDateState,date:christmasRentalWindow().delivery,endDate:christmasRentalWindow().pickup}:initialDateState}/>:<div className="booking-empty">No rental items are available for online booking yet.</div>}
