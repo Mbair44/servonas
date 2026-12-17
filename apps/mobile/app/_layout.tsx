@@ -2,6 +2,7 @@ import {Stack,useRouter,useRootNavigationState} from "expo-router";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import {StatusBar} from "react-native";
 import {ThemeProvider,useAppTheme} from "../components/theme-provider";
+import {NavigationProvider} from "../components/navigation-provider";
 import {MobileNavigation} from "../components/mobile-navigation";
 import {useEffect,useRef,useState} from "react";
 import * as Notifications from "expo-notifications";
@@ -12,7 +13,7 @@ import {parseMessageTarget,rememberMessage} from "../lib/messageNotification";
 Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowBanner:true,shouldShowList:true,shouldPlaySound:false,shouldSetBadge:false})});
 export default function RootLayout(){
  const [client]=useState(()=>new QueryClient({defaultOptions:{queries:{retry:1,staleTime:30_000}}}));
- return <QueryClientProvider client={client}><ThemeProvider><ThemedApp/></ThemeProvider></QueryClientProvider>;
+ return <QueryClientProvider client={client}><ThemeProvider><NavigationProvider><ThemedApp/></NavigationProvider></ThemeProvider></QueryClientProvider>;
 }
 function ThemedApp(){
  const {colors}=useAppTheme();

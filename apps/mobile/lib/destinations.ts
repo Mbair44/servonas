@@ -58,3 +58,14 @@ export function resolveTabAccess(workspaces:Workspace[],path:string,active:TabId
  if(!experience||!canUseExperience(workspace,experience)||!destinations(workspace,experience).some(d=>d.id===active&&d.available))return null;
  return {workspace,experience};
 }
+
+/** Public Expo Router paths that carry a workspace identity. */
+export function routeWorkspace(path:string):{id:string;experience:Experience|null}|null{
+ const parts=path.split("/").filter(Boolean);
+ if(!parts[1])return null;
+ if(parts[0]==="office")return {id:parts[1],experience:"office"};
+ if(parts[0]==="technician"||parts[0]==="timecards")return {id:parts[1],experience:"technician"};
+ if(["bookings","booking-settings","rental-notice"].includes(parts[0]))return {id:parts[1],experience:"office"};
+ if(parts[0]==="messages"||parts[0]==="jobs")return {id:parts[1],experience:null};
+ return null;
+}
