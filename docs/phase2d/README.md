@@ -28,6 +28,12 @@ The new registry reserves one unique normalized label per business. Reserved pla
 
 Before setting `SERVONAS_SUBDOMAINS_ENABLED=true`, the owner must verify wildcard routing on the existing Vercel project, wildcard DNS delegation/records and certificate issuance for `*.servonas.com`, inventory existing hostnames and reserve any additional platform names. Verify HTTPS and tenant isolation using disposable sites. No DNS or provider settings were changed. Platform addresses do not replace custom domains.
 
+Read-only checks found Vercel nameservers for servonas.com and DNS and TLS responses for a sample subdomain. The primary Servonas project's domain list did not include the wildcard. Add `*.servonas.com` to that existing project, confirm Vercel verification and certificate status, and test two disposable tenants before enabling the flag. The four existing custom domains were attached and their TLS certificates validated during inspection. See [Vercel wildcard configuration](https://vercel.com/docs/domains/working-with-domains).
+
+## Google OAuth
+
+Configure a Google Cloud web OAuth client and consent screen with the Servonas branding and approved domains. Register the callback shown in Supabase Authentication > Providers > Google, normally `https://<project-ref>.supabase.co/auth/v1/callback`. Enter the client ID and secret in Supabase and enable Google. Keep email confirmation enabled. Configure the canonical Site URL and allow the application's `/auth/callback` redirect URLs in Supabase, including the query variants used by the app. Enable manual identity linking for the existing account connection flow. Use a separate test client and Supabase project for real provider acceptance. No live settings were changed. See [Supabase Google setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-google).
+
 ## Browser acceptance
 
 Use an isolated local Supabase stack, local app, and disposable email accounts. Never point the app at production. Run the complete migration chain and unpause the disposable rollout control only. Sign up and verify the email through the local mail service, then authenticate in separate browser contexts.
@@ -44,6 +50,8 @@ At desktop and mobile widths:
 8. On a disposable copy of an existing tenant, compare existing website, checkout, availability, delivery, tax and payment configuration. Do not create real bookings or charges.
 
 The screenshots in `screenshots/` show the launch screen with a local visual fixture only. They do not establish authenticated acceptance.
+
+The consolidated CI workflow starts a disposable Auth and Storage stack and runs `scripts/test-phase2-browser.mjs` with real email confirmation and signed-in browser contexts. Google consent and Stripe onboarding remain blocked until their external test providers are configured.
 
 ## Release and next phase
 

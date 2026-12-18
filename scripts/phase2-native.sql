@@ -5,7 +5,9 @@ insert into auth.users(id,email,email_confirmed_at) values
  ('a0000000-0000-4000-8000-000000000011','phase2-owner@example.com',now()),
  ('a0000000-0000-4000-8000-000000000012','phase2-other@example.com',now()),
  ('a0000000-0000-4000-8000-000000000013','phase2-failure@example.com',now()),
- ('a0000000-0000-4000-8000-000000000014','phase2-unverified@example.com',null);
+ ('a0000000-0000-4000-8000-000000000014','phase2-unverified@example.com',null),
+ ('a0000000-0000-4000-8000-000000000015','phase2-race-a@example.com',now()),
+ ('a0000000-0000-4000-8000-000000000016','phase2-race-b@example.com',now());
 create table secure_test.phase2_members as select to_jsonb(m) as row from public.business_members m;
 create table secure_test.phase2_entitlements as select to_jsonb(e) as row from public.business_entitlements e;
 select secure_test.ok(not has_function_privilege('anon','public.phase2d_publish_website(uuid,boolean,text)','execute')
@@ -18,6 +20,10 @@ select secure_test.ok(not exists(
  where n.nspname='public' and p.proname like 'phase2d_%'
  and (p.proconfig is null or not ('search_path=""'=any(p.proconfig)))
 ),'phase2d secure search paths');
+select secure_test.ok(not has_table_privilege('authenticated','public.platform_website_subdomains','insert')
+ and not has_table_privilege('anon','public.platform_website_subdomains','select')
+ and (select relrowsecurity from pg_class where oid='public.platform_website_subdomains'::regclass),
+ 'subdomain registry RLS and grants');
 set request.jwt.claim.sub='a0000000-0000-4000-8000-000000000014';
 select secure_test.denied($q$select public.provision_customer_onboarding('Unverified','new')$q$,'unverified provisioning denied');
 create function secure_test.fail_onboarding() returns trigger language plpgsql as $$
