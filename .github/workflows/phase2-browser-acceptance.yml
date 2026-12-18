@@ -2,7 +2,7 @@ name: Phase 2 disposable browser acceptance
 on:
   push:
     branches:
-      - codex/phase2-browser-resume-fix
+      - codex/phase2-external-inventory
 permissions:
   contents: read
 jobs:
@@ -26,7 +26,8 @@ jobs:
           ESLINT_USE_FLAT_CONFIG: "false"
         run: |
           pnpm exec tsc --noEmit --incremental false
-          pnpm exec eslint components/ConsentAwareGoogleTag.tsx
+          pnpm exec eslint components/ConsentAwareGoogleTag.tsx components/CustomerSetupLayout.tsx components/RentalSetupWorkspace.tsx app/setup/actions.ts
+          node --import tsx --test tests/phase2ExternalJourney.test.ts tests/phase2cRental.test.ts
       - name: Disposable preflight and authenticated browser acceptance
         env:
           CI: "true"

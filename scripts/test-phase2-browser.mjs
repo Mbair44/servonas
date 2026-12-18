@@ -185,17 +185,21 @@ try{
     throw Error("Another tenant's preview was visible");
    await page.goto(ownUrl);
   }
+  const png=Buffer.from((await page.evaluate(()=>{
+   const canvas=document.createElement("canvas");canvas.width=32;canvas.height=32;
+   const ctx=canvas.getContext("2d");ctx.fillStyle="#2563eb";ctx.fillRect(0,0,32,32);
+   return canvas.toDataURL("image/png").split(",")[1];
+  })),"base64");
   if(scenario.journey!=="external"){
    stage=scenario.name+": branding";
    await page.getByRole("heading",{name:"Make it yours"}).waitFor({timeout:90000});
    await screenshot(page,scenario.name+"-03-branding");
-   const png=Buffer.from((await page.evaluate(()=>{
-    const canvas=document.createElement("canvas");canvas.width=32;canvas.height=32;
-    const ctx=canvas.getContext("2d");ctx.fillStyle="#2563eb";ctx.fillRect(0,0,32,32);
-    return canvas.toDataURL("image/png").split(",")[1];
-   })),"base64");
    await page.locator('input[type="file"]').setInputFiles({name:"logo.png",mimeType:"image/png",buffer:png});
    await page.getByRole("button",{name:"Save and continue"}).click();
+  }else{
+   await page.getByRole("heading",{name:"Add your rentals"}).waitFor({timeout:90000});
+   if(await page.getByRole("heading",{name:"Make it yours"}).count())throw Error("External journey requested branding");
+  }
    await page.locator('[name="price"]').waitFor({timeout:90000});
    stage=scenario.name+": rentals";
    await screenshot(page,scenario.name+"-04-rentals");
@@ -218,8 +222,8 @@ try{
    await page.waitForURL(url=>url.origin===origin&&(url.pathname==="/app"||url.pathname.startsWith("/app/")),{timeout:90000});
    await page.goto(origin+"/setup");
    await page.getByRole("link",{name:"Resume setup"}).click();
+   if(scenario.journey==="external")await page.getByRole("link",{name:"Add or review rentals"}).click();
    await page.getByRole("button",{name:"Continue to operations"}).click();
-  }
   stage=scenario.name+": operations";
   await page.locator('[name="timezone"]').waitFor({timeout:90000});
   await screenshot(page,scenario.name+"-06-operations");
@@ -234,7 +238,9 @@ try{
   for(const name of ["confirmOperations","confirmTimezone","confirmTax","confirmAgreement","confirmPayment"])
    await page.locator('[name="'+name+'"]').check();
   await page.getByRole("button",{name:"Save and continue"}).click();
-  await page.getByRole("heading",{name:"Launch your website"}).waitFor({timeout:90000});
+  await page.getByRole("heading",{name:scenario.journey==="external"?"Activate booking":"Launch your website"}).waitFor({timeout:90000});
+  if(scenario.journey==="external"&&await page.getByRole("button",{name:"Publish website"}).count())
+   throw Error("External journey requested website publication");
   stage=scenario.name+": launch";
   await screenshot(page,scenario.name+"-07-launch");
   if(scenario.journey!=="external"){
