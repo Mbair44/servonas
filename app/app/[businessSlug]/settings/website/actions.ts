@@ -9,6 +9,7 @@ import {requireWorkspaceCapability} from "@/lib/workspace";
 import {normalizeGoogleSiteVerificationToken,normalizeWebsiteDomain,validWebsiteColor,validWebsiteSlug,websiteTemplates} from "@/lib/website";
 import {addVercelProjectDomain,buyVercelDomain,domainRetailPrice,getVercelDomainOrder,getVercelDomainQuote,getVercelDomainStatus,vercelDomainErrorDetails,vercelStandardDomainMaximumPrice,verifyVercelProjectDomain,type VercelRegistrant} from "@/lib/vercelDomains";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
+import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
 import {findGoogleBusinessPlace,resolveGoogleBusinessPlaceId} from "@/lib/googleBusinessPlace";
 import {normalizeInstagramUrl} from "@/lib/socialLinks";
 import {resolveGoogleAddress} from "@/lib/googleAddress";
@@ -776,6 +777,7 @@ export async function connectWebsiteDomain(slug:string,data:FormData){
 export async function checkWebsiteDomain(slug:string,data:FormData){
  const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"business_onboarding");
  if(!canManageBusiness(role))redirect(target(slug,"error","Only owners and administrators can verify a domain."));
+ if(await isSecureFoundationPaused())redirect(target(slug,"error","Domain verification is temporarily paused. Please try again shortly.","domain"));
  const domain=normalizeWebsiteDomain(text(data,"customDomain"));
  if(!domain)redirect(returnToWebsiteFirst(slug,data)?websiteFirstTarget(slug,"preview","error","Enter a valid domain name before checking the connection.",{domainChoice:"existing_domain",domainStage:"search"}):target(slug,"error","Enter a valid domain name before checking the connection."));
  let {data:settings}=await supabase.from("business_website_settings").select("id,custom_domain").eq("business_id",business.id).maybeSingle();
@@ -796,7 +798,9 @@ export async function checkWebsiteDomain(slug:string,data:FormData){
   const before=await getVercelDomainStatus(domain);
   if(!before.verified)try{await verifyVercelProjectDomain(domain);}catch{/* The verification record remains visible for the customer. */}
   const current=await getVercelDomainStatus(domain);connected=current.verified&&!current.misconfigured;
-  await supabase.from("business_website_settings").update({custom_domain:domain,domain_status:connected?"connected":"pending_verification",updated_by:user.id}).eq("business_id",business.id).eq("id",settings.id);
+  const trusted=getSupabaseAdmin();if(!trusted)throw new Error("Domain verification is unavailable.");
+  const {error:verificationSaveError}=await trusted.from("business_website_settings").update({custom_domain:domain,domain_status:connected?"connected":"pending_verification",updated_by:user.id}).eq("business_id",business.id).eq("id",settings.id);
+  if(verificationSaveError)throw verificationSaveError;
  }catch(error){console.error("Website domain verification failed",{businessId:business.id,domain,error:error instanceof Error?error.message:"unknown"});redirect(returnToWebsiteFirst(slug,data)?websiteFirstTarget(slug,"preview","error","The domain connection could not be checked. Try again shortly.",{domainChoice:"existing_domain",domainStage:"search"}):target(slug,"error","The domain connection could not be checked. Try again shortly."));}
  revalidatePath(`/app/${slug}/settings/website`);
  if(returnToWebsiteFirst(slug,data))redirect(websiteFirstTarget(slug,"preview",connected?"success":"error",connected?"Domain connected. SSL will be issued automatically and the website is ready on this address.":"The DNS changes have not finished propagating. Confirm the records below and try again shortly.",{domainChoice:"existing_domain",domainStage:"search"}));

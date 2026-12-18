@@ -1,0 +1,40 @@
+name: Secure foundation native validation
+on:
+  push:
+    branches:
+      - codex/self-service-secure-foundation
+permissions:
+  contents: read
+concurrency:
+  group: secure-foundation-validation
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+      - name: Install pinned package manager and dependencies
+        run: |
+          npm install --global pnpm@10.28.2
+          pnpm install --frozen-lockfile
+      - name: TypeScript
+        run: pnpm exec tsc --noEmit --incremental false
+      - name: Focused lint
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: |
+          pnpm exec eslint lib/secureFoundationRollout.ts lib/websiteBuilderDraft.ts lib/websiteDomainEligibility.ts lib/businessWebsite.ts lib/publicCareers.ts app/onboarding/actions.ts components/WebsiteFirstOnboarding.tsx 'app/sites/domain/[domain]/[promotionSlug]/page.tsx' 'app/app/[businessSlug]/settings/website/actions.ts'
+      - name: Website security regressions
+        run: |
+          node --import tsx --test tests/websiteFirstAnonymousDraft.test.ts tests/websiteFirstEmailVerification.test.ts tests/websiteFirstOnboarding.test.ts tests/customDomainProbePaths.test.ts tests/publicSeoTenantIsolation.test.ts tests/tenantCheckoutReturns.test.ts tests/websiteDomainEligibility.test.ts tests/secureFoundationRollout.test.ts
+      - name: Native Supabase migration chain and concurrent security assertions
+        env:
+          CI: "true"
+          SUPABASE_TELEMETRY_DISABLED: "1"
+        run: bash scripts/test-secure-foundation-chain.sh

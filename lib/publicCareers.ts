@@ -1,13 +1,15 @@
 import type {Metadata} from "next";
 import type {SupabaseClient} from "@supabase/supabase-js";
+import {resolveVerifiedWebsiteDomain} from "@/lib/businessWebsite";
 import {tenantMetadata} from "@/lib/publicTenantSeo";
 
 export type PublicCareer={id:string;slug:string;title:string;location:string;employment_type:string;compensation_text:string|null;description:string;qualifications:string};
 export type PublicCareersTenant={businessId:string;businessName:string;primaryColor:string;secondaryColor:string;logoUrl:string|null;careersEnabled:boolean;showHeader:boolean;showFooter:boolean;siteSlug:string;customDomain:string|null};
 
 export async function loadPublicCareersTenant(db:SupabaseClient,input:{siteSlug?:string;domain?:string}){
- const websiteQuery=input.domain?db.from("business_website_settings").select("business_id,public_slug,custom_domain,domain_status,primary_color,secondary_color,status").or(`custom_domain.ilike.${input.domain},custom_domain.ilike.www.${input.domain}`).eq("status","published").maybeSingle():db.from("business_website_settings").select("business_id,public_slug,custom_domain,domain_status,primary_color,secondary_color,status").ilike("public_slug",input.siteSlug!).eq("status","published").maybeSingle();
- const {data:website}=await websiteQuery;if(!website)return null;
+ const website=input.domain?await resolveVerifiedWebsiteDomain(db,input.domain):
+  (await db.from("business_website_settings").select("business_id,public_slug,custom_domain,domain_status,primary_color,secondary_color,status").ilike("public_slug",input.siteSlug!).eq("status","published").maybeSingle()).data;
+ if(!website)return null;
  const [{data:settings},{data:business},{data:booking}]=await Promise.all([db.from("business_recruiting_settings").select("careers_enabled,show_careers_nav_link,show_careers_footer_link").eq("business_id",website.business_id).maybeSingle(),db.from("businesses").select("name,primary_color").eq("id",website.business_id).maybeSingle(),db.from("booking_settings").select("logo_path,logo_url").eq("business_id",website.business_id).maybeSingle()]);
  if(!settings?.careers_enabled||!business)return null;
  let signedLogoUrl:string|null=null;
