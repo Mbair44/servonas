@@ -1,17 +1,7 @@
+import {StyleSheet} from "react-native";
+import {createThemedStyles,useAppTheme} from "./theme-provider";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Appearance,
-  Image,
-  Keyboard,
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import {ActivityIndicator,Appearance,Image,Keyboard,Modal,Platform,Pressable,Text,TextInput,View} from "react-native";
 import DateTimePicker, {
   type DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
@@ -36,7 +26,7 @@ import {
   validateRentalSchedule,
   type MobileBookingConfigData,
 } from "@servonas/shared";
-import { EmptyState, ErrorState, colors } from "./mobile-ui";
+import {EmptyState,ErrorState} from "./mobile-ui";
 
 type Stage =
   | "items"
@@ -104,6 +94,8 @@ export function BookingDetails({
   scheduling: MobileBookingConfigData["scheduling"];
   onStickyFooter?: (footer: BookingStickyFooter | null) => void;
 }) {
+ const styles=useStyles(); const {colors}=useAppTheme();
+
   const [stage, setStage] = useState<Stage>("items"),
     [search, setSearch] = useState(""),
     [category, setCategory] = useState(""),
@@ -609,7 +601,7 @@ export function BookingDetails({
                 onPress={() => setCategory("")}
                 style={[styles.filter, !category && styles.filterOn]}
               >
-                <Text>All</Text>
+                <Text style={{color:colors.navy}}>All</Text>
               </Pressable>
               {[
                 ...new Set(
@@ -623,7 +615,7 @@ export function BookingDetails({
                   onPress={() => setCategory(value!)}
                   style={[styles.filter, category === value && styles.filterOn]}
                 >
-                  <Text>{value}</Text>
+                  <Text style={{color:colors.navy}}>{value}</Text>
                 </Pressable>
               ))}
             </View>
@@ -699,9 +691,9 @@ export function BookingDetails({
                       disabled={!!draft.bundleId}
                       style={styles.qtyButton}
                     >
-                      <Text>−</Text>
+                      <Text style={{color:colors.navy}}>−</Text>
                     </Pressable>
-                    <Text>{quantity}</Text>
+                    <Text style={{color:colors.navy}}>{quantity}</Text>
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Add one ${item.name}`}
@@ -709,7 +701,7 @@ export function BookingDetails({
                       disabled={!!draft.bundleId}
                       style={styles.qtyButton}
                     >
-                      <Text>+</Text>
+                      <Text style={{color:colors.navy}}>+</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -733,14 +725,14 @@ export function BookingDetails({
                       onPress={() => updateAddon(item.id, -1, item.maxQuantity)}
                       style={styles.qtyButton}
                     >
-                      <Text>−</Text>
+                      <Text style={{color:colors.navy}}>−</Text>
                     </Pressable>
-                    <Text>{quantity}</Text>
+                    <Text style={{color:colors.navy}}>{quantity}</Text>
                     <Pressable
                       onPress={() => updateAddon(item.id, 1, item.maxQuantity)}
                       style={styles.qtyButton}
                     >
-                      <Text>+</Text>
+                      <Text style={{color:colors.navy}}>+</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -1051,7 +1043,7 @@ export function BookingDetails({
                   {person.roles.join(", ")} · assignment profile
                 </Text>
               </View>
-              <Text>{selected ? "Selected" : ""}</Text>
+              <Text style={{color:colors.navy}}>{selected ? "Selected" : ""}</Text>
             </Pressable>
           );
         })}
@@ -1201,6 +1193,8 @@ function Field({
   keyboard?: "numeric";
   error?: string;
 }) {
+ const styles=useStyles();
+
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -1245,6 +1239,8 @@ function PickerField({
   maximumDate?: Date;
   disabled?: boolean;
 }) {
+ const styles=useStyles(); const {colors}=useAppTheme();
+
   const [open, setOpen] = useState(false),
     [pending, setPending] = useState<Date>();
   const base = value
@@ -1370,6 +1366,8 @@ function Primary({
   disabled?: boolean;
   loading?: boolean;
 }) {
+ const styles=useStyles();
+
   if (suppressCatalogContinue && title.startsWith("Continue")) return null;
   return (
     <Pressable
@@ -1399,6 +1397,8 @@ function Totals({
     totalCents: number;
   };
 }) {
+ const styles=useStyles();
+
   return (
     <View style={styles.totals}>
       {[
@@ -1419,7 +1419,7 @@ function Totals({
     </View>
   );
 }
-const styles = StyleSheet.create({
+const useStyles=createThemedStyles((colors)=>StyleSheet.create({
   stack: { gap: 12 },
   eyebrow: {
     fontSize: 13,
@@ -1527,7 +1527,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  primaryText: { color: "#fff", fontSize: 16, fontWeight: "800" },
+  primaryText: { color: colors.onPrimary, fontSize: 16, fontWeight: "800" },
   disabled: { opacity: 0.55 },
   line: { fontSize: 15, color: colors.navy },
   totals: {
@@ -1537,4 +1537,4 @@ const styles = StyleSheet.create({
     backgroundColor: colors.softBlue,
   },
   total: { fontSize: 19, fontWeight: "800", color: colors.navy },
-});
+}));

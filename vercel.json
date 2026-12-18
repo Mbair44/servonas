@@ -1,5 +1,5 @@
 {
-  "git": { "deploymentEnabled": { "codex/p1-checkout-scroll": false, "codex/customer-checkout-phase2": false, "codex/p0-rental-terms-hotfix": false, "codex/phase3-checkout-radio-cards": false, "codex/phase4-checkout-summary": false, "codex/phase4-initial-summary": false, "codex/p0-consolidated-remediation": false, "codex/p0-completion-financial-safeguards": false, "codex/p0-rpc-security-hotfix": false, "codex/p0-inventory-return-safeguards": false, "codex/phase5b-checkout-performance": false, "codex/jira171-booking-push-foundation": false } },
+  "git": { "deploymentEnabled": { "codex/jira173-phase3b-final": false, "codex/p1-checkout-scroll": false, "codex/customer-checkout-phase2": false, "codex/p0-rental-terms-hotfix": false, "codex/phase3-checkout-radio-cards": false, "codex/phase4-checkout-summary": false, "codex/phase4-initial-summary": false, "codex/p0-consolidated-remediation": false, "codex/p0-completion-financial-safeguards": false, "codex/p0-rpc-security-hotfix": false, "codex/p0-inventory-return-safeguards": false, "codex/phase5b-checkout-performance": false, "codex/jira171-booking-push-foundation": false } },
   "crons": [
     { "path": "/api/cron/dispatch", "schedule": "0 13 * * *" },
     { "path": "/api/cron/messages", "schedule": "0 16 * * *" },
