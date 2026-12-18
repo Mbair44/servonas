@@ -21,8 +21,11 @@ test("onboarding no longer hard-redirects website-first visitors to login before
 
 test("anonymous builder workspace creation stores a resumable draft cookie and row",async()=>{
  const [actions,draftLib]=await Promise.all([read("app/onboarding/actions.ts"),read("lib/websiteBuilderDraft.ts")]);
- assert.match(actions,/create_anonymous_website_first_workspace/);
- assert.match(actions,/website_builder_drafts/);
+ assert.match(actions,/provision_website_builder_draft/);
+ const migration=await read("supabase/migrations/20261218000200_atomic_website_first_provisioning.sql");
+ assert.match(migration,/create_anonymous_website_first_workspace/);
+ assert.match(migration,/insert into public\.website_builder_drafts/);
+ assert.match(migration,/pg_advisory_xact_lock/);
  assert.match(actions,/setWebsiteBuilderDraftCookie\(token\)/);
  assert.match(draftLib,/servonas_website_builder_draft/);
  assert.match(draftLib,/claimWebsiteBuilderDraftForUser/);
