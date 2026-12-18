@@ -43,6 +43,13 @@ test("focused PostgreSQL setup behavior and tenant boundaries",async()=>{
    maxMiles:25,mileRate:200,agreement:"none",confirmOperations:true,confirmTax:true,confirmAgreement:true,confirmPayment:true,confirmTimezone:true};
   const json=JSON.stringify(ops);
   await assert.rejects(db.exec(`select phase2c_save_operations('${business}','{}')`),/Confirm each/);
+  const existingWaiver=JSON.stringify({...ops,agreement:"existing"});
+  await db.exec(`select phase2c_save_operations('${business}','${existingWaiver}')`);
+  await db.exec(`reset role; update business_website_settings set rental_waiver_policy_text=null where business_id='${business}'`);
+  await actor(a);
+  await assert.rejects(db.exec(`select phase2c_save_operations('${business}','${existingWaiver}')`),/existing website waiver/);
+  await db.exec(`reset role; update business_website_settings set rental_waiver_policy_text='Existing waiver' where business_id='${business}'`);
+  await actor(a);
   await db.exec(`select phase2c_save_operations('${business}','${json}')`);
   await db.exec(`select phase2c_enable_booking('${business}',true)`);
   await db.exec(`select phase2c_publish('${business}',true)`);

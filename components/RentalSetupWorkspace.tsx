@@ -105,7 +105,7 @@ export async function RentalSetupWorkspace({db,business,state,requestedStep,iden
     <label><input name="taxEnabled" type="checkbox" defaultChecked={tax.data?.tax_enabled??false}/> Apply manual sales tax</label>
     <label>Tax rate (%)<input name="taxRate" type="number" min="0" max="100" step=".01" required defaultValue={Number(tax.data?.default_tax_rate_basis_points??0)/100}/></label>
     <label>Rental agreement<select name="agreement" required defaultValue={s?.agreement_choice??""}><option value="">Choose</option>
-     <option value="none">No agreement required</option><option value="existing">Use an existing active agreement</option></select></label>
+     <option value="none">No agreement required</option>{!external&&<option value="existing">Use the current website waiver</option>}</select></label>
     <Link href={`/app/${business.slug}/settings`}>Review business settings</Link>
    </fieldset>
    <fieldset><legend>Payment methods</legend><label>Payment setup<select name="payment" required defaultValue={s?.payment_mode??"later"}>
