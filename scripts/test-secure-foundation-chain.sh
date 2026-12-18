@@ -207,6 +207,12 @@ else
     PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres \
     -v ON_ERROR_STOP=1 -f "$OLDPWD/scripts/phase2-browser-preflight.sql"
 fi
+if [[ "${RECONCILED_VALIDATION:-false}" == "true" ]]; then
+  [[ "${CI:-}" == true && "${PHASE2_CONSOLIDATED:-}" == true ]] || exit 1
+  PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$OLDPWD/scripts/reconciled-availability.sql"
+  PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$OLDPWD/scripts/phase2-waiver-authorization.sql"
+  PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "do \$\$ begin if current_database()<>'postgres' or not exists(select 1 from public.secure_foundation_rollout_control where id and not paused) then raise exception 'Disposable browser rollout must be unpaused'; end if; end \$\$;"
+fi
 if [[ "${PHASE2_BROWSER:-false}" == "true" ]]; then
   node "$OLDPWD/scripts/test-phase2-browser.mjs"
 fi

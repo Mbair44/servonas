@@ -1,0 +1,77 @@
+name: Reconciled onboarding validation
+on:
+  push:
+    branches:
+      - codex/reconciled-phase2-20261218
+permissions:
+  contents: read
+concurrency:
+  group: reconciled-onboarding-validation
+  cancel-in-progress: false
+jobs:
+  phase1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 85fc0f86a10c09cc2afd11aa12e5b6fb3008cd34
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+      - name: Install locked dependencies
+        run: |
+          npm install --global pnpm@10.28.2
+          pnpm install --frozen-lockfile
+      - name: Phase 1 types, lint and security regressions
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: |
+          pnpm exec tsc --noEmit --incremental false
+          pnpm exec eslint lib/secureFoundationRollout.ts lib/websiteBuilderDraft.ts lib/websiteDomainEligibility.ts lib/businessWebsite.ts app/onboarding/actions.ts
+          node --import tsx --test tests/websiteFirstAnonymousDraft.test.ts tests/websiteFirstEmailVerification.test.ts tests/websiteFirstOnboarding.test.ts tests/customDomainProbePaths.test.ts tests/publicSeoTenantIsolation.test.ts tests/tenantCheckoutReturns.test.ts tests/websiteDomainEligibility.test.ts tests/secureFoundationRollout.test.ts
+      - name: Phase 1 disposable Supabase security and concurrency
+        env:
+          CI: "true"
+          SUPABASE_TELEMETRY_DISABLED: "1"
+        run: bash scripts/test-secure-foundation-chain.sh
+  phase2:
+    needs: phase1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+      - name: Install locked dependencies and browser
+        run: |
+          npm install --global pnpm@10.28.2
+          pnpm install --frozen-lockfile
+          pnpm exec playwright-core install --with-deps chromium
+      - name: Phase 2 types, lint and focused regressions
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: |
+          pnpm exec tsc --noEmit --incremental false
+          pnpm exec eslint app/setup/rentalActions.ts components/RentalSetupWorkspace.tsx components/WebsiteLaunchPreview.tsx components/BusinessWebsite.tsx lib/businessWebsite.ts lib/platformSubdomain.ts middleware.ts
+          node --import tsx --test tests/rentalCalendarAvailability.test.ts tests/rentalPackageAvailability.test.ts tests/stagedBookingAmendments.test.ts tests/rentalItemBlockedDates.test.ts tests/p0RentalReturn.test.mjs tests/tenantCheckoutReturns.test.ts tests/websiteFirstOnboarding.test.ts tests/publicSeoTenantIsolation.test.ts tests/phase2bOnboarding.test.ts tests/phase2cRental.test.ts tests/phase2dLaunch.test.ts tests/phase2ExternalJourney.test.ts
+      - name: Phase 2 native migration, security, custody and authenticated browser
+        env:
+          CI: "true"
+          PHASE2_CONSOLIDATED: "true"
+          PHASE2_BROWSER: "true"
+          RECONCILED_VALIDATION: "true"
+          SUPABASE_TELEMETRY_DISABLED: "1"
+        run: bash scripts/test-secure-foundation-chain.sh
+      - name: Retain sanitized browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reconciled-browser-evidence
+          path: ${{ runner.temp }}/phase2-browser-artifacts/
+          if-no-files-found: warn
+          retention-days: 3
