@@ -3,7 +3,8 @@ alter table public.businesses add column industry_profile text,add column operat
 alter table public.business_entitlements add column version integer not null default 1,
  add column updated_at timestamptz default now(),add column superseded_by_entitlement_id uuid references public.business_entitlements(id);
 alter table public.business_website_settings add column primary_color text,add column secondary_color text,
- add column updated_at timestamptz default now(),add column published_at timestamptz;
+ add column updated_at timestamptz default now(),add column published_at timestamptz,
+ add column hero_subheading text,add column about_text text;
 create function public.has_business_role(b uuid,roles text[]) returns boolean language sql stable security definer set search_path='' as $$
  select exists(select 1 from public.business_members where business_id=b and user_id=auth.uid() and role=any(roles))
 $$;

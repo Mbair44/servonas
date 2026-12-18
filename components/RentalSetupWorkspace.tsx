@@ -4,8 +4,10 @@ import type {SupabaseClient} from "@supabase/supabase-js";
 import {CustomerSetupLayout} from "./CustomerSetupLayout";
 import {SetupBrandPreview} from "./SetupBrandPreview";
 import {SetupRentalPhoto} from "./SetupRentalPhoto";
+import {WebsiteLaunchPreview} from "./WebsiteLaunchPreview";
+import {suggestPlatformLabel} from "@/lib/platformSubdomain";
 import {SetupTimeZone} from "./SetupTimeZone";
-import {setupNavigate,saveSetupBrand,saveSetupRental,reviewSetupRental,saveSetupOperations,publishSetupWebsite,enableSetupBooking} from "@/app/setup/rentalActions";
+import {setupNavigate,saveSetupBrand,saveSetupRental,reviewSetupRental,saveSetupOperations,publishSetupWebsite,enableSetupBooking,reserveSetupAddress,editPublishedSetupWebsite} from "@/app/setup/rentalActions";
 import {setupTitles,phase2cReadiness} from "@/lib/phase2cSetup";
 import {stripePaymentsReady} from "@/lib/stripeConnect";
 
@@ -23,19 +25,20 @@ function Nav({id,step,target,label,skip,exit}:{id:string;step:number;target:numb
 export async function RentalSetupWorkspace({db,business,state,requestedStep,identity,error}:{db:SupabaseClient;business:Business;state:State;requestedStep?:string;identity:string;error?:string}){
  const id=business.id,external=state.journey==="external";
  const requested=Number(requestedStep),step=Math.max(external?4:2,Math.min(5,Number.isInteger(requested)&&requested>=2?requested:state.current_step));
- const [site,items,drafts,setup,biz,booking,tax,delivery,account,count]=await Promise.all([
-  db.from("business_website_settings").select("status,template_key,primary_color,secondary_color,typography_style").eq("business_id",id).maybeSingle(),
+ const [site,items,drafts,setup,biz,booking,tax,delivery,account,count,address]=await Promise.all([
+  db.from("business_website_settings").select("status,public_slug,guided_launch,hero_heading,hero_subheading,about_text,template_key,primary_color,secondary_color,typography_style").eq("business_id",id).maybeSingle(),
   db.from("inventory_items").select("id,name,active,daily_price_cents").eq("business_id",id).order("name"),
   db.from("customer_rental_drafts").select("item_id,reviewed_at").eq("business_id",id),
   db.from("customer_rental_setup").select("*").eq("business_id",id).maybeSingle(),
   db.from("businesses").select("city,state,timezone,display_name").eq("id",id).single(),
-  db.from("booking_settings").select("rental_deposit_percent,enabled").eq("business_id",id).maybeSingle(),
+  db.from("booking_settings").select("rental_deposit_percent,enabled,public_slug").eq("business_id",id).maybeSingle(),
   db.from("business_billing_settings").select("tax_enabled,default_tax_rate_basis_points").eq("business_id",id).maybeSingle(),
   db.from("delivery_fee_settings").select("*").eq("business_id",id).maybeSingle(),
   db.from("business_payment_accounts").select("onboarding_status,charges_enabled,payouts_enabled").eq("business_id",id).eq("provider","stripe").maybeSingle(),
-  db.from("bookings").select("id",{count:"exact",head:true}).eq("business_id",id)
+  db.from("bookings").select("id",{count:"exact",head:true}).eq("business_id",id),
+  db.from("platform_website_subdomains").select("label").eq("business_id",id).maybeSingle()
  ]);
- if([site,items,drafts,setup,biz,booking,tax,delivery,account].some(r=>r.error))return <p role="alert">Setup could not be loaded. Refresh and try again.</p>;
+ if([site,items,drafts,setup,biz,booking,tax,delivery,account,address].some(r=>r.error))return <p role="alert">Setup could not be loaded. Refresh and try again.</p>;
  const s=setup.data,siteData=site.data,inventory=items.data??[],reviewed=new Set((drafts.data??[]).filter(d=>d.reviewed_at).map(d=>d.item_id));
  const stripe=Boolean(process.env.STRIPE_SECRET_KEY)&&stripePaymentsReady(account.data??{});
  const ready=phase2cReadiness({site:siteData?.status??null,external,active:inventory.filter(i=>i.active).length,
@@ -86,7 +89,7 @@ export async function RentalSetupWorkspace({db,business,state,requestedStep,iden
     <label>Opens daily<input name="opens" type="time" defaultValue="08:00" required/></label>
     <label>Closes daily<input name="closes" type="time" defaultValue="20:00" required/></label></div></fieldset>
    <fieldset><legend>Pickup and delivery</legend>
-    <label><input type="checkbox" name="pickup" defaultChecked={s?.pickup_preference??false}/> Offer pickup</label>
+    <label><input type="checkbox" name="pickup" defaultChecked={s?.pickup_preference??false}/> Record pickup preference (online pickup is not yet available)</label>
     <label><input type="checkbox" name="delivery" defaultChecked={delivery.data?.enabled??false}/> Offer delivery</label>
     <details><summary>Delivery area and charges</summary>
      <label>Starting street address<input name="address" defaultValue={delivery.data?.origin_address_line1??""}/></label>
@@ -122,10 +125,30 @@ export async function RentalSetupWorkspace({db,business,state,requestedStep,iden
    <li>First booking: {count.error?"Unavailable":(count.count??0)>0?"Received":"Pending"}</li>
   </ul>
    <p>Website publishing does not require Stripe. Online booking and payment activation are separate.</p>
-   {!external&&siteData&&<><Link href={`/app/${business.slug}/settings/website/preview`} target="_blank">Preview website</Link>
+   {!external&&siteData&&<>
+    <WebsiteLaunchPreview slug={business.slug}/>
+    {siteData.status==="published"&&<p>Public website: <Link href={`/sites/${siteData.public_slug}`}>Published website</Link></p>}
+    {!address.data&&<form action={reserveSetupAddress} className="setup-form">
+     <input type="hidden" name="business" value={id}/>
+     <label>Suggested free address<input name="label" defaultValue={suggestPlatformLabel(business.name)} required minLength={3} maxLength={50}/></label>
+     <small>Reserve a unique name. It becomes reachable only after platform routing and TLS are enabled.</small>
+     <button className="text-button">Check and reserve address</button>
+    </form>}
+    {address.data&&<p>Reserved: {address.data.label}.servonas.com · {process.env.SERVONAS_SUBDOMAINS_ENABLED==="true"?"Routing enabled":"Awaiting platform activation"}</p>}
+    {siteData.status==="published"&&siteData.guided_launch&&<details><summary>Edit published website content</summary>
+     <form action={editPublishedSetupWebsite} className="setup-form"><input type="hidden" name="business" value={id}/>
+      <label>Headline<input name="heading" required maxLength={180} defaultValue={siteData.hero_heading??business.name}/></label>
+      <label>Subheading<textarea name="subheading" maxLength={500} defaultValue={siteData.hero_subheading??""}/></label>
+      <label>About<textarea name="about" maxLength={4000} defaultValue={siteData.about_text??""}/></label>
+      <label><input type="checkbox" name="confirm" required/> Apply these changes to the live website.</label>
+      <button className="sv-button">Save live content</button>
+     </form>
+    </details>}
     {siteData.status!=="published"&&<form action={publishSetupWebsite} className="setup-form"><input type="hidden" name="business" value={id}/>
      <label><input type="checkbox" name="confirm" required/> I reviewed the website and want to publish.</label><button className="sv-button">Publish website</button>
     </form>}</>}
+   {external&&ready.booking&&<p>External booking link: <Link href={`/book/${booking.data?.public_slug??business.slug}`}>Open booking page</Link></p>}
+   {ready.booking&&<p>Bookings are enabled.</p>}
    {!booking.data?.enabled&&<form action={enableSetupBooking} className="setup-form">
     <input type="hidden" name="business" value={id}/>
     <label><input type="checkbox" name="confirm" required/> Enable booking using the confirmed settings.</label>

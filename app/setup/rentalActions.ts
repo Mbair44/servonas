@@ -3,6 +3,7 @@ import {redirect} from "next/navigation";
 import {revalidatePath} from "next/cache";
 import {createSupabaseServerClient} from "@/lib/supabaseServer";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
+import {suggestPlatformLabel} from "@/lib/platformSubdomain";
 import {timeZones} from "@/lib/phase2cSetup";
 
 
@@ -20,7 +21,7 @@ async function context(f:FormData,step:number){
  const [{data:member},{data:state},{data:business}]=await Promise.all([
   db.from("business_members").select("role").eq("business_id",id).eq("user_id",user.id).maybeSingle(),
   db.from("customer_onboarding").select("journey").eq("business_id",id).maybeSingle(),
-  db.from("businesses").select("id,slug").eq("id",id).eq("is_deleted",false).maybeSingle()
+  db.from("businesses").select("id,slug,name").eq("id",id).eq("is_deleted",false).maybeSingle()
  ]);
  if(!member||!["owner","admin"].includes(member.role)||!state||!business)go(id,step,"Workspace access required.");
  return {db,user,id,business,state};
@@ -101,7 +102,7 @@ export async function saveSetupOperations(f:FormData){
 }
 export async function publishSetupWebsite(f:FormData){
  const {db,id,business}=await context(f,5);
- const {error}=await db.rpc("phase2c_publish",{p_business:id,p_confirm:f.get("confirm")==="on"});
+ const {error}=await db.rpc("phase2d_publish_website",{p_business:id,p_confirm:f.get("confirm")==="on",p_suggestion:suggestPlatformLabel(business.name)});
  if(error)go(id,5,"Website could not be published. Review the draft and confirm.");
  refresh(id,business.slug);revalidatePath("/sites/domain/[domain]","page");go(id,5);
 }
@@ -113,5 +114,22 @@ export async function enableSetupBooking(f:FormData){
  }
  const {error}=await db.rpc("phase2c_enable_booking",{p_business:id,p_confirm:f.get("confirm")==="on"});
  if(error)go(id,5,"Booking needs reviewed inventory, confirmed policies, delivery settings and an eligible payment method.");
+ refresh(id,business.slug);go(id,5);
+}
+
+export async function reserveSetupAddress(f:FormData){
+ const {db,id,business}=await context(f,5);
+ const label=val(f,"label").toLowerCase();
+ const {data:available,error:checkError}=await db.rpc("phase2d_address_available",{p_business:id,p_label:label});
+ if(checkError||!available)go(id,5,"That address is reserved, invalid or already in use.");
+ const {error}=await db.rpc("phase2d_reserve_address",{p_business:id,p_label:label});
+ if(error)go(id,5,"The address could not be reserved. Refresh and try again.");
+ refresh(id,business.slug);go(id,5);
+}
+export async function editPublishedSetupWebsite(f:FormData){
+ const {db,id,business}=await context(f,5);
+ const {error}=await db.rpc("phase2d_edit_website",{p_business:id,p_heading:val(f,"heading"),
+  p_subheading:val(f,"subheading"),p_about:val(f,"about"),p_confirm:f.get("confirm")==="on"});
+ if(error)go(id,5,"Website changes could not be saved. Check the fields and confirm.");
  refresh(id,business.slug);go(id,5);
 }
