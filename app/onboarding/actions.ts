@@ -18,6 +18,7 @@ import {getWebsiteFirstConfig} from "@/lib/websiteFirstConfig";
 import {normalizeWebsiteDomain} from "@/lib/website";
 import {linkAcquisitionSession} from "@/lib/acquisitionFunnel";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
+import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
 import {hashWebsiteBuilderDraftToken, loadWebsiteBuilderDraftForBusinessSlug, setWebsiteBuilderDraftCookie} from "@/lib/websiteBuilderDraft";
 
 type GuidedOnboardingValues=Partial<OnboardingCompanyInput>&{userName?:string};
@@ -98,6 +99,7 @@ export type BusinessProfileState={error?:string;fieldErrors?:ReturnType<typeof v
 export type WebsiteFirstState={error?:string;values?:Record<string,string>;selectedServices?:string[]};
 export async function createWebsiteFirstWorkspace(_:WebsiteFirstState,formData:FormData):Promise<WebsiteFirstState>{
  const s=await createSupabaseServerClient(),{data:{user}}=await s.auth.getUser();
+ if(!user&&await isSecureFoundationPaused())return {error:"Anonymous website setup is temporarily paused. Please try again shortly."};
  const source=text(formData,"source"),config=getWebsiteFirstConfig(source),name=text(formData,"name"),slug=text(formData,"slug").toLowerCase(),phone=text(formData,"phone"),email=text(formData,"email")||user?.email||"",city=text(formData,"city"),state=text(formData,"state"),serviceArea=text(formData,"serviceArea"),description=text(formData,"description"),serviceModel=text(formData,"serviceModel"),domainPreference=text(formData,"domainPreference"),domainRaw=text(formData,"domainName"),domainName=normalizeWebsiteDomain(domainRaw),customService=text(formData,"customService"),acquisitionSessionId=text(formData,"acquisitionSessionId"),services=formData.getAll("services").map(String).map(value=>value.trim()).filter(Boolean).flatMap(value=>value.startsWith("Other")&&customService?[customService]:[value]);
  const values={name,slug,phone,email,city,state,serviceArea,description,source,serviceModel,domainPreference,domainName:domainRaw};if(!config||name.length<2||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)||phone.replace(/\D/g,"").length<10||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!city||!state||!services.length||!["existing_domain","need_domain"].includes(domainPreference)||!domainName)return{error:!domainName?"Enter a valid domain, such as www.yourbusiness.com.":"Add your business name, contact details, domain choice, location, and at least one service.",values,selectedServices:services};
  const analytics=getSupabaseAdmin();

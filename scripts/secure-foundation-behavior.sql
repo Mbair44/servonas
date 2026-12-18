@@ -16,10 +16,51 @@ begin
  end;
  raise exception 'Expected rejection: %',label;
 end $$;
+create table secure_test.existing_businesses as select id from public.businesses;
+create table secure_test.existing_members as select to_jsonb(m) as row from public.business_members m;
+create table secure_test.existing_entitlements as select to_jsonb(e) as row from public.business_entitlements e;
+select secure_test.ok(exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ where n.nspname='public' and p.proname='create_anonymous_website_first_workspace'),'original provisioner exists');
+select secure_test.ok(not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ where n.nspname='public' and p.proname='create_anonymous_website_first_workspace'
+ and (has_function_privilege('anon',p.oid,'EXECUTE') or has_function_privilege('authenticated',p.oid,'EXECUTE')
+ or not has_function_privilege('service_role',p.oid,'EXECUTE'))),'original effective ACL');
+select secure_test.ok(not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+ where n.nspname='public' and p.proname='create_anonymous_website_first_workspace'
+ and a.grantee=0 and a.privilege_type='EXECUTE'),'original PUBLIC ACL');
+select secure_test.ok((select paused from public.secure_foundation_rollout_control where id),'rollout starts paused');
+select secure_test.ok(not has_table_privilege('authenticated','public.secure_foundation_rollout_control','UPDATE')
+ and not has_table_privilege('anon','public.secure_foundation_rollout_control','SELECT')
+ and has_table_privilege('service_role','public.secure_foundation_rollout_control','SELECT'),'rollout ACL');
+set role anon;
+do $$ begin
+ begin
+  perform public.create_anonymous_website_first_workspace('Test','acl-test','test@example.com','4805550123','Mesa','AZ','','Test',array['Rental'],'event-party-rentals-website',null,'existing_domain','example.com');
+  raise exception 'Anonymous direct call succeeded';
+ exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select secure_test.ok(true,'anon direct execution rejected');
+set role authenticated;
+do $$ begin
+ begin
+  perform public.create_anonymous_website_first_workspace('Test','acl-test','test@example.com','4805550123','Mesa','AZ','','Test',array['Rental'],'event-party-rentals-website',null,'existing_domain','example.com');
+  raise exception 'Authenticated direct call succeeded';
+ exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select secure_test.ok(true,'authenticated direct execution rejected');
 insert into auth.users(id,email,email_confirmed_at) values
  ('a0000000-0000-4000-8000-000000000001','secure-owner@example.com',now()),
  ('a0000000-0000-4000-8000-000000000002','secure-other@example.com',now()),
  ('a0000000-0000-4000-8000-000000000003','secure-unverified@example.com',null);
+set role service_role;
+select (public.provision_website_builder_draft(repeat('9',64),repeat('f',64),
+ 'Trusted Test','secure-trusted-test','secure-owner@example.com','4805550123','Mesa','AZ','',
+ 'Test description',array['Event rentals'],'event-party-rentals-website',null,'existing_domain','example.com',null)).id;
+reset role;
+select secure_test.ok(exists(select 1 from public.website_builder_drafts where token_hash=repeat('9',64)),'trusted wrapper succeeds');
 create function secure_test.provision(token text,slug text) returns uuid language sql as $$
  select (public.provision_website_builder_draft(repeat(token,64),repeat('f',64),
  'Security Test',slug,'secure-owner@example.com','4805550123','Mesa','AZ','',
@@ -29,6 +70,12 @@ $$;
 select secure_test.ok(secure_test.provision('a','secure-test-one') is not null,'provision');
 select secure_test.ok(secure_test.provision('a','secure-test-one')=
  (select business_id from public.website_builder_drafts where token_hash=repeat('a',64)),'provision retry');
+select secure_test.denied($q$select public.provision_website_builder_draft('invalid',repeat('f',64),
+ 'Test','invalid-token','secure-owner@example.com','4805550123','Mesa','AZ','','Test',
+ array['Rental'],'event-party-rentals-website',null,'existing_domain','example.com',null)$q$,'invalid provision token','22023');
+select secure_test.denied($q$select public.provision_website_builder_draft(repeat('a',64),repeat('e',64),
+ 'Test','changed-request','secure-owner@example.com','4805550123','Mesa','AZ','','Test',
+ array['Rental'],'event-party-rentals-website',null,'existing_domain','example.com',null)$q$,'changed request rejected');
 select secure_test.ok((select count(*)=1 from public.business_entitlements e join public.businesses b on b.id=e.business_id where b.slug='secure-test-one' and e.entitlement_key='pilot'),'pilot entitlement');
 select secure_test.ok((select count(*)=1 from public.business_website_settings w join public.businesses b on b.id=w.business_id where b.slug='secure-test-one' and w.status='draft'),'initial website');
 select secure_test.denied($q$select * from public.claim_website_builder_draft(repeat('a',64),'a0000000-0000-4000-8000-000000000002')$q$,'email mismatch');
@@ -81,4 +128,25 @@ update public.business_website_settings set custom_domain='secure-test.example',
 reset role;
 select secure_test.ok(exists(select 1 from public.business_website_settings where custom_domain='secure-test.example' and domain_status='connected'),'trusted verification');
 select secure_test.ok(not exists(select 1 from public.business_members m join public.businesses b on b.id=m.business_id where b.slug='secure-test-rollback'),'cross tenant isolation');
+set role authenticated;
+select set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000001',false);
+select (public.create_guided_business_workspace('Guided Test','Guided Test','secure-guided-test',
+ 'secure-owner@example.com','4805550123',null,'123 Test St',null,'Mesa','AZ','85201','US','America/Phoenix')).id;
+reset role;
+select secure_test.ok(exists(select 1 from public.businesses b join public.business_members m on m.business_id=b.id
+ where b.slug='secure-guided-test' and b.owner_user_id=m.user_id and m.role='owner'),'guided owner');
+select secure_test.ok(exists(select 1 from public.business_entitlements e join public.businesses b on b.id=e.business_id
+ where b.slug='secure-guided-test' and e.entitlement_key='pilot'),'guided entitlement');
+select secure_test.ok(not exists(
+ (select to_jsonb(m) from public.business_members m join secure_test.existing_businesses b on b.id=m.business_id
+  except select row from secure_test.existing_members)
+ union all
+ (select row from secure_test.existing_members except select to_jsonb(m) from public.business_members m)
+),'existing memberships unchanged');
+select secure_test.ok(not exists(
+ (select to_jsonb(e) from public.business_entitlements e join secure_test.existing_businesses b on b.id=e.business_id
+  except select row from secure_test.existing_entitlements)
+ union all
+ (select row from secure_test.existing_entitlements except select to_jsonb(e) from public.business_entitlements e)
+),'existing entitlements unchanged');
 select count(*) as executed_assertions from secure_test.assertions;

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
 
 
 const draftCookieName = "servonas_website_builder_draft";
@@ -88,6 +89,7 @@ export async function claimWebsiteBuilderDraftForUser(
   db: SupabaseClient,
   userId: string,
 ) {
+  if(await isSecureFoundationPaused())return null;
   const token = await getWebsiteBuilderDraftToken();
   if (!token) return null;
   // userId must come from Supabase getUser or a successful auth exchange.

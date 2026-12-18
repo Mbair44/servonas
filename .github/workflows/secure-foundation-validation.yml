@@ -29,10 +29,10 @@ jobs:
         env:
           ESLINT_USE_FLAT_CONFIG: "false"
         run: |
-          pnpm exec eslint lib/websiteBuilderDraft.ts lib/websiteDomainEligibility.ts lib/businessWebsite.ts lib/publicCareers.ts app/onboarding/actions.ts components/WebsiteFirstOnboarding.tsx 'app/sites/domain/[domain]/[promotionSlug]/page.tsx' 'app/app/[businessSlug]/settings/website/actions.ts'
+          pnpm exec eslint lib/secureFoundationRollout.ts lib/websiteBuilderDraft.ts lib/websiteDomainEligibility.ts lib/businessWebsite.ts lib/publicCareers.ts app/onboarding/actions.ts components/WebsiteFirstOnboarding.tsx 'app/sites/domain/[domain]/[promotionSlug]/page.tsx' 'app/app/[businessSlug]/settings/website/actions.ts'
       - name: Website security regressions
         run: |
-          node --import tsx --test tests/websiteFirstAnonymousDraft.test.ts tests/websiteFirstEmailVerification.test.ts tests/websiteFirstOnboarding.test.ts tests/customDomainProbePaths.test.ts tests/publicSeoTenantIsolation.test.ts tests/tenantCheckoutReturns.test.ts tests/websiteDomainEligibility.test.ts
+          node --import tsx --test tests/websiteFirstAnonymousDraft.test.ts tests/websiteFirstEmailVerification.test.ts tests/websiteFirstOnboarding.test.ts tests/customDomainProbePaths.test.ts tests/publicSeoTenantIsolation.test.ts tests/tenantCheckoutReturns.test.ts tests/websiteDomainEligibility.test.ts tests/secureFoundationRollout.test.ts
       - name: Native Supabase migration chain and concurrent security assertions
         env:
           CI: "true"
