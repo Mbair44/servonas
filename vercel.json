@@ -17,7 +17,8 @@
       "codex/phase5b-checkout-performance": false,
       "codex/jira171-booking-push-foundation": false,
       "codex/phase2d-native-validation": false,
-      "codex/phase2d-native-schema-fix": false
+      "codex/phase2d-native-schema-fix": false,
+      "codex/phase2-browser-acceptance-fix": false
     }
   },
   "crons": [

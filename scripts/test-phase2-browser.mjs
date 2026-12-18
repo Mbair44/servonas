@@ -14,10 +14,46 @@ const api=vars.API_URL,anon=vars.ANON_KEY||vars.PUBLISHABLE_KEY,service=vars.SER
 if(!api||new URL(api).hostname!=="127.0.0.1"||!anon||!service)throw Error("Local Supabase credentials unavailable");
 const origin="http://127.0.0.1:3000";
 const server=spawn("pnpm",["exec","next","dev","--hostname","127.0.0.1","--port","3000"],{
- cwd:root,detached:true,stdio:"inherit",env:{...process.env,NEXT_PUBLIC_SUPABASE_URL:api,
+ cwd:root,detached:true,stdio:["ignore","pipe","pipe"],env:{...process.env,NEXT_PUBLIC_SUPABASE_URL:api,
   NEXT_PUBLIC_SUPABASE_ANON_KEY:anon,SUPABASE_SERVICE_ROLE_KEY:service,
   NEXT_PUBLIC_SITE_URL:origin,NEXT_PUBLIC_APP_URL:origin,STRIPE_SECRET_KEY:"",SERVONAS_SUBDOMAINS_ENABLED:"false"}
 });
+// Record categories only. URLs, query strings, form values and raw errors can
+// contain verification tokens or credentials.
+const signals=[];
+const signal=value=>{signals.push(value);if(signals.length>30)signals.shift();};
+for(const stream of [server.stdout,server.stderr]){
+ let pending="";
+ stream.on("data",chunk=>{
+  pending+=chunk.toString();
+  const lines=pending.split("\n");pending=lines.pop()??"";
+  for(const line of lines){
+   if(line.includes("Signup failed"))signal("server: signup failed");
+   else if(line.includes("Signup accepted by Supabase Auth"))signal("server: signup accepted");
+   else if(/(?:Unhandled Runtime Error|Error:|Module not found)/.test(line))signal("server: runtime error");
+  }
+ });
+}
+let activePage,stage="startup";
+function observe(page){
+ activePage=page;
+ page.on("pageerror",error=>signal(/hydration/i.test(error.message)?"browser: hydration error":"browser: page error"));
+ page.on("console",message=>{
+  if(message.type()==="error")signal(/hydration/i.test(message.text())?"browser: hydration console error":"browser: console error");
+ });
+ page.on("response",response=>{
+  const request=response.request();
+  if(request.method()==="POST"){
+   const path=new URL(response.url()).pathname;
+   signal("network: POST "+(["/signup","/login"].includes(path)?path:"other")+" "+response.status());
+  }
+ });
+ page.on("requestfailed",()=>signal("network: request failed"));
+}
+async function waitForPasswordHydration(page){
+ // Wait for the form's client effect before interacting with controlled fields.
+ await page.locator('form.auth-form[data-hydrated="true"]').waitFor({timeout:15000});
+}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function waitFor(fn,description){
  for(let i=0;i<120;i++){try{const result=await fn();if(result)return result;}catch{}await sleep(1000);}
@@ -65,15 +101,20 @@ try{
    return ["127.0.0.1","localhost"].includes(host)?route.continue():route.abort();
   });
   const page=await context.newPage(),email="phase2-"+scenario.name+"@example.com";
+  observe(page);
+  stage=scenario.name+": signup";
   await page.goto(origin+"/signup",{waitUntil:"domcontentloaded"});
   const dismiss=page.getByRole("button",{name:"Not now"});if(await dismiss.count())await dismiss.click();
+  await waitForPasswordHydration(page);
   await page.locator('[name="firstName"]').fill("Test");
   await page.locator('[name="lastName"]').fill("Owner");
   await page.locator('[name="email"]').fill(email);
   await page.locator('[name="password"]').fill("Local-test-password-42!");
   await page.getByRole("button",{name:"Create account"}).click();
   await page.waitForURL("**/auth/confirm**",{timeout:90000});
+  stage=scenario.name+": verification";
   await page.goto(await verificationLink(email),{waitUntil:"domcontentloaded",timeout:90000});
+  stage=scenario.name+": setup";
   await page.locator('[name="name"]').waitFor({timeout:90000});
   await page.locator('[name="name"]').fill("Disposable "+scenario.name+" Rentals");
   await page.locator('[name="journey"][value="'+scenario.journey+'"]').check();
@@ -156,6 +197,7 @@ try{
   const resumeUrl=page.url();
   await context.clearCookies();
   await page.goto(origin+"/login?next=/setup");
+  await waitForPasswordHydration(page);
   await page.locator('[name="email"]').fill(email);
   await page.locator('[name="password"]').fill("Local-test-password-42!");
   await page.getByRole("button",{name:"Log in"}).click();
@@ -168,6 +210,16 @@ try{
   await context.close();
  }
  console.log("Google OAuth and Stripe provider flows require external configuration and remain blocked.");
+}catch{
+ let path="unavailable",validation=[];
+ try{
+  const current=new URL(activePage.url()).pathname;
+  if(["/signup","/login","/auth/confirm","/setup"].includes(current))path=current;
+  const messages=await activePage.locator(".auth-error,[id='password-error'],[role='alert']").allTextContents();
+  validation=messages.map(message=>/password/i.test(message)?"password validation":/email/i.test(message)?"email validation":/name/i.test(message)?"name validation":"other validation");
+ }catch{}
+ console.error("Browser acceptance failed",JSON.stringify({stage,path,visibleValidation:validation,signals}));
+ throw Error("Disposable browser acceptance failed at "+stage);
 }finally{
  if(browser)await browser.close();
  try{process.kill(-server.pid,"SIGTERM");}catch{}
