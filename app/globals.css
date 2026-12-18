@@ -2202,3 +2202,22 @@ label.recommended-addon-row{cursor:pointer}
  .setup-progress li { font-size: .66rem; overflow-wrap: anywhere; }
  .setup-progress li span { display: block; }
 }
+
+.setup-card .setup-form fieldset { display:grid; gap:10px; border:1px solid #dce4ee; border-radius:12px; padding:16px; min-width:0; }
+.setup-card .setup-form legend { font-weight:700; padding:0 5px; }
+.setup-card .setup-form label { display:grid; gap:6px; font-weight:600; }
+.setup-card .setup-form label:has(input[type=checkbox]) { display:flex; align-items:start; gap:9px; font-weight:500; }
+.setup-card .setup-form input[type=checkbox] { width:18px; height:18px; padding:0; margin:2px 0; }
+.setup-card .setup-form select { border:1px solid #b9c7d8; border-radius:9px; padding:11px; font:inherit; background:white; width:100%; }
+.setup-card .setup-form input[type=color] { height:44px; width:100%; padding:4px; }
+.setup-card .setup-form small { color:#53657b; font-weight:400; }
+.setup-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.setup-mini-preview { display:grid; gap:8px; padding:20px; border:2px solid; border-radius:12px; background:#f8fafc; }
+.setup-mini-preview strong { font-size:1.5rem; }
+.setup-mini-preview span { justify-self:start; padding:7px 12px; border-radius:8px; }
+.setup-navigation { display:flex; gap:12px; flex-wrap:wrap; margin-top:24px; border-top:1px solid #dce4ee; padding-top:14px; }
+.setup-nav-form { margin:0; }
+.setup-intro { margin-bottom:20px; }
+@media(max-width:600px) { .setup-grid { grid-template-columns:1fr; } .setup-card .setup-form fieldset { padding:12px; } }
+.business-site.site-type-serif { font-family: Georgia, "Times New Roman", serif; }
+.business-site.site-type-sans { font-family: system-ui, sans-serif; }
