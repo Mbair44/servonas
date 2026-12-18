@@ -20,7 +20,8 @@
       "codex/phase2d-native-schema-fix": false,
       "codex/phase2-browser-acceptance-fix": false,
       "codex/phase2-browser-origin-fix": false,
-      "codex/phase2-browser-fixture-unpause": false
+      "codex/phase2-browser-fixture-unpause": false,
+      "codex/phase2-browser-resume-fix": false
     }
   },
   "crons": [
