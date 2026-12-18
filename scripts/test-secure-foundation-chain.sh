@@ -184,6 +184,7 @@ else:
  assert "enable_confirmations = false" in part
  p.write_text(s[:section]+part.replace("enable_confirmations = false","enable_confirmations = true",1)+s[end:])
 PY
+  python3 "$OLDPWD/scripts/configure-phase2-browser-origin.py"
   pnpm dlx supabase@3.5.0 start --exclude studio,postgres-meta,edge-runtime,logflare,vector,realtime,supavisor >/dev/null
 else
   pnpm dlx supabase@3.5.0 db start
@@ -197,7 +198,7 @@ PGPASSWORD=postgres PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres PGDATABASE=pos
 if [[ "${PHASE2_CONSOLIDATED:-false}" == "true" ]]; then
   PGPASSWORD=postgres PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres PGDATABASE=postgres bash "$OLDPWD/scripts/test-phase2-native.sh"
 fi
-else
+elif [[ "${PHASE2_BROWSER_ORIGIN_ONLY:-false}" != "true" ]]; then
   PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$OLDPWD/scripts/phase2-waiver-authorization.sql"
 fi
 if [[ "${PHASE2_BROWSER:-false}" == "true" ]]; then
