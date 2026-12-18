@@ -37,7 +37,7 @@ export default function AuthForm({
 }) {
   const isSignup = mode === "signup";
   const isReset = mode === "reset";
-  const requiresConfirmation = isSignup || isReset;
+  const requiresConfirmation = isReset;
   const [password,setPassword]=useState("");
   const [confirmation,setConfirmation]=useState("");
   const [showPassword,setShowPassword]=useState(false);
@@ -74,8 +74,8 @@ export default function AuthForm({
   const acquisitionSource=isWebsiteFirstSource(source)||source==="servonas.com";
   useEffect(()=>{try{if(!contentLead)setContentLead(window.localStorage.getItem("servonas.utm_content")??"");setMarketingVisitorId(window.localStorage.getItem("servonas.visitor_id")??"");setMarketingSessionId(window.sessionStorage.getItem("servonas.session_id")??"");if(acquisitionSource&&source)setWebsiteAcquisitionSessionId(acquisitionSessionId(source));}catch{}},[acquisitionSource,contentLead,source]);
   const passwordsDiffer=requiresConfirmation&&confirmation.length>0&&password!==confirmation;
-  const passwordMissing=attempted&&requiresConfirmation&&!password;
-  const passwordTooShort=requiresConfirmation&&password.length>0&&password.length<8;
+  const passwordMissing=attempted&&(isSignup||isReset)&&!password;
+  const passwordTooShort=(isSignup||isReset)&&password.length>0&&password.length<8;
   const confirmationMissing=attempted&&requiresConfirmation&&!confirmation;
   const confirmationTooShort=requiresConfirmation&&confirmation.length>0&&confirmation.length<8;
   const passwordError=passwordMissing||passwordTooShort;
@@ -92,6 +92,8 @@ export default function AuthForm({
   if (contentLead) preservedQuery.set("utm_content", contentLead);
   if (acquisitionSource&&source) preservedQuery.set("source", source);
   const queryString = preservedQuery.toString();
+  const googleQuery=new URLSearchParams({mode:mode==="signup"?"signup":"login"});
+  googleQuery.set("next",next??(isSignup&&isWebsiteFirstSource(source)?`/onboarding?source=${source}`:isSignup?"/setup":"/app"));
 
   return (
     <main className="auth-shell">
@@ -100,11 +102,19 @@ export default function AuthForm({
         <h1>{title}</h1>
         <p>{subtitle}</p>
         {error && <div className="auth-error">{error}</div>}
+        {(mode==="signup"||mode==="login")&&<>
+          <Link className="sv-button sv-secondary sv-full" href={`/auth/google/start?${googleQuery}`} prefetch={false}>Continue with Google</Link>
+          <p className="auth-divider">or use email</p>
+        </>}
         <form action={formAction} className="auth-form" noValidate onSubmit={preventInvalidPasswordSubmit}>
           {next && <input type="hidden" name="next" value={next} />}
           {isSignup&&contentLead&&<input type="hidden" name="utmContent" value={contentLead}/>}
           {isSignup&&acquisitionSource&&source&&<input type="hidden" name="source" value={source}/>}
           {isSignup&&websiteAcquisitionSessionId&&<input type="hidden" name="acquisitionSessionId" value={websiteAcquisitionSessionId}/>}
+          {isSignup&&<>
+            <label>First name<input name="firstName" autoComplete="given-name" required maxLength={100}/></label>
+            <label>Last name<input name="lastName" autoComplete="family-name" required maxLength={100}/></label>
+          </>}
           {isSignup&&marketingVisitorId&&<input type="hidden" name="marketingVisitorId" value={marketingVisitorId}/>}
           {isSignup&&marketingSessionId&&<input type="hidden" name="marketingSessionId" value={marketingSessionId}/>}
           {!isReset && (
