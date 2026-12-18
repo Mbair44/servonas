@@ -259,13 +259,15 @@ try{
   await page.getByText("Bookings are enabled.").waitFor({timeout:90000});
   await screenshot(page,scenario.name+"-10-booking");
   const resumeUrl=page.url();
+  stage=scenario.name+": sign-in and resume";
   await context.clearCookies();
   await page.goto(origin+"/login?next=/setup");
   await waitForPasswordHydration(page);
   await page.locator('[name="email"]').fill(email);
   await page.locator('[name="password"]').fill("Local-test-password-42!");
   await page.getByRole("button",{name:"Log in"}).click();
-  await page.waitForURL("**/setup**",{timeout:90000});
+  await page.waitForURL(url=>url.origin===origin&&url.pathname==="/setup",{timeout:90000});
+  if(!await sessionPresent(context))throw Error("Sign-in session missing");
   if(!resumeUrl.includes("business="))throw Error("Missing saved workspace");
   await page.goto(resumeUrl);
   await page.getByText("Bookings are enabled.").waitFor({timeout:90000});
