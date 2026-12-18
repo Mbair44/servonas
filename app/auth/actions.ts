@@ -6,7 +6,10 @@ import { createSupabaseServerClient } from "@/lib/supabaseServer";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {isWebsiteFirstSource} from "@/lib/websiteFirstConfig";
 import {linkAcquisitionSession} from "@/lib/acquisitionFunnel";
-import {claimWebsiteBuilderDraftForUser} from "@/lib/websiteBuilderDraft";
+import {claimWebsiteBuilderDraftForUser,getWebsiteBuilderDraftToken} from "@/lib/websiteBuilderDraft";
+import {safeAuthDestination} from "@/lib/onboardingAuth";
+import {onboardingResumeDestination} from "@/lib/onboardingResume";
+import {isServonasPlatformAdmin} from "@/lib/platformAccess";
 
 function value(formData: FormData, key: string) {
   return String(formData.get(key) ?? "").trim();
@@ -48,16 +51,20 @@ function signupErrorMessage(message: string) {
 
 export async function signUp(formData: FormData) {
   const email = value(formData, "email");
-  const password = value(formData, "password");
-  const confirm = value(formData, "confirmPassword");
+  const firstName=value(formData,"firstName"),lastName=value(formData,"lastName");
+  const password = String(formData.get("password")??"");
+  const confirm = String(formData.get("confirmPassword")??"");
   const utmContent=value(formData,"utmContent");
   const rawSource=value(formData,"source"),websiteSource=isWebsiteFirstSource(rawSource),source=websiteSource?rawSource:rawSource==="servonas.com"?rawSource:"";
   const marketingVisitorId=value(formData,"marketingVisitorId"),marketingSessionId=value(formData,"marketingSessionId");
   const acquisitionSessionId=value(formData,"acquisitionSessionId");
-  const next = value(formData, "next") || (websiteSource?`/onboarding?source=${source}`:"/app");
-  const safeNext = next.startsWith("/")&&!next.startsWith("//") ? next : "/app";
+  const next = value(formData, "next") || (websiteSource?`/onboarding?source=${source}`:"/setup");
+  const safeNext = safeAuthDestination(next);
   const signupPath = `/signup?next=${encodeURIComponent(safeNext)}&email=${encodeURIComponent(email)}${source?`&source=${source}`:""}${/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(utmContent)?`&utm_content=${encodeURIComponent(utmContent)}`:""}`;
 
+  if (!firstName||!lastName||firstName.length>100||lastName.length>100) {
+    redirectWithError(signupPath,"Enter your first and last name.");
+  }
   if (!email || password.length < 8) {
     redirectWithError(
       signupPath,
@@ -65,7 +72,7 @@ export async function signUp(formData: FormData) {
     );
   }
 
-  if (password !== confirm) {
+  if (confirm && password !== confirm) {
     redirectWithError(signupPath, "Passwords do not match.");
   }
 
@@ -79,7 +86,7 @@ export async function signUp(formData: FormData) {
     password,
     options: {
       emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(safeNext)}`,
-      data:source?{acquisition_source:source}:undefined,
+      data:{first_name:firstName,last_name:lastName,full_name:`${firstName} ${lastName}`,...(source?{acquisition_source:source}:{})},
     },
   });
 
@@ -180,9 +187,9 @@ export async function resendSignupVerification(formData: FormData) {
 
 export async function signIn(formData: FormData) {
   const email = value(formData, "email");
-  const password = value(formData, "password");
+  const password = String(formData.get("password")??"");
   const next = value(formData, "next") || "/app";
-  const safeNext = next.startsWith("/") ? next : "/app";
+  const safeNext = safeAuthDestination(next);
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
@@ -191,12 +198,19 @@ export async function signIn(formData: FormData) {
   if(userId){
     const admin=getSupabaseAdmin();
     if(admin){
+      let claimedSlug:string|undefined;
       try{
         const claimed=await claimWebsiteBuilderDraftForUser(admin,userId);
-        if(claimed?.businessSlug)redirect(`/onboarding?business=${encodeURIComponent(claimed.businessSlug)}&websiteStep=preview&success=${encodeURIComponent("Your website is saved! You can keep editing or publish when you're ready.")}`);
+        claimedSlug=claimed?.businessSlug;
       }catch(claimError){
         console.warn("Website builder draft claim after sign-in failed",{userId,message:claimError instanceof Error?claimError.message:String(claimError)});
       }
+      if(claimedSlug)redirect(`/onboarding?business=${encodeURIComponent(claimedSlug)}&websiteStep=preview`);
+    }
+    if(await getWebsiteBuilderDraftToken())redirect("/setup?draft=1");
+    if(safeNext==="/app"&&data.user&&!await isServonasPlatformAdmin(data.user)){
+      const resume=await onboardingResumeDestination(supabase,userId);
+      if(resume)redirect(resume);
     }
   }
   redirect(safeNext);

@@ -48,6 +48,9 @@ export async function middleware(request:NextRequest){
   return NextResponse.rewrite(destination,{request:{headers:bareShellHeaders}});
  }
  const requestHeaders=new Headers(request.headers);
+ requestHeaders.delete("x-servonas-onboarding-shell");
+ if(path==="/signup"||path==="/login"||path==="/setup"||path.startsWith("/setup/"))
+  requestHeaders.set("x-servonas-onboarding-shell","true");
  if(shouldUseBarePublicShell(path))requestHeaders.set("x-servonas-public-shell","bare");
  let response=NextResponse.next({request:{headers:requestHeaders}});
  if(!(path.startsWith("/app")||path.startsWith("/tech")))return response;
