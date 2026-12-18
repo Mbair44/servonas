@@ -5,7 +5,6 @@ import {addDays,zonedDateTimeToUtc} from "@/lib/bookingTime";
 import {resolveRentalCalendarDayAvailability,type RentalReservationWindow} from "@/lib/rentalCalendarAvailability";
 import {availableListingQuantity,requirementsForListing} from "@/lib/rentalSharedInventory";
 
-const activeStatuses=["pending_payment","paid","confirmed"];
 const itemIdPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const datePattern=/^\d{4}-\d{2}-\d{2}$/;
 const availabilityQueryTimeoutMs=3_500;
@@ -40,13 +39,10 @@ function reservationWindowFromRow(row:ResourceReservationRow):RentalReservationW
 }
 
 async function loadRelevantResourceReservations({db,businessId,resourceIds,windowStartsAt,windowEndsAt}:{db:NonNullable<ReturnType<typeof getSupabaseAdmin>>;businessId:string;resourceIds?:string[];windowStartsAt:string;windowEndsAt:string}){
- let query=db.from("booking_inventory_reservations")
-  .select("resource_inventory_item_id,quantity,rental_starts_at,rental_ends_at,bookings!inner(status)")
-  .eq("business_id",businessId)
-  .in("bookings.status",activeStatuses)
-  .lt("rental_starts_at",windowEndsAt)
-  .gt("rental_ends_at",windowStartsAt);
- if(resourceIds?.length)query=query.in("resource_inventory_item_id",resourceIds);
+ // The database includes explicit custody holds as well as scheduled rentals.
+ const query=db.rpc("public_rental_availability_windows",{
+  p_business:businessId,p_resources:resourceIds??[],p_start:windowStartsAt,p_end:windowEndsAt,
+ });
  let holds=db.from("booking_amendment_inventory_holds")
   .select("resource_inventory_item_id,quantity,rental_starts_at,rental_ends_at,booking_amendments!inner(status,expires_at)")
   .eq("business_id",businessId).in("booking_amendments.status",["pending_payment","payment_processing"])
