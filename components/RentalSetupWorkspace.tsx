@@ -24,7 +24,7 @@ function Nav({id,step,target,label,skip,exit}:{id:string;step:number;target:numb
 }
 export async function RentalSetupWorkspace({db,business,state,requestedStep,identity,error}:{db:SupabaseClient;business:Business;state:State;requestedStep?:string;identity:string;error?:string}){
  const id=business.id,external=state.journey==="external";
- const requested=Number(requestedStep),step=Math.max(external?4:2,Math.min(5,Number.isInteger(requested)&&requested>=2?requested:state.current_step));
+ const requested=Number(requestedStep),step=Math.max(external?3:2,Math.min(5,Number.isInteger(requested)&&requested>=2?requested:state.current_step));
  const [site,items,drafts,setup,biz,booking,tax,delivery,account,count,address]=await Promise.all([
   db.from("business_website_settings").select("status,public_slug,guided_launch,hero_heading,hero_subheading,about_text,template_key,primary_color,secondary_color,typography_style").eq("business_id",id).maybeSingle(),
   db.from("inventory_items").select("id,name,active,daily_price_cents").eq("business_id",id).order("name"),
@@ -44,10 +44,10 @@ export async function RentalSetupWorkspace({db,business,state,requestedStep,iden
  const ready=phase2cReadiness({site:siteData?.status??null,external,active:inventory.filter(i=>i.active).length,
   operations:!!s?.operations_confirmed_at,tax:!!s?.tax_confirmed_at,agreement:!!s?.agreement_confirmed_at,
   timezone:!!s?.timezone_confirmed_at,payment:s?.payment_mode??null,deposit:Number(booking.data?.rental_deposit_percent??0),stripe,bookingEnabled:!!booking.data?.enabled,deliveryEnabled:!!delivery.data?.enabled});
- return <CustomerSetupLayout title={setupTitles[step-1]} identity={identity} step={step}>
+ return <CustomerSetupLayout title={external&&step===5?"Activate booking":setupTitles[step-1]} identity={identity} step={step} external={external}>
   {error&&<p className="auth-error" role="alert">{error}</p>}
-  <p className="setup-intro">Step {step} of 5 · {business.name}. Your changes are saved when you continue.</p>
-  {step===2&&<form action={saveSetupBrand} className="setup-form">
+  <p className="setup-intro">Step {external?step-1:step} of {external?4:5} · {business.name}. Your changes are saved when you continue.</p>
+  {step===2&&!external&&<form action={saveSetupBrand} className="setup-form">
    <input type="hidden" name="business" value={id}/>
    <SetupBrandPreview name={biz.data?.display_name??business.name} primary={siteData?.primary_color??"#2563eb"} secondary={siteData?.secondary_color??"#1f2a44"} template={siteData?.template_key??"modern"} typography={siteData?.typography_style??"sans"}/>
    <label>Logo <small>Optional · JPG, PNG or WebP, up to 5 MB</small><input type="file" name="logo" accept="image/jpeg,image/png,image/webp"/></label>
@@ -79,6 +79,7 @@ export async function RentalSetupWorkspace({db,business,state,requestedStep,iden
   </>}
   {step===4&&<form action={saveSetupOperations} className="setup-form">
    <input type="hidden" name="business" value={id}/>
+   {external&&<Link href={`/setup?business=${id}&step=3`}>Add or review rentals</Link>}
    <fieldset><legend>Rental pricing</legend><p>Calendar day rentals; additional days use the full daily rate.</p>
     <input type="hidden" name="period" value="calendar_day"/>
     <label>Deposit (%)<input name="deposit" type="number" min="0" max="100" step=".01" required defaultValue={s?Number(booking.data?.rental_deposit_percent??50):50}/></label>
@@ -124,7 +125,8 @@ export async function RentalSetupWorkspace({db,business,state,requestedStep,iden
    <li>Online payments: {ready.online?"Ready":"Connect and verify Stripe when needed"}</li>
    <li>First booking: {count.error?"Unavailable":(count.count??0)>0?"Received":"Pending"}</li>
   </ul>
-   <p>Website publishing does not require Stripe. Online booking and payment activation are separate.</p>
+   {!external&&<p>Website publishing does not require Stripe. Online booking and payment activation are separate.</p>}
+   {external&&<Link href={`/setup?business=${id}&step=3`}>Add or review rentals</Link>}
    {!external&&siteData&&<>
     <WebsiteLaunchPreview slug={business.slug}/>
     {siteData.status==="published"&&<p>Public website: <Link href={`/sites/${siteData.public_slug}`}>Published website</Link></p>}
@@ -158,10 +160,11 @@ export async function RentalSetupWorkspace({db,business,state,requestedStep,iden
    <Link href={`/app/${business.slug}/booking`}>Review booking settings</Link>
   </section>}
   <div className="setup-navigation">
-   {step>(external?4:2)&&<Nav id={id} step={step} target={step-1} label="Back"/>}
+   {external&&step===4?<Link href={`/setup?business=${id}&step=3`}>Back to rentals</Link>:
+    step>(external?4:2)&&<Nav id={id} step={step} target={step-1} label="Back"/>}
    {step===2&&<Nav id={id} step={2} target={3} label="Skip branding" skip="logo"/>}
    {step===4&&<Nav id={id} step={4} target={5} label="Leave operations for later" skip="operations"/>}
-   <Nav id={id} step={step} target={step} label="Save checkpoint and exit" exit/>
+   <Nav id={id} step={step} target={external&&step===3?4:step} label="Save checkpoint and exit" exit/>
   </div>
  </CustomerSetupLayout>;
 }
