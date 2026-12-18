@@ -2221,3 +2221,6 @@ label.recommended-addon-row{cursor:pointer}
 @media(max-width:600px) { .setup-grid { grid-template-columns:1fr; } .setup-card .setup-form fieldset { padding:12px; } }
 .business-site.site-type-serif { font-family: Georgia, "Times New Roman", serif; }
 .business-site.site-type-sans { font-family: system-ui, sans-serif; }
+.setup-launch-preview iframe { display:block; width:100%; height:540px; margin:14px auto; border:1px solid #b9c7d8; border-radius:10px; background:white; }
+.setup-launch-preview iframe.setup-preview-mobile { width:min(390px,100%); height:650px; }
+.setup-launch-preview .text-button[aria-pressed=true] { text-decoration:underline; }
