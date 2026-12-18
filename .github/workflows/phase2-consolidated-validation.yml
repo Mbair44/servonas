@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - codex/phase2d-native-validation
+      - codex/phase2d-native-schema-fix
 permissions:
   contents: read
 jobs:
