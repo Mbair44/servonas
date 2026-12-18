@@ -39,6 +39,7 @@ export function AuthenticatedAccountMenu({name,email}:{name:string;email:string}
    <header><span className="account-menu-avatar">{initials}</span><span><strong>{name}</strong><small>{email}</small></span></header>
    {slug&&<section><b>Workspace</b>{item("settings","Business Settings","Manage your business details",`/app/${slug}/settings`)}{item("profile","My Profile","View your employee profile",`/app/${slug}/profile`)}{item("members","Members","Manage team members and permissions",`/app/${slug}/team`)}{item("invoices","Billing","View customer invoices and payments",`/app/${slug}/invoices`)}</section>}
    <section>{item("switch","Switch Business","Change to a different business","/app","account-menu-switch")}</section>
+   <section>{item("profile","Sign-in methods","Manage Google account connection","/setup/account")}</section>
    <section>{item("news","What’s New","See the latest Servonas features","/features")}{item("help","Help Center","Guides, support, and contact options","/contact")}</section>
    <form action={signOut}><button><i><AccountIcon name="logout"/></i><span><strong>Log Out</strong><small>Sign out of your account</small></span></button></form>
   </div>
