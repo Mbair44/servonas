@@ -74,5 +74,19 @@ test("focused PostgreSQL setup behavior and tenant boundaries",async()=>{
   assert.equal(await scalar("select status from business_website_settings"),"published");
   assert.equal(await scalar("select has_function_privilege('anon','phase2c_create_rental(uuid,uuid,text,text,integer,integer)','execute')"),false);
   assert.equal(await scalar("select has_function_privilege('authenticated','phase2c_require_manager(uuid)','execute')"),false);
+  const externalUser="33333333-3333-4333-8333-333333333333";
+  await db.exec("drop trigger fail_draft on customer_rental_drafts");
+  await db.exec(`insert into auth.users values('${externalUser}','external@example.com',now())`);
+  await actor(externalUser);
+  const external=await scalar("select provision_customer_onboarding('External Rentals','external')");
+  const externalItem=await scalar(`select phase2c_create_rental('${external}','55555555-5555-4555-8555-555555555555','Castle','Bounce',12500,2)`);
+  assert.equal(await scalar(`select active from inventory_items where id='${externalItem}'`),false);
+  await db.exec(`select phase2c_save_operations('${external}','${json}')`);
+  await assert.rejects(db.exec(`select phase2c_enable_booking('${external}',true)`),/Booking requirements/);
+  await db.exec(`select phase2c_review_rental('${external}','${externalItem}',0,true,false);
+    select phase2c_enable_booking('${external}',true)`);
+  await db.exec("reset role");
+  assert.equal(await scalar(`select enabled from booking_settings where business_id='${external}'`),true);
+  assert.equal(await scalar(`select count(*)::int from business_website_settings where business_id='${external}'`),0);
  }finally{await db.close();}
 });

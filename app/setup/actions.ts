@@ -19,7 +19,7 @@ export async function saveInitialBusiness(form:FormData){
  if(!journey||name.length<2||name.length>120)fail("Enter a business name and choose a journey.");
  const {data,error}=await db.rpc("provision_customer_onboarding",{p_name:name,p_journey:journey});
  if(error||!data)fail("Could not save your workspace. If you already have a business, choose it below.");
- redirect("/setup?business="+encodeURIComponent(String(data)));
+ redirect("/setup?business="+encodeURIComponent(String(data))+(journey==="external"?"&step=3":""));
 }
 export async function optInBusiness(form:FormData){
  const id=String(form.get("business")??""),journey=onboardingJourney(form.get("journey"));
