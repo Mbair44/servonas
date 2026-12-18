@@ -1,5 +1,6 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {loadPublicRentalPackages} from "./publicRentalPackages";
+import {verifiedWebsiteBinding} from "./websiteDomainEligibility";
 import {unstable_cache} from "next/cache";
 import type {BusinessSiteData} from "@/components/BusinessWebsite";
 import {getGoogleBusinessRating} from "@/lib/googleBusinessPlace";
@@ -230,91 +231,29 @@ const isMissingPhotoMotionStyleColumnError=(error:unknown)=>{
  return value?.code==="42703"&&/photo_motion_style/i.test(message);
 };
 
-async function queryWebsiteSettingsByDomain(
- db: SupabaseClient,
- candidates: string[],
- filters: { status?: string; domainStatus?: string },
- context: { domain: string; route: DomainResolutionRoute; operation: string },
-){
- const runSelect=(selectClause:string)=>db.from("business_website_settings").select(selectClause).in("custom_domain",candidates)
-  .match({
-   ...(filters.status?{status:filters.status}:{}),
-   ...(filters.domainStatus?{domain_status:filters.domainStatus}:{}),
-  })
-  .limit(1);
-
- const primaryResult=await runDomainQuery(()=>runSelect(publicWebsiteSettingsSelect),{
-  domain:context.domain,
-  route:context.route,
-  operation:context.operation,
-  table:"business_website_settings",
- });
- if(primaryResult.kind==="ok")return primaryResult;
- if(!isMissingPhotoMotionStyleColumnError(primaryResult.failure))return primaryResult;
-
- logDomainLookupOutcome("warn",{
-  domain:context.domain,
-  route:context.route,
-  operation:`${context.operation}_legacy_retry`,
-  table:"business_website_settings",
-  statusOrCode:primaryResult.failure.code??primaryResult.failure.status,
-  message:"Retrying domain lookup without photo_motion_style because the column is missing.",
-  elapsedMs:primaryResult.elapsedMs,
-  response:"503",
-  attempt:primaryResult.attemptCount,
- });
-
- const legacyResult=await runDomainQuery(()=>runSelect(legacyPublicWebsiteSettingsSelect),{
-  domain:context.domain,
-  route:context.route,
-  operation:`${context.operation}_legacy`,
-  table:"business_website_settings",
- });
- if(legacyResult.kind!=="ok")return legacyResult;
- return {
-  ...legacyResult,
-  data:(legacyResult.data??[]).map((row:any)=>({photo_motion_style:"static",...row})),
- };
+// Resolve aliases together and reject ambiguous bindings, including unpublished ones.
+export async function resolveVerifiedWebsiteDomain(db:SupabaseClient,rawDomain:string) {
+ const domain=normalizeWebsiteDomain(rawDomain);
+ const platformHost=normalizeWebsiteDomain(process.env.NEXT_PUBLIC_APP_URL||"https://servonas.com")||"servonas.com";
+ if(!domain||domain===platformHost||domain.endsWith(`.${platformHost}`)||domain==="servonas.com"||domain.endsWith(".servonas.com"))return null;
+ const candidates=domainCandidatesFor(domain);
+ const {data,error}=await db.from("business_website_settings").select("*")
+  .or(candidates.map(value=>`custom_domain.ilike.${value}`).join(",")).limit(3);
+ if(error)throw error;
+ return verifiedWebsiteBinding(data);
 }
-
-async function queryPublishedBusinessWebsiteByDomain(rawDomain:string,route:DomainResolutionRoute):Promise<DomainSiteResolution>{
- const db=getSupabaseAdmin(),candidates=domainCandidatesFor(rawDomain);
- if(!db||!candidates.length)return {kind:"not_found",elapsedMs:0,attemptCount:0};
- const publishedResult=await queryWebsiteSettingsByDomain(db,candidates,{status:"published"},{domain:rawDomain,route,operation:"resolve_published_domain"});
- if(publishedResult.kind==="error")return {kind:"unavailable",failure:publishedResult.failure,elapsedMs:publishedResult.elapsedMs,attemptCount:publishedResult.attemptCount};
- const publishedSettings=publishedResult.data?.[0]??null;
- if(publishedSettings){
-  const site=await loadBusinessWebsiteData(db,publishedSettings,{includeExternalReviews:true,cacheExternalReviews:true});
-  if(!site)return {kind:"not_found",elapsedMs:publishedResult.elapsedMs,attemptCount:publishedResult.attemptCount};
-  logDomainLookupOutcome("info",{domain:rawDomain,route,operation:"resolve_published_domain",table:"business_website_settings",statusOrCode:200,message:"Resolved custom domain.",elapsedMs:publishedResult.elapsedMs,response:"200",attempt:publishedResult.attemptCount});
-  return {kind:"ok",settings:publishedSettings,site,elapsedMs:publishedResult.elapsedMs,attemptCount:publishedResult.attemptCount};
- }
- const connectedResult=await queryWebsiteSettingsByDomain(db,candidates,{domainStatus:"connected"},{domain:rawDomain,route,operation:"resolve_connected_domain"});
- if(connectedResult.kind==="error")return {kind:"unavailable",failure:connectedResult.failure,elapsedMs:publishedResult.elapsedMs+connectedResult.elapsedMs,attemptCount:publishedResult.attemptCount+connectedResult.attemptCount};
- const settings=connectedResult.data?.[0]??null;
- if(!settings){
-  logDomainLookupOutcome("info",{domain:rawDomain,route,operation:"resolve_connected_domain",table:"business_website_settings",statusOrCode:404,message:"No matching custom domain found.",elapsedMs:publishedResult.elapsedMs+connectedResult.elapsedMs,response:"404",attempt:publishedResult.attemptCount+connectedResult.attemptCount});
-  return {kind:"not_found",elapsedMs:publishedResult.elapsedMs+connectedResult.elapsedMs,attemptCount:publishedResult.attemptCount+connectedResult.attemptCount};
- }
- const site=await loadBusinessWebsiteData(db,settings,{includeExternalReviews:true,cacheExternalReviews:true});
- if(!site){
-  logDomainLookupOutcome("info",{domain:rawDomain,route,operation:"hydrate_website",table:"businesses",statusOrCode:404,message:"Domain matched but no active business website data was available.",elapsedMs:publishedResult.elapsedMs+connectedResult.elapsedMs,response:"404",attempt:publishedResult.attemptCount+connectedResult.attemptCount});
-  return {kind:"not_found",elapsedMs:publishedResult.elapsedMs+connectedResult.elapsedMs,attemptCount:publishedResult.attemptCount+connectedResult.attemptCount};
- }
- logDomainLookupOutcome("info",{domain:rawDomain,route,operation:"resolve_connected_domain",table:"business_website_settings",statusOrCode:200,message:"Resolved connected custom domain.",elapsedMs:publishedResult.elapsedMs+connectedResult.elapsedMs,response:"200",attempt:publishedResult.attemptCount+connectedResult.attemptCount});
- return {kind:"ok",settings,site,elapsedMs:publishedResult.elapsedMs+connectedResult.elapsedMs,attemptCount:publishedResult.attemptCount+connectedResult.attemptCount};
-}
-
-const loadCachedPublishedBusinessWebsiteByDomain=unstable_cache(async(rawDomain:string)=>{
- const result=await queryPublishedBusinessWebsiteByDomain(rawDomain,"/sites/domain/[domain]");
- return result.kind==="ok"?result:null;
-},["published-business-website-domain"],{revalidate:300});
 
 export async function loadPublishedBusinessWebsiteByDomain(rawDomain:string,route:DomainResolutionRoute="/sites/domain/[domain]"):Promise<DomainSiteResolution>{
- const cached=await loadCachedPublishedBusinessWebsiteByDomain(rawDomain);
- if(cached){
-  logDomainLookupOutcome("info",{domain:rawDomain,route,operation:"resolve_cached_domain",table:"business_website_settings",statusOrCode:200,message:"Resolved custom domain from cache.",elapsedMs:0,response:"200",attempt:0});
-  return {...cached,elapsedMs:0,attemptCount:0};
+ const db=getSupabaseAdmin(),started=Date.now();
+ if(!db)return {kind:"not_found",elapsedMs:0,attemptCount:0};
+ try{
+  const settings=await resolveVerifiedWebsiteDomain(db,rawDomain);
+  if(!settings)return {kind:"not_found",elapsedMs:Date.now()-started,attemptCount:1};
+  const site=await loadBusinessWebsiteData(db,settings,{includeExternalReviews:true,cacheExternalReviews:true});
+  if(!site)return {kind:"not_found",elapsedMs:Date.now()-started,attemptCount:1};
+  return {kind:"ok",settings,site,elapsedMs:Date.now()-started,attemptCount:1};
+ }catch(error){
+  const failure=classifySupabaseFailure(error,{domain:rawDomain,route,operation:"resolve_verified_domain",table:"business_website_settings",attempt:1,startedAt:started});
+  return {kind:"unavailable",failure,elapsedMs:Date.now()-started,attemptCount:1};
  }
- return queryPublishedBusinessWebsiteByDomain(rawDomain,route);
 }
