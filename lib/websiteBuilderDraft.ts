@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { linkAcquisitionSession, safeAcquisitionMetadata } from "./acquisitionFunnel";
+
 
 const draftCookieName = "servonas_website_builder_draft";
 const draftLifetimeSeconds = 60 * 60 * 24 * 14;
@@ -61,6 +61,7 @@ export async function loadWebsiteBuilderDraftByToken(
     .select("id,token_hash,business_id,source,acquisition_session_id,email,current_step,claimed_by_user_id,claimed_at,expires_at,metadata")
     .eq("token_hash", tokenHash)
     .gt("expires_at", new Date().toISOString())
+    .is("claimed_by_user_id", null)
     .maybeSingle<DraftRow>();
   return data ?? null;
 }
@@ -88,65 +89,16 @@ export async function claimWebsiteBuilderDraftForUser(
   userId: string,
 ) {
   const token = await getWebsiteBuilderDraftToken();
-  const draft = await loadWebsiteBuilderDraftByToken(db, token);
-  if (!draft || draft.claimed_by_user_id) return null;
-  const claimedAt = new Date().toISOString();
-  const { data: business } = await db
-    .from("businesses")
-    .update({ owner_user_id: userId })
-    .eq("id", draft.business_id)
-    .is("owner_user_id", null)
-    .select("id,slug")
-    .maybeSingle<{ id: string; slug: string }>();
-  const businessId = business?.id ?? draft.business_id;
-  await db.from("business_members").upsert(
-    {
-      business_id: businessId,
-      user_id: userId,
-      role: "owner",
-    },
-    { onConflict: "business_id,user_id" },
-  );
-  await db
-    .from("website_builder_drafts")
-    .update({
-      claimed_by_user_id: userId,
-      claimed_at: claimedAt,
-      current_step: "claimed",
-      updated_at: claimedAt,
-    })
-    .eq("id", draft.id);
-  await db
-    .from("business_website_onboarding_states")
-    .update({
-      current_step: draft.current_step === "style" ? "style" : "preview",
-      updated_by: userId,
-      updated_at: claimedAt,
-    })
-    .eq("business_id", businessId)
-    .eq("source", draft.source);
-  if (draft.acquisition_session_id) {
-    await linkAcquisitionSession(db, {
-      sessionId: draft.acquisition_session_id,
-      industry: draft.source,
-      userId,
-      businessId,
-      event: "website_builder_account_created",
-    });
-    await db.from("website_acquisition_events").insert({
-      acquisition_session_id: draft.acquisition_session_id,
-      industry: draft.source,
-      user_id: userId,
-      business_id: businessId,
-      event_name: "website_builder_claimed",
-      event_key: `${draft.acquisition_session_id}:website_builder_claimed:${businessId}`,
-      metadata: safeAcquisitionMetadata({
-        current_step: draft.current_step,
-      }),
-    });
-  }
+  if (!token) return null;
+  // userId must come from Supabase getUser or a successful auth exchange.
+  const {data,error} = await db.rpc("claim_website_builder_draft", {
+    p_token_hash: hashWebsiteBuilderDraftToken(token), p_user_id: userId,
+  });
+  if (error) throw new Error("Website draft claim was denied or could not be saved.");
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) return null;
   await clearWebsiteBuilderDraftCookie();
-  return { businessId, businessSlug: business?.slug ?? null, source: draft.source };
+  return {businessId:row.business_id as string,businessSlug:row.business_slug as string,source:row.source as string};
 }
 
 export const websiteBuilderDraftTestUtils = {

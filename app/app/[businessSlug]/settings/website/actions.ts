@@ -796,7 +796,9 @@ export async function checkWebsiteDomain(slug:string,data:FormData){
   const before=await getVercelDomainStatus(domain);
   if(!before.verified)try{await verifyVercelProjectDomain(domain);}catch{/* The verification record remains visible for the customer. */}
   const current=await getVercelDomainStatus(domain);connected=current.verified&&!current.misconfigured;
-  await supabase.from("business_website_settings").update({custom_domain:domain,domain_status:connected?"connected":"pending_verification",updated_by:user.id}).eq("business_id",business.id).eq("id",settings.id);
+  const trusted=getSupabaseAdmin();if(!trusted)throw new Error("Domain verification is unavailable.");
+  const {error:verificationSaveError}=await trusted.from("business_website_settings").update({custom_domain:domain,domain_status:connected?"connected":"pending_verification",updated_by:user.id}).eq("business_id",business.id).eq("id",settings.id);
+  if(verificationSaveError)throw verificationSaveError;
  }catch(error){console.error("Website domain verification failed",{businessId:business.id,domain,error:error instanceof Error?error.message:"unknown"});redirect(returnToWebsiteFirst(slug,data)?websiteFirstTarget(slug,"preview","error","The domain connection could not be checked. Try again shortly.",{domainChoice:"existing_domain",domainStage:"search"}):target(slug,"error","The domain connection could not be checked. Try again shortly."));}
  revalidatePath(`/app/${slug}/settings/website`);
  if(returnToWebsiteFirst(slug,data))redirect(websiteFirstTarget(slug,"preview",connected?"success":"error",connected?"Domain connected. SSL will be issued automatically and the website is ready on this address.":"The DNS changes have not finished propagating. Confirm the records below and try again shortly.",{domainChoice:"existing_domain",domainStage:"search"}));
