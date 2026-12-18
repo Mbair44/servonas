@@ -1,0 +1,36 @@
+name: Phase 2 disposable browser acceptance
+on:
+  push:
+    branches:
+      - codex/phase2-browser-acceptance-fix
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+      - name: Install locked dependencies
+        run: |
+          npm install --global pnpm@10.28.2
+          pnpm install --frozen-lockfile
+          pnpm exec playwright-core install --with-deps chromium
+      - name: Verify types and changed component
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: |
+          pnpm exec tsc --noEmit --incremental false
+          pnpm exec eslint components/ConsentAwareGoogleTag.tsx
+      - name: Disposable authenticated browser and waiver checks
+        env:
+          CI: "true"
+          PHASE2_BROWSER: "true"
+          PHASE2_BROWSER_ONLY: "true"
+          SUPABASE_TELEMETRY_DISABLED: "1"
+        run: bash scripts/test-secure-foundation-chain.sh
