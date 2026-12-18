@@ -2,7 +2,7 @@ name: Phase 2 disposable browser acceptance
 on:
   push:
     branches:
-      - codex/phase2-browser-origin-fix
+      - codex/phase2-browser-fixture-unpause
 permissions:
   contents: read
 jobs:
@@ -27,7 +27,7 @@ jobs:
         run: |
           pnpm exec tsc --noEmit --incremental false
           pnpm exec eslint components/ConsentAwareGoogleTag.tsx
-      - name: Disposable authenticated browser and waiver checks
+      - name: Disposable preflight and authenticated browser acceptance
         env:
           CI: "true"
           PHASE2_BROWSER: "true"
