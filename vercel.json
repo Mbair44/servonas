@@ -16,7 +16,8 @@
       "codex/p0-inventory-return-safeguards": false,
       "codex/phase5b-checkout-performance": false,
       "codex/jira171-booking-push-foundation": false,
-      "codex/phase2d-native-validation": false
+      "codex/phase2d-native-validation": false,
+      "codex/phase2d-native-schema-fix": false
     }
   },
   "crons": [

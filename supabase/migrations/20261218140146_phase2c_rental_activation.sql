@@ -189,8 +189,9 @@ begin
   raise exception 'Confirm each policy before saving' using errcode='22023';
  end if;
  if p->>'agreement' not in ('none','existing') or p->>'agreement' is null
- or (p->>'agreement'='existing' and not exists(select 1 from public.rental_agreements where business_id=p_business and active)) then
-  raise exception 'Choose an active agreement or explicitly confirm none is required' using errcode='22023'; end if;
+ or (p->>'agreement'='existing' and not exists(select 1 from public.business_website_settings
+   where business_id=p_business and nullif(btrim(rental_waiver_policy_text),'') is not null)) then
+  raise exception 'Choose an existing website waiver or explicitly confirm none is required' using errcode='22023'; end if;
  if tz is null or not exists(select 1 from pg_catalog.pg_timezone_names where name=tz)
  or mode is null or mode not in ('manual','stripe','later')
  or p->>'period' is distinct from 'calendar_day'
