@@ -2,7 +2,7 @@ name: Phase 2 disposable browser acceptance
 on:
   push:
     branches:
-      - codex/phase2-browser-fixture-unpause
+      - codex/phase2-browser-resume-fix
 permissions:
   contents: read
 jobs:

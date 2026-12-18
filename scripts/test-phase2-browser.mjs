@@ -119,6 +119,7 @@ function findLink(body){
  return url.href;
 }
 let browser,otherPreviewUrl;
+const results=[];
 try{
  await waitFor(async()=>{const r=await fetch(origin+"/signup");return r.ok;},"local app");
  browser=await chromium.launch({headless:true});
@@ -142,6 +143,7 @@ try{
   {name:"external",viewport:{width:390,height:844},journey:"external"}
  ]){
   const context=await browser.newContext({viewport:scenario.viewport});
+  try{
   await context.route("**/*",route=>{
    const host=new URL(route.request().url()).hostname;
    return ["127.0.0.1","localhost"].includes(host)?route.continue():route.abort();
@@ -150,7 +152,7 @@ try{
   observe(page);
   stage=scenario.name+": signup";
   await page.goto(origin+"/setup",{waitUntil:"domcontentloaded"});
-  await page.waitForURL("**/signup**");
+  await page.waitForURL(url=>url.origin===origin&&url.pathname==="/signup");
   if(await sessionPresent(context))throw Error("Unexpected session before signup");
   await page.goto(origin+"/signup",{waitUntil:"domcontentloaded"});
   const dismiss=page.getByRole("button",{name:"Not now"});if(await dismiss.count())await dismiss.click();
@@ -161,7 +163,7 @@ try{
   await page.locator('[name="email"]').fill(email);
   await page.locator('[name="password"]').fill("Local-test-password-42!");
   await page.getByRole("button",{name:"Create account"}).click();
-  await page.waitForURL("**/auth/confirm**",{timeout:90000});
+  await page.waitForURL(url=>url.origin===origin&&url.pathname==="/auth/confirm",{timeout:90000});
   stage=scenario.name+": verification";
   await page.goto(await verificationLink(email),{waitUntil:"domcontentloaded",timeout:90000});
   record({event:"after-verification",...safeLocation(page.url()),sessionPresent:await sessionPresent(context)});
@@ -176,7 +178,7 @@ try{
   await page.locator('[name="journey"][value="'+scenario.journey+'"]').check();
   await page.getByRole("button",{name:"Save and continue"}).click();
   if(otherPreviewUrl){
-   await page.waitForURL("**/setup?business=**",{timeout:90000});
+   await page.waitForURL(url=>url.origin===origin&&url.pathname==="/setup"&&url.searchParams.has("business"),{timeout:90000});
    const ownUrl=page.url();
    await page.goto(otherPreviewUrl,{waitUntil:"domcontentloaded"});
    if(await page.getByRole("heading",{name:"Welcome to desktop rentals"}).count())
@@ -184,6 +186,7 @@ try{
    await page.goto(ownUrl);
   }
   if(scenario.journey!=="external"){
+   stage=scenario.name+": branding";
    await page.getByRole("heading",{name:"Make it yours"}).waitFor({timeout:90000});
    await screenshot(page,scenario.name+"-03-branding");
    const png=Buffer.from((await page.evaluate(()=>{
@@ -194,6 +197,7 @@ try{
    await page.locator('input[type="file"]').setInputFiles({name:"logo.png",mimeType:"image/png",buffer:png});
    await page.getByRole("button",{name:"Save and continue"}).click();
    await page.locator('[name="price"]').waitFor({timeout:90000});
+   stage=scenario.name+": rentals";
    await screenshot(page,scenario.name+"-04-rentals");
    await page.locator('[name="name"]').fill("Castle");
    await page.locator('[name="category"]').fill("Bounce");
@@ -203,6 +207,7 @@ try{
    await page.getByText("Photo ready to save.").waitFor({timeout:90000});
    await page.getByRole("button",{name:"Save rental draft"}).click();
    await page.locator('[name="outlets"]').waitFor({timeout:90000});
+   stage=scenario.name+": safety";
    await screenshot(page,scenario.name+"-05-safety");
    await page.locator('[name="outlets"]').fill("0");
    await page.locator('[name="operator"]').selectOption("no");
@@ -210,10 +215,12 @@ try{
    await page.getByRole("button",{name:"Activate rental"}).click();
    await page.getByRole("button",{name:"Activate rental"}).waitFor({state:"detached",timeout:90000});
    await page.getByRole("button",{name:"Save checkpoint and exit"}).click();
+   await page.waitForURL(url=>url.origin===origin&&(url.pathname==="/app"||url.pathname.startsWith("/app/")),{timeout:90000});
    await page.goto(origin+"/setup");
    await page.getByRole("link",{name:"Resume setup"}).click();
    await page.getByRole("button",{name:"Continue to operations"}).click();
   }
+  stage=scenario.name+": operations";
   await page.locator('[name="timezone"]').waitFor({timeout:90000});
   await screenshot(page,scenario.name+"-06-operations");
   await page.locator('[name="timezone"]').selectOption("America/Phoenix");
@@ -228,6 +235,7 @@ try{
    await page.locator('[name="'+name+'"]').check();
   await page.getByRole("button",{name:"Save and continue"}).click();
   await page.getByRole("heading",{name:"Launch your website"}).waitFor({timeout:90000});
+  stage=scenario.name+": launch";
   await screenshot(page,scenario.name+"-07-launch");
   if(scenario.journey!=="external"){
    await page.getByRole("button",{name:"Desktop preview"}).click();
@@ -254,6 +262,7 @@ try{
    await publicPage.getByRole("heading",{name:"Welcome to "+scenario.name+" rentals"}).waitFor({timeout:90000});
    await publicPage.close();
   }
+  stage=scenario.name+": booking activation";
   await page.locator('input[name="confirm"]').last().check();
   await page.getByRole("button",{name:"Enable bookings"}).click();
   await page.getByText("Bookings are enabled.").waitFor({timeout:90000});
@@ -273,8 +282,15 @@ try{
   await page.getByText("Bookings are enabled.").waitFor({timeout:90000});
   if(scenario.journey==="external")await page.getByRole("link",{name:"Open booking page"}).waitFor();
   console.log("Authenticated disposable journey passed:",scenario.name);
-  await context.close();
+  results.push({scenario:scenario.name,result:"passed"});
+  }catch{
+   if(activePage&&!activePage.isClosed())try{await screenshot(activePage,scenario.name+"-failure");}catch{}
+   results.push({scenario:scenario.name,result:"failed",stage});
+   console.error("Disposable journey failed:",scenario.name,stage);
+  }finally{await context.close();}
  }
+ writeFileSync(resolve(artifactDir,"journey-results.json"),JSON.stringify(results,null,2),{mode:0o600});
+ if(results.some(result=>result.result==="failed"))throw Error("One or more disposable journeys failed");
  console.log("Google OAuth and Stripe provider flows require external configuration and remain blocked.");
 }catch{
  let path="unavailable",validation=[];
