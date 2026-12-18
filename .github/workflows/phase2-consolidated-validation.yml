@@ -1,6 +1,8 @@
 name: Phase 2 consolidated native validation
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - codex/phase2d-native-validation
 permissions:
   contents: read
 jobs:
@@ -25,10 +27,24 @@ jobs:
           pnpm exec tsc --noEmit --incremental false
           pnpm exec eslint app/setup/rentalActions.ts components/RentalSetupWorkspace.tsx components/WebsiteLaunchPreview.tsx components/BusinessWebsite.tsx lib/businessWebsite.ts lib/platformSubdomain.ts middleware.ts
       - name: Focused application regressions
-        run: node --import tsx --test tests/phase2cRental.test.ts tests/phase2dLaunch.test.ts tests/websiteDomainEligibility.test.ts tests/publicSeoTenantIsolation.test.ts
+        run: node --import tsx --test tests/phase2bOnboarding.test.ts tests/phase2cRental.test.ts tests/phase2dLaunch.test.ts tests/websiteDomainEligibility.test.ts tests/publicSeoTenantIsolation.test.ts tests/websiteFirstOnboarding.test.ts tests/tenantCheckoutReturns.test.ts
+      - name: Check out unchanged main baseline
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: aba9b4bebb73086b4f6d8583bf24890a54b604b4
+          path: .baseline
+          persist-credentials: false
+      - name: Compare shared regression tests with main
+        run: |
+          ln -s "$GITHUB_WORKSPACE/node_modules" .baseline/node_modules
+          cd .baseline
+          node --import tsx --test tests/publicSeoTenantIsolation.test.ts tests/websiteFirstOnboarding.test.ts tests/tenantCheckoutReturns.test.ts
+      - name: Install disposable browser
+        run: pnpm exec playwright-core install --with-deps chromium
       - name: Disposable native Supabase migration chain and independent sessions
         env:
           CI: "true"
           PHASE2_CONSOLIDATED: "true"
+          PHASE2_BROWSER: "true"
           SUPABASE_TELEMETRY_DISABLED: "1"
         run: bash scripts/test-secure-foundation-chain.sh
