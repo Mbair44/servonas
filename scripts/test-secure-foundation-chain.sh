@@ -200,6 +200,14 @@ if [[ "${PHASE2_CONSOLIDATED:-false}" == "true" ]]; then
 fi
 elif [[ "${PHASE2_BROWSER_ORIGIN_ONLY:-false}" != "true" ]]; then
   PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$OLDPWD/scripts/phase2-waiver-authorization.sql"
+else
+  # Browser-only runs skip the native harness, which normally unpauses this
+  # control. Enable provisioning only in this freshly generated local stack.
+  PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -c \
+    "do \$\$ begin
+       update public.secure_foundation_rollout_control set paused=false where id=true;
+       if not found then raise exception 'Disposable rollout control missing'; end if;
+     end \$\$;"
 fi
 if [[ "${PHASE2_BROWSER:-false}" == "true" ]]; then
   node "$OLDPWD/scripts/test-phase2-browser.mjs"
