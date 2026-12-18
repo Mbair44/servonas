@@ -1,0 +1,29 @@
+name: Phase 1 domain rollout guard
+on:
+  push:
+    branches:
+      - codex/phase1-domain-rollout-guard-20261218
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+      - run: |
+          npm install --global pnpm@10.28.2
+          pnpm install --frozen-lockfile
+      - name: Focused domain security tests
+        run: node --import tsx --test tests/secureDomainRollout.test.ts tests/secureFoundationRollout.test.ts tests/websiteDomainEligibility.test.ts tests/customerManagedDomainRegistration.test.ts tests/customDomainProbePaths.test.ts tests/vercelDomainRegistration.test.ts
+      - name: TypeScript
+        run: pnpm exec tsc --noEmit --incremental false
+      - name: Focused ESLint
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: pnpm exec eslint 'app/app/[businessSlug]/settings/website/actions.ts' app/app/admin/domains/actions.ts components/ManagedDomainStatusPoller.tsx tests/secureDomainRollout.test.ts
