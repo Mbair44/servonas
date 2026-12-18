@@ -4,6 +4,7 @@ import {sendRentalBookingConfirmationEmail,sendRentalBookingBusinessNotification
 import {sendRentalBookingConfirmationSms} from "./communications/rentalBookingConfirmationSms";
 import {sendBookingPaymentReceiptEmail} from "./communications/bookingPaymentReceiptEmailService";
 import {recordBookingFunnelEvent} from "./bookingFunnel";
+import {notifyBookingPayment} from "./mobilePush/bookingPayment";
 
 type Scope={businessId:string;bookingId:string};
 
@@ -14,10 +15,13 @@ export async function deliverMixedCheckoutFulfillment(db:SupabaseClient,scope:Sc
  if(!lease.data)return false;
  let ok=false;
  try{
-  const {data:booking,error}=await db.from("bookings").select("status,total_cents,amount_paid_cents,customer_id")
+  const {data:booking,error}=await db.from("bookings").select("status,total_cents,amount_paid_cents,customer_id,stripe_payment_intent_id")
    .eq("business_id",scope.businessId).eq("id",scope.bookingId).single();
   if(error||booking?.status!=="confirmed")throw Error("The booking is unavailable for fulfillment.");
   const jobId=await ensureRentalBookingJob(db,scope.bookingId);
+  if(booking.amount_paid_cents>0&&booking.stripe_payment_intent_id)await notifyBookingPayment(db,{
+   ...scope,reference:booking.stripe_payment_intent_id,amountCents:booking.amount_paid_cents,currency:"USD",
+  });
   const common={...scope,customerId:booking.customer_id,bookingTotalCents:booking.total_cents,
    amountPaidCents:booking.amount_paid_cents,currency:"USD",metadata:{payment_mode:booking.amount_paid_cents>0?"stripe":"invoice_later"}};
   const events=booking.amount_paid_cents>0

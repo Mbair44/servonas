@@ -15,7 +15,7 @@ async function api(businessId:string,method:"POST"|"DELETE",expoPushToken?:strin
  const response=await fetch(`${baseUrl}/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/devices`,{method,headers:{Authorization:`Bearer ${session.access_token}`,"content-type":"application/json"},body:JSON.stringify(expoPushToken?{expoPushToken,installationId:await installationId()}: {})});
  if(!response.ok)throw new Error("Notification registration could not be updated.");
 }
-export async function enableIncomingMessageNotifications(businessId:string):Promise<NotificationRegistration>{
+export async function enableMobileNotifications(businessId:string):Promise<NotificationRegistration>{
  if(Platform.OS!=="ios"&&Platform.OS!=="android")return {kind:"unsupported",message:"Notifications are not available on this device."};
  // Expo Go is deliberately not presented as production-push capable. Use a
  // development build or TestFlight build with an EAS project identifier.

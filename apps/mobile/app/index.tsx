@@ -7,7 +7,7 @@ import { mobileMe } from "../lib/api";
 import { preferences, type Experience } from "../lib/preferences";
 import { allowedExperiences, selectedExperience, selectedWorkspace } from "../lib/navigation";
 import { clearForAccountChange, clearForExperienceChange, clearForWorkspaceChange, mobileMeQueryKey, refreshAuthorizedWorkspaces } from "../lib/queryState";
-import { deactivateIncomingMessageNotifications, enableIncomingMessageNotifications, watchIncomingMessagePushToken } from "../lib/deviceNotifications";
+import { deactivateIncomingMessageNotifications, enableMobileNotifications, watchIncomingMessagePushToken } from "../lib/deviceNotifications";
 import { clearBookingDraftForWorkspace } from "../lib/bookingDraft";
 
 export default function FoundationScreen() {
@@ -121,7 +121,7 @@ export default function FoundationScreen() {
       <Text style={styles.body}>Connection verified: {workspaces.length} workspace(s)</Text>
       {experience && <Pressable accessibilityRole="button" onPress={openExperience} style={styles.openDashboard}><Text style={styles.openDashboardText}>Open {experience} home</Text></Pressable>}
       <Button title="Refresh" onPress={() => me.refetch()} />
-      <Button title="Enable incoming text notifications" onPress={async()=>{const result=await enableIncomingMessageNotifications(workspace.id);setNotificationMessage(result.kind==="registered"?"Incoming-text notifications enabled for this device.":result.message);}} />
+      <Button title="Enable push notifications" onPress={async()=>{const result=await enableMobileNotifications(workspace.id);setNotificationMessage(result.kind==="registered"?"Push notifications enabled for this device.":result.message);}} />
       {notificationMessage&&<Text style={styles.body}>{notificationMessage}</Text>}
       <Button title="Sign out" onPress={async () => { await deactivateIncomingMessageNotifications(workspaces.map(item=>item.id)); clearForAccountChange(client); await preferences.clear(); await supabase.auth.signOut(); }} />
     </ScrollView>
