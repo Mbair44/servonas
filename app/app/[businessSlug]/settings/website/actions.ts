@@ -300,6 +300,7 @@ export async function changeManagedDomainRequestLegacy(slug:string,data:FormData
 
 export async function purchaseManagedDomainLegacy(slug:string,data:FormData){
  const {admin,user,business,domain}=await managedDomainContextForLegacy(slug);
+ if(await isSecureFoundationPaused())redirect(target(slug,"error","Domain registration is temporarily paused. Please try again shortly.","domain",legacyManagedDomainExtra("details")));
  if(data.get("registrationTerms")!=="on"||data.get("renewalTerms")!=="on")redirect(target(slug,"error","Accept both confirmations before registering this domain.","domain",legacyManagedDomainExtra("details")));
  const {data:order}=await admin.from("website_domain_orders").select("id,status,provider_order_id,purchase_price,purchase_confirmed_at").eq("business_id",business.id).eq("domain_name",domain).maybeSingle();
  if(!order)redirect(target(slug,"error","Check availability before registering this domain.","domain",legacyManagedDomainExtra("details")));
@@ -375,6 +376,7 @@ export async function saveWebsiteFirstManagedDomainChoice(slug:string,data:FormD
 
 export async function purchaseManagedDomain(slug:string,data:FormData){
  const {admin,user,business,domain}=await managedDomainContext(slug);
+ if(await isSecureFoundationPaused())redirect(websiteFirstTarget(slug,"preview","error","Domain registration is temporarily paused. Please try again shortly.",{domainChoice:"need_domain",domainStage:"details"}));
  if(data.get("registrationTerms")!=="on"||data.get("renewalTerms")!=="on")redirect(websiteFirstTarget(slug,"preview","error","Accept both confirmations before registering this domain.",{domainChoice:"need_domain",domainStage:"details"}));
  const {data:order}=await admin.from("website_domain_orders").select("id,status,provider_order_id,purchase_price,purchase_confirmed_at").eq("business_id",business.id).eq("domain_name",domain).maybeSingle();
  if(!order)redirect(websiteFirstTarget(slug,"preview","error","Check availability before registering this domain.",{domainChoice:"need_domain",domainStage:"details"}));
@@ -402,7 +404,9 @@ export async function purchaseManagedDomain(slug:string,data:FormData){
 }
 
 export async function syncManagedDomainRegistration(slug:string){
- const {admin,user,business,domain}=await managedDomainContext(slug),{data:order}=await admin.from("website_domain_orders").select("id,status,provider_order_id").eq("business_id",business.id).eq("domain_name",domain).maybeSingle();
+ const {admin,user,business,domain}=await managedDomainContext(slug);
+ if(await isSecureFoundationPaused())return {status:"paused"};
+ const {data:order}=await admin.from("website_domain_orders").select("id,status,provider_order_id").eq("business_id",business.id).eq("domain_name",domain).maybeSingle();
  if(!order?.provider_order_id||!["registration_pending","registered"].includes(order.status))return {status:order?.status??"not_started"};
  await notifyAcceptedDomainPurchase(admin,order.id,business);
  let provider:Awaited<ReturnType<typeof getVercelDomainOrder>>;try{provider=await getVercelDomainOrder(order.provider_order_id);}catch{return {status:order.status};}
@@ -762,6 +766,7 @@ export async function completeWebsiteFirstAndExplore(slug:string){
 export async function connectWebsiteDomain(slug:string,data:FormData){
  const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"business_onboarding");
  if(!canManageBusiness(role))redirect(target(slug,"error","Only owners and administrators can connect a domain."));
+ if(await isSecureFoundationPaused())redirect(target(slug,"error","Domain verification is temporarily paused. Please try again shortly.","domain"));
  const domain=normalizeWebsiteDomain(text(data,"customDomain"));
  if(!domain)redirect(returnToWebsiteFirst(slug,data)?websiteFirstTarget(slug,"preview","error","Enter and save a valid domain name first.",{domainChoice:"existing_domain",domainStage:"search"}):target(slug,"error","Enter and save a valid domain name first."));
  const {data:settings}=await supabase.from("business_website_settings").select("id").eq("business_id",business.id).maybeSingle();
