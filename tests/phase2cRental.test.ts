@@ -1,0 +1,71 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {PGlite} from "@electric-sql/pglite";
+import {phase2cReadiness,suggestBusinessTimeZone} from "../lib/phase2cSetup";
+const read=(p:string)=>readFile(p,"utf8");
+test("location suggestions and independent readiness",()=>{
+ assert.equal(suggestBusinessTimeZone("Phoenix","AZ"),"America/Phoenix");
+ assert.equal(suggestBusinessTimeZone("Austin","TX"),null);
+ const ready=phase2cReadiness({site:"published",external:false,active:1,operations:true,tax:true,agreement:true,timezone:true,payment:"manual",deposit:0,stripe:false,bookingEnabled:true,deliveryEnabled:true});
+ assert.deepEqual(ready,{website:"published",booking:true,online:false});
+});
+test("focused PostgreSQL setup behavior and tenant boundaries",async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(await read("tests/fixtures/phase2b-onboarding.sql"));
+  const legacy=await read("supabase/migrations/20260727001000_epic_2_1_checkpoint_1_onboarding_foundation.sql");
+  await db.exec(legacy.match(/create or replace function public\.create_business_workspace[\s\S]*?end\$\$;/)![0]);
+  await db.exec(await read("supabase/migrations/20261218042106_phase2b_verified_onboarding.sql"));
+  await db.exec(await read("tests/fixtures/phase2c-rental.sql"));
+  await db.exec(await read("supabase/migrations/20261218140146_phase2c_rental_activation.sql"));
+  const scalar=async(sql:string)=>Object.values((await db.query(sql)).rows[0] as object)[0];
+  const a="11111111-1111-4111-8111-111111111111",b="22222222-2222-4222-8222-222222222222",request="33333333-3333-4333-8333-333333333333";
+  await db.exec(`insert into auth.users values('${a}','a@example.com',now()),('${b}','b@example.com',now())`);
+  const actor=async(id:string)=>db.exec(`reset role; select set_config('request.jwt.claim.sub','${id}',false);set role authenticated;`);
+  await actor(a);
+  const business=await scalar("select provision_customer_onboarding('Desert Rentals','new')");
+  assert.equal(await scalar("select provision_customer_onboarding('Desert Rentals','new')"),business);
+  await db.exec("reset role");
+  assert.equal(await scalar("select entitlement_key from business_entitlements where status='active'"),"starter");
+  assert.equal(await scalar("select count(*)::int from business_members"),1);
+  await actor(a);
+  await db.exec(`select phase2c_save_branding('${business}','Desert Rentals','modern','#123456','#abcdef','serif')`);
+  const item=await scalar(`select phase2c_create_rental('${business}','${request}','Castle','Bounce',12500,2)`);
+  assert.equal(await scalar(`select phase2c_create_rental('${business}','${request}','Castle','Bounce',12500,2)`),item);
+  await assert.rejects(db.exec(`update inventory_items set active=true where id='${item}'`),/Review rental/);
+  await assert.rejects(db.exec(`select phase2c_review_rental('${business}','${item}',null,true,false)`),/Confirm safety/);
+  await assert.rejects(db.exec(`select phase2c_review_rental('${business}','${item}',0,true,true)`),/Configure the required operator/);
+  await db.exec(`select phase2c_review_rental('${business}','${item}',0,true,false)`);
+  await assert.rejects(db.exec(`select phase2c_enable_booking('${business}',true)`),/requirements/);
+  const ops={timezone:"America/Phoenix",payment:"manual",period:"calendar_day",additional:"full_price",deposit:0,taxEnabled:false,taxRate:0,
+   delivery:true,pickup:false,opens:"08:00",closes:"20:00",address:"123 Main",city:"Phoenix",state:"AZ",zip:"85001",
+   maxMiles:25,mileRate:200,agreement:"none",confirmOperations:true,confirmTax:true,confirmAgreement:true,confirmPayment:true,confirmTimezone:true};
+  const json=JSON.stringify(ops);
+  await assert.rejects(db.exec(`select phase2c_save_operations('${business}','{}')`),/Confirm each/);
+  await db.exec(`select phase2c_save_operations('${business}','${json}')`);
+  await db.exec(`select phase2c_enable_booking('${business}',true)`);
+  await db.exec(`select phase2c_publish('${business}',true)`);
+  await actor(b);
+  await assert.rejects(db.exec(`select phase2c_create_rental('${business}','${request}','Bad','Bad',1,1)`),/access required/);
+  await assert.rejects(db.exec(`select phase2c_save_operations('${business}','${json}')`),/access required/);
+  await db.exec("reset role");
+  const legacyId=await scalar("select (create_business_workspace('Legacy','legacy-rental','b@example.com','rentals','#2563eb','[]')).id");
+  const before=await scalar(`select to_jsonb(e) from business_entitlements e where business_id='${legacyId}'`);
+  await actor(b);
+  await db.exec(`select opt_in_customer_onboarding('${legacyId}','migrate')`);
+  await db.exec("reset role");
+  assert.deepEqual(await scalar(`select to_jsonb(e) from business_entitlements e where business_id='${legacyId}'`),before);
+  await db.exec(`create function fail_draft() returns trigger language plpgsql as $$begin raise exception 'injected';end$$;
+   create trigger fail_draft before insert on customer_rental_drafts for each row execute function fail_draft();`);
+  await actor(a);
+  await assert.rejects(db.exec(`select phase2c_create_rental('${business}','44444444-4444-4444-8444-444444444444','Other','Other',100,1)`),/injected/);
+  await db.exec("reset role");
+  assert.equal(await scalar("select count(*)::int from inventory_items"),1);
+  assert.equal(await scalar("select count(*)::int from booking_availability"),7);
+  assert.equal(await scalar("select enabled from booking_settings"),true);
+  assert.equal(await scalar("select status from business_website_settings"),"published");
+  assert.equal(await scalar("select has_function_privilege('anon','phase2c_create_rental(uuid,uuid,text,text,integer,integer)','execute')"),false);
+  assert.equal(await scalar("select has_function_privilege('authenticated','phase2c_require_manager(uuid)','execute')"),false);
+ }finally{await db.close();}
+});

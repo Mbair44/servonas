@@ -2,9 +2,9 @@ import Link from "next/link";
 import {redirect} from "next/navigation";
 import {createSupabaseServerClient} from "@/lib/supabaseServer";
 import {getWebsiteBuilderDraftToken} from "@/lib/websiteBuilderDraft";
-import {saveInitialBusiness,optInBusiness,saveSetupProgress,retryDraftClaim,discardDraftCookie} from "./actions";
-import {SetupReadiness} from "@/components/SetupReadiness";
-import {CustomerSetupLayout,JourneyFields,journeys} from "@/components/CustomerSetupLayout";
+import {saveInitialBusiness,optInBusiness,retryDraftClaim,discardDraftCookie} from "./actions";
+import {RentalSetupWorkspace} from "@/components/RentalSetupWorkspace";
+import {CustomerSetupLayout,JourneyFields} from "@/components/CustomerSetupLayout";
 import {googleDisplayName} from "@/lib/onboardingAuth";
 
 export default async function Setup({searchParams}:{searchParams:Promise<Record<string,string|undefined>>}){
@@ -19,6 +19,10 @@ export default async function Setup({searchParams}:{searchParams:Promise<Record<
  const state=(states??[]).find(s=>s.business_id===selected?.business.id);
  const draft=Boolean(await getWebsiteBuilderDraftToken());
  const displayName=googleDisplayName(user.identities)||String(user.user_metadata?.full_name??"");
+ if(!draft&&!error&&!stateError&&state&&selected&&["owner","admin"].includes(selected.role)){
+  return <RentalSetupWorkspace db={db} business={selected.business} state={state} requestedStep={q.step}
+   identity={displayName?`Signed in as ${displayName} · ${user.email}`:`Signed in as ${user.email}`} error={q.error}/>;
+ }
  return <CustomerSetupLayout title={state?"Your setup progress":"Tell us about your business"}
   identity={displayName?`Signed in as ${displayName} · ${user.email}`:`Signed in as ${user.email}`}
   step={state?.current_step??1}>
@@ -28,19 +32,7 @@ export default async function Setup({searchParams}:{searchParams:Promise<Record<
    <form action={retryDraftClaim}><button className="sv-button">Claim draft</button></form>
    <form action={discardDraftCookie}><button className="text-button">Continue without this draft</button></form>
   </section>:!error&&!stateError&&state&&selected?
-   <section><h2>{selected.business.name}</h2><p>Business setup is saved. The next step is branding, or booking setup for an external website.</p>
-    <p>Journey: {journeys.find(j=>j.value===state.journey)?.title}</p>
-    <SetupReadiness db={db} businessId={selected.business.id} journey={state.journey}/>
-    <form action={saveSetupProgress}><input type="hidden" name="business" value={selected.business.id}/>
-     <input type="hidden" name="step" value={state.current_step}/>
-     <fieldset><legend>Optional tasks to leave for later</legend>
-      {["logo","domain","payments"].filter(v=>state.journey!=="external"||v==="payments").map(v=>
-       <label key={v}><input type="checkbox" name="skipped" value={v} defaultChecked={state.skipped_tasks.includes(v)}/> {v}</label>)}
-     </fieldset>
-     <button className="sv-button" name="exit" value="yes">Save and exit</button>
-    </form>
-    <Link href="/app">Open workspaces</Link>
-   </section>
+   <section><h2>{selected.business.name}</h2><Link href={`/app/${selected.business.slug}`}>Open workspace</Link></section>
   :!error&&!stateError&&rows.length>0?
    <section><h2>Your existing workspaces</h2><p>Choose a workspace to resume or opt in. Existing settings stay unchanged.</p>
     {rows.map(({business,role})=><div className="setup-workspace" key={business.id}>

@@ -16,6 +16,7 @@ export type BusinessSiteData={
  fullDayRentalMessage?:string|null;
  cancellationPolicy?:import("@/lib/cancellationPolicy").CancellationPolicy;
  bookingSlug?:string|null;
+ typographyStyle?:"sans"|"serif"|null;
  customDomain?:string|null;
  metaPixelId?:string|null;
  metaPixelDefaultMeasurementEnabled?:boolean;
@@ -84,8 +85,9 @@ export function BusinessWebsite({site,requestAction,leadCaptureAction,preview=fa
  const gallerySection=site.photoUrls.length>2?<section className="business-site-section business-site-gallery"><header><span>Our work</span><h2>Recent service highlights</h2></header><div>{site.photoUrls.slice(2).map((url,index)=><img src={storageImageThumbUrl(url)??url} alt={`${site.name} project ${index+1}`} key={url} loading="lazy"/>)}</div></section>:null;
  const plumbingHeroRequest=site.websiteSource==="plumbing-website"&&site.requestEnabled&&requestAction;
  const requestForm=site.requestEnabled&&requestAction?<WebsiteRequestForm action={requestAction} services={site.services} businessName={site.name} businessSlug={site.bookingSlug??undefined} privacyHref={site.customDomain?"/privacy":site.bookingSlug?`/book/${site.bookingSlug}/privacy`:undefined} variant={isGilbertWaterHeaterPro?"water_heater_quote":isJunk?"quote":isChristmasLights?"christmas":"service"}/>:<div className="business-site-request-disabled"><strong>Contact {site.name}</strong><p>Online requests are not currently enabled. Please call or email the business directly.</p></div>;
+ const typographyClass=site.typographyStyle==="serif"?" site-type-serif":site.typographyStyle==="sans"?" site-type-sans":"";
  const floralClass=site.websiteSource==="floral-event-website"?` floral-font-${site.floralFontStyle} floral-photos-${site.floralPhotoLayout}`:"";
- return <main className={`business-site template-${site.template}${isPest?" website-pest-control":""}${isDetailing?" website-car-detailing":""}${isPartyRental?" website-party-rental":""}${isChristmasLights?" website-christmas-lights":""}${industryPresentation?` ${industryPresentation.className}`:""}${floralClass}`} style={{"--site-primary":site.primaryColor,"--site-secondary":site.secondaryColor,"--site-accent":site.floralAccentColor,"--site-background":site.floralBackgroundColor} as React.CSSProperties}>
+ return <main className={`business-site template-${site.template}${isPest?" website-pest-control":""}${isDetailing?" website-car-detailing":""}${isPartyRental?" website-party-rental":""}${isChristmasLights?" website-christmas-lights":""}${industryPresentation?` ${industryPresentation.className}`:""}${floralClass}${typographyClass}`} style={{"--site-primary":site.primaryColor,"--site-secondary":site.secondaryColor,"--site-accent":site.floralAccentColor,"--site-background":site.floralBackgroundColor} as React.CSSProperties}>
   {site.bookingSlug&&<TenantBookingFunnelTracker businessSlug={site.bookingSlug}/>}
   {!preview&&site.metaPixelId&&<TenantMetaPixel pixelId={site.metaPixelId} defaultMeasurementEnabled={Boolean(site.metaPixelDefaultMeasurementEnabled)}/>}
   {site.leadCapturePopup.enabled&&<WebsiteLeadCapturePopup site={site} action={leadCaptureAction} preview={preview}/>}
