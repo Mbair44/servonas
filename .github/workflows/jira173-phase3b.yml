@@ -1,0 +1,38 @@
+name: Jira 173 Phase 3B
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  mobile-foundations:
+    if: github.head_ref == 'codex/jira173-phase3b-final'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Mobile TypeScript
+        run: pnpm --filter @servonas/mobile typecheck
+      - name: Navigation, authorization and guarded completion
+        run: >-
+          node --import tsx --test
+          tests/mobileFoundations.test.ts tests/mobileNavigation.test.ts
+          tests/jira171MobileNavigation.test.ts tests/mobileKeyboardDismissal.test.ts
+          tests/mobileApiAuth.test.ts tests/mobileNotificationPreferences.test.ts
+          tests/mobileConversationAccess.test.ts tests/jira127FinancialAuthorization.test.ts
+          tests/mobileNavigationTransitions.test.ts tests/p0MobileRentalCompletion.test.ts
+          tests/mobileJobNotes.test.ts tests/mobileJobStatusWorkflow.test.ts
+          tests/rentalEquipmentManifest.test.ts tests/rentalDeliveryRules.test.ts
+          tests/mobileRentalRecovery.test.ts
+      - name: Baseline-equivalent lint and known source-contract failures
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: node scripts/jira173-compare-baseline.mjs
