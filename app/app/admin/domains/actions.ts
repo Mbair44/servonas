@@ -8,6 +8,7 @@ import {isServonasPlatformAdmin} from "@/lib/platformAccess";
 import {normalizeWebsiteDomain} from "@/lib/website";
 import {addVercelProjectDomain,buyVercelDomain,domainRetailPrice,getVercelDomainOrder,getVercelDomainQuote,getVercelDomainStatus,vercelDomainErrorDetails,vercelStandardDomainMaximumPrice,type VercelRegistrant} from "@/lib/vercelDomains";
 import {resolveGoogleAddress} from "@/lib/googleAddress";
+import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
 
 const text=(data:FormData,key:string)=>String(data.get(key)??"").trim();
 const destination=(kind:"success"|"error",message:string)=>`/app/admin/domains?${kind}=${encodeURIComponent(message)}`;
@@ -37,7 +38,9 @@ export async function checkRequestedDomainAvailability(data:FormData){
 }
 
 export async function purchaseRequestedDomain(data:FormData){
- const {admin,user}=await platformAdmin(),businessId=text(data,"businessId"),domain=normalizeWebsiteDomain(text(data,"domain")),confirmation=text(data,"confirmation");
+ const {admin,user}=await platformAdmin();
+ if(await isSecureFoundationPaused())redirect(destination("error","Domain registration is temporarily paused. Please try again shortly."));
+ const businessId=text(data,"businessId"),domain=normalizeWebsiteDomain(text(data,"domain")),confirmation=text(data,"confirmation");
  if(!businessId||!domain||confirmation!==`REGISTER ${domain}`)redirect(destination("error",`Type REGISTER ${domain??"domain"} to confirm this non-refundable purchase.`));
  const [{data:request},{data:order}]=await Promise.all([admin.from("business_website_onboarding_states").select("requested_domain,domain_request_status").eq("business_id",businessId).maybeSingle(),admin.from("website_domain_orders").select("id,status,provider_order_id,purchase_price,purchase_confirmed_at").eq("business_id",businessId).eq("domain_name",domain).maybeSingle()]);
  if(request?.requested_domain!==domain||!order)redirect(destination("error","Check domain availability before purchasing."));
@@ -65,7 +68,9 @@ export async function purchaseRequestedDomain(data:FormData){
 }
 
 export async function syncRequestedDomainRegistration(data:FormData){
- const {admin,user}=await platformAdmin(),businessId=text(data,"businessId"),domain=normalizeWebsiteDomain(text(data,"domain"));
+ const {admin,user}=await platformAdmin();
+ if(await isSecureFoundationPaused())redirect(destination("error","Domain verification is temporarily paused. Please try again shortly."));
+ const businessId=text(data,"businessId"),domain=normalizeWebsiteDomain(text(data,"domain"));
  if(!businessId||!domain)redirect(destination("error","Choose a valid domain order."));
  const {data:order}=await admin.from("website_domain_orders").select("id,provider_order_id").eq("business_id",businessId).eq("domain_name",domain).maybeSingle();
  if(!order?.provider_order_id)redirect(destination("error","No Vercel order exists for this domain."));
