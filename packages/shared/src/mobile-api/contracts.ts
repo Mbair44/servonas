@@ -253,6 +253,7 @@ export const jobDetailDataSchema = z.object({
     minimumPartialPaymentCents: z.number().int().nonnegative(),
   }).strict(),
   // Projected by the server for office users; this is UX information only.
+  completionChargeAvailable: z.boolean().optional(),
   permittedStatusTransitions: z.array(jobStatusSchema).max(20),
   notes: z.array(z.object({
     id: uuidSchema,
@@ -277,6 +278,7 @@ export const transitionJobStatusRequestSchema = z.object({
   status: jobStatusSchema,
   idempotencyKey: uuidSchema,
   expectedCurrentStatus: jobStatusSchema.optional(),
+  collectPayment: z.boolean().optional(),
 }).strict();
 export const transitionJobStatusDataSchema = z.object({
   jobId: uuidSchema,

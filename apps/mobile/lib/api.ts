@@ -132,3 +132,11 @@ export function mobileBookingSettings(businessId:string,signal?:AbortSignal){
 export function saveMobileBookingSettings(businessId:string,input:Partial<Pick<BookingNotificationSettings,"receiveNewBookings"|"privacyMode">>){
  return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/booking-notification-settings`,input,noticeSettingsSchema);
 }
+
+import {rentalCompletionPreviewResponseSchema,rentalCompletionResponseSchema,type RentalCompletionRequest} from "@servonas/shared";
+export function mobileRentalCompletionPreview(businessId:string,jobId:string,signal?:AbortSignal){
+ return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs/${encodeURIComponent(jobId)}/rental-completion`,rentalCompletionPreviewResponseSchema,signal);
+}
+export function mobileCompleteRental(businessId:string,jobId:string,input:RentalCompletionRequest){
+ return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs/${encodeURIComponent(jobId)}/rental-completion`,input,rentalCompletionResponseSchema);
+}

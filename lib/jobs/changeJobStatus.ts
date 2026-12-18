@@ -1,5 +1,7 @@
 import {scheduleBookingPush} from "@/lib/bookingPush/schedule";
 import {validateAppointmentConfirmationSchedule} from "@/lib/bookingPush/appointmentOffer";
+import {completionCollectionAvailable} from "@/lib/financial/completionCollectionAvailability";
+import {canManageFinancials} from "@/lib/access";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { JobNotificationService } from "@/lib/communications/jobNotificationService";
@@ -22,6 +24,8 @@ export type ChangeJobStatusInput = {
   jobId: string;
   status: string;
   expectedCurrentStatus?: string;
+  actorRole?: string;
+  collectPayment?: boolean;
 };
 
 export type ChangeJobStatusResult = {
@@ -40,6 +44,8 @@ export async function changeJobStatusWorkflow(input: ChangeJobStatusInput): Prom
   if (!jobStatuses.includes(input.status as JobStatus)) {
     throw new JobStatusWorkflowError("INVALID_STATUS", "Invalid status.");
   }
+  if(input.collectPayment!==undefined&&(input.status!=="completed"||!canManageFinancials(input.actorRole)))
+    throw new JobStatusWorkflowError("INVALID_STATUS","Payment controls require financial permission.");
   const status = input.status as JobStatus;
   const { data: currentJob, error: currentError } = await input.supabase
     .from("jobs")
@@ -98,12 +104,15 @@ export async function changeJobStatusWorkflow(input: ChangeJobStatusInput): Prom
   }
   if (status === "completed") {
     await Promise.allSettled([JobNotificationService.jobCompleted(input.jobId), JobNotificationService.reviewRequest(input.jobId)]);
-    const billing = await processCompletedJobBilling(input.jobId);
-    if (!billing.ok || billing.action === "payment_failed") {
+    const financial=canManageFinancials(input.actorRole);
+    const chargeAvailable=financial&&await completionCollectionAvailable(input.businessId,input.jobId,input.actorRole!);
+    const billing = await processCompletedJobBilling(input.jobId,financial&&input.collectPayment===false
+      ?{completionCollection:"defer"}:financial&&(chargeAvailable||input.collectPayment===true)?{completionCollection:"charge"}:{});
+    if (!billing.ok || ["payment_failed","unauthorized"].includes(billing.action??"")) {
       console.error("Completed job requires billing attention", { businessId: input.businessId, jobId: input.jobId, reason: billing.error });
       return { status, changed: true, completionMessage: "The job is complete, but the remaining-balance invoice could not be finalized.", billingRequiresAttention: true };
     }
-    return { status, changed: true, completionMessage: billing.action === "paid" ? "Job completed and the remaining balance was paid." : "Job completed and the remaining-balance invoice was sent.", billingRequiresAttention: false };
+    return { status, changed: true, completionMessage: billing.action === "paid" ? "Job completed and the remaining balance was paid." : billing.action==="deferred" ? "Job completed. Payment collection was deferred." : billing.action==="scheduled" ? "Job completed. Payment remains scheduled." : "Job completed. Billing was processed.", billingRequiresAttention: false };
   }
   return { status, changed: true, completionMessage: "Status updated", billingRequiresAttention: false };
 }

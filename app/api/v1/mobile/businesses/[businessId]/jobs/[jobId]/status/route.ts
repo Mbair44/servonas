@@ -28,6 +28,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ bus
         jobId,
         status: input.data.status,
         expectedCurrentStatus: input.data.expectedCurrentStatus,
+        actorRole:workspace.membershipRole,
+        collectPayment:input.data.collectPayment,
       });
     } catch (error) {
       if (error instanceof JobStatusWorkflowError) {
