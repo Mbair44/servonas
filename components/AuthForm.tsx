@@ -43,6 +43,8 @@ export default function AuthForm({
   const [showPassword,setShowPassword]=useState(false);
   const [showConfirmation,setShowConfirmation]=useState(false);
   const [attempted,setAttempted]=useState(false);
+  const [hydrated,setHydrated]=useState(false);
+  useEffect(()=>{setHydrated(true);},[]);
   const [contentLead,setContentLead]=useState(utmContent??"");
   const [marketingVisitorId,setMarketingVisitorId]=useState(""),[marketingSessionId,setMarketingSessionId]=useState("");
   const [websiteAcquisitionSessionId,setWebsiteAcquisitionSessionId]=useState("");
@@ -106,7 +108,7 @@ export default function AuthForm({
           <Link className="sv-button sv-secondary sv-full" href={`/auth/google/start?${googleQuery}`} prefetch={false}>Continue with Google</Link>
           <p className="auth-divider">or use email</p>
         </>}
-        <form action={formAction} className="auth-form" noValidate onSubmit={preventInvalidPasswordSubmit}>
+        <form action={formAction} className="auth-form" data-hydrated={hydrated} noValidate onSubmit={preventInvalidPasswordSubmit}>
           {next && <input type="hidden" name="next" value={next} />}
           {isSignup&&contentLead&&<input type="hidden" name="utmContent" value={contentLead}/>}
           {isSignup&&acquisitionSource&&source&&<input type="hidden" name="source" value={source}/>}
