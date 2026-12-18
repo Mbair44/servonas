@@ -46,3 +46,40 @@ begin
 end $$;
 revoke all on function public.provision_website_builder_draft(text,text,text,text,text,text,text,text,text,text,text[],text,text,text,text,uuid) from public,anon,authenticated;
 grant execute on function public.provision_website_builder_draft(text,text,text,text,text,text,text,text,text,text,text[],text,text,text,text,uuid) to service_role;
+
+-- The original provisioner remains an internal dependency of the definer
+-- wrapper. Revoke every overload, including grants inherited through PUBLIC.
+do $$
+declare f record;
+begin
+ for f in select p.oid,format('%I.%I(%s)',n.nspname,p.proname,
+   pg_get_function_identity_arguments(p.oid)) as signature
+  from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+  where n.nspname='public' and p.proname='create_anonymous_website_first_workspace' and p.prokind='f'
+ loop
+  execute format('revoke all on function %s from public, anon, authenticated',f.signature);
+  execute format('grant execute on function %s to service_role',f.signature);
+  if has_function_privilege('anon',f.oid,'EXECUTE') or
+     has_function_privilege('authenticated',f.oid,'EXECUTE') then
+   raise exception 'Inherited client execution privilege remains on %',f.signature;
+  end if;
+  if exists(select 1 from pg_proc p
+   cross join lateral aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+   where p.oid=f.oid and a.privilege_type='EXECUTE'
+    and a.grantee not in (p.proowner,'service_role'::regrole::oid)) then
+   raise exception 'Unexpected execution grant on %',f.signature;
+  end if;
+ end loop;
+ if not found then raise exception 'Missing anonymous workspace provisioner'; end if;
+end $$;
+
+-- Fail closed until the matching application and both migrations are live.
+-- Only a database operator may change this switch.
+create table public.secure_foundation_rollout_control (
+ id boolean primary key default true check (id),
+ paused boolean not null default true
+);
+alter table public.secure_foundation_rollout_control enable row level security;
+revoke all on public.secure_foundation_rollout_control from public,anon,authenticated,service_role;
+grant select on public.secure_foundation_rollout_control to service_role;
+insert into public.secure_foundation_rollout_control(id,paused) values(true,true);

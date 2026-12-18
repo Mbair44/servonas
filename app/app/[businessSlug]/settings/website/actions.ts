@@ -9,6 +9,7 @@ import {requireWorkspaceCapability} from "@/lib/workspace";
 import {normalizeGoogleSiteVerificationToken,normalizeWebsiteDomain,validWebsiteColor,validWebsiteSlug,websiteTemplates} from "@/lib/website";
 import {addVercelProjectDomain,buyVercelDomain,domainRetailPrice,getVercelDomainOrder,getVercelDomainQuote,getVercelDomainStatus,vercelDomainErrorDetails,vercelStandardDomainMaximumPrice,verifyVercelProjectDomain,type VercelRegistrant} from "@/lib/vercelDomains";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
+import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
 import {findGoogleBusinessPlace,resolveGoogleBusinessPlaceId} from "@/lib/googleBusinessPlace";
 import {normalizeInstagramUrl} from "@/lib/socialLinks";
 import {resolveGoogleAddress} from "@/lib/googleAddress";
@@ -776,6 +777,7 @@ export async function connectWebsiteDomain(slug:string,data:FormData){
 export async function checkWebsiteDomain(slug:string,data:FormData){
  const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"business_onboarding");
  if(!canManageBusiness(role))redirect(target(slug,"error","Only owners and administrators can verify a domain."));
+ if(await isSecureFoundationPaused())redirect(target(slug,"error","Domain verification is temporarily paused. Please try again shortly.","domain"));
  const domain=normalizeWebsiteDomain(text(data,"customDomain"));
  if(!domain)redirect(returnToWebsiteFirst(slug,data)?websiteFirstTarget(slug,"preview","error","Enter a valid domain name before checking the connection.",{domainChoice:"existing_domain",domainStage:"search"}):target(slug,"error","Enter a valid domain name before checking the connection."));
  let {data:settings}=await supabase.from("business_website_settings").select("id,custom_domain").eq("business_id",business.id).maybeSingle();
