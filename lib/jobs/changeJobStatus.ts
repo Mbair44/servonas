@@ -7,7 +7,8 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { JobNotificationService } from "@/lib/communications/jobNotificationService";
 import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms";
 import { processCompletedJobBilling } from "@/lib/financial/recurringBilling";
-import { canTransitionJob, type JobStatus } from "@/lib/jobStatusTransitions";
+import {workflowEnforced,workflowTransitions} from "./workflowPolicy";
+import { type JobStatus } from "@/lib/jobStatusTransitions";
 import { jobStatuses } from "@/lib/jobValidation";
 
 export class JobStatusWorkflowError extends Error {
@@ -60,7 +61,8 @@ export async function changeJobStatusWorkflow(input: ChangeJobStatusInput): Prom
   if (input.expectedCurrentStatus && input.expectedCurrentStatus !== currentStatus) {
     throw new JobStatusWorkflowError("STALE", "This job changed before your update. Refresh and try again.");
   }
-  if (!canTransitionJob(currentStatus, status)) {
+  const enforced=await workflowEnforced(input.supabase,input.businessId);
+  if (currentStatus!==status&&!workflowTransitions(currentStatus,enforced).includes(status)) {
     throw new JobStatusWorkflowError("INVALID_TRANSITION", "That status transition is not allowed.");
   }
   // A retry after an acknowledged update is a no-op: never replay lifecycle

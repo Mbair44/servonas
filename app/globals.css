@@ -2224,3 +2224,18 @@ label.recommended-addon-row{cursor:pointer}
 .setup-launch-preview iframe { display:block; width:100%; height:540px; margin:14px auto; border:1px solid #b9c7d8; border-radius:10px; background:white; }
 .setup-launch-preview iframe.setup-preview-mobile { width:min(390px,100%); height:650px; }
 .setup-launch-preview .text-button[aria-pressed=true] { text-decoration:underline; }
+.workflow-dialog-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.48);display:grid;place-items:center;z-index:1000;padding:20px}
+.workflow-dialog{width:min(460px,100%);padding:24px;display:grid;gap:12px}
+.workflow-dialog form{display:flex;gap:8px;flex-wrap:wrap}
+.workflow-dialog h2{font-size:24px;line-height:1.2;margin:0}
+.workflow-dialog p{margin:0 0 8px}
+.workflow-dialog form{display:grid;gap:10px}
+.workflow-equipment-line{border-bottom:1px solid #dbe3ee;padding:8px 0}
+.workflow-equipment-line div{display:flex;gap:8px}
+.workflow-equipment-line label{display:grid;gap:4px;text-transform:capitalize}
+.workflow-equipment-line input[type=number]{width:75px}
+.job-workflow-settings .settings-drawer-form{padding:20px;display:grid;gap:16px}
+.job-workflow-settings fieldset{border:1px solid #dbe3ee;border-radius:12px;padding:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.job-workflow-settings legend{font-weight:700;padding:0 6px}
+.job-workflow-settings .settings-check{display:flex;align-items:center;gap:9px}
+.job-workflow-settings .sv-button{justify-self:start}
