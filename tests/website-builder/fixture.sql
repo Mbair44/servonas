@@ -19,3 +19,8 @@ $$;
 create table public.business_entitlements(id uuid default gen_random_uuid(),business_id uuid,entitlement_key text,
  status text,starts_at timestamptz,ends_at timestamptz,grace_period_ends_at timestamptz,created_at timestamptz default now());
 create table public.website_builder_drafts(id uuid primary key,marker text);
+
+-- Sentinel rows represent legacy published content and acquisition drafts.
+insert into public.website_builder_drafts values ('00000000-0000-4000-8000-000000000099','protected claim');
+create table public.business_website_settings(business_id uuid primary key,template_key text,status text,content text);
+insert into public.business_website_settings values ('00000000-0000-4000-8000-000000000020','traditional','published','Copper State Bounce fixture');
