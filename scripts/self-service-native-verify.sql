@@ -34,12 +34,18 @@ select launch_test.ok((public.create_website_first_workspace('Website Fixture','
  'website retry returns same workspace');
 set request.jwt.claim.sub='b0000000-0000-4000-8000-000000000012';
 -- Non-admin cannot create administrative workspaces.
-select launch_test.denied($q$select public.admin_create_business_setup('Bad','bad','bad@example.invalid',
- 'A','B',null,null,null,null,null,null,null,null,null,'internal_test',null,auth.uid())$q$,'non-admin creation denied');
+select launch_test.denied($q$select public.admin_create_business_setup(
+ p_name=>'Bad',p_slug=>'bad',p_owner_email=>'bad@example.invalid',p_owner_first_name=>'A',p_owner_last_name=>'B',
+ p_owner_phone=>null,p_business_email=>null,p_business_phone=>null,p_website_url=>null,
+ p_city=>null,p_state=>null,p_postal_code=>null,p_service_area=>null,p_timezone=>null,p_industry=>null,
+ p_customer_type=>'internal_test',p_internal_admin_notes=>null,p_created_by=>auth.uid())$q$,'non-admin creation denied');
 update public.secure_foundation_rollout_control set paused=true where id=true;
 set request.jwt.claim.sub='17100000-0000-4000-8000-000000000001';
-select id as admin_business from public.admin_create_business_setup('Admin Fixture','launch-admin-fixture','admin-owner@example.invalid',
- 'A','B',null,null,null,null,null,null,null,null,'party_rental','internal_test',null,auth.uid()) \gset
+select id as admin_business from public.admin_create_business_setup(
+ p_name=>'Admin Fixture',p_slug=>'launch-admin-fixture',p_owner_email=>'admin-owner@example.invalid',p_owner_first_name=>'A',p_owner_last_name=>'B',
+ p_owner_phone=>null,p_business_email=>null,p_business_phone=>null,p_website_url=>null,
+ p_city=>null,p_state=>null,p_postal_code=>null,p_service_area=>null,p_timezone=>null,p_industry=>null,
+ p_customer_type=>'internal_test',p_internal_admin_notes=>null,p_created_by=>auth.uid()) \gset
 select launch_test.ok(exists(select 1 from public.platform_business_owner_setups where business_id=:'admin_business'
  and customer_type='internal_test') and exists(select 1 from public.business_entitlements where business_id=:'admin_business'
  and entitlement_key='pilot' and status='active'),'authorized administrative creation remains available while paused');
