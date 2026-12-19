@@ -4,6 +4,7 @@ import { createSupabaseServerClient } from "./supabaseServer";
 import { isServonasPlatformAdmin, platformAdminRole } from "./platformAccess";
 import { assertCanAccess, getEntitlementSummary } from "./entitlements/service";
 import type { CapabilityCode } from "./entitlements/catalog";
+import { evaluateCapability } from "./entitlements/evaluate";
 import { EntitlementAccessError, entitlementAccessMessage } from "./entitlements/errors";
 import { cache } from "react";
 export const requireWorkspace = cache(async function requireWorkspace(slug: string, options: { suppressPlatformAdminAudit?: boolean } = {}) {
@@ -77,4 +78,15 @@ export async function requireWorkspaceCapability(slug: string, capability: Capab
     }
   }
   return context;
+}
+
+// Website editing is included in Starter. Preserve access for older plans that
+// explicitly included onboarding, using the same membership and role checks.
+export async function requireWorkspaceWebsiteAccess(slug: string) {
+  const context = await requireWorkspace(slug);
+  if (context.isPlatformAdmin) return context;
+  const entitlement = context.entitlementSummary.entitlement;
+  if (evaluateCapability(entitlement, "website_builder").allowed ||
+      evaluateCapability(entitlement, "business_onboarding").allowed) return context;
+  return requireWorkspaceCapability(slug, "website_builder");
 }

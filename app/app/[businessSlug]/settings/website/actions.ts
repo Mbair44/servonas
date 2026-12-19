@@ -5,7 +5,7 @@ import {redirect} from "next/navigation";
 import {canManageBusiness} from "@/lib/access";
 import {normalizeGoogleAdsTagId} from "@/lib/googleTag";
 import {normalizeGoogleAdsConversionDestination} from "@/lib/googleAds";
-import {requireWorkspaceCapability} from "@/lib/workspace";
+import {requireWorkspaceCapability,requireWorkspaceWebsiteAccess} from "@/lib/workspace";
 import {normalizeGoogleSiteVerificationToken,normalizeWebsiteDomain,validWebsiteColor,validWebsiteSlug,websiteTemplates} from "@/lib/website";
 import {addVercelProjectDomain,buyVercelDomain,domainRetailPrice,getVercelDomainOrder,getVercelDomainQuote,getVercelDomainStatus,vercelDomainErrorDetails,vercelStandardDomainMaximumPrice,verifyVercelProjectDomain,type VercelRegistrant} from "@/lib/vercelDomains";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
@@ -416,7 +416,7 @@ export async function syncManagedDomainRegistration(slug:string){
 }
 
 export async function prepareWebsitePhotoUpload(slug:string,name:string,type:string,size:number){
- const {business,role}=await requireWorkspaceCapability(slug,"business_onboarding");
+ const {business,role}=await requireWorkspaceWebsiteAccess(slug);
  if(!canManageBusiness(role))throw new Error("Only owners and administrators can upload website photos.");
  const allowed=new Set(["image/jpeg","image/png","image/webp","image/gif","image/avif"]);
  if(!allowed.has(type)||!Number.isFinite(size)||size<=0||size>8*1024*1024)throw new Error("Choose a JPG, PNG, WebP, GIF, or AVIF photo no larger than 8 MB.");
@@ -437,7 +437,7 @@ export async function prepareWebsitePhotoUpload(slug:string,name:string,type:str
 }
 
 export async function saveWebsitePhotos(slug:string,photoUrls:string[]){
- const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"business_onboarding");
+ const {supabase,user,business,role}=await requireWorkspaceWebsiteAccess(slug);
  if(!canManageBusiness(role))throw new Error("Only owners and administrators can manage website photos.");
  if(!Array.isArray(photoUrls))throw new Error("The photo list could not be saved. Refresh and try again.");
  const nextPhotos=[...new Set(photoUrls.map(url=>String(url).trim()).filter(Boolean))].slice(0,24);
@@ -570,7 +570,7 @@ export async function discardWebsiteAiPhotoSafe(slug:string,generationId:string)
 }
 
 export async function saveWebsiteSettings(slug:string,data:FormData){
- const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"business_onboarding");
+ const {supabase,user,business,role}=await requireWorkspaceWebsiteAccess(slug);
  if(!canManageBusiness(role))redirect(target(slug,"error","Only owners and administrators can manage the website."));
  const publicSlug=text(data,"publicSlug").toLowerCase(),template=text(data,"template"),primary=text(data,"primaryColor"),secondary=text(data,"secondaryColor"),floralFontStyle=text(data,"floralFontStyle")||"elegant",floralAccentColor=text(data,"floralAccentColor")||"#b85c7c",floralBackgroundColor=text(data,"floralBackgroundColor")||"#fffafc",floralPhotoLayout=text(data,"floralPhotoLayout")||"hero_right",customDomainRaw=text(data,"customDomain"),customDomain=normalizeWebsiteDomain(customDomainRaw),googleReviewUrl=text(data,"googleReviewUrl"),instagramRaw=text(data,"instagramUrl"),instagramUrl=normalizeInstagramUrl(instagramRaw),requestedGooglePlaceId=text(data,"googlePlaceId"),manualPhotoUrls=urls(text(data,"photoUrls")),googleReviews=reviews(data);
  const fullDayRentalSettings=business.industry_profile==="party_rental"&&data.has("fullDayRentalMessage")?{full_day_rental_message:text(data,"fullDayRentalMessage")}:{};
@@ -707,7 +707,7 @@ export async function retryGoogleBusinessProfileDiscovery(slug:string){
 }
 
 export async function setWebsitePublished(slug:string,data:FormData){
- const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"business_onboarding");
+ const {supabase,user,business,role}=await requireWorkspaceWebsiteAccess(slug);
  if(!canManageBusiness(role))redirect(target(slug,"error","Only owners and administrators can publish the website."));
  const publish=data.get("publish")==="true";
  const [{data:settings},{data:websiteFirst}]=await Promise.all([
@@ -729,7 +729,8 @@ export async function setWebsitePublished(slug:string,data:FormData){
 }
 
 export async function completeWebsiteFirstLaunch(slug:string,data:FormData){
- const {supabase,business,user}=await requireWorkspaceCapability(slug,"business_onboarding");
+ const {supabase,business,user,role}=await requireWorkspaceWebsiteAccess(slug);
+ if(!canManageBusiness(role))redirect(target(slug,"error","Only owners and administrators can publish the website."));
  const [{data:website},{data:websiteFirst}]=await Promise.all([
   supabase.from("business_website_settings").select("id,public_slug,status").eq("business_id",business.id).maybeSingle(),
   supabase.from("business_website_onboarding_states").select("business_id").eq("business_id",business.id).maybeSingle(),
@@ -753,7 +754,8 @@ export async function completeWebsiteFirstLaunch(slug:string,data:FormData){
 }
 
 export async function completeWebsiteFirstAndExplore(slug:string){
- const {supabase,business}=await requireWorkspaceCapability(slug,"business_onboarding");
+ const {supabase,business,role}=await requireWorkspaceWebsiteAccess(slug);
+ if(!canManageBusiness(role))redirect(target(slug,"error","Only owners and administrators can complete website setup."));
  const {data:website}=await supabase.from("business_website_settings").select("status").eq("business_id",business.id).maybeSingle();
  if(website?.status!=="published")redirect(target(slug,"error","Publish your website before exploring Servonas."));
  const now=new Date().toISOString();
@@ -764,7 +766,7 @@ export async function completeWebsiteFirstAndExplore(slug:string){
 }
 
 export async function connectWebsiteDomain(slug:string,data:FormData){
- const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"business_onboarding");
+ const {supabase,user,business,role}=await requireWorkspaceWebsiteAccess(slug);
  if(!canManageBusiness(role))redirect(target(slug,"error","Only owners and administrators can connect a domain."));
  if(await isSecureFoundationPaused())redirect(target(slug,"error","Domain verification is temporarily paused. Please try again shortly.","domain"));
  const domain=normalizeWebsiteDomain(text(data,"customDomain"));
@@ -780,7 +782,7 @@ export async function connectWebsiteDomain(slug:string,data:FormData){
 }
 
 export async function checkWebsiteDomain(slug:string,data:FormData){
- const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"business_onboarding");
+ const {supabase,user,business,role}=await requireWorkspaceWebsiteAccess(slug);
  if(!canManageBusiness(role))redirect(target(slug,"error","Only owners and administrators can verify a domain."));
  if(await isSecureFoundationPaused())redirect(target(slug,"error","Domain verification is temporarily paused. Please try again shortly.","domain"));
  const domain=normalizeWebsiteDomain(text(data,"customDomain"));
@@ -813,7 +815,7 @@ export async function checkWebsiteDomain(slug:string,data:FormData){
 }
 
 export async function uploadWebsiteLogo(slug:string,data:FormData){
- const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"business_onboarding");
+ const {supabase,user,business,role}=await requireWorkspaceWebsiteAccess(slug);
  if(!canManageBusiness(role))redirect(target(slug,"error","Only owners and administrators can change the logo."));
  const file=data.get("logo");if(!(file instanceof File)||!file.size)redirect(target(slug,"error","Choose a logo image."));
  if(file.size>5*1024*1024||!["image/jpeg","image/png","image/webp"].includes(file.type))redirect(target(slug,"error","Use a JPG, PNG, or WebP logo under 5MB."));

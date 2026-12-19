@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { businessAdminStatus, ownerAccessLabel, requirePlatformAdminSession } from "@/lib/adminBusinessSetup";
-import { sendOwnerInvitation, updateAdminBusinessDetails } from "../actions";
+import { sendOwnerInvitation, updateAdminBusinessDetails, ensureInternalTestAccess } from "../actions";
 import { INDUSTRY_PROFILES } from "@/lib/onboardingProfile";
 import {AdminPricingMigrationPanel} from "@/components/AdminPricingMigrationPanel";
 
@@ -61,8 +61,10 @@ export default async function AdminBusinessDetailPage({
     ["Owner activated", setup?.owner_status === "activated"],
   ] as const;
   return <main className="platform-admin-dashboard"><header><div><span className="sv-kicker">Servonas administration</span><h1>{business.name}</h1><p>{businessAdminStatus({ lifecycleStatus: state?.lifecycle_status, ownerStatus: setup?.owner_status || "not_invited" })} · {ownerAccessLabel(setup?.owner_status || "not_invited", setup?.owner_activated_at || setup?.owner_invited_at)}</p></div><div className="crm-header-actions"><Link className="sv-button sv-secondary" href={`/app/${business.slug}`}>Open workspace</Link>{setup?.owner_status !== "activated" && <form action={sendOwnerInvitation}><input type="hidden" name="businessId" value={business.id} /><button className="sv-button">Invite {ownerName || "Owner"}</button></form>}</div></header>
+    {setup && setup.owner_status !== "activated" && <p>Existing owner accounts can sign in and open <Link href={`/activate?business=${encodeURIComponent(business.slug)}`}>the activation page</Link>.</p>}
     {q.error && <div className="workspace-notice error">{q.error}</div>}
     {q.success && <div className="workspace-notice success">{q.success}</div>}
+    {setup?.customer_type === "internal_test" && <form action={ensureInternalTestAccess}><input type="hidden" name="businessId" value={business.id}/><button className="sv-button sv-secondary">Ensure nonbilling Internal/Test access</button></form>}
     <section className="platform-admin-summary">
       <article><span>Owner access</span><strong>{ownerAccessLabel(setup?.owner_status || "not_invited", setup?.owner_activated_at || setup?.owner_invited_at)}</strong><small>{setup?.owner_email || "No owner email"}</small></article>
       <article><span>Website</span><strong>{website?.status || "Not started"}</strong><small>{website?.custom_domain || "No custom domain"}</small></article>

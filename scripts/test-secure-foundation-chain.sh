@@ -192,7 +192,9 @@ fi
 pnpm dlx supabase@3.5.0 db reset
 pnpm dlx supabase@3.5.0 db lint
 # All connections below target the disposable local Supabase stack.
-if [[ "${PHASE2_BROWSER_ONLY:-false}" != "true" ]]; then
+if [[ "${LAUNCH_REMEDIATION_VALIDATE:-false}" == "true" ]]; then
+  PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$OLDPWD/scripts/launch-remediation-schema-check.sql"
+elif [[ "${PHASE2_BROWSER_ONLY:-false}" != "true" ]]; then
 PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$OLDPWD/scripts/secure-foundation-behavior.sql"
 PGPASSWORD=postgres PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres PGDATABASE=postgres bash "$OLDPWD/scripts/secure-foundation-concurrency.sh"
 if [[ "${PHASE2_CONSOLIDATED:-false}" == "true" ]]; then
