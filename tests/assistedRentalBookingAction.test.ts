@@ -5,6 +5,7 @@ import {runInNewContext} from 'node:vm';
 import {createHash} from 'node:crypto';
 import ts from 'typescript';
 import * as pricing from '../lib/assistedRentalItems.ts';
+import * as bundles from '../lib/rentalBundleResolver.ts';
 import * as bookingTax from '../lib/bookingTax.ts';
 const source=readFileSync(new URL('../app/app/[businessSlug]/assisted-booking/actions.ts',import.meta.url),'utf8');
 function fixture(fail=false){
@@ -13,6 +14,8 @@ function fixture(fail=false){
  const query:any={select:()=>query,eq:()=>query,ilike:()=>query,maybeSingle:()=>query,then:(resolve:any)=>resolve({data:items,error:null})};
  const db={from:()=>query,rpc:async(name:string,args:any)=>{calls.push({name,args});return fail?{error:{message:'Castle is already reserved for that rental period.'}}:{data:{booking_id:'booking',booking_number:123}};}};
  const modules:Record<string,any>={
+  '@/lib/rentalBundleResolver':bundles,
+  '@/lib/publicRentalPackages':{loadPublicRentalPackages:async()=>[{card:{id:'package',name:'Party package',weekdayCents:15000,weekendCents:15000},items:[{inventoryItemId:'a',quantity:1}],priceForDate:()=>15000}]},
   '@/lib/bookingPush/schedule':{scheduleBookingPush:()=>undefined},
   '@/lib/workspace':{requireWorkspaceCapability:async()=>({supabase:db,business:{id:'tenant',name:'Business',industry_profile:'party_rental'},role:'owner',user:{id:'staff'}})},
   '@/lib/access':{canManageCustomers:()=>true},'@/lib/supabaseAdmin':{getSupabaseAdmin:()=>db},
@@ -20,8 +23,9 @@ function fixture(fail=false){
   '@/lib/communications/rentalBookingConfirmationSms':{sendRentalBookingConfirmationSms:async()=>{messages.push('sms');}},
   '@/lib/communications/rentalPaymentRequest':{createRentalDepositPaymentRequest:async(id:string)=>{payments.push(id);return {expiresAt:'2035-01-01',smsSent:true};}},
   '@/lib/automaticTaxPreview':{loadAutomaticTaxPreviewConfiguration:async()=>({defaultTaxCode:null,settings:{taxEnabled:false,calculationMethod:'manual',manualTaxRateBasisPoints:0,displayMode:'exclusive',defaultInvoiceItemTaxable:false},provider:async()=>({calculationId:'fixture',lines:[]})})},
-  '@/lib/rentalDatePricing':{resolveRentalDatePrice:async(_:unknown,input:any)=>({dateAdjustedBasePriceCents:input.rentalDate==='2035-01-01'?22500:22500})},
-  '@/lib/stripeTaxCodes':{resolveRentalStripeTaxCode:()=>({taxCode:null})},
+  '@/lib/rentalDatePricing':{resolveRentalDatePrice:async(_:unknown,input:any)=>({dateAdjustedBasePriceCents:input.rentalItemId==='b'?18500:22500})},
+  '@/lib/stripeTaxCodes':{resolveRentalStripeTaxCode:()=>({taxCode:null}),resolveStripeTaxClassification:(input:any)=>({taxable:input.taxable??input.defaultTaxable,taxCode:null}),resolveCatalogAddonTaxClassification:(input:any)=>({taxable:input.taxable,taxCode:null})},
+  '@/lib/taxLifecycle/accepted':{bindTenantTaxLifecycle:(snapshot:any)=>snapshot,loadTenantTaxEligibility:async()=>null},
   '@/lib/bookingTax':bookingTax,
   '@/lib/rentalBookingPresentation':{resolveMixedBookingPresentation:()=>null},
   '@/lib/smsConsent':{STAFF_BOOKING_SMS_CONSENT_VERSION:'version',webBookingSmsConsentDisclosure:()=> 'disclosure'},
@@ -29,12 +33,12 @@ function fixture(fail=false){
   '@/lib/pricing/manualBookings':{claimManualBookingAllowance:async()=>({allowed:true,usageId:null,remaining:null}),finalizeManualBookingAllowance:async()=>undefined},
   '@/lib/rentalSetupService':{quoteSetupServiceSelection:()=>({selected:null,selectedProducts:[],rawServiceSubtotalCents:0,minimumChargeAdjustmentCents:0}),setupServiceSelectionSnapshot:()=>null},
  };
- const exports:any={};runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:(id:string)=>id==='node:crypto'?{createHash}:modules[id]});
+ const exports:any={};runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,Error,require:(id:string)=>id==='node:crypto'?{createHash}:modules[id]});
  const form=new FormData();for(const [k,v] of Object.entries({rentalItems:JSON.stringify([{inventoryItemId:'a',quantity:1,unitPriceCents:22500},{inventoryItemId:'b',quantity:1,unitPriceCents:18500}]),discount:'50',delivery:'50',tax:'0',deposit:'205',rentalDate:'2035-01-01',requestKey:'request',firstName:'Test',lastName:'Customer',email:'test@example.com',phone:'555',address:'123 Main',city:'Mesa',zip:'85201',smsConsent:'true'}))form.set(k,v);
  return {calls,jobs,payments,messages,form,run:async()=>{const first=await exports.createEmergencyAssistedBooking('business',form);if(first.quote){form.set('reviewedQuote',first.quote.fingerprint);return exports.createEmergencyAssistedBooking('business',form);}return first;}};
 }
 test('action sends all rentals and staff consent in one tenant-scoped atomic call before job/payment',async()=>{
- const f=fixture();const result=await f.run();assert.ok(result.url,JSON.stringify(result));assert.equal(f.calls.length,1);assert.equal(f.calls[0].name,'create_assisted_booking_with_confirmation_origin');assert.equal(f.calls[0].args.p_creation_mode,'payment_link');assert.equal(f.calls[0].args.p_business_id,'tenant');assert.equal(f.calls[0].args.p_actor,'staff');assert.equal(f.calls[0].args.p_items.length,2);assert.equal(f.calls[0].args.p_details.deposit,11250);assert.equal(f.calls[0].args.p_details.smsConsent,true);assert.deepEqual(f.jobs,['booking']);assert.deepEqual(f.payments,['booking']);
+ const f=fixture();const result=await f.run();assert.ok(result.url,JSON.stringify(result));assert.equal(f.calls.length,1);assert.equal(f.calls[0].name,'create_assisted_booking_with_confirmation_origin');assert.equal(f.calls[0].args.p_creation_mode,'payment_link');assert.equal(f.calls[0].args.p_business_id,'tenant');assert.equal(f.calls[0].args.p_actor,'staff');assert.equal(f.calls[0].args.p_items.length,2);assert.equal(f.calls[0].args.p_details.deposit,10250);assert.equal(f.calls[0].args.p_details.smsConsent,true);assert.deepEqual(f.jobs,['booking']);assert.deepEqual(f.payments,['booking']);
 });
 test('action carries selected staff add-ons into the atomic booking request before the payment link',async()=>{
  const f=fixture();f.form.set('staffAddons',JSON.stringify([{catalogId:'00000000-0000-4000-8000-000000000001',quantity:1}]));const result=await f.run();assert.ok(result.url,JSON.stringify(result));assert.equal(JSON.stringify(f.calls[0].args.p_details.staffAddons),JSON.stringify([{catalogId:'00000000-0000-4000-8000-000000000001',quantity:1}]));assert.deepEqual(f.payments,['booking']);
@@ -63,7 +67,7 @@ test('shared job builder includes all rental name snapshots and quantities',asyn
 test('web assisted package booking uses one tenant-scoped atomic reservation and financial snapshot RPC',()=>{
  assert.match(source,/loadPublicRentalPackages/);assert.match(source,/allocateBundleRevenue/);assert.match(source,/create_assisted_booking_with_confirmation_origin/);
  assert.match(source,/p_bundle_snapshot/);assert.match(source,/p_selection_snapshot/);assert.match(source,/p_details:details/);
- assert.ok(source.indexOf('const {data,error}=selectedPackage?')<source.indexOf('await ensureRentalBookingJob'));
+ assert.ok(source.indexOf('create_assisted_booking_with_confirmation_origin')<source.indexOf('await ensureRentalBookingJob'));
 });
 
 test('create-only assisted booking reserves through the same tenant RPC without payment or communication',async()=>{
@@ -73,4 +77,28 @@ test('create-only assisted booking reserves through the same tenant RPC without 
  assert.equal(f.calls[0].args.p_creation_mode,'create_only');
  assert.equal(f.calls[0].args.p_business_id,'tenant');assert.equal(f.calls[0].args.p_actor,'staff');
  assert.deepEqual(f.jobs,['booking']);assert.deepEqual(f.payments,[]);assert.deepEqual(f.messages,[]);
+});
+
+
+test('assisted package and individual rentals share inventory and preserve separate prices',async()=>{
+ const f=fixture();f.form.set('bundleId','package');
+ const result=await f.run();assert.ok(result.url,JSON.stringify(result));
+ const args=f.calls[0].args;
+ assert.equal(args.p_bundle_id,'package');
+ assert.equal(args.p_items.find((line:any)=>line.inventoryItemId==='a').quantity,2);
+ assert.equal(args.p_package_price_cents,15000+22500+18500);
+ assert.equal(args.p_line_allocations.find((line:any)=>line.inventoryItemId==='a').lineTotalCents,15000+22500);
+ assert.equal(args.p_line_allocations.reduce((sum:number,line:any)=>sum+line.lineTotalCents,0),56000);
+});
+
+test('assisted package rejects combined quantities exceeding stock',async()=>{
+ const f=fixture();f.form.set('bundleId','package');
+ f.form.set('rentalItems',JSON.stringify([{inventoryItemId:'a',quantity:2,unitPriceCents:22500}]));
+ assert.match((await f.run()).error??'',/quantity.*unavailable/);assert.equal(f.calls.length,0);
+});
+
+test('assisted package can be booked without individual rentals',async()=>{
+ const f=fixture();f.form.set('bundleId','package');f.form.set('rentalItems','[]');
+ const result=await f.run();assert.ok(result.url,JSON.stringify(result));
+ assert.equal(f.calls[0].args.p_package_price_cents,15000);
 });
