@@ -1,8 +1,9 @@
 "use client";
 
 import {AdminPromotionField} from "./AdminPromotionField";
+import {CompletionDialog,type CompletionEquipment} from "./CompleteJobButton";
 import type {DiscountSnapshot} from "@/lib/discounts";
-import { useActionState, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useActionState, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JobActionState } from "@/app/app/[businessSlug]/jobs/actions";
 import { jobPriorities, jobStatuses, paymentStatuses } from "@/lib/jobValidation";
 
@@ -26,14 +27,33 @@ function JobSectionIcon({name}:{name:"details"|"schedule"|"billing"|"notes"}){
 }
 
 export default function JobForm({
-  id, action, customers, locations, services, technicians, priorJobs=[], rentalBookingItems=[], rentalInventory=[], job, submitLabel, defaultCustomerId = "", defaultStartAt="", source="dashboard", onCancel, rentalDatePricing, linkedRentalBooking=false,
+  id, action, customers, locations, services, technicians, priorJobs=[], rentalBookingItems=[], rentalInventory=[], job, submitLabel, defaultCustomerId = "", defaultStartAt="", source="dashboard", onCancel, rentalDatePricing, linkedRentalBooking=false, completion,
 }: {
   id?:string;
   action: (state: JobActionState, formData: FormData) => Promise<JobActionState>;
   customers: Customer[]; locations: Location[]; services: Service[]; technicians: Technician[];priorJobs?:PriorJob[];rentalBookingItems?:RentalBookingItem[];rentalInventory?:RentalInventoryItem[];
   job?: Job; submitLabel: string; defaultCustomerId?: string; defaultStartAt?:string;source?:string; onCancel?:()=>void; rentalDatePricing?:{slug:string;bookingId:string}; linkedRentalBooking?:boolean;
+  completion?:CompletionEquipment & {reportAction:(form:FormData)=>void|Promise<void>};
 }) {
   const [state, formAction, pending] = useActionState(action, {});
+  const formRef=useRef<HTMLFormElement>(null);
+  const [completionOpen,setCompletionOpen]=useState(false);
+  const previousStatus=useRef(String(job?.status??"draft"));
+  function selectStatus(status:string){
+    if(status==="completed"&&completion&&previousStatus.current!=="completed")setCompletionOpen(true);
+    else if(status!=="completed")previousStatus.current=status;
+    updateValue("status",status);
+  }
+  function cancelCompletion(){setCompletionOpen(false);updateValue("status",previousStatus.current);}
+  function confirmCompletion(confirmation:FormData){
+    if(!formRef.current||pending)return;
+    if(pricingChangeBlocked){cancelCompletion();return;}
+    if(!formRef.current.reportValidity()){cancelCompletion();return;}
+    const data=new FormData(formRef.current);
+    confirmation.forEach((value,key)=>data.set(key,value));
+    setCompletionOpen(false);
+    startTransition(()=>formAction(data));
+  }
   const initialValues = useMemo(()=>({
     requestKey:"",
     status:String(job?.status ?? "draft"),
@@ -166,7 +186,7 @@ export default function JobForm({
   // Keep existing pricing (selected) is the safe default for date-only rescheduling.
   // This save will not change financial records.
   const pricingChangeBlocked=Boolean(rentalDatePricing&&proposedDateKey!==initialDateKey&&pricingMode!=="keep_original");
-  return <><style jsx global>{`.job-schedule-section .workspace-notice.warning{display:block;align-items:initial;justify-content:initial;overflow:visible;min-width:0;width:100%;box-sizing:border-box}.job-schedule-section .job-pricing-mode{display:grid;gap:10px;margin:14px 0;padding:0;border:0}.job-schedule-section .job-pricing-mode label{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:8px;align-items:start;min-width:0}.job-schedule-section .job-pricing-mode label input{grid-row:1 / span 2;width:16px;min-height:16px;margin-top:2px}.job-schedule-section .job-pricing-mode label small{grid-column:2;line-height:1.35;white-space:normal;overflow-wrap:anywhere}.job-schedule-section .job-pricing-mode legend{margin:0 0 6px;font-size:.76rem;font-weight:850}.job-schedule-section .workspace-notice.warning textarea{width:100%;min-width:0;box-sizing:border-box}.job-billing-locked{display:grid;gap:4px;align-items:start!important;justify-content:start!important}.job-billing-locked span{font-weight:600;line-height:1.4}.job-billing-locked-field{display:grid;align-content:center;gap:3px;min-height:43px;padding:9px 12px;border:1px solid #c8d3e2;border-radius:9px;background:#f4f6f9;color:#344054}.job-billing-locked-field span,.job-billing-locked-field small{font-size:.68rem;color:#667085}.job-billing-locked-field strong{font-size:.74rem}@media(max-width:760px){.job-schedule-section .job-pricing-mode{gap:12px}}`}</style><form id={id} action={formAction} className={`job-form${onCancel?" job-drawer-form":""}`}>
+  return <><style jsx global>{`.job-schedule-section .workspace-notice.warning{display:block;align-items:initial;justify-content:initial;overflow:visible;min-width:0;width:100%;box-sizing:border-box}.job-schedule-section .job-pricing-mode{display:grid;gap:10px;margin:14px 0;padding:0;border:0}.job-schedule-section .job-pricing-mode label{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:8px;align-items:start;min-width:0}.job-schedule-section .job-pricing-mode label input{grid-row:1 / span 2;width:16px;min-height:16px;margin-top:2px}.job-schedule-section .job-pricing-mode label small{grid-column:2;line-height:1.35;white-space:normal;overflow-wrap:anywhere}.job-schedule-section .job-pricing-mode legend{margin:0 0 6px;font-size:.76rem;font-weight:850}.job-schedule-section .workspace-notice.warning textarea{width:100%;min-width:0;box-sizing:border-box}.job-billing-locked{display:grid;gap:4px;align-items:start!important;justify-content:start!important}.job-billing-locked span{font-weight:600;line-height:1.4}.job-billing-locked-field{display:grid;align-content:center;gap:3px;min-height:43px;padding:9px 12px;border:1px solid #c8d3e2;border-radius:9px;background:#f4f6f9;color:#344054}.job-billing-locked-field span,.job-billing-locked-field small{font-size:.68rem;color:#667085}.job-billing-locked-field strong{font-size:.74rem}@media(max-width:760px){.job-schedule-section .job-pricing-mode{gap:12px}}`}</style><form ref={formRef} id={id} action={formAction} onSubmit={event=>{if(completion&&value("status")==="completed"&&job?.status!=="completed"){event.preventDefault();setCompletionOpen(true);}}} className={`job-form${onCancel?" job-drawer-form":""}`}>
     {state.error && <div className="workspace-notice error wide" role="alert">{state.error}</div>}
     {state.warning&&<div className="workspace-notice warning wide" role="alert"><strong>Scheduling notice</strong><p>{state.warning}</p><p>You can create this job anyway or cancel and return to the previous screen.</p><div className="job-warning-actions"><button className="sv-button" name="overrideMinimumNotice" value="true" disabled={pending}>{pending?"Creating…":"Create job anyway"}</button><button type="button" className="sv-button sv-secondary" onClick={onCancel??(()=>window.history.back())}>Cancel</button></div></div>}
     {!job && <input type="hidden" name="requestKey" value={requestKey.current}/>} 
@@ -188,7 +208,7 @@ export default function JobForm({
       {rentalDatePricing&&proposedDateKey!==initialDateKey&&<div className="workspace-notice warning wide" role="status"><strong>Rental rescheduling review</strong><input type="hidden" name="pricingMode" value={pricingMode}/><input type="hidden" name="customPricingReason" value={customPricingReason}/>{dateReview?.loading&&<p>Comparing the current agreed price with catalog pricing for the selected dates…</p>}{dateReview?.error&&<p>{dateReview.error}</p>}{dateReview&&!dateReview.loading&&!dateReview.error&&<><p>Original total <strong>{new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(Number(dateReview.currentTotalCents??0)/100)}</strong>. Proposed catalog estimate <strong>{new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(Number(dateReview.newTotalCents??0)/100)}</strong>. This estimate does not recalculate tax or authorize a financial change.</p><fieldset className="job-pricing-mode"><legend>Pricing for this date change</legend><label><input type="radio" name="pricingModeChoice" value="keep_original" checked={pricingMode==="keep_original"} onChange={()=>setPricingMode("keep_original")}/> Keep Original Pricing <small>Apply the date/reservation change only.</small></label><label><input type="radio" name="pricingModeChoice" value="new_date" checked={pricingMode==="new_date"} onChange={()=>setPricingMode("new_date")}/> Apply New-Date Pricing <small>Preview only. Authoritative tax and financial reconciliation are not available here.</small></label><label><input type="radio" name="pricingModeChoice" value="custom" checked={pricingMode==="custom"} onChange={()=>setPricingMode("custom")}/> Custom Pricing <small>Preview only; owner/admin authorization is checked on the server.</small></label></fieldset>{pricingMode==="custom"&&<label className="wide">Custom pricing reason <textarea required minLength={3} maxLength={500} value={customPricingReason} onChange={event=>setCustomPricingReason(event.target.value)} placeholder="Explain the negotiated price…"/></label>}<p>{pricingMode==="keep_original"?<><strong>Keep Original Pricing is selected.</strong> Existing discounts, tax snapshot, payments and remaining balance remain unchanged.</>:<><strong>Preview only.</strong> Saving with this option is disabled because the current backend cannot safely apply revised financial values.</>}</p></>}</div>}
       <label>Estimated duration (minutes)<input name="estimatedDurationMinutes" type="number" min="1" max="10080" value={duration} onChange={event=>{setDuration(event.target.value);updateValue("estimatedDurationMinutes",event.target.value);}} placeholder="60"/></label>
       <label>Priority<select name="priority" value={value("priority", String(job?.priority ?? "normal"))} onChange={event=>updateValue("priority",event.target.value)}>{jobPriorities.map((priority) => <option key={priority} value={priority}>{priority}</option>)}</select>{error("priority")}</label>
-      {!isCreate&&<><label>Status<select name="status" value={value("status", String(job?.status ?? "draft"))} onChange={event=>updateValue("status",event.target.value)}>{jobStatuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}</select>{error("status")}</label><label>Source<input name="source" value={value("source", String(job?.booking_source ?? "dashboard"))} onChange={event=>updateValue("source",event.target.value)}/></label></>}
+      {!isCreate&&<><label>Status<select name="status" value={value("status", String(job?.status ?? "draft"))} onChange={event=>selectStatus(event.target.value)}>{jobStatuses.filter(status=>status!=="completed"||Boolean(completion)||job?.status==="completed").map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}</select>{error("status")}</label><label>Source<input name="source" value={value("source", String(job?.booking_source ?? "dashboard"))} onChange={event=>updateValue("source",event.target.value)}/></label></>}
       <label className="wide job-return-visit"><input type="checkbox" name="isReturnVisit" checked={returnVisit} onChange={event=>setReturnVisit(event.target.checked)}/><span><strong>Mark as a return visit</strong><small>Use this for a callback or additional visit related to work already performed.</small></span></label>
       {returnVisit&&<><label className="wide">Original job <small>Optional</small><select name="returnVisitForJobId" value={value("returnVisitForJobId",String(job?.return_visit_for_job_id??""))} onChange={event=>updateValue("returnVisitForJobId",event.target.value)}><option value="">Not linked to a specific job</option>{priorJobs.filter(item=>item.customer_id===customerId&&item.id!==job?.id).map(item=><option key={item.id} value={item.id}>#{item.job_number} · {item.title}{item.starts_at?` · ${new Date(item.starts_at).toLocaleDateString()}`:""}</option>)}</select>{error("returnVisitForJobId")}</label><label className="wide">Return-visit reason <small>Optional</small><textarea name="returnVisitReason" rows={2} maxLength={1000} value={value("returnVisitReason",String(job?.return_visit_reason??""))} onChange={event=>updateValue("returnVisitReason",event.target.value)} placeholder="Warranty callback, issue continued, follow-up repair…"/></label></>}
     </div></fieldset>
@@ -208,5 +228,5 @@ export default function JobForm({
       <label>Internal notes<textarea name="internalNotes" rows={3} value={value("internalNotes", String(job?.internal_notes ?? ""))} onChange={event=>updateValue("internalNotes",event.target.value)} placeholder="Only your team will see"/></label>
     </div></fieldset>
     {!state.warning&&(!isCreate||!onCancel)&&<footer className="job-form-footer">{onCancel&&<button type="button" className="sv-button sv-secondary" onClick={onCancel}>Cancel</button>}<button className="sv-button" disabled={pending||pricingChangeBlocked}>{pending ? "Saving…" : pricingChangeBlocked ? "Preview only — choose Keep Original Pricing" : submitLabel}</button></footer>}
-  </form></>;
+  </form>{completionOpen&&completion&&<CompletionDialog {...completion} action={confirmCompletion} onClose={cancelCompletion}/>}</>;
 }

@@ -4,6 +4,7 @@ import { createMobileAuthorizationContext, MobileApiError, newMobileRequestId, r
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
 import {sendRentalLifecycleSms} from "@/lib/communications/rentalLifecycleSms";
 import { handleMobileApiError, mobileError, mobileSuccess } from "@/lib/mobileApiResponse";
+import {jobReturnContext} from "@/lib/jobs/rentalReturn";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ bus
     if (!input.success) throw new MobileApiError("VALIDATION_FAILED", "Provide a valid status update.", 400);
     const context = await createMobileAuthorizationContext(request);
     const workspace = requireMobileWorkspace(context, businessId);
+    const requestedStatus=input.data.status;
+    async function requireReturnConfirmation(){
+      if(requestedStatus!=="completed")return;
+      const equipment=await jobReturnContext(context.supabase,businessId,jobId);
+      if(equipment?.manifest.length&&!equipment.returned)
+        throw new MobileApiError("PRECONDITION_FAILED","Verify the physical equipment return using the rental completion action.",412);
+    }
     // This intentionally mirrors the existing web status action's office
     // authorization. Technician lifecycle transitions remain on their
     // hardened, assignment-specific RPC path and are not exposed here.
@@ -22,6 +30,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ bus
       const assignment=await requireMobileJobAssignment(context,businessId,jobId);
       if(assignment.assignmentRole!=="primary"||input.data.collectPayment!==undefined)
         throw new MobileApiError("FORBIDDEN","Primary technician access is required.",403);
+      await requireReturnConfirmation();
       const {data:job,error}=await context.supabase.from("jobs").select("status").eq("business_id",businessId).eq("id",jobId).eq("is_deleted",false).maybeSingle();
       if(error||!job)throw new MobileApiError("NOT_FOUND","Job not found.",404);
       if(input.data.expectedCurrentStatus&&input.data.expectedCurrentStatus!==job.status)
@@ -36,6 +45,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ bus
       }
       return mobileSuccess({jobId,status:input.data.status,changed:!transition.data.replayed,completionMessage:attention?"Job completed; billing needs office attention.":"Status updated.",billingRequiresAttention:attention},requestId);
     }
+    await requireReturnConfirmation();
     let result;
     try {
       result = await changeJobStatusWorkflow({

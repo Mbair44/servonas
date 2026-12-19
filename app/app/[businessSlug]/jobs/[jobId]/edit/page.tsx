@@ -5,6 +5,12 @@ import { canManageCustomers } from "@/lib/access";
 import { requireWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../../WorkspaceNav";
 import { updateJob } from "../../actions";
+import {changeJobStatus} from "../../actions";
+import {randomUUID} from "node:crypto";
+import {workflowEnforced,workflowTransitions} from "@/lib/jobs/workflowPolicy";
+import {jobReturnContext} from "@/lib/jobs/rentalReturn";
+import {completionCollectionAvailable} from "@/lib/financial/completionCollectionAvailability";
+import type {JobStatus} from "@/lib/jobStatusTransitions";
 
 function localInput(value: string | null, timeZone: string) {
   if (!value) return "";
@@ -29,6 +35,18 @@ export default async function EditJob({ params }: { params: Promise<{ businessSl
     supabase.from("inventory_items").select("id,name").eq("business_id",business.id).eq("active",true).order("name"),
   ]);
   if (!job) notFound();
+  const enforced=await workflowEnforced(supabase,business.id);
+  const canComplete=job.status!=="completed"&&workflowTransitions(job.status as JobStatus,enforced).includes("completed");
+  const [equipment,canDefer]=canComplete?await Promise.all([
+    jobReturnContext(supabase,business.id,jobId),
+    completionCollectionAvailable(business.id,jobId,role),
+  ]):[null,false];
+  const completion=canComplete?{
+    manifest:equipment?.returned?undefined:equipment?.manifest,
+    fingerprint:equipment?.fingerprint,hasException:equipment?.hasException,
+    requestId:randomUUID(),office:true,canDefer,
+    reportAction:changeJobStatus.bind(null,businessSlug,jobId),
+  }:undefined;
   const formJob = {
     ...job,
     starts_at_local: localInput(job.starts_at, business.timezone),
@@ -42,6 +60,6 @@ export default async function EditJob({ params }: { params: Promise<{ businessSl
   for(const item of rentalBookingItems)if(!rentalInventoryChoices.some(choice=>choice.id===item.inventory_item_id))rentalInventoryChoices.push({id:item.inventory_item_id,name:`${item.name} (current)`});
   return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile}/><section className="epic3-content">
     <header className="epic3-header"><div><small>Job #{job.job_number}</small><h1>Edit {job.title}</h1><p>All scheduling times are shown in {business.timezone}.</p></div><Link href={`/app/${businessSlug}/jobs/${jobId}`}>Back to job</Link></header>
-    <section className="workspace-panel"><JobForm action={updateJob.bind(null, businessSlug, jobId)} customers={customers ?? []} locations={locations ?? []} services={services ?? []} technicians={technicians ?? []} priorJobs={priorJobs??[]} rentalBookingItems={rentalBookingItems} rentalInventory={rentalInventoryChoices} job={formJob} submitLabel="Save job" rentalDatePricing={rentalBooking?{slug:businessSlug,bookingId:rentalBooking.id}:undefined} linkedRentalBooking={Boolean(rentalBooking)}/></section>
+    <section className="workspace-panel"><JobForm action={updateJob.bind(null, businessSlug, jobId)} customers={customers ?? []} locations={locations ?? []} services={services ?? []} technicians={technicians ?? []} priorJobs={priorJobs??[]} rentalBookingItems={rentalBookingItems} rentalInventory={rentalInventoryChoices} job={formJob} completion={completion} submitLabel="Save job" rentalDatePricing={rentalBooking?{slug:businessSlug,bookingId:rentalBooking.id}:undefined} linkedRentalBooking={Boolean(rentalBooking)}/></section>
   </section></main>;
 }
