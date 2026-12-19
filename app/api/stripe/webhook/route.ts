@@ -13,6 +13,7 @@ import {recordBookingFunnelEvent} from "@/lib/bookingFunnel";
 import {createBusinessNotification} from "@/lib/businessNotifications";
 import {fulfillPaidRentalBooking} from "@/lib/rentalPaymentFulfillment";
 import {applyPaidBookingItemAmendment} from "@/lib/bookingManage/stagedAmendments";
+import {closeVerifiedCheckoutClaim} from "@/lib/bookingManage/closeVerifiedCheckoutClaim";
 import {fulfillCustomerBalanceCheckoutPayment} from "@/lib/financial/customerBalancePaymentFulfillment";
 import {sendSmartUpsellBusinessNotification} from "@/lib/communications/smartUpsellEmailService";
 import {captureReservedPlatformFee,releaseReservedPlatformFee,queuePlatformFeeReconciliation} from "@/lib/pricing/feeLifecycle";
@@ -435,7 +436,7 @@ export async function POST(request: Request) {
         const intent=typeof session.payment_intent==="object"?session.payment_intent:null;
         const paymentMethod=intent&&typeof intent.payment_method==="object"?intent.payment_method as Stripe.PaymentMethod:null;
         const providerCustomerId=typeof session.customer==="string"?session.customer:session.customer?.id??null;
-        if(!intent?.id||!businessId)throw new PaidRentalWebhookError("Stripe payment identity is incomplete.","persist_payment_ledger","payments",422,null);
+        if(!intent?.id||intent.status!=="succeeded"||session.payment_status!=="paid"||!businessId)throw new PaidRentalWebhookError("Stripe payment identity is incomplete.","persist_payment_ledger","payments",422,null);
         const charge=typeof intent.latest_charge==="object"?intent.latest_charge as Stripe.Charge:null;
         const balanceTransaction=charge&&typeof charge.balance_transaction==='object'?charge.balance_transaction as Stripe.BalanceTransaction:null;
         const processingFeeCents=Number(balanceTransaction?.fee??0),platformFeeCents=Number(charge?.application_fee_amount??0),netAmountCents=amountPaidCents-processingFeeCents-platformFeeCents;
@@ -476,6 +477,10 @@ export async function POST(request: Request) {
           },
         });
         if(businessId){const redemption=await supabase.rpc("finalize_discount_redemption",{p_business_id:businessId,p_booking_id:bookingId});requireDatabaseSuccess(redemption.error,"finalize_discount_redemption","rpc/finalize_discount_redemption");}
+        // Deposit requests also create checkout claims. Close the matching claim
+        // only after the verified payment and booking have been fulfilled.
+        const closed=await closeVerifiedCheckoutClaim(supabase,businessId,bookingId,session.id);
+        requireDatabaseSuccess(closed.error,"close_checkout_claim","p0_booking_checkout_claims");
         const processed=await supabase.from("payment_webhook_events").update({processing_status:"processed",processed_at:new Date().toISOString(),last_error:null,safe_metadata:{workflow:"rental_booking",business_id:businessId,business_slug:businessSlug,booking_id:bookingId,job_id:jobId,checkout_session_id:session.id,payment_intent_id:paymentIntentId,payment_status:"succeeded"}}).eq("id",ledgerId);
         requireDatabaseSuccess(processed.error,"webhook_ledger_complete","payment_webhook_events");
         if(businessId)await supabase.from("business_notifications").update({status:"resolved",resolved_at:new Date().toISOString(),updated_at:new Date().toISOString(),metadata:{bookingId,jobId,retryState:"recovered"}}).eq("business_id",businessId).eq("dedupe_key",`paid-booking-job-failure:${bookingId}`);

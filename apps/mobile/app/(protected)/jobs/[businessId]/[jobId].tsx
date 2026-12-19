@@ -27,7 +27,7 @@ export default function JobDetail(){
   const returnPreview=useQuery({
     queryKey:tenantQueryKey(me.data?.user.id??"pending",businessId,"rental-completion",jobId),
     queryFn:({signal})=>mobileRentalCompletionPreview(businessId,jobId,signal),
-    enabled:Boolean(me.data?.user.id&&detail.data?.assignment.role==="primary"&&detail.data.job.status==="in_progress"),
+    enabled:Boolean(me.data?.user.id&&detail.data?.permittedStatusTransitions.includes("completed")),
     retry:false,
   });
   const returnMutation=useMutation({
@@ -95,12 +95,17 @@ export default function JobDetail(){
   };
   const confirmStatus=(nextStatus:string)=>{
     if(nextStatus==="completed"&&returnPreview.data?.enabled){setSheetError(null);setSheetVisible(true);return;}
-    if(nextStatus==="completed"&&data.completionChargeAvailable){
-      Alert.alert("Complete Job & Charge","Collect the authorized remaining balance now?",[
-        {text:"Cancel",style:"cancel"},
-        {text:"Complete without charging",onPress:()=>statusMutation.mutate({status:nextStatus,collectPayment:false})},
-        {text:"Complete Job & Charge",onPress:()=>statusMutation.mutate({status:nextStatus,collectPayment:true})},
-      ]);
+    if(nextStatus==="completed"){
+      if(returnPreview.isError||returnPreview.isLoading){Alert.alert("Completion unavailable","Refresh equipment verification and try again.");return;}
+      if(data.completionChargeAvailable){
+        Alert.alert("Confirm & Complete Job","The authorized remaining balance can be collected now.",[
+          {text:"Cancel",style:"cancel"},
+          {text:"Complete without charging",onPress:()=>statusMutation.mutate({status:nextStatus,collectPayment:false})},
+          {text:"Confirm & Complete Job",onPress:()=>statusMutation.mutate({status:nextStatus,collectPayment:true})},
+        ]);
+        return;
+      }
+      Alert.alert("Confirm & Complete Job","Complete this job?",[{text:"Cancel",style:"cancel"},{text:"Confirm & Complete Job",onPress:()=>statusMutation.mutate({status:nextStatus})}]);
       return;
     }
     const consequence=nextStatus==="confirmed"?"This follows the same customer-confirmation notification workflow as the web app.":nextStatus==="en_route"?"This follows the existing on-the-way notification and customer SMS workflow.":nextStatus==="completed"?"This follows the existing completion workflow, including remaining-balance invoice/billing processing. Billing follows the configured authorization policy.":"This follows the same status workflow as the web app.";
@@ -119,12 +124,12 @@ export default function JobDetail(){
     {job.description?<Section label="Instructions"><Text style={styles.detail}>{job.description}</Text></Section>:null}
     <Section label="Assignment"><Text style={styles.detail}>{data.assignment.role==="primary"?"Primary technician":data.assignment.role==="helper"?"Helper technician":"Office access"}</Text><Text style={styles.muted}>{data.assignment.allowedActions.length?`Available actions: ${data.assignment.allowedActions.map(action=>action.replaceAll("_"," ")).join(", ")}.`:"Read-only details"}</Text></Section>
     <Section label="Payment"><Text style={styles.detail}>{({no_payment_required:"No payment required",fully_paid:"Payment confirmed",outstanding_balance:"Outstanding balance",payment_required_before_delivery:"Payment required before delivery",office_attention_required:"Office attention required",financial_state_unavailable:"Unable to verify payment — Contact office"} as Record<string,string>)[data.payment.state]}</Text>{data.payment.collectionAuthorized&&data.payment.authorizedAmountCents>0?<Text style={styles.muted}>Cash/check collection is authorized for ${(data.payment.authorizedAmountCents/100).toFixed(2)}.</Text>:null}</Section>
-    {returnPreview.data?.enabled&&returnPreview.data.context&&
+    {data.permittedStatusTransitions.includes("completed")&&
       <Section label="Completion"><Pressable accessibilityRole="button" style={styles.statusButton}
-        onPress={()=>{setSheetError(null);setSheetVisible(true);}}><Text style={styles.statusButtonText}>Complete Job</Text></Pressable></Section>}
+        disabled={returnPreview.isLoading||returnPreview.isError||statusMutation.isPending} onPress={()=>{if(returnPreview.data?.enabled){setSheetError(null);setSheetVisible(true);}else confirmStatus("completed");}}><Text style={styles.statusButtonText}>Complete Job</Text></Pressable></Section>}
     <VerifyEquipmentSheet visible={sheetVisible} context={returnPreview.data?.context??null}
       busy={returnMutation.isPending} error={sheetError} onCancel={()=>{if(!returnMutation.isPending)setSheetVisible(false);}} onConfirm={submitReturn}/>
-    {data.permittedStatusTransitions.length?<Section label="Update status"><Text style={styles.muted}>Changes use the same authorized workflow as the web app.</Text><View style={styles.statusActions}>{data.permittedStatusTransitions.map(status=><Pressable key={status} accessibilityRole="button" disabled={statusMutation.isPending} onPress={()=>confirmStatus(status)} style={[styles.statusButton,statusMutation.isPending&&styles.disabled]}><Text style={styles.statusButtonText}>{statusLabel(status)}</Text></Pressable>)}</View>{statusMutation.isError?<Text accessibilityLiveRegion="polite" style={styles.error}>{statusMutation.error instanceof Error?statusMutation.error.message:"The status could not be updated."}</Text>:null}{statusMutation.isPending?<Text style={styles.muted}>Updating status…</Text>:null}</Section>:null}
+    {data.permittedStatusTransitions.some(s=>s!=="completed")?<Section label="Update status"><Text style={styles.muted}>Changes use the same authorized workflow as the web app.</Text><View style={styles.statusActions}>{data.permittedStatusTransitions.filter(s=>s!=="completed").map(status=><Pressable key={status} accessibilityRole="button" disabled={statusMutation.isPending} onPress={()=>confirmStatus(status)} style={[styles.statusButton,statusMutation.isPending&&styles.disabled]}><Text style={styles.statusButtonText}>{statusLabel(status)}</Text></Pressable>)}</View>{statusMutation.isError?<Text accessibilityLiveRegion="polite" style={styles.error}>{statusMutation.error instanceof Error?statusMutation.error.message:"The status could not be updated."}</Text>:null}{statusMutation.isPending?<Text style={styles.muted}>Updating status…</Text>:null}</Section>:null}
     <Section label="Job notes">
       {data.notes.length?data.notes.map(item=><View style={styles.note} key={item.id}><Text style={styles.noteAuthor}>{item.authorName}</Text><Text style={styles.noteBody}>{item.body}</Text><Text style={styles.muted}>{timeLabel(item.createdAt)}</Text></View>):<Text style={styles.muted}>No job notes yet.</Text>}
       {data.assignment.allowedActions.includes("add_note")?<View style={styles.composer}>

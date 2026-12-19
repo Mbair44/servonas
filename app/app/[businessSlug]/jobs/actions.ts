@@ -19,6 +19,9 @@ import { canTransitionJob, type JobStatus } from "@/lib/jobStatusTransitions";
 import { requireWorkspaceCapability } from "@/lib/workspace";
 import {applyAssistedBookingAttribution} from "@/lib/assistedBookingAttribution";
 import {jobMarketingSource} from "@/lib/jobMarketingSource";
+import {confirmJobReturn,jobReturnContext,recordJobReturnReport} from "@/lib/jobs/rentalReturn";
+import {workflowEnforced,workflowTransitions} from "@/lib/jobs/workflowPolicy";
+import {validateEditCompletion} from "@/lib/jobs/editCompletion";
 import { changeJobStatusWorkflow, JobStatusWorkflowError } from "@/lib/jobs/changeJobStatus";
 import {createServiceJob} from "@/lib/jobs/createServiceJob";
 import {preserveLinkedBookingFinancialSnapshot,restoreStoredPaymentStatus,validateLinkedBookingPricingMode} from "@/lib/linkedBookingFinancialProtection";
@@ -219,6 +222,14 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   if (pricingModeError) return { error: pricingModeError, values };
   if (linkedBookingForPricing) payload = preserveLinkedBookingFinancialSnapshot(payload, owned);
   const statusChanged = payload.status !== owned.status;
+  if(statusChanged&&payload.status==="completed"){
+    try{
+      const error=await validateEditCompletion(supabase,business.id,jobId,owned.status,formData);
+      if(error)return {error,values};
+    }catch(error){
+      return {error:error instanceof Error?error.message:"Equipment verification could not be loaded.",values};
+    }
+  }
   const editablePayload = statusChanged ? { ...payload, status: owned.status } : payload;
   // Linked rental bookings retain their agreed financial snapshot during a job
   // reschedule. The database trigger owns availability, reservation movement,
@@ -272,7 +283,7 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
     revalidatePath(`/app/${slug}/jobs`); revalidatePath(`/app/${slug}/jobs/${jobId}`);
     return { error: `Job details saved. ${jobAssignmentErrorMessage(assignmentError)}`, values, technicianIds:prepared.technicianIds };
   }
-  if (statusChanged) {
+  if (statusChanged&&payload.status!=="completed") {
     try {
       await changeJobStatusWorkflow({ supabase, businessId: business.id, actorUserId: user.id, actorRole:context.role, jobId, status: String(payload.status), expectedCurrentStatus: String(owned.status) });
     } catch (error) {
@@ -290,6 +301,8 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
       ? JobNotificationService.jobConfirmed(jobId) : Promise.resolve(),
   ]);
   revalidatePath(`/app/${slug}/jobs`); revalidatePath(`/app/${slug}/jobs/${jobId}`);
+  // The canonical action records the verified return before completing and billing.
+  if(statusChanged&&payload.status==="completed")await changeJobStatus(slug,jobId,formData);
   redirect(`/app/${slug}/jobs/${jobId}?success=Job+updated`);
 }
 
@@ -390,12 +403,26 @@ export async function changeJobStatus(slug: string, jobId: string, formData: For
   if (!canManageCustomers(role)) redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
   const status = text(formData, "status");
   if(status==="canceled"&&await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
+  if(status==="completed"&&text(formData,"returnOutcome")==="exception"){
+    const {data:job}=await supabase.from("jobs").select("status").eq("business_id",business.id).eq("id",jobId).eq("is_deleted",false).maybeSingle();
+    if(!job||!workflowTransitions(job.status,await workflowEnforced(supabase,business.id)).includes("completed"))redirect(`/app/${slug}/jobs/${jobId}?error=Invalid+status`);
+    try{await recordJobReturnReport(supabase,business.id,jobId,formData);}
+    catch(error){redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(error instanceof Error?error.message:"Report failed.")}`);}
+    revalidatePath(`/app/${slug}/jobs/${jobId}`);
+    redirect(`/app/${slug}/jobs/${jobId}?success=Equipment+report+saved`);
+  }
   let result;
   try {
+    if(status==="completed"){
+      const {data:job}=await supabase.from("jobs").select("status").eq("business_id",business.id).eq("id",jobId).eq("is_deleted",false).maybeSingle();
+      if(!job||!workflowTransitions(job.status,await workflowEnforced(supabase,business.id)).includes("completed"))throw new Error("This job cannot be completed from its current status.");
+      const equipment=await jobReturnContext(supabase,business.id,jobId);
+      if(equipment?.manifest.length&&!equipment.returned)await confirmJobReturn(supabase,business.id,jobId,text(formData,"returnFingerprint"),text(formData,"requestId"),text(formData,"resolutionNote"));
+    }
     result = await changeJobStatusWorkflow({ supabase, businessId: business.id, actorUserId: user.id, jobId, status, actorRole:role,
       collectPayment:formData.get("deferPayment")==="on"?false:undefined });
   } catch (error) {
-    const message = error instanceof JobStatusWorkflowError ? error.message : "Status could not be updated.";
+    const message = error instanceof Error ? error.message : "Status could not be updated.";
     redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(message)}`);
   }
   revalidatePath(`/app/${slug}/jobs/${jobId}`);

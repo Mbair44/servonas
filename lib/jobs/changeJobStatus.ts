@@ -7,7 +7,8 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { JobNotificationService } from "@/lib/communications/jobNotificationService";
 import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms";
 import { processCompletedJobBilling } from "@/lib/financial/recurringBilling";
-import { canTransitionJob, type JobStatus } from "@/lib/jobStatusTransitions";
+import {workflowEnforced,workflowTransitions} from "./workflowPolicy";
+import { type JobStatus } from "@/lib/jobStatusTransitions";
 import { jobStatuses } from "@/lib/jobValidation";
 
 export class JobStatusWorkflowError extends Error {
@@ -60,7 +61,8 @@ export async function changeJobStatusWorkflow(input: ChangeJobStatusInput): Prom
   if (input.expectedCurrentStatus && input.expectedCurrentStatus !== currentStatus) {
     throw new JobStatusWorkflowError("STALE", "This job changed before your update. Refresh and try again.");
   }
-  if (!canTransitionJob(currentStatus, status)) {
+  const enforced=await workflowEnforced(input.supabase,input.businessId);
+  if (currentStatus!==status&&!workflowTransitions(currentStatus,enforced).includes(status)) {
     throw new JobStatusWorkflowError("INVALID_TRANSITION", "That status transition is not allowed.");
   }
   // A retry after an acknowledged update is a no-op: never replay lifecycle
@@ -93,7 +95,17 @@ export async function changeJobStatusWorkflow(input: ChangeJobStatusInput): Prom
       .eq("is_deleted", false).eq("status", currentStatus).select("status").maybeSingle();
     updated=result.data;error=result.error;
   }
-  if (error) throw new JobStatusWorkflowError("UPDATE_FAILED", "Status could not be updated.");
+  if (error) {
+    const failure=error as {code?:string;message?:string};
+    console.error("Job status update rejected",{businessId:input.businessId,jobId:input.jobId,code:failure.code,message:failure.message});
+    const message=failure.message??"";
+    if(message.includes("Physical equipment return must be confirmed"))
+      throw new JobStatusWorkflowError("UPDATE_FAILED","Verify the physical equipment return before completing this job.");
+    if(message.includes("Operational steps are required")||message.includes("Operational timestamps are required")||message.includes("Rental operations and pickup checklist must be complete"))
+      throw new JobStatusWorkflowError("UPDATE_FAILED","Complete the required operational steps and checklists first.");
+    if(failure.code==="42501")throw new JobStatusWorkflowError("UPDATE_FAILED","You do not have permission to update this job.");
+    throw new JobStatusWorkflowError("UPDATE_FAILED","The status could not be saved. Refresh the job and contact the office if the problem continues.");
+  }
   if (updated===false || !updated) throw new JobStatusWorkflowError("STALE", "This job changed before your update. Refresh and try again.");
 
   if (status === "confirmed") {scheduleBookingPush();await JobNotificationService.jobConfirmed(input.jobId);}

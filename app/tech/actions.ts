@@ -8,6 +8,8 @@ import { parseCurrencyToCents } from "@/lib/financial/priceBook";
 import { sendInvoiceFinancialEmail } from "@/lib/communications/invoiceEmailService";
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
 import {sendRentalLifecycleSms} from "@/lib/communications/rentalLifecycleSms";
+import {workflowEnforced,workflowTransitions} from "@/lib/jobs/workflowPolicy";
+import {confirmJobReturn,jobReturnContext,recordJobReturnReport} from "@/lib/jobs/rentalReturn";
 import { canTransitionJob, type JobStatus } from "@/lib/jobStatusTransitions";
 import { jobStatuses } from "@/lib/jobValidation";
 import {hasIndustryCapability} from "@/lib/industryCapabilities";
@@ -60,8 +62,15 @@ export async function transitionTechnicianJob(jobId: string, formData: FormData)
   // A repeated post may arrive after the original request committed. Do not
   // re-run the post-transition integrations in that case.
   if (currentStatus === status) redirect(redirectWith("success", "Job status updated."));
-  if (!jobStatuses.includes(status as JobStatus) || !canTransitionJob(currentStatus, status as JobStatus)) {
+  const enforced=await workflowEnforced(supabase,job.business_id);
+  if (!jobStatuses.includes(status as JobStatus) || !workflowTransitions(currentStatus,enforced).includes(status as JobStatus)) {
     redirect(redirectWith("error", "This job changed since the page loaded. Refresh and try the action shown."));
+  }
+  if(status==="completed"&&text(formData,"returnOutcome")==="exception"){
+    try{await recordJobReturnReport(supabase,job.business_id,jobId,formData);}
+    catch(error){redirect(redirectWith("error",error instanceof Error?error.message:"Report failed."));}
+    revalidatePath(`/tech/jobs/${jobId}`);
+    redirect(redirectWith("success","Equipment report saved. Office review is required."));
   }
   if(status==="completed"){
     const [{data:business},{data:details}]=await Promise.all([supabase.from("businesses").select("industry_profile").eq("id",job.business_id).maybeSingle(),supabase.from("jobs").select("recurring_service_series_id").eq("business_id",job.business_id).eq("id",jobId).maybeSingle()]);
@@ -69,6 +78,12 @@ export async function transitionTechnicianJob(jobId: string, formData: FormData)
       const {data:poolLog}=await supabase.from("pool_service_logs").select("status").eq("business_id",job.business_id).eq("job_id",jobId).maybeSingle();
       if(poolLog?.status!=="completed")redirect(redirectWith("error","Complete the Pool Service chemistry and service log before completing this recurring visit."));
     }
+  }
+  if(status==="completed"){
+    try{
+      const equipment=await jobReturnContext(supabase,job.business_id,jobId);
+      if(equipment?.manifest.length&&!equipment.returned)await confirmJobReturn(supabase,job.business_id,jobId,text(formData,"returnFingerprint"),requestId,text(formData,"resolutionNote"));
+    }catch(error){redirect(redirectWith("error",error instanceof Error?error.message:"Equipment return could not be confirmed."));}
   }
   const { error } = await supabase.rpc("transition_assigned_job_status_v2", {
     p_job_id: jobId,
