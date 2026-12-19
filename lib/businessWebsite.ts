@@ -1,5 +1,6 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {loadPublicRentalPackages} from "./publicRentalPackages";
+import {platformLabelFromHost} from "./platformSubdomain";
 import {verifiedWebsiteBinding} from "./websiteDomainEligibility";
 import {unstable_cache} from "next/cache";
 import type {BusinessSiteData} from "@/components/BusinessWebsite";
@@ -157,7 +158,9 @@ export async function loadBusinessWebsiteData(db:SupabaseClient,settings:Website
  // Party-rental websites are booking-first. Once Online Booking itself is
  // enabled, do not let a stale/omitted website checkbox hide the embedded
  // inventory calendar from the public site.
- const bookingEnabled=Boolean(bookingSlug&&(business.industry_profile==="party_rental"||(!isJunkRemoval&&!isChristmasLights&&settings.booking_enabled&&booking?.enabled)));
+ const bookingEnabled=Boolean(bookingSlug&&(settings.guided_launch
+  ?settings.booking_enabled&&booking?.enabled
+  :business.industry_profile==="party_rental"||(!isJunkRemoval&&!isChristmasLights&&settings.booking_enabled&&booking?.enabled)));
  let googleProfile:null|Awaited<ReturnType<typeof getGoogleBusinessProfileReviews>>=null;
  let googleRating:null|Awaited<ReturnType<typeof getGoogleBusinessRating>>=null;
  if(includeExternalReviews){
@@ -186,7 +189,7 @@ export async function loadBusinessWebsiteData(db:SupabaseClient,settings:Website
  return {
   bookingSlug,customDomain,name:business.name,phone:business.phone,email:business.email,logoUrl:signedLogo?.signedUrl??booking?.logo_url??null,publicAddress:settings.public_address_enabled&&business.address_line1&&business.city&&business.state?{streetAddress:business.address_line1,addressLocality:business.city,addressRegion:business.state,postalCode:business.postal_code??null,addressCountry:"US"}:null,industryProfile:business.industry_profile,websiteSource:websiteOnboarding?.source??null,
   metaPixelId:sanitizeMetaPixelId(settings.meta_pixel_id),metaPixelDefaultMeasurementEnabled:Boolean(settings.meta_pixel_default_measurement_enabled),
-  template:settings.template_key??"modern",primaryColor:settings.primary_color??booking?.brand_color??business.primary_color??"#1769f5",secondaryColor:settings.secondary_color??"#0b1733",floralFontStyle:settings.floral_font_style??"elegant",floralAccentColor:settings.floral_accent_color??"#b85c7c",floralBackgroundColor:settings.floral_background_color??"#fffafc",floralPhotoLayout:settings.floral_photo_layout??"hero_right",
+  typographyStyle:settings.typography_style??null,template:settings.template_key??"modern",primaryColor:settings.primary_color??booking?.brand_color??business.primary_color??"#1769f5",secondaryColor:settings.secondary_color??"#0b1733",floralFontStyle:settings.floral_font_style??"elegant",floralAccentColor:settings.floral_accent_color??"#b85c7c",floralBackgroundColor:settings.floral_background_color??"#fffafc",floralPhotoLayout:settings.floral_photo_layout??"hero_right",
   heroHeading:isGilbertWaterHeaterPro?"Water Heater Replacement in Gilbert, AZ":settings.hero_heading??(isJunkRemoval?"Got Junk? We’ll Make It Disappear.":isChristmasLights?"Professional Christmas Light Installation Without the Hassle":`${business.name} keeps your home or business running smoothly.`),
   heroSubheading:isGilbertWaterHeaterPro?"Need a water heater replacement in Gilbert, AZ? Get connected with a local licensed plumbing contractor for a free, no-obligation quote.":settings.hero_subheading??(isJunkRemoval?"Furniture, appliances, yard debris, garage cleanouts, and more. Tell us what needs to go and we’ll take care of the heavy lifting.":isChristmasLights?"We design, install, maintain, and remove your Christmas lights so you can enjoy the season without climbing a ladder.":"Reliable local service, clear communication, and a team that is ready when you need help."),
   seoTitle:isGilbertWaterHeaterPro?"Water Heater Replacement Gilbert AZ | Gilbert Water Heater Pro":settings.seo_title??null,seoDescription:isGilbertWaterHeaterPro?"Need a water heater replacement in Gilbert, AZ? Get connected with a local licensed plumbing contractor for a free, no-obligation quote.":settings.seo_description??null,
@@ -194,7 +197,7 @@ export async function loadBusinessWebsiteData(db:SupabaseClient,settings:Website
   cancellationPolicy:{cancellation_policy_enabled:settings.cancellation_policy_enabled,cancellation_policy_text:settings.cancellation_policy_text,require_cancellation_acknowledgment:settings.require_cancellation_acknowledgment},
   aboutText:settings.about_text??(isJunkRemoval?`${business.name} helps homeowners and businesses clear out unwanted items with fast response, upfront estimates, and dependable local service.`:isChristmasLights?`${business.name} creates polished holiday lighting displays for homes and commercial properties with design help, professional installation, in-season maintenance, and organized takedown after the season.`:`${business.name} is a local service business committed to dependable work and a straightforward customer experience. Tell us what you need and our team will help you take the next step.`),instagramUrl:settings.instagram_url??null,
   googleReviewUrl:googleRating?.googleMapsUri??settings.google_review_url,googleRating:googleProfile?.rating??googleRating?.rating??null,googleReviewCount:googleProfile?.reviewCount??googleRating?.reviewCount??null,googleReviews:googleProfile?.reviews.length?googleProfile.reviews.map(review=>({...review,fromGoogleProfile:true})):manualReviews,photoUrls:(settings.photo_urls??[]).filter(Boolean),photoMotionStyle:settings.photo_motion_style==="ken_burns"?"ken_burns":"static",requestEnabled:settings.request_service_enabled??true,
-  bookingEnabled,bookingUrl:bookingEnabled&&bookingSlug?`${platformUrl}/book/${encodeURIComponent(bookingSlug)}`:null,
+  guidedLaunch:Boolean(settings.guided_launch),bookingEnabled,bookingUrl:bookingEnabled&&bookingSlug?`${platformUrl}/book/${encodeURIComponent(bookingSlug)}`:null,
   announcementText:promotion?.announcement_text??null,
   leadCapturePopup:{
    enabled:popupEnabled,
@@ -235,6 +238,16 @@ const isMissingPhotoMotionStyleColumnError=(error:unknown)=>{
 export async function resolveVerifiedWebsiteDomain(db:SupabaseClient,rawDomain:string) {
  const domain=normalizeWebsiteDomain(rawDomain);
  const platformHost=normalizeWebsiteDomain(process.env.NEXT_PUBLIC_APP_URL||"https://servonas.com")||"servonas.com";
+ const platformLabel=domain?platformLabelFromHost(domain):null;
+ if(platformLabel&&process.env.SERVONAS_SUBDOMAINS_ENABLED==="true"){
+  const {data:reservation,error}=await db.from("platform_website_subdomains").select("business_id").eq("label",platformLabel).maybeSingle();
+  if(error)throw error;
+  if(!reservation)return null;
+  const {data:site,error:siteError}=await db.from("business_website_settings").select("*")
+   .eq("business_id",reservation.business_id).eq("status","published").eq("guided_launch",true).maybeSingle();
+  if(siteError)throw siteError;
+  return site??null;
+ }
  if(!domain||domain===platformHost||domain.endsWith(`.${platformHost}`)||domain==="servonas.com"||domain.endsWith(".servonas.com"))return null;
  const candidates=domainCandidatesFor(domain);
  const {data,error}=await db.from("business_website_settings").select("*")
@@ -251,7 +264,8 @@ export async function loadPublishedBusinessWebsiteByDomain(rawDomain:string,rout
   if(!settings)return {kind:"not_found",elapsedMs:Date.now()-started,attemptCount:1};
   const site=await loadBusinessWebsiteData(db,settings,{includeExternalReviews:true,cacheExternalReviews:true});
   if(!site)return {kind:"not_found",elapsedMs:Date.now()-started,attemptCount:1};
-  return {kind:"ok",settings,site,elapsedMs:Date.now()-started,attemptCount:1};
+  const platformHost=platformLabelFromHost(rawDomain);
+  return {kind:"ok",settings,site:platformHost?{...site,customDomain:rawDomain.toLowerCase()}:site,elapsedMs:Date.now()-started,attemptCount:1};
  }catch(error){
   const failure=classifySupabaseFailure(error,{domain:rawDomain,route,operation:"resolve_verified_domain",table:"business_website_settings",attempt:1,startedAt:started});
   return {kind:"unavailable",failure,elapsedMs:Date.now()-started,attemptCount:1};

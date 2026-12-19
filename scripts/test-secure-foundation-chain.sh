@@ -160,10 +160,54 @@ rm -rf "$ci_project_dir/supabase/migrations"
 mv "$ci_project_dir/normalized-migrations" "$ci_project_dir/supabase/migrations"
 
 pushd "$ci_project_dir" >/dev/null
-pnpm dlx supabase@3.5.0 db start
-pnpm dlx supabase@3.5.0 db reset --local
+if [[ "${PHASE2_BROWSER:-false}" == "true" ]]; then
+  # Only the generated disposable configuration is changed.
+  python3 - <<'PY'
+from pathlib import Path
+p=Path("supabase/config.jsonc")
+if p.exists():
+ s=p.read_text()
+ section=s.index('"email": {',s.index('"auth": {'))
+ old='"enable_confirmations": false'
+ assert old in s[section:]
+ p.write_text(s[:section]+s[section:].replace(old,'"enable_confirmations": true',1))
+ s=p.read_text()
+ if '"email_sent": 2' in s:
+  p.write_text(s.replace('"email_sent": 2','"email_sent": 20',1))
+else:
+ p=Path("supabase/config.toml")
+ s=p.read_text()
+ section=s.index("[auth.email]")
+ end=s.find("\n[",section+1)
+ end=len(s) if end<0 else end
+ part=s[section:end]
+ assert "enable_confirmations = false" in part
+ p.write_text(s[:section]+part.replace("enable_confirmations = false","enable_confirmations = true",1)+s[end:])
+PY
+  python3 "$OLDPWD/scripts/configure-phase2-browser-origin.py"
+  pnpm dlx supabase@3.5.0 start --exclude studio,postgres-meta,edge-runtime,logflare,vector,realtime,supavisor >/dev/null
+else
+  pnpm dlx supabase@3.5.0 db start
+fi
+pnpm dlx supabase@3.5.0 db reset
 pnpm dlx supabase@3.5.0 db lint
 # All connections below target the disposable local Supabase stack.
+if [[ "${PHASE2_BROWSER_ONLY:-false}" != "true" ]]; then
 PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$OLDPWD/scripts/secure-foundation-behavior.sql"
 PGPASSWORD=postgres PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres PGDATABASE=postgres bash "$OLDPWD/scripts/secure-foundation-concurrency.sh"
+if [[ "${PHASE2_CONSOLIDATED:-false}" == "true" ]]; then
+  PGPASSWORD=postgres PGHOST=127.0.0.1 PGPORT=54322 PGUSER=postgres PGDATABASE=postgres bash "$OLDPWD/scripts/test-phase2-native.sh"
+fi
+elif [[ "${PHASE2_BROWSER_ORIGIN_ONLY:-false}" != "true" ]]; then
+  PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f "$OLDPWD/scripts/phase2-waiver-authorization.sql"
+else
+  # The browser-only harness skips native setup. Pin the connection to the
+  # generated local Supabase stack and reject inherited connection overrides.
+  env -u PGHOSTADDR -u PGSERVICE -u PGSERVICEFILE -u PGOPTIONS \
+    PGPASSWORD=postgres psql -X -h 127.0.0.1 -p 54322 -U postgres -d postgres \
+    -v ON_ERROR_STOP=1 -f "$OLDPWD/scripts/phase2-browser-preflight.sql"
+fi
+if [[ "${PHASE2_BROWSER:-false}" == "true" ]]; then
+  node "$OLDPWD/scripts/test-phase2-browser.mjs"
+fi
 popd >/dev/null

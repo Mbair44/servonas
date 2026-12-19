@@ -2172,3 +2172,55 @@ label.recommended-addon-row{cursor:pointer}
 }
 .checkout-quantity-action input::-webkit-inner-spin-button,
 .checkout-quantity-action input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* Rental onboarding */
+.setup-shell { min-height: 100vh; background: #f3f6fa; padding: 48px 20px; color: #14243a; }
+.setup-card { max-width: 760px; margin: auto; padding: 36px; background: white; border: 1px solid #dce4ee; border-radius: 20px; box-shadow: 0 12px 35px #20365012; }
+.setup-card h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.15; margin: 10px 0; }
+.setup-card p { color: #53657b; line-height: 1.5; }
+.setup-kicker { color: #2459a0; font-size: .8rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin-top: 24px; }
+.setup-progress { display: flex; list-style: none; padding: 0; gap: 8px; margin: 24px 0; }
+.setup-progress li { flex: 1; border-top: 3px solid #dce4ee; padding: 8px 2px; font-size: .78rem; color: #607186; }
+.setup-progress li span { margin-right: 5px; font-weight: 700; }
+.setup-progress li[aria-current="step"] { border-color: #2563eb; color: #174ea6; font-weight: 700; }
+.setup-form, .setup-journeys { display: grid; gap: 12px; }
+.setup-form > label { display: grid; gap: 6px; font-weight: 600; }
+.setup-form input:not([type=radio]) { border: 1px solid #b9c7d8; border-radius: 9px; padding: 12px; font: inherit; }
+.setup-journeys { border: 0; padding: 0; margin: 12px 0; }
+.setup-journeys legend { font-weight: 700; margin-bottom: 10px; }
+.setup-journeys label { display: grid; grid-template-columns: 20px minmax(0,1fr); align-items: start; gap: 12px; border: 1px solid #d5dfeb; border-radius: 12px; padding: 14px; cursor: pointer; }
+.setup-journeys label:has(input:checked) { background: #eef5ff; border-color: #2563eb; }
+.setup-journeys input[type=radio] { width: 18px; height: 18px; margin: 4px 0 0; padding: 0; accent-color: #2563eb; }
+.setup-journeys small { display: block; color: #53657b; margin-top: 4px; }
+.setup-links, .setup-workspace { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 20px; }
+.setup-workspace { flex-direction: column; padding: 16px; border: 1px solid #dce4ee; border-radius: 12px; }
+.auth-divider { text-align: center; color: #64748b; margin: 12px 0; }
+@media(max-width: 600px) {
+ .setup-shell { padding: 12px; }
+ .setup-card { padding: 20px 16px; border-radius: 14px; }
+ .setup-progress { gap: 4px; }
+ .setup-progress li { font-size: .66rem; overflow-wrap: anywhere; }
+ .setup-progress li span { display: block; }
+}
+
+.setup-card .setup-form fieldset { display:grid; gap:10px; border:1px solid #dce4ee; border-radius:12px; padding:16px; min-width:0; }
+.setup-card .setup-form legend { font-weight:700; padding:0 5px; }
+.setup-card .setup-form label { display:grid; gap:6px; font-weight:600; }
+.setup-card .setup-form label:has(input[type=checkbox]) { display:flex; align-items:start; gap:9px; font-weight:500; }
+.setup-card .setup-form input[type=checkbox] { width:18px; height:18px; padding:0; margin:2px 0; }
+.setup-card .setup-form select { border:1px solid #b9c7d8; border-radius:9px; padding:11px; font:inherit; background:white; width:100%; }
+.setup-card .setup-form input[type=color] { height:44px; width:100%; padding:4px; }
+.setup-card .setup-form small { color:#53657b; font-weight:400; }
+.setup-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.setup-mini-preview { display:grid; gap:8px; padding:20px; border:2px solid; border-radius:12px; background:#f8fafc; }
+.setup-mini-preview strong { font-size:1.5rem; }
+.setup-mini-preview span { justify-self:start; padding:7px 12px; border-radius:8px; }
+.setup-navigation { display:flex; gap:12px; flex-wrap:wrap; margin-top:24px; border-top:1px solid #dce4ee; padding-top:14px; }
+.setup-nav-form { margin:0; }
+.setup-intro { margin-bottom:20px; }
+@media(max-width:600px) { .setup-grid { grid-template-columns:1fr; } .setup-card .setup-form fieldset { padding:12px; } }
+.business-site.site-type-serif { font-family: Georgia, "Times New Roman", serif; }
+.business-site.site-type-sans { font-family: system-ui, sans-serif; }
+.setup-launch-preview iframe { display:block; width:100%; height:540px; margin:14px auto; border:1px solid #b9c7d8; border-radius:10px; background:white; }
+.setup-launch-preview iframe.setup-preview-mobile { width:min(390px,100%); height:650px; }
+.setup-launch-preview .text-button[aria-pressed=true] { text-decoration:underline; }

@@ -31,6 +31,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const cookieStore=await cookies();
   const requestHeaders=await headers();
   const barePublicShell=requestHeaders.get("x-servonas-public-shell")==="bare";
+  const onboardingShell=requestHeaders.get("x-servonas-onboarding-shell")==="true";
   const privateAppointment=requestHeaders.get("x-servonas-private-appointment")==="true";
   let user:null|{id:string;email?:string|null;user_metadata?:Record<string,unknown>}=null;
   let profile:{full_name?:string|null;email?:string|null}|null=null;
@@ -60,14 +61,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return <html lang="en"><body>
     <script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify(organizationSchema)}} />
     {!privateAppointment&&<><PhoneInputFormatter/><MarketingAnalytics/><ConsentAwareGoogleTag/></>}
-    {!barePublicShell&&<header className={`sv-header${user?" sv-header-authenticated":""}`}><div className="sv-container sv-nav">
+    {!barePublicShell&&!onboardingShell&&<header className={`sv-header${user?" sv-header-authenticated":""}`}><div className="sv-container sv-nav">
       {user
         ? <div className="authenticated-ribbon-actions"><AssistantPopover/><NotificationBell/><AuthenticatedAccountMenu name={accountName} email={accountEmail}/></div>
         : <><Link className="sv-brand" href="/" aria-label="Servonas home"><img src="/servonas-logo.svg" alt="Servonas" /></Link>
           <nav className="sv-navlinks"><Link href="/features">Features</Link><Link href="/industries">Industries</Link><Link href="/pricing">Pricing</Link><Link href="/demo">Demo</Link><Link href="/contact">Contact</Link><Link className="sv-mobile-login" href="/login">Log in</Link><HeaderSignupLink/></nav></>}
     </div></header>}
     {children}
-    {!barePublicShell&&<footer className="sv-footer"><div className="sv-container sv-footer-grid">
+    {!barePublicShell&&!onboardingShell&&<footer className="sv-footer"><div className="sv-container sv-footer-grid">
       <div><img className="sv-footer-logo" src="/servonas-logo-light.svg" alt="Servonas"/><p>One system for customers, work orders, routes, and payments.</p></div>
       <div><h3>Product</h3><Link href="/features">Features</Link><Link href="/pricing">Pricing</Link><Link href="/vs/jobber">Compare with Jobber</Link><Link href="/demo">Demo</Link></div>
       <div><h3>Solutions</h3><Link href="/industries">Rentals</Link><Link href="/industries">Appointments</Link><Link href="/industries">Field services</Link></div>

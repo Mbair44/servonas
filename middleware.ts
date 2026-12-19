@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import {platformLabelFromHost} from "@/lib/platformSubdomain";
 import { isBlockedCustomDomainProbePath } from "@/lib/customDomainProbePaths";
 
 const publicMetadataPaths=new Set(["/favicon.ico","/apple-touch-icon.png","/icon.svg","/manifest.json","/manifest.webmanifest","/robots.txt","/sitemap.xml"]);
@@ -27,6 +28,9 @@ export async function middleware(request:NextRequest){
  const hostname=request.nextUrl.hostname.toLowerCase(),productionHost=(process.env.NEXT_PUBLIC_APP_URL?new URL(process.env.NEXT_PUBLIC_APP_URL).hostname:"servonas.com").toLowerCase();
  const platformHosts=new Set([productionHost,`www.${productionHost}`,"localhost","127.0.0.1",process.env.VERCEL_URL?.toLowerCase()].filter(Boolean));
  if(!platformHosts.has(hostname)&&!hostname.endsWith(".vercel.app")){
+  if(hostname.endsWith(".servonas.com")&&
+   (process.env.SERVONAS_SUBDOMAINS_ENABLED!=="true"||!platformLabelFromHost(hostname)))
+   return new NextResponse(null,{status:404});
   if(path.startsWith("/invoice/")||path.startsWith("/estimate/")) return NextResponse.next();
   if(isBlockedCustomDomainProbePath(path)){
    console.info("Blocked custom-domain probe path",{hostname,path});
@@ -48,6 +52,9 @@ export async function middleware(request:NextRequest){
   return NextResponse.rewrite(destination,{request:{headers:bareShellHeaders}});
  }
  const requestHeaders=new Headers(request.headers);
+ requestHeaders.delete("x-servonas-onboarding-shell");
+ if(path==="/signup"||path==="/login"||path==="/setup"||path.startsWith("/setup/"))
+  requestHeaders.set("x-servonas-onboarding-shell","true");
  if(shouldUseBarePublicShell(path))requestHeaders.set("x-servonas-public-shell","bare");
  let response=NextResponse.next({request:{headers:requestHeaders}});
  if(!(path.startsWith("/app")||path.startsWith("/tech")))return response;

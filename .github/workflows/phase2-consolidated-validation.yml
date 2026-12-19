@@ -1,0 +1,60 @@
+name: Phase 2 consolidated native validation
+on:
+  push:
+    branches:
+      - codex/phase2d-native-validation
+      - codex/phase2d-native-schema-fix
+      - codex/phase2-final-local-20261218
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+      - name: Install locked dependencies
+        run: |
+          npm install --global pnpm@10.28.2
+          pnpm install --frozen-lockfile
+      - name: TypeScript and focused lint
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: |
+          pnpm exec tsc --noEmit --incremental false
+          pnpm exec eslint app/setup/rentalActions.ts components/RentalSetupWorkspace.tsx components/WebsiteLaunchPreview.tsx components/BusinessWebsite.tsx lib/businessWebsite.ts lib/platformSubdomain.ts middleware.ts
+      - name: Focused application regressions
+        run: node --import tsx --test tests/phase2bOnboarding.test.ts tests/phase2cRental.test.ts tests/phase2dLaunch.test.ts tests/websiteDomainEligibility.test.ts tests/publicSeoTenantIsolation.test.ts tests/websiteFirstOnboarding.test.ts tests/tenantCheckoutReturns.test.ts
+      - name: Check out unchanged main baseline
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 715606286e18bdd14323c26ec813ef1fe47484f2
+          path: .baseline
+          persist-credentials: false
+      - name: Compare shared regression tests with main
+        run: |
+          ln -s "$GITHUB_WORKSPACE/node_modules" .baseline/node_modules
+          cd .baseline
+          node --import tsx --test tests/publicSeoTenantIsolation.test.ts tests/websiteFirstOnboarding.test.ts tests/tenantCheckoutReturns.test.ts
+      - name: Install disposable browser
+        run: pnpm exec playwright-core install --with-deps chromium
+      - name: Disposable native Supabase migration chain and independent sessions
+        env:
+          CI: "true"
+          PHASE2_CONSOLIDATED: "true"
+          PHASE2_BROWSER: "true"
+          SUPABASE_TELEMETRY_DISABLED: "1"
+        run: bash scripts/test-secure-foundation-chain.sh
+      - name: Retain sanitized browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase2-consolidated-browser-evidence
+          path: ${{ runner.temp }}/phase2-browser-artifacts/
+          if-no-files-found: warn
+          retention-days: 3
