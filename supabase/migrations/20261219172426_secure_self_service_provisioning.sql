@@ -4,7 +4,7 @@ begin;
 -- Clients must never invoke the legacy Pilot-producing provisioners directly.
 revoke all on function public.create_business_workspace(text,text,text,text,text,jsonb)
  from public,anon,authenticated,service_role;
-revoke all on function public.create_guided_business_workspace(text,text,text,text,text,text,text,text,text,text,text,text)
+revoke all on function public.create_guided_business_workspace(text,text,text,text,text,text,text,text,text,text,text,text,text)
  from public,anon,authenticated,service_role;
 revoke insert on public.businesses from public,anon,authenticated;
 
