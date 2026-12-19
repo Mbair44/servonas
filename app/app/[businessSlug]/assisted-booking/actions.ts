@@ -40,8 +40,13 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
    selectedPackage=available[0]??null;
    if(!selectedPackage)throw new Error("This package is no longer available.");
   }
-  const requestedLines=JSON.parse(text(form,"rentalItems")) as AssistedRentalLine[];
-  const lines=normalizeAssistedRentalLines(selectedPackage?selectedPackage.items.map(item=>({inventoryItemId:item.inventoryItemId,quantity:item.quantity,unitPriceCents:Number(inventory?.find(row=>row.id===item.inventoryItemId)?.daily_price_cents??0)})):requestedLines,inventory??[]);
+  const requestedLines=JSON.parse(text(form,"rentalItems")||"[]") as AssistedRentalLine[];
+  if(!Array.isArray(requestedLines))throw new Error("Rental selections are invalid.");
+  const directLines=requestedLines.length?normalizeAssistedRentalLines(requestedLines,inventory??[]):[];
+  const packageLines=selectedPackage?normalizeAssistedRentalLines(selectedPackage.items.map(item=>({inventoryItemId:item.inventoryItemId,quantity:item.quantity,unitPriceCents:Number(inventory?.find(row=>row.id===item.inventoryItemId)?.daily_price_cents??0)})),inventory??[]):[];
+  if(!directLines.length&&!packageLines.length)throw new Error("Choose at least one rental or package.");
+  // Validate combined quantities when an individual rental is also in the package.
+  const combinedLines=normalizeAssistedRentalLines([...packageLines,...directLines.map(line=>({...line,unitPriceCents:Number(inventory!.find(item=>item.id===line.inventoryItemId)!.daily_price_cents)}))],inventory??[]);
   const staffAddons=JSON.parse(text(form,"staffAddons")||"[]");
   if(!Array.isArray(staffAddons))throw new Error("Booking add-ons are invalid.");
   const setupProductIds=JSON.parse(text(form,"setupProductIds")||"[]");
@@ -75,15 +80,22 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
    }),
   ]);
   if(settingsError||deliveryError||addonError||setupError)throw new Error("Booking pricing settings could not be verified.");
-  const pricedLines=await Promise.all(lines.map(async line=>{
+  const priceLines=async (lines:AssistedRentalLine[])=>Promise.all(lines.map(async line=>{
    const item=inventory!.find(row=>row.id===line.inventoryItemId)!;
    if(line.unitPriceCents!==item.daily_price_cents)return line;
    const price=await resolveRentalDatePrice(db,{businessId:business.id,rentalItemId:item.id,rentalDate:date,timeZone:settings?.timezone??business.timezone});
    return {...line,unitPriceCents:price.dateAdjustedBasePriceCents};
   }));
+  const [pricedDirect,pricedPackage]=await Promise.all([priceLines(directLines),priceLines(packageLines)]);
+  const pricedLines=combinedLines.map(line=>({...line,unitPriceCents:pricedDirect.find(d=>d.inventoryItemId===line.inventoryItemId)?.unitPriceCents??pricedPackage.find(d=>d.inventoryItemId===line.inventoryItemId)!.unitPriceCents}));
   const packagePrice=selectedPackage?.priceForDate(date);
-  const subtotalOverride=selectedPackage?packagePrice:text(form,"overrideSubtotal")==="true"?assistedMoneyCents(text(form,"subtotal")):undefined;
-  const allocatedLines=subtotalOverride===undefined?null:allocateBundleRevenue(pricedLines.map(line=>({...line,listUnitPriceCents:line.unitPriceCents})),subtotalOverride);
+  const directSubtotal=pricedDirect.reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0);
+  const rentalPrice=packagePrice===undefined?undefined:packagePrice+directSubtotal;
+  const subtotalOverride=selectedPackage?rentalPrice:text(form,"overrideSubtotal")==="true"?assistedMoneyCents(text(form,"subtotal")):undefined;
+  const packageAllocations=packagePrice===undefined?[]:allocateBundleRevenue(pricedPackage.map(line=>({...line,listUnitPriceCents:line.unitPriceCents})),packagePrice);
+  const revenue=new Map(packageAllocations.map(line=>[line.inventoryItemId,line.lineTotalCents]));
+  for(const line of pricedDirect)revenue.set(line.inventoryItemId,(revenue.get(line.inventoryItemId)??0)+line.unitPriceCents*line.quantity);
+  const allocatedLines=selectedPackage?pricedLines.map(line=>({inventoryItemId:line.inventoryItemId,quantity:line.quantity,lineTotalCents:revenue.get(line.inventoryItemId)??0})):subtotalOverride===undefined?null:allocateBundleRevenue(pricedLines.map(line=>({...line,listUnitPriceCents:line.unitPriceCents})),subtotalOverride);
   const allocations=allocatedLines?new Map(allocatedLines.map(line=>[line.inventoryItemId,line.lineTotalCents])):null;
   const rentalLines=pricedLines.map(line=>{
    const item=inventory!.find(row=>row.id===line.inventoryItemId)!;
@@ -116,7 +128,7 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   if(discount!==calculated.discountCents||deposit>calculated.totalCents||(!zeroTotal&&deposit<=0))throw new Error("Check the discount and deposit amounts before continuing.");
   const {snapshot,...totals}=calculated;
   if(setupQuote.selected&&setupRule)(snapshot as any).setupService=setupServiceSelectionSnapshot(setupRule,setupQuote);
-  const fingerprint=createHash("sha256").update(JSON.stringify({date,first,last,email,phone,address,city,zip,customerId,bundleId:selectedPackage?.card.id??null,pricedLines,staffAddons,setupProductIds,subtotalOverride,totals,deposit,settings:snapshot.settings,exempt,lines:snapshot.lines.map(line=>Object.fromEntries(Object.entries(line).filter(([key])=>key!=="providerDetails")))})).digest("hex");
+  const fingerprint=createHash("sha256").update(JSON.stringify({date,first,last,email,phone,address,city,zip,customerId,bundleId:selectedPackage?.card.id??null,pricedDirect,pricedPackage,pricedLines,staffAddons,setupProductIds,subtotalOverride,totals,deposit,settings:snapshot.settings,exempt,lines:snapshot.lines.map(line=>Object.fromEntries(Object.entries(line).filter(([key])=>key!=="providerDetails")))})).digest("hex");
   if(text(form,"reviewedQuote")!==fingerprint)return {quote:{fingerprint,subtotalCents:totals.subtotalCents,taxCents:totals.taxCents,totalCents:totals.totalCents,depositCents:deposit,remainingBalanceCents:totals.totalCents-deposit}};
   const amounts={subtotal:totals.subtotalCents,discount,delivery,tax:totals.taxCents,deposit,staffAddons,subtotalOverride,taxSnapshot:bindTenantTaxLifecycle(snapshot,await loadTenantTaxEligibility(db,business.id)),setupService:setupQuote.selected&&setupRule?setupServiceSelectionSnapshot(setupRule,setupQuote):null,taxableSubtotalCents:totals.taxableSubtotalCents,quoteFingerprint:fingerprint};
   // The canonical rental reservation function predates phone-first assisted
@@ -133,9 +145,9 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
    p_business_id:business.id,p_request_key:requestKey,p_items:pricedLines,p_details:details,
    p_bundle_id:selectedPackage?.card.id??null,
    p_line_allocations:(allocatedLines??[]).map(line=>({inventoryItemId:line.inventoryItemId,lineTotalCents:line.lineTotalCents})),
-   p_bundle_snapshot:selectedPackage?{id:selectedPackage.card.id,name:selectedPackage.card.name,description:selectedPackage.card.description,weekdayPriceCents:selectedPackage.card.weekdayCents,weekendPriceCents:selectedPackage.card.weekendCents}:null,
-   p_selection_snapshot:selectedPackage?{items:pricedLines.map(line=>({inventoryItemId:line.inventoryItemId,quantity:line.quantity})),source:"assisted_staff"}:null,
-   p_package_price_cents:packagePrice??null,p_creation_mode:creationMode,p_mobile_quote:null,
+   p_bundle_snapshot:selectedPackage?{id:selectedPackage.card.id,name:selectedPackage.card.name,description:selectedPackage.card.description,weekdayPriceCents:selectedPackage.card.weekdayCents,weekendPriceCents:selectedPackage.card.weekendCents,selectedPriceCents:packagePrice}:null,
+   p_selection_snapshot:selectedPackage?{items:pricedLines.map(line=>({inventoryItemId:line.inventoryItemId,quantity:line.quantity})),source:"assisted_staff",packageItems:pricedPackage.map(({inventoryItemId,quantity})=>({inventoryItemId,quantity})),direct:pricedDirect}:null,
+   p_package_price_cents:rentalPrice??null,p_creation_mode:creationMode,p_mobile_quote:null,
   });
   if(error){await finalizeManualBookingAllowance(db,{usageId:allowance.usageId,failed:true});throw new Error(error.message);}
   created=Array.isArray(data)?data[0]:data;
