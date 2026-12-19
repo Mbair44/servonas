@@ -16,7 +16,7 @@ const heroNames:Record<TemplateId,string>={wb_playful:"playful",wb_modern:"moder
 export function previewFixture(template:TemplateId):{document:WebsiteDocument;data:WebsitePresentation} {
  const businessId=uid(900);
  const hero=heroNames[template];
- const mediaNames=[hero,"bounce","tent","floral","setup","showcase"];
+ const mediaNames=[hero,"bounce","tent","floral","setup","showcase","modern"];
  const images=[...new Set(mediaNames)].map((name,i)=>({id:uid(100+i),businessId,
   src:`/media/${name}-1600.webp`,srcSet:`/media/${name}-800.webp 800w, /media/${name}-1600.webp 1600w`,
   alt:({playful:"Colorful inflatable castle at an outdoor party",modern:"Contemporary white lounge furniture in a courtyard",
@@ -28,9 +28,9 @@ export function previewFixture(template:TemplateId):{document:WebsiteDocument;da
  const inventory=[
   {id:uid(201),businessId,active:true,name:template==="wb_playful"?"Pastel Castle Bounce House":"Garden Lounge Collection",
    description:template==="wb_playful"?"A cheerful inflatable castle for birthdays and backyard celebrations.":"Comfortable seating with a clean finish for elegant gatherings.",
-   imageId:imageId(hero),priceCents:template==="wb_playful"?22500:45000},
-  {id:uid(202),businessId,active:true,name:"Outdoor Event Tent",description:"A versatile covered space for dining and celebrations.",imageId:imageId("tent"),priceCents:65000},
-  {id:uid(203),businessId,active:true,name:"Garden Reception Set",description:"Coordinated tables and chairs for a welcoming reception.",imageId:imageId("showcase"),priceCents:38000},
+   imageId:imageId(hero),category:template==="wb_playful"?"Inflatables":"Lounge furniture",priceCents:template==="wb_playful"?22500:45000},
+  {id:uid(202),businessId,active:true,name:"Outdoor Event Tent",description:"A versatile covered space for dining and celebrations.",imageId:imageId("tent"),category:"Tents",priceCents:65000},
+  {id:uid(203),businessId,active:true,name:"Garden Reception Set",description:"Coordinated tables and chairs for a welcoming reception.",imageId:imageId("showcase"),category:"Tables and seating",priceCents:38000},
  ];
  let next=300;
  const section=(type:SectionType,overrides:Partial<Section>={}):Section=>({
@@ -77,7 +77,45 @@ export function previewFixture(template:TemplateId):{document:WebsiteDocument;da
    {label:"FAQ",destination:{kind:"page",pageId:faqId}},{label:"Contact",destination:{kind:"page",pageId:contactId}}],pages};
  const data:WebsitePresentation={businessId,name:names[template],phone:"(602) 555-0142",email:"events@example.com",images,inventory,
   areas:["Phoenix","Scottsdale","Tempe","Mesa"].map(name=>({businessId,name})),
-  reviews:[{businessId,author:"Sample client",quote:"The setup was thoughtful, and everything arrived ready for our event.",rating:5}],
+  reviews:[
+   {businessId,author:"Sample client",quote:"The setup was thoughtful, and everything arrived ready for our event.",rating:5},
+   {businessId,author:"Sample event planner",quote:"The team helped us choose the right pieces and kept the delivery on schedule.",rating:5},
+   {businessId,author:"Sample host",quote:"Everything looked wonderful when our guests arrived. The pickup was just as smooth.",rating:5},
+  ],
   booking:{businessId,publicSlug:"sample-rentals",enabled:true}};
  return {document,data};
+}
+
+// Local preview scenarios only. Production presentation requires explicit tenant data.
+export function applyPreviewScenario(fixture:ReturnType<typeof previewFixture>,scenario:string) {
+ const {data}=fixture;
+ if(scenario==="empty"){data.inventory=[];data.reviews=[];}
+ if(scenario==="single")data.reviews=[data.reviews[0]];
+ if(scenario==="long"){
+  data.name="The Very Long Regional Event Rental and Celebration Supply Company";
+  data.reviews=[{businessId:data.businessId,author:"Sample event coordinator",rating:5,
+   quote:"The team coordinated delivery, setup and pickup with exceptional care. ".repeat(12)}];
+ }
+ if(scenario==="catalog"){
+  const base=[...data.inventory];
+  const collections=[
+   ["Garden Lounge Set","Ivory Sofa Pair","Velvet Lounge Chairs","Outdoor Sectional","Low Coffee Table","Rattan Lounge Set","Cocktail Lounge","Modern Loveseat","Accent Chair Pair","Patio Lounge Set"],
+   ["Clear Span Tent","Sailcloth Tent","Frame Tent","Garden Canopy","Reception Tent","High Peak Tent","Cocktail Canopy","Marquee Tent","Patio Tent","Event Pavilion"],
+   ["Round Banquet Table","Crossback Chairs","Farmhouse Table","Chiavari Chairs","Cocktail Tables","Harvest Table","Bistro Seating","Ceremony Chairs","Folding Banquet Set","Reception Table Set"],
+  ];
+  data.inventory=collections.flatMap((names,categoryIndex)=>names.map((name,i)=>({
+   ...base[categoryIndex],id:"00000000-0000-4000-8000-"+String(500+categoryIndex*10+i).padStart(12,"0"),
+   name,priceCents:base[categoryIndex].priceCents!+i*2500
+  })));
+  for(const page of fixture.document.pages) for(const section of page.sections)
+   if(section.type==="inventory")section.inventoryIds=[];
+ }
+ if(scenario==="bright"){
+  data.name="Bright Events";
+  fixture.document.tokens={...fixture.document.tokens,primary:"#fff3a0",secondary:"#202020",background:"#fff8e7"};
+  const hero=fixture.document.pages[0].sections.find(s=>s.type==="hero")!;
+  const image=data.images.find(i=>i.src.includes("modern-"))??data.images.find(i=>i.src.includes("tent-"))??data.images[1];
+  hero.mediaIds=[image.id];
+ }
+ return fixture;
 }

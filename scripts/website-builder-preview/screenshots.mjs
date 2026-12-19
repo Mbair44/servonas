@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 
 const executablePath=process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 const browser=await chromium.launch({headless:true,...(executablePath&&existsSync(executablePath)?{executablePath}:{})});
-const output=path.resolve("docs/phase3b/screenshots");
+const output=path.resolve(process.env.WEBSITE_SCREENSHOT_DIR??"docs/phase3b-polish/screenshots");
 await mkdir(output,{recursive:true});
 try{
  for(const name of ["playful","modern","signature","showcase","classic"]){

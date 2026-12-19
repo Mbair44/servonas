@@ -58,3 +58,21 @@ test("default documents validate for each template",()=>{
   assert.equal(document.pages.filter(p=>p.kind==="custom").length,1);
  }
 });
+
+test("empty tenant data never falls back to preview reviews, inventory or media",()=>{
+ for(const template of templateIds){
+  const fixture=previewFixture(template);
+  fixture.data.reviews=[];
+  fixture.data.inventory=[];
+  fixture.data.images=[];
+  fixture.data.areas=[];
+  fixture.data.phone=null;
+  fixture.data.email=null;
+  const ctx=createRenderContext({...fixture,pageSlug:"",pageHref});
+  assert.ok(ctx);
+  const html=renderToStaticMarkup(React.createElement(WebsiteTemplate,{ctx}));
+  assert.doesNotMatch(html,/Sample client|Sample host|Garden Lounge Collection|events@example.com|\/media\//);
+  assert.doesNotMatch(html,/wt-review-grid/);
+  assert.match(html,/collection is being updated/);
+ }
+});

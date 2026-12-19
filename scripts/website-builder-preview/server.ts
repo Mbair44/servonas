@@ -8,7 +8,7 @@ import {createRenderContext} from "../../lib/website-builder/rendering/presentat
 import {websiteMetadata} from "../../lib/website-builder/rendering/seo";
 import {isTemplateId} from "../../lib/website-builder/registry";
 import {mayPublishTemplate} from "../../lib/website-builder/policy";
-import {previewFixture} from "./fixtures";
+import {previewFixture,applyPreviewScenario} from "./fixtures";
 
 const root=process.cwd();
 const port=Number(process.env.WEBSITE_PREVIEW_PORT??4179);
@@ -34,7 +34,7 @@ const server=createServer(async(req,res)=>{
   // Local design review uses a simulated Scale entitlement.
   const plan={id:"00000000-0000-4000-8000-000000000999",entitlement_key:"scale",status:"active",starts_at:"2020-01-01",ends_at:null};
   if(!mayPublishTemplate(plan,template)){res.writeHead(403);res.end("Template unavailable");return;}
-  const fixture=previewFixture(template);
+  const fixture=applyPreviewScenario(previewFixture(template),url.searchParams.get("scenario")??"");
   const pageSlug=url.searchParams.get("page")??"";
   const pageHref=(page:{slug:string})=>`/?template=${template}&page=${encodeURIComponent(page.slug)}`;
   const ctx=createRenderContext({...fixture,pageSlug,pageHref});

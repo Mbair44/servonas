@@ -88,9 +88,9 @@ function SectionContent({ctx,section:s}:{ctx:RenderContext;section:Section}) {
    return <><SectionHeading section={s}/>{items.length?<div className="wt-inventory-grid">
     {items.map(item=><article className="wt-item" key={item.id}>
      <div className="wt-item-photo"><Photo image={ctx.image(item.imageId)} label="Photo coming soon"/></div>
-     <div className="wt-item-copy"><h3>{item.name}</h3><p>{item.description}</p>
-      {item.priceCents!==null&&<p className="wt-price">From {new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(item.priceCents/100)}</p>}
-      {ctx.bookingHref&&<Action ctx={ctx} destination={{kind:"booking"}} label="Check availability" secondary/>}
+     <div className="wt-item-copy">{item.category&&<p className="wt-item-category">{item.category}</p>}<h3>{item.name}</h3><p>{item.description}</p>
+      {item.priceCents!==null&&<p className="wt-price">From {new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:item.priceCents%100===0?0:2,maximumFractionDigits:2}).format(item.priceCents/100)}</p>}
+      {ctx.bookingHref&&<Action ctx={ctx} destination={{kind:"booking"}} label="Check availability"/>}
      </div></article>)}</div>:<p className="wt-empty">Our rental collection is being updated. Please contact us for availability.</p>}</>;
   }
   case "gallery": return <><SectionHeading section={s}/><div className="wt-gallery-grid">
@@ -99,11 +99,12 @@ function SectionContent({ctx,section:s}:{ctx:RenderContext;section:Section}) {
   case "service_areas": return <><SectionHeading section={s}/><ul className="wt-areas">
    {data.areas.filter(a=>a.businessId===data.businessId).map(a=><li key={a.name}>{a.name}</li>)}
   </ul></>;
-  case "reviews": return <><SectionHeading section={s}/><div className="wt-reviews">
-   {data.reviews.filter(r=>r.businessId===data.businessId).map((r,i)=><blockquote key={i}>
+  case "reviews": if(!data.reviews.some(r=>r.businessId===data.businessId && r.quote.trim()))return null;
+  return <><SectionHeading section={s}/><div className="wt-review-grid">
+   {data.reviews.filter(r=>r.businessId===data.businessId && r.quote.trim()).map((r,i)=><blockquote key={i}>
     <span aria-label={`${Math.min(5,Math.max(0,Math.floor(r.rating)))} out of 5 stars`}>{"★".repeat(Math.min(5,Math.max(0,Math.floor(r.rating))))}{"☆".repeat(5-Math.min(5,Math.max(0,Math.floor(r.rating))))}</span>
     <p>“{r.quote}”</p><cite>{r.author}</cite></blockquote>)}</div></>;
-  case "faq": return <><SectionHeading section={s}/><div className="wt-faq">
+  case "faq": return <><SectionHeading section={s}/><div className="wt-faq-list">
    {s.faqs.map((f,i)=>s.layout==="accordion"?<details key={i}><summary>{f.question}</summary><p>{f.answer}</p></details>:
     <div key={i}><h3>{f.question}</h3><p>{f.answer}</p></div>)}</div></>;
   case "cta": return <><SectionHeading section={s}/><div className="wt-actions">
@@ -120,6 +121,7 @@ function SectionContent({ctx,section:s}:{ctx:RenderContext;section:Section}) {
 }
 function SectionView({ctx,section}:{ctx:RenderContext;section:Section}) {
  if(!section.visible)return null;
+ if(section.type==="reviews" && !ctx.data.reviews.some(r=>r.businessId===ctx.data.businessId && r.quote.trim()))return null;
  if(section.type==="hero")return <Hero ctx={ctx} section={section}/>;
  const className=`wt-section wt-${section.type} wt-layout-${section.layout} wt-responsive-${section.responsive}`;
  if(section.type==="footer")return <footer className={className} id={section.id}><SectionContent ctx={ctx} section={section}/></footer>;

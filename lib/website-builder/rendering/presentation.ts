@@ -3,7 +3,7 @@ import {safeExternalUrl, validateDocument} from "../document";
 import type {TemplateId} from "../registry";
 
 export type WebsiteImage = {id:string;businessId:string;src:string;srcSet?:string;alt:string;width:number;height:number};
-export type RentalPresentation = {id:string;businessId:string;active:boolean;name:string;description:string;imageId:string|null;priceCents:number|null};
+export type RentalPresentation = {id:string;businessId:string;active:boolean;name:string;description:string;imageId:string|null;priceCents:number|null;category?:string};
 export type WebsitePresentation = {
  businessId:string;name:string;phone:string|null;email:string|null;
  images:readonly WebsiteImage[];inventory:readonly RentalPresentation[];
