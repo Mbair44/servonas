@@ -12,21 +12,23 @@ test("anonymous website-first drafts are backed by a dedicated server-side table
  assert.match(migration,/create or replace function public\.create_anonymous_website_first_workspace/i);
 });
 
-test("onboarding no longer hard-redirects website-first visitors to login before step 1",async()=>{
- const onboarding=await read("app/onboarding/page.tsx");
- assert.doesNotMatch(onboarding,/if\(!user\)redirect\("\/login\?next=\/onboarding"\)/);
- assert.match(onboarding,/const websiteSource=getWebsiteFirstConfig\(query\.source\)/);
- assert.match(onboarding,/if\(websiteSource\)return <main className="onboarding-shell website-first-onboarding"><WebsiteFirstBusiness/);
+test("new website-first workspaces require verified authentication",async()=>{
+ const [onboarding,actions,migration]=await Promise.all([
+  read("app/onboarding/page.tsx"),read("app/onboarding/actions.ts"),
+  read("supabase/migrations/20261219172426_secure_self_service_provisioning.sql")
+ ]);
+ assert.match(onboarding,/Verify your account to continue/);
+ assert.match(actions,/if\(!user\|\|!user\.email_confirmed_at\)return/);
+ assert.match(actions,/const rpcName="create_website_first_workspace"/);
+ assert.match(migration,/revoke all on function public\.provision_website_builder_draft/);
 });
 
-test("anonymous builder workspace creation stores a resumable draft cookie and row",async()=>{
- const [actions,draftLib]=await Promise.all([read("app/onboarding/actions.ts"),read("lib/websiteBuilderDraft.ts")]);
- assert.match(actions,/provision_website_builder_draft/);
- const migration=await read("supabase/migrations/20261218000200_atomic_website_first_provisioning.sql");
- assert.match(migration,/create_anonymous_website_first_workspace/);
- assert.match(migration,/insert into public\.website_builder_drafts/);
- assert.match(migration,/pg_advisory_xact_lock/);
- assert.match(actions,/setWebsiteBuilderDraftCookie\(token\)/);
+test("existing anonymous drafts retain protected claim and preview support",async()=>{
+ const [migration,draftLib]=await Promise.all([
+  read("supabase/migrations/20261218000100_secure_website_draft_claim.sql"),read("lib/websiteBuilderDraft.ts")
+ ]);
+ assert.match(migration,/email_confirmed_at is not null/);
+ assert.match(migration,/for update/);
  assert.match(draftLib,/servonas_website_builder_draft/);
  assert.match(draftLib,/claimWebsiteBuilderDraftForUser/);
 });

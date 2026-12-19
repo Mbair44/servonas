@@ -21,16 +21,31 @@ async function context(slug:string){
 export async function GET(_:Request,{params}:{params:Promise<{businessSlug:string}>}){
  const {businessSlug}=await params,access=await context(businessSlug);if("error" in access)return access.error;
  const {supabase,business}=access.workspace;
- const [{data:profile},{data:subscription},{data:cycle},{data:usage},{count:activeNumbers}]=await Promise.all([
+ const [{data:profile,error:profileError},{data:subscription},{data:cycle},{data:usage,error:usageError},{count:activeNumbers}]=await Promise.all([
   supabase.from("business_pricing_profiles").select("plan_key,rollout_enabled,billing_anchor_at").eq("business_id",business.id).maybeSingle(),
   supabase.from("business_platform_subscriptions").select("status,current_period_ends_at,cancel_at_period_end").eq("business_id",business.id).maybeSingle(),
   supabase.from("platform_fee_cycles").select("id,cycle_starts_at,cycle_ends_at,captured_cents").eq("business_id",business.id).order("cycle_starts_at",{ascending:false}).limit(1).maybeSingle(),
-  supabase.from("manual_booking_usage_ledger").select("id").eq("business_id",business.id).in("state",["reserved","consumed"]),
+  supabase.from("manual_booking_usage_ledger").select("id,cycle_starts_at").eq("business_id",business.id).in("state",["reserved","consumed"]),
   supabase.from("twilio_phone_numbers").select("id",{count:"exact",head:true}).eq("business_id",business.id).eq("status","active").eq("provisioning_status","active"),
  ]);
+ if(profileError||usageError)return NextResponse.json({error:"Billing details could not be loaded."},{status:503});
+ const entitlement=access.workspace.entitlementSummary;
+ const starter=entitlement.effectiveStatus==="active"&&entitlement.entitlement?.entitlement_key==="starter"
+  &&entitlement.entitlement.source==="system"&&entitlement.entitlement.metadata?.provisioned_by==="self_service";
+ let displayCycle=cycle;
+ let used=usage?.length??0;
+ if(starter&&!profile?.rollout_enabled&&!profile?.plan_key){
+  const {data:bounds,error:boundsError}=await supabase.rpc("pricing_billing_cycle_bounds",{
+   p_anchor:entitlement.entitlement!.starts_at,p_at:new Date().toISOString()
+  });
+  if(boundsError||!bounds?.[0]||!usage)return NextResponse.json({error:"Booking usage could not be loaded."},{status:503});
+  const current=bounds[0];
+  displayCycle={...current,captured_cents:0};
+  used=usage.filter(row=>new Date(row.cycle_starts_at).getTime()===new Date(current.cycle_starts_at).getTime()).length;
+ }
  const eligible=cycle?await supabase.from("platform_fee_ledger").select("eligible_amount_cents").eq("business_id",business.id).eq("cycle_id",cycle.id):{data:[]};
  const eligiblePaymentVolumeCents=(eligible.data??[]).reduce((sum:any,row:any)=>sum+Number(row.eligible_amount_cents??0),0);
- return NextResponse.json(buildBillingSummary({planKey:profile?.plan_key,rolloutEnabled:profile?.rollout_enabled,subscription,cycle,eligiblePaymentVolumeCents,manualBookingUsed:usage?.length??0,activeCommunicationResources:activeNumbers??0}),{headers:{"Cache-Control":"no-store"}});
+ return NextResponse.json(buildBillingSummary({planKey:profile?.plan_key,rolloutEnabled:profile?.rollout_enabled,selfServiceStarter:starter,subscription,cycle:displayCycle,eligiblePaymentVolumeCents,manualBookingUsed:used,activeCommunicationResources:activeNumbers??0}),{headers:{"Cache-Control":"no-store"}});
 }
 
 export async function POST(request:Request,{params}:{params:Promise<{businessSlug:string}>}){
