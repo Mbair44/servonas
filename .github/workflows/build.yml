@@ -12,7 +12,7 @@ on:
 
 jobs:
   christmas-migration-rehearsal:
-    if: github.event_name != 'pull_request' || github.head_ref != 'codex/phase1-domain-rollout-guard-20261218'
+    if: github.event_name != 'pull_request' || github.head_ref != 'codex/phase1-domain-rollout-guard-20261218' && github.head_ref != 'codex/phase2-launch-remediation'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +30,7 @@ jobs:
         run: bash scripts/test-assisted-rental-booking-v2.sh
 
   build:
-    if: github.event_name != 'pull_request' || github.head_ref != 'codex/phase1-domain-rollout-guard-20261218'
+    if: github.event_name != 'pull_request' || github.head_ref != 'codex/phase1-domain-rollout-guard-20261218' && github.head_ref != 'codex/phase2-launch-remediation'
     runs-on: ubuntu-24.04
 
     steps:

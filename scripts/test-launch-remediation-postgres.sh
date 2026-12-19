@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Isolated local PostgreSQL only. No linked project or database URL is read.
-root="$(mktemp -d /private/tmp/servonas-launch-pg.XXXXXX)"
+root="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/servonas-launch-pg.XXXXXX")"
 pg="${PG_BIN:-/opt/homebrew/opt/postgresql@16/bin}"
 cleanup() { "$pg/pg_ctl" -D "$root/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$root"; }
 trap cleanup EXIT
