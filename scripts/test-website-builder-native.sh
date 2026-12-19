@@ -14,3 +14,4 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 psql "$db" -X -v ON_ERROR_STOP=1 -f "$root/tests/website-builder/fixture.sql"
 psql "$db" -X -v ON_ERROR_STOP=1 -f "$root/supabase/migrations/20261219210000_website_builder_foundation.sql"
 psql "$db" -X -v ON_ERROR_STOP=1 -f "$root/tests/website-builder/native-assertions.sql"
+psql "$db" -X -v ON_ERROR_STOP=1 -f "$root/tests/website-builder/native-security.sql"
