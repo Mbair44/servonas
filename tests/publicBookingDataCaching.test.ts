@@ -23,7 +23,7 @@ function loader(settingResults:Array<{data:any;error:any}>){
    cache.set(key,value);
    return value;
  };
- const context=vm.createContext({exports:{},getSupabaseAdmin:()=>db,unstable_cache,loadPromotionEligibility:async()=>({}),filterPromotionInventory:(value:any)=>value,stripePaymentsReady:()=>false,addDays:()=>"",dateInTimeZone:()=>"",zonedDateTimeToUtc:()=>new Date(),setTimeout:(fn:()=>void)=>fn(),console:{error:()=>{},info:()=>{}},Promise,Map,Symbol,Date,RegExp});
+ const context=vm.createContext({exports:{},getSupabaseAdmin:()=>db,cache:(fn:any)=>fn,unstable_cache,loadPromotionEligibility:async()=>({}),filterPromotionInventory:(value:any)=>value,stripePaymentsReady:()=>false,addDays:()=>"",dateInTimeZone:()=>"",zonedDateTimeToUtc:()=>new Date(),setTimeout:(fn:()=>void)=>fn(),console:{error:()=>{},info:()=>{}},Promise,Map,Symbol,Date,RegExp});
  vm.runInContext(compile(source),context);
  return {api:context.exports as {loadPublicBookingSettings:(slug:string)=>Promise<any>;loadPublicBookingData:(slug:string)=>Promise<any>},settingsCalls:()=>settingsCalls};
 }
