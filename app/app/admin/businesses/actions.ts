@@ -5,13 +5,13 @@ import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { invitationDeliveryMessage } from "@/lib/invitationDelivery";
+import { activationPasswordError, invitationFailureMessage } from "@/lib/ownerActivation";
 import { validWorkspaceSlug } from "@/lib/access";
 import { INDUSTRY_PROFILES, type IndustryProfile } from "@/lib/onboardingProfile";
 import {
   normalizeCustomerType,
   requirePlatformAdminSession,
   siteOrigin,
-  type OwnerAccessStatus,
 } from "@/lib/adminBusinessSetup";
 
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -32,7 +32,7 @@ function target(path: string, kind: "error" | "success", message: string) {
 }
 
 export async function createAdminBusiness(formData: FormData) {
-  const { supabase, admin, user } = await requirePlatformAdminSession();
+  const { supabase, user } = await requirePlatformAdminSession();
   const businessName = text(formData, "businessName");
   const ownerEmail = text(formData, "ownerEmail").toLowerCase();
   const ownerFirstName = text(formData, "ownerFirstName");
@@ -42,10 +42,6 @@ export async function createAdminBusiness(formData: FormData) {
   const slug = normalizeSlug(text(formData, "slug") || businessName);
   if (businessName.length < 2 || !ownerEmail || !validWorkspaceSlug(slug)) {
     redirect(target("/app/admin/businesses/new", "error", "Business name, owner email, and a valid workspace URL are required."));
-  }
-  const { data: existingProfile } = await admin.from("profiles").select("id").ilike("email", ownerEmail).maybeSingle();
-  if (existingProfile?.id) {
-    redirect(target("/app/admin/businesses/new", "error", "This email already has a Servonas account. Review the existing account before attaching it to a business."));
   }
   const payload = {
     p_name: businessName,
@@ -84,7 +80,7 @@ export async function createAdminBusiness(formData: FormData) {
 }
 
 export async function updateAdminBusinessDetails(formData: FormData) {
-  const { supabase, admin, user } = await requirePlatformAdminSession();
+  const { supabase, user } = await requirePlatformAdminSession();
   const businessId = text(formData, "businessId");
   const industry = normalizeIndustry(text(formData, "industry"));
   if (!uuid(businessId)) redirect(target("/app/admin/businesses", "error", "Invalid business."));
@@ -123,67 +119,113 @@ export async function sendOwnerInvitation(formData: FormData) {
   if (!uuid(businessId)) redirect(target("/app/admin/businesses", "error", "Invalid business."));
   const { data: setup } = await admin
     .from("platform_business_owner_setups")
-    .select("owner_email,owner_first_name,businesses!inner(name,slug)")
+    .select("owner_email,owner_first_name,owner_status,businesses!inner(name,slug)")
     .eq("business_id", businessId)
     .maybeSingle();
   if (!setup?.owner_email) {
     redirect(target(`/app/admin/businesses/${businessId}`, "error", "Add the owner email before sending an invitation."));
   }
+  if (setup.owner_status === "activated") {
+    redirect(target(`/app/admin/businesses/${businessId}`, "success", "Owner access is already activated."));
+  }
   const business = Array.isArray(setup.businesses) ? setup.businesses[0] : setup.businesses;
   const redirectTo = `${await siteOrigin()}/auth/callback?next=${encodeURIComponent(`/activate?business=${business.slug}`)}`;
   const invitationLink = `${await siteOrigin()}/activate?business=${encodeURIComponent(business.slug)}`;
+  if (setup.owner_status === "invited") {
+    const { error } = await supabase.auth.resend({
+      type: "signup", email: setup.owner_email, options: { emailRedirectTo: redirectTo },
+    });
+    if (error) {
+      console.warn("Owner confirmation resend failed", { businessId, code: error.code ?? "unknown" });
+      redirect(target(`/app/admin/businesses/${businessId}`, "error", "Confirmation could not be resent. The invitation status was preserved."));
+    }
+    redirect(target(`/app/admin/businesses/${businessId}`, "success", "Confirmation resend requested. Verified owners can sign in and activate their workspace."));
+  }
   const { data: authInvite, error: authError } = await admin.auth.admin.inviteUserByEmail(setup.owner_email, {
     redirectTo,
     data: { business_slug: business.slug, business_name: business.name, owner_activation: true },
   });
-  const outcome = !authError && authInvite?.user?.id ? "sent" : "failed";
-  const ownerStatus: OwnerAccessStatus = outcome === "sent" ? "invited" : "not_invited";
-  const invitedAt = outcome === "sent" ? new Date().toISOString() : null;
+  if (authError || !authInvite?.user?.id) {
+    console.warn("Owner invitation delivery failed", { businessId, code: authError?.code ?? "unknown" });
+    if (authError?.code === "email_exists") {
+      // Supabase deliberately does not reveal whether a signup is confirmed.
+      // Request confirmation for a pending signup; existing users can sign in.
+      const { error: resendError } = await supabase.auth.resend({
+        type: "signup", email: setup.owner_email, options: { emailRedirectTo: redirectTo },
+      });
+      if (resendError) console.warn("Owner confirmation resend failed", { businessId, code: resendError.code ?? "unknown" });
+    }
+    redirect(target(`/app/admin/businesses/${businessId}`, "error", invitationFailureMessage(authError?.code)));
+  }
   const { error: updateError } = await supabase.rpc("admin_mark_owner_invitation_status", {
-    p_business_id: businessId,
-    p_owner_status: ownerStatus,
-    p_owner_invited_at: invitedAt,
-    p_owner_activation_link: outcome === "sent" ? invitationLink : null,
-    p_changed_by: user.id,
+    p_business_id: businessId, p_owner_status: "invited",
+    p_owner_invited_at: new Date().toISOString(), p_owner_activation_link: invitationLink, p_changed_by: user.id,
   });
-  if (authError || updateError) {
-    console.error("Owner invitation failed", {
-      businessId,
-      authCode: authError?.code,
-      authMessage: authError?.message,
-      updateCode: updateError?.code,
-    });
-    redirect(target(`/app/admin/businesses/${businessId}`, "error", "We created the business successfully, but the invitation email could not be sent. You can retry below."));
+  if (updateError) {
+    console.error("Owner invitation status update failed", { businessId, code: updateError.code });
+    redirect(target(`/app/admin/businesses/${businessId}`, "error", "The invitation was sent, but its status could not be saved. Check the owner account before retrying."));
   }
   revalidatePath(`/app/admin/businesses/${businessId}`);
-  revalidatePath("/app/admin/businesses");
-  redirect(target(`/app/admin/businesses/${businessId}`, "success", invitationDeliveryMessage(outcome)));
+  redirect(target(`/app/admin/businesses/${businessId}`, "success", invitationDeliveryMessage("sent")));
 }
 
-export async function activateAdminCreatedOwner(formData: FormData) {
-  const businessSlug = text(formData, "businessSlug");
-  const password = text(formData, "password");
-  const confirmPassword = text(formData, "confirmPassword");
-  if (password.length < 8) redirect(target(`/activate?business=${businessSlug}`, "error", "Password must contain at least 8 characters."));
-  if (password !== confirmPassword) redirect(target(`/activate?business=${businessSlug}`, "error", "Passwords do not match."));
+async function verifiedActivationContext(businessSlug: string) {
   const supabase = await createSupabaseServerClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(`/activate?business=${businessSlug}`)}`);
-  const { error: passwordError } = await supabase.auth.updateUser({ password });
-  if (passwordError) redirect(target(`/activate?business=${businessSlug}`, "error", "The password could not be saved."));
+  const path = `/activate?business=${encodeURIComponent(businessSlug)}`;
+  if (!user) redirect(`/login?next=${encodeURIComponent(path)}`);
+  if (!user.email_confirmed_at || !user.email) redirect(target(path, "error", "Verify your email before activating this workspace."));
   const admin = getSupabaseAdmin();
-  if (!admin) redirect(target(`/activate?business=${businessSlug}`, "error", "Activation is temporarily unavailable."));
+  if (!admin) redirect(target(path, "error", "Activation is temporarily unavailable."));
   const { data: business } = await admin.from("businesses").select("id,slug").eq("slug", businessSlug).eq("is_deleted", false).maybeSingle();
-  if (!business) redirect(target("/app", "error", "Business not found."));
+  if (!business) redirect("/app");
+  const { data: setup } = await admin.from("platform_business_owner_setups").select("owner_email").eq("business_id", business.id).maybeSingle();
+  if (!setup || setup.owner_email.toLowerCase() !== user.email.toLowerCase()) {
+    redirect(target(path, "error", "Sign in with the verified email invited to this workspace."));
+  }
+  return { supabase, admin, user, business, path };
+}
+
+async function finishOwnerActivation(context: Awaited<ReturnType<typeof verifiedActivationContext>>) {
+  const { admin, user, business, path } = context;
   const { error } = await admin.rpc("activate_admin_created_business_owner", {
-    p_business_id: business.id,
-    p_user_id: user.id,
-    p_user_email: (user.email ?? "").toLowerCase(),
+    p_business_id: business.id, p_user_id: user.id, p_user_email: user.email!.toLowerCase(),
   });
   if (error) {
-    console.error("Owner activation failed", { businessId: business.id, code: error.code, message: error.message });
-    redirect(target(`/activate?business=${businessSlug}`, "error", "This activation link is invalid, expired, or no longer matches the invited owner."));
+    console.error("Owner activation failed", { businessId: business.id, code: error.code });
+    redirect(target(path, "error", "This workspace could not be activated for this account. Contact your administrator."));
   }
   revalidatePath("/app");
   redirect(`/app/${business.slug}?activated=1`);
+}
+
+export async function activateAdminCreatedOwner(formData: FormData) {
+  const slug = text(formData, "businessSlug");
+  const path = `/activate?business=${encodeURIComponent(slug)}`;
+  const password = String(formData.get("password") ?? "");
+  if (password.length < 8) redirect(target(path, "error", "Password must contain at least 8 characters."));
+  if (password !== String(formData.get("confirmPassword") ?? "")) redirect(target(path, "error", "Passwords do not match."));
+  const context = await verifiedActivationContext(slug);
+  const { error } = await context.supabase.auth.updateUser({ password });
+  if (error) {
+    console.warn("Owner password activation failed", { code: error.code ?? "unknown", status: error.status });
+    redirect(target(path, "error", activationPasswordError(error.code)));
+  }
+  return finishOwnerActivation(context);
+}
+
+export async function activateExistingAdminOwner(formData: FormData) {
+  return finishOwnerActivation(await verifiedActivationContext(text(formData, "businessSlug")));
+}
+
+export async function ensureInternalTestAccess(formData: FormData) {
+  const { supabase } = await requirePlatformAdminSession();
+  const businessId = text(formData, "businessId");
+  if (!uuid(businessId)) redirect(target("/app/admin/businesses", "error", "Invalid business."));
+  const { error } = await supabase.rpc("ensure_internal_test_entitlement", {
+    p_business_id: businessId, p_reason: "Platform administrator enabled nonbilling Internal/Test access",
+  });
+  if (error) redirect(target(`/app/admin/businesses/${businessId}`, "error", "Internal/Test access could not be enabled."));
+  revalidatePath(`/app/admin/businesses/${businessId}`);
+  redirect(target(`/app/admin/businesses/${businessId}`, "success", "Internal/Test access verified without billing."));
 }
