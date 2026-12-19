@@ -25,6 +25,11 @@ begin
   raise exception 'Unexpected ownership or billing state';
  end if;
  select * into strict e from public.business_entitlements where business_id=b.id and status in ('active','scheduled','grace_period') for update;
+ if e.entitlement_key='starter' and e.source='system' and e.metadata->>'provisioned_by'='self_service'
+  and exists(select 1 from public.business_entitlement_audit_events a where a.business_id=b.id
+   and a.entitlement_id=e.id and a.event_type='provisioned' and a.metadata->>'remediation'='starter_acceptance') then
+  return;
+ end if;
  if e.entitlement_key<>'pilot' or e.source<>'pilot' or e.metadata->>'provisioned_by' is distinct from 'guided_onboarding' then
   raise exception 'Unexpected entitlement';
  end if;
@@ -33,8 +38,8 @@ begin
  values(b.id,'starter','active','system','{"provisioned_by":"self_service"}',null,null) returning id into s;
  update public.business_entitlements set superseded_by_entitlement_id=s where id=e.id;
  insert into public.business_entitlement_audit_events(business_id,entitlement_id,event_type,actor_user_id,entitlement_key,status,metadata)
- values(b.id,e.id,'superseded',null,'pilot','superseded',jsonb_build_object('reason',current_setting('remediation.reason'),'operator',current_setting('remediation.operator'))),
- (b.id,s,'provisioned',null,'starter','active',jsonb_build_object('provisioned_by','self_service','reason',current_setting('remediation.reason'),'operator',current_setting('remediation.operator')));
+ values(b.id,e.id,'superseded',null,'pilot','superseded',jsonb_build_object('remediation','starter_acceptance','reason',current_setting('remediation.reason'),'operator',current_setting('remediation.operator'))),
+ (b.id,s,'provisioned',null,'starter','active',jsonb_build_object('remediation','starter_acceptance','provisioned_by','self_service','reason',current_setting('remediation.reason'),'operator',current_setting('remediation.operator')));
 end $$;
 -- Deliberately default to rollback. A separately approved operator must review
 -- and explicitly replace this with COMMIT in the approved execution copy.

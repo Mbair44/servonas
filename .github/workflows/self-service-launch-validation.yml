@@ -1,0 +1,38 @@
+name: Self-service launch security validation
+on:
+  push:
+    branches: [codex/self-service-launch-final]
+permissions:
+  contents: read
+concurrency:
+  group: self-service-launch-validation
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Focused application validation
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: |
+          pnpm exec tsc --noEmit --incremental false
+          pnpm exec eslint 'app/api/billing/[businessSlug]/route.ts' app/setup/actions.ts app/setup/page.tsx app/onboarding/actions.ts app/onboarding/page.tsx components/OnboardingWizard.tsx components/TenantBillingDashboard.tsx lib/pricing/billingSummary.ts lib/workspaceSlug.ts tests/selfServiceLaunchRemediation.test.ts tests/websiteFirstAnonymousDraft.test.ts
+          node --import tsx --test tests/selfServiceLaunchRemediation.test.ts tests/billingSummary.test.ts tests/phase2bOnboarding.test.ts tests/phase2cRental.test.ts tests/phase2dLaunch.test.ts tests/launchRemediation.test.ts tests/websiteFirstAnonymousDraft.test.ts tests/websiteFirstEmailVerification.test.ts tests/websiteFirstOnboarding.test.ts
+      - name: Exact disposable Supabase migration rehearsal and native security tests
+        env:
+          CI: "true"
+          SELF_SERVICE_VALIDATE: "true"
+          SUPABASE_TELEMETRY_DISABLED: "1"
+        run: bash scripts/test-secure-foundation-chain.sh
