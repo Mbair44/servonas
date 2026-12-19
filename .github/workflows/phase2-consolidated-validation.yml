@@ -4,6 +4,7 @@ on:
     branches:
       - codex/phase2d-native-validation
       - codex/phase2d-native-schema-fix
+      - codex/phase2-final-local-20261218
 permissions:
   contents: read
 jobs:
@@ -32,7 +33,7 @@ jobs:
       - name: Check out unchanged main baseline
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: aba9b4bebb73086b4f6d8583bf24890a54b604b4
+          ref: 715606286e18bdd14323c26ec813ef1fe47484f2
           path: .baseline
           persist-credentials: false
       - name: Compare shared regression tests with main
@@ -49,3 +50,11 @@ jobs:
           PHASE2_BROWSER: "true"
           SUPABASE_TELEMETRY_DISABLED: "1"
         run: bash scripts/test-secure-foundation-chain.sh
+      - name: Retain sanitized browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase2-consolidated-browser-evidence
+          path: ${{ runner.temp }}/phase2-browser-artifacts/
+          if-no-files-found: warn
+          retention-days: 3
