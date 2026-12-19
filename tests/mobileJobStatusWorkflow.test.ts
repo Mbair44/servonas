@@ -28,15 +28,16 @@ test("workflow uses compare-and-set and does not replay effects for same-status 
   assert.match(workflow, /STALE/);
 });
 
-test("mobile endpoint remains office-only and keeps card-on-file charging separate", async () => {
+test("mobile endpoint requires primary assignment for field transitions and keeps card controls authorized", async () => {
   const [route, workflow, web] = await Promise.all([
     read("app/api/v1/mobile/businesses/[businessId]/jobs/[jobId]/status/route.ts"),
     read("lib/jobs/changeJobStatus.ts"),
     read("app/app/[businessSlug]/jobs/actions.ts"),
   ]);
-  assert.match(route, /workspace\.membershipRole !== "owner"/);
-  assert.match(route, /workspace\.membershipRole !== "admin"/);
-  assert.match(route, /workspace\.membershipRole !== "manager"/);
+  assert.match(route, /requireMobileJobAssignment/);
+  assert.match(route, /assignment\.assignmentRole!=="primary"/);
+  assert.match(route, /input\.data\.collectPayment!==undefined/);
+  assert.match(route, /transition_assigned_job_status_v2/);
   assert.doesNotMatch(workflow, /chargeCompletedJobCardOnFile/);
   assert.match(web, /export async function chargeCompletedJobCardOnFile/);
 });

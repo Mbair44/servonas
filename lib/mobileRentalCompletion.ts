@@ -16,7 +16,7 @@ export async function completeAssignedRental(
   deps:Dependencies,businessId:string,jobId:string,status:string,
   context:RentalReturnContext,input:RentalCompletionRequest,
 ){
-  if(!["in_progress","completed"].includes(status)||context.fingerprint!==input.fingerprint)
+  if(!["dispatched","en_route","arrived","in_progress","completed"].includes(status)||context.fingerprint!==input.fingerprint)
     throw new RentalCompletionError("CONTEXT");
   // A completed retry must not create fresh exception evidence.
   if(status==="completed"&&input.outcome==="exception")throw new RentalCompletionError("CONTEXT");

@@ -1,3 +1,5 @@
+import {JobWorkflowSettings} from "@/components/JobWorkflowSettings";
+import {saveJobWorkflow} from "./jobWorkflowActions";
 import { WorkspaceNav } from "../WorkspaceNav";
 import { requireWorkspace } from "@/lib/workspace";
 import { canManageBusiness, canManageFinancials } from "@/lib/access";
@@ -20,6 +22,8 @@ import {startServonasSubscription} from "@/app/onboarding/actions";
 export async function SettingsContent({businessSlug,q,section}:{businessSlug:string;q:Record<string,string|undefined>;section:SettingsSection}){
  const {supabase,user,business,role,entitlementSummary}=await requireWorkspace(businessSlug);
  const editable=canManageBusiness(role);
+ const workflow=section==="operations"?await supabase.from("business_job_workflow_settings").select("enforce_operational_workflow,enforced_roles").eq("business_id",business.id).maybeSingle():null;
+ if(workflow?.error)throw new Error("Job workflow settings could not be loaded.");
  const financialAccess=canManageFinancials(role);
  const isPool=hasIndustryCapability(business.industry_profile,"poolServiceLogs");
  if(section==="pool-service"&&!isPool)notFound();
@@ -56,6 +60,7 @@ export async function SettingsContent({businessSlug,q,section}:{businessSlug:str
  };
  return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile} poolService={isPool}/><section className="epic3-content settings-page-redesign">
   {q.error&&<div className="workspace-notice error">{q.error}</div>}{q.success&&<div className="workspace-notice success">{q.success}</div>}
+  {section==="operations"&&<JobWorkflowSettings settings={workflow?.data??null} editable={["owner","admin"].includes(role)} action={saveJobWorkflow.bind(null,businessSlug)}/>}
   {section!=="communications"&&section!=="pool-service"&&<SettingsDashboard section={section}
    business={business} timezone={business.timezone} editable={editable} entitlement={entitlement}
    canDelete={await isServonasPlatformAdmin(user)}

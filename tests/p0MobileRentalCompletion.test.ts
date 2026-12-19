@@ -17,6 +17,11 @@ test("bulk confirmation uses existing return and guarded transition before billi
  assert.deepEqual(await completeAssignedRental(d,id,id,"in_progress",context,input),{outcome:"completed"});
  assert.deepEqual(d.calls,["record_rental_return","transition_assigned_job_status_v2","billing"]);
 });
+test("a direct completion can use the same custody and billing path",async()=>{
+ const d=deps();
+ assert.deepEqual(await completeAssignedRental(d,id,id,"dispatched",context,input),{outcome:"completed"});
+ assert.deepEqual(d.calls,["record_rental_return","transition_assigned_job_status_v2","billing"]);
+});
 test("exceptions never complete or bill",async()=>{
  const d=deps();
  const report={...input,outcome:"exception" as const,items:[{key:"inventory:1",returned:23,damaged:0,missing:1}]};
