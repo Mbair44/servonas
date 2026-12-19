@@ -95,7 +95,17 @@ export async function changeJobStatusWorkflow(input: ChangeJobStatusInput): Prom
       .eq("is_deleted", false).eq("status", currentStatus).select("status").maybeSingle();
     updated=result.data;error=result.error;
   }
-  if (error) throw new JobStatusWorkflowError("UPDATE_FAILED", "Status could not be updated.");
+  if (error) {
+    const failure=error as {code?:string;message?:string};
+    console.error("Job status update rejected",{businessId:input.businessId,jobId:input.jobId,code:failure.code,message:failure.message});
+    const message=failure.message??"";
+    if(message.includes("Physical equipment return must be confirmed"))
+      throw new JobStatusWorkflowError("UPDATE_FAILED","Verify the physical equipment return before completing this job.");
+    if(message.includes("Operational steps are required")||message.includes("Operational timestamps are required")||message.includes("Rental operations and pickup checklist must be complete"))
+      throw new JobStatusWorkflowError("UPDATE_FAILED","Complete the required operational steps and checklists first.");
+    if(failure.code==="42501")throw new JobStatusWorkflowError("UPDATE_FAILED","You do not have permission to update this job.");
+    throw new JobStatusWorkflowError("UPDATE_FAILED","The status could not be saved. Refresh the job and contact the office if the problem continues.");
+  }
   if (updated===false || !updated) throw new JobStatusWorkflowError("STALE", "This job changed before your update. Refresh and try again.");
 
   if (status === "confirmed") {scheduleBookingPush();await JobNotificationService.jobConfirmed(input.jobId);}
