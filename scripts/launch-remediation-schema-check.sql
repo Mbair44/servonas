@@ -31,5 +31,11 @@ begin
   or not exists(select 1 from pg_class where oid='public.business_entitlements'::regclass and relrowsecurity) then
   raise exception 'Tenant RLS disabled';
  end if;
+ -- Online checkout must not acquire a staff allowance through a booking trigger.
+ if exists(select 1 from pg_trigger t join pg_proc p on p.oid=t.tgfoid
+  where t.tgrelid='public.bookings'::regclass and not t.tgisinternal
+   and pg_get_functiondef(p.oid) ~ 'claim_manual_booking_allowance|manual_booking_usage_ledger') then
+  raise exception 'Booking trigger references manual allowance';
+ end if;
 end $$;
 select 'Launch remediation effective schema checks passed' as result;

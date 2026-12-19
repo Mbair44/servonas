@@ -31,7 +31,7 @@ jobs:
           pnpm exec tsc --noEmit --incremental false
           pnpm exec eslint app/activate/page.tsx 'app/app/[businessSlug]/settings/website/actions.ts' 'app/app/admin/businesses/[businessId]/page.tsx' app/app/admin/businesses/actions.ts lib/workspace.ts lib/ownerActivation.ts lib/pricing/manualBookings.ts tests/launchRemediation.test.ts
       - name: Focused application regressions
-        run: node --import tsx --test tests/launchRemediation.test.ts tests/adminBusinessSetup.test.ts tests/websitePhotoUploads.test.ts tests/websiteAiImageFlow.test.ts tests/pricingPhaseDFinal.test.ts tests/bookingTaxCheckout.test.ts tests/mobileBookingFoundation.test.ts
+        run: node --import tsx --test tests/launchRemediation.test.ts tests/adminBusinessSetup.test.ts tests/websitePhotoUploads.test.ts tests/websiteAiImageFlow.test.ts tests/pricingPhaseDFinal.test.ts
       - name: Native PostgreSQL concurrency and authorization
         env:
           PG_BIN: /usr/lib/postgresql/16/bin

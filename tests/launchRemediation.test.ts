@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { activationPasswordError, invitationFailureMessage } from "../lib/ownerActivation";
 import { evaluateCapability } from "../lib/entitlements/evaluate";
@@ -32,4 +33,12 @@ test("booking allowance forwards tenant and retry key",async()=>{
  const db={rpc:async(_name:string,payload:unknown)=>{args=payload;return {data:[{allowed:false,remaining:0,reason:"limit_reached"}],error:null};}} as unknown as SupabaseClient;
  assert.equal((await claimManualBookingAllowance(db,{businessId:"b",requestKey:"r",actorUserId:"u"})).allowed,false);
  assert.deepEqual(args,{p_business_id:"b",p_request_key:"r",p_actor_user_id:"u"});
+});
+
+test("public checkout uses public reservation RPCs without claiming a manual allowance",async()=>{
+ const checkout=await readFile(new URL("../app/api/checkout/route.ts",import.meta.url),"utf8");
+ const staff=await readFile(new URL("../app/app/[businessSlug]/assisted-booking/actions.ts",import.meta.url),"utf8");
+ assert.match(checkout,/create_public_booking_quantities_timed/);
+ assert.doesNotMatch(checkout,/claimManualBookingAllowance|claim_manual_booking_allowance/);
+ assert.match(staff,/claimManualBookingAllowance/);
 });
