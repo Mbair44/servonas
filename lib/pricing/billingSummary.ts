@@ -7,11 +7,11 @@ export type BillingSummary={
  communicationDowngradeBlocked?:boolean;activeCommunicationResources?:number;
 };
 
-export function buildBillingSummary(input:{planKey?:string|null;rolloutEnabled?:boolean|null;subscription?:{status?:string|null;current_period_ends_at?:string|null;cancel_at_period_end?:boolean|null}|null;cycle?:{cycle_starts_at?:string|null;cycle_ends_at?:string|null;captured_cents?:number|string|null}|null;eligiblePaymentVolumeCents?:number|string|null;manualBookingUsed?:number|null;activeCommunicationResources?:number}) :BillingSummary{
+export function buildBillingSummary(input:{planKey?:string|null;rolloutEnabled?:boolean|null;selfServiceStarter?:boolean;subscription?:{status?:string|null;current_period_ends_at?:string|null;cancel_at_period_end?:boolean|null}|null;cycle?:{cycle_starts_at?:string|null;cycle_ends_at?:string|null;captured_cents?:number|string|null}|null;eligiblePaymentVolumeCents?:number|string|null;manualBookingUsed?:number|null;activeCommunicationResources?:number}) :BillingSummary{
  const requestedPlan=input.planKey??"";
- const planKey:PricingPlanKey=isPricingPlanKey(requestedPlan)&&input.rolloutEnabled===true?requestedPlan:"legacy";
+ const planKey:PricingPlanKey=isPricingPlanKey(requestedPlan)&&input.rolloutEnabled===true?requestedPlan:!requestedPlan&&input.selfServiceStarter?"starter":"legacy";
  const plan=pricingPlanCatalog[planKey],captured=Number(input.cycle?.captured_cents??0),eligible=Number(input.eligiblePaymentVolumeCents??0);
- const isMetered=plan.platformFeeEnabled;
+ const isMetered=plan.platformFeeEnabled&&input.rolloutEnabled===true;
  return {planKey,subscriptionStatus:input.subscription?.status??null,monthlyPriceCents:plan.monthlyPriceCents,
   cycleStartsAt:input.cycle?.cycle_starts_at??null,cycleEndsAt:input.cycle?.cycle_ends_at??input.subscription?.current_period_ends_at??null,
   eligiblePaymentVolumeCents:Number.isFinite(eligible)?eligible:0,capturedPlatformFeesCents:Number.isFinite(captured)?captured:0,

@@ -44,6 +44,7 @@ export default async function Setup({searchParams}:{searchParams:Promise<Record<
    </section>
   :!error&&!stateError?<form action={saveInitialBusiness} className="setup-form">
     <label>Business name<input name="name" required minLength={2} maxLength={120} autoComplete="organization"/></label>
+    <label>Workspace URL <small>Optional. Leave blank to generate one.</small><input name="slug" maxLength={64} placeholder="your-rental-business" autoCapitalize="none" /></label>
     <JourneyFields/>
     <button className="sv-button" type="submit">Save and continue</button>
    </form>:null}

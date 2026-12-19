@@ -2,24 +2,21 @@
 import {revalidatePath} from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
-import {validateOnboardingCompany,type OnboardingCompanyInput} from "@/lib/onboardingCompany";
+import type {OnboardingCompanyInput} from "@/lib/onboardingCompany";
 import {validateBusinessProfile,type BusinessProfileInput} from "@/lib/onboardingProfile";
 import {requireWorkspace,requireWorkspaceCapability} from "@/lib/workspace";
 import {canManageBusiness} from "@/lib/access";
 import {defaultBusinessHours,validateBusinessHours,type DayHours} from "@/lib/onboardingHours";
 import {normalizeSkills,validateOnboardingService,type OnboardingServiceInput} from "@/lib/onboardingService";
-import {verifyGooglePlace} from "@/lib/googleAddress";
 import {sendBusinessSetupNotification} from "@/lib/communications/businessSetupEmailService";
 import {platformBillingEnabled,servonasTrialDays} from "@/lib/platformBilling";
 import {configuredSubscriptionPriceId,isPaidSubscriptionPlan,type PaidSubscriptionPlan} from "@/lib/pricing/subscriptionPlans";
 import {stripeClient,stripeConnectBaseUrl} from "@/lib/stripeConnect";
-import {createHash} from "node:crypto";
 import {getWebsiteFirstConfig} from "@/lib/websiteFirstConfig";
 import {normalizeWebsiteDomain} from "@/lib/website";
 import {linkAcquisitionSession} from "@/lib/acquisitionFunnel";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
-import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
-import {hashWebsiteBuilderDraftToken, loadWebsiteBuilderDraftForBusinessSlug, setWebsiteBuilderDraftCookie} from "@/lib/websiteBuilderDraft";
+import {loadWebsiteBuilderDraftForBusinessSlug} from "@/lib/websiteBuilderDraft";
 
 type GuidedOnboardingValues=Partial<OnboardingCompanyInput>&{userName?:string};
 export type OnboardingState={error?:string;fieldErrors?:Partial<Record<keyof OnboardingCompanyInput|string,string>>;values?:GuidedOnboardingValues};
@@ -31,75 +28,17 @@ async function ownedProvisioningRetry(s:Awaited<ReturnType<typeof createSupabase
  const {data:m}=await s.from("business_members").select("role").eq("business_id",b.id).eq("user_id",userId).maybeSingle();
  return m?.role==="owner"?b:null;
 }
-export async function createWorkspace(_:OnboardingState,formData:FormData):Promise<OnboardingState>{
-  const s=await createSupabaseServerClient();
-  const {data:{user}}=await s.auth.getUser();
-  if(!user) redirect("/login?next=/onboarding");
-  const name=text(formData,"name"), slug=text(formData,"slug").toLowerCase(), email=text(formData,"email")||user.email||"";
-  const businessModel=text(formData,"model")||"services";
-  const modules=["booking","customers"];
-  if(formData.get("inventory")==="on") modules.push("inventory");
-  if(formData.get("staff")==="on") modules.push("team");
-  if(formData.get("deposits")==="on") modules.push("payments");
-  if(name.length<2||!slug.match(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)) return {error:"Enter a business name and a valid workspace URL."};
-  const {data,error}=await s.rpc("create_business_workspace",{p_name:name,p_slug:slug,p_email:email,p_business_model:businessModel,p_primary_color:text(formData,"color")||"#2563eb",p_enabled_modules:modules});
-  if(error) return {error:error.message.includes("duplicate")?"That workspace URL is already taken.":error.message};
-  const created=Array.isArray(data)?data[0]:data;
-  await sendBusinessSetupNotification({
-    businessId:created?.id,
-    businessName:name,
-    businessSlug:created?.slug??slug,
-    businessEmail:email,
-    creatorEmail:user.email,
-  });
-  redirect(`/app/${created?.slug??slug}?created=1`);
+export async function createWorkspace():Promise<OnboardingState>{
+ redirect("/setup");
 }
-export async function createGuidedWorkspace(_:OnboardingState,formData:FormData):Promise<OnboardingState>{
- const s=await createSupabaseServerClient();const {data:{user}}=await s.auth.getUser();if(!user)redirect("/login?next=/onboarding");
- const userName=text(formData,"userName");
- const values:OnboardingCompanyInput={name:text(formData,"name"),displayName:text(formData,"displayName"),slug:text(formData,"slug").toLowerCase(),
-  addressLine1:text(formData,"addressLine1"),addressLine2:text(formData,"addressLine2"),city:text(formData,"city"),region:text(formData,"region"),
-  postalCode:text(formData,"postalCode"),country:text(formData,"country")||"US",phone:text(formData,"phone"),email:text(formData,"email"),
-  website:text(formData,"website"),timezone:text(formData,"timezone")};
- const googlePlaceId=text(formData,"googlePlaceId");
- const returnedValues={...values,userName};
- if(userName.length<2||userName.length>100)return {error:"Enter your name to continue.",fieldErrors:{userName:"Enter your full name."},values:returnedValues};
- if(process.env.GOOGLE_MAPS_API_KEY){
-  if(!googlePlaceId)return {error:"Choose the business address from Google’s suggestions.",fieldErrors:{addressLine1:"Select a verified Google address."},values:returnedValues};
-  const verified=await verifyGooglePlace(googlePlaceId);
-  if(!verified)return {error:"The selected Google address could not be verified. Search for it again.",fieldErrors:{addressLine1:"Choose a valid Google suggestion."},values:returnedValues};
-  values.addressLine1=verified.streetAddress;values.addressLine2=verified.unit||values.addressLine2;values.city=verified.city;values.region=verified.state;values.postalCode=verified.postalCode;values.country=verified.country;
- }
- const fieldErrors=validateOnboardingCompany(values);
- if(Object.keys(fieldErrors).length)return {error:"Review the highlighted company information.",fieldErrors,values:returnedValues};
- const {error:profileError}=await s.from("profiles").update({full_name:userName}).eq("id",user.id);
- if(profileError){console.error("Onboarding user name save failed",{userId:user.id,code:profileError.code,message:profileError.message});return {error:"Your name could not be saved. Please try again.",values:returnedValues};}
- const {error:authNameError}=await s.auth.updateUser({data:{full_name:userName}});
- if(authNameError)console.warn("Onboarding auth name metadata save failed",{userId:user.id,message:authNameError.message});
- const {data,error}=await s.rpc("create_guided_business_workspace",{p_name:values.name,p_display_name:values.displayName,p_slug:values.slug,
-  p_email:values.email,p_phone:values.phone,p_website_url:values.website||null,p_address_line1:values.addressLine1,p_address_line2:values.addressLine2||null,
-  p_city:values.city,p_state:values.region,p_postal_code:values.postalCode,p_country:values.country,p_timezone:values.timezone});
- if(error?.code==="23505"){
-  const existing=await ownedProvisioningRetry(s,user.id,values.slug,values.name,values.email);
-  if(existing)redirect(`/onboarding?business=${encodeURIComponent(existing.slug)}&saved=company`);
- }
- if(error){console.error("Guided workspace creation failed",{provider:"supabase",operation:"create_guided_business_workspace",code:error.code,message:error.message,userId:user.id});
-  return {error:error.code==="23505"?"That workspace URL is already taken.":"Your company could not be saved. Please review the information and try again.",values:returnedValues};}
- const created=Array.isArray(data)?data[0]:data;
- await sendBusinessSetupNotification({
-  businessId:created?.id,
-  businessName:values.displayName||values.name,
-  businessSlug:created?.slug??values.slug,
-  businessEmail:values.email,
-  creatorEmail:user.email,
- });
- redirect(`/onboarding?business=${encodeURIComponent(created?.slug??values.slug)}&saved=company`);
+export async function createGuidedWorkspace():Promise<OnboardingState>{
+ redirect("/setup");
 }
 export type BusinessProfileState={error?:string;fieldErrors?:ReturnType<typeof validateBusinessProfile>;values?:BusinessProfileInput};
 export type WebsiteFirstState={error?:string;values?:Record<string,string>;selectedServices?:string[]};
 export async function createWebsiteFirstWorkspace(_:WebsiteFirstState,formData:FormData):Promise<WebsiteFirstState>{
  const s=await createSupabaseServerClient(),{data:{user}}=await s.auth.getUser();
- if(!user&&await isSecureFoundationPaused())return {error:"Anonymous website setup is temporarily paused. Please try again shortly."};
+ if(!user||!user.email_confirmed_at)return {error:"Sign in with a verified email before creating a workspace."};
  const source=text(formData,"source"),config=getWebsiteFirstConfig(source),name=text(formData,"name"),slug=text(formData,"slug").toLowerCase(),phone=text(formData,"phone"),email=text(formData,"email")||user?.email||"",city=text(formData,"city"),state=text(formData,"state"),serviceArea=text(formData,"serviceArea"),description=text(formData,"description"),serviceModel=text(formData,"serviceModel"),domainPreference=text(formData,"domainPreference"),domainRaw=text(formData,"domainName"),domainName=normalizeWebsiteDomain(domainRaw),customService=text(formData,"customService"),acquisitionSessionId=text(formData,"acquisitionSessionId"),services=formData.getAll("services").map(String).map(value=>value.trim()).filter(Boolean).flatMap(value=>value.startsWith("Other")&&customService?[customService]:[value]);
  const values={name,slug,phone,email,city,state,serviceArea,description,source,serviceModel,domainPreference,domainName:domainRaw};if(!config||name.length<2||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)||phone.replace(/\D/g,"").length<10||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!city||!state||!services.length||!["existing_domain","need_domain"].includes(domainPreference)||!domainName)return{error:!domainName?"Enter a valid domain, such as www.yourbusiness.com.":"Add your business name, contact details, domain choice, location, and at least one service.",values,selectedServices:services};
  const analytics=getSupabaseAdmin();
@@ -109,9 +48,8 @@ export async function createWebsiteFirstWorkspace(_:WebsiteFirstState,formData:F
  const token=text(formData,"submissionToken");
  if(!user&&!/^[a-f0-9]{64}$/.test(token))return {error:"Please reload the setup form and try again.",values,selectedServices:services};
  const args={p_name:name,p_slug:slug,p_email:email,p_phone:phone,p_city:city,p_state:state,p_service_area:serviceArea,p_description:description,p_services:services,p_source:source,p_service_model:serviceModel||null,p_domain_preference:domainPreference,p_domain_name:domainName};
- const rpcName=user?"create_website_first_workspace":"provision_website_builder_draft";
- const requestHash=createHash("sha256").update(JSON.stringify(args)).digest("hex");
- const {data,error}=await creator.rpc(rpcName,user?args:{...args,p_token_hash:hashWebsiteBuilderDraftToken(token),p_request_hash:requestHash,p_acquisition_session_id:/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(acquisitionSessionId)?acquisitionSessionId:null});
+ const rpcName="create_website_first_workspace";
+ const {data,error}=await creator.rpc(rpcName,args);
  if(error?.code==="23505"&&user){
   const existing=await ownedProvisioningRetry(s,user.id,slug,name,email);
   if(existing)redirect(`/onboarding?business=${encodeURIComponent(existing.slug)}&websiteStep=style`);
@@ -123,7 +61,6 @@ export async function createWebsiteFirstWorkspace(_:WebsiteFirstState,formData:F
   const {error:requestError}=await creator.from("business_website_onboarding_states").update({requested_domain:domainName,domain_request_status:"availability_check_needed",domain_requested_at:new Date().toISOString()}).eq("business_id",created.id).eq("source",config.source);
   if(requestError)console.error("Website-first domain request save failed",{businessId:created.id,userId:user?.id??null,code:requestError.code});
  }
- if(!user)await setWebsiteBuilderDraftCookie(token);
 
  if(user)await sendBusinessSetupNotification({
   businessId:created?.id,

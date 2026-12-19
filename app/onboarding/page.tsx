@@ -1,5 +1,4 @@
 import {redirect} from "next/navigation";
-import OnboardingWizard from "@/components/OnboardingWizard";
 import {createSupabaseServerClient} from "@/lib/supabaseServer";
 import Link from "next/link";
 import OnboardingBusinessProfile from "@/components/OnboardingBusinessProfile";
@@ -64,12 +63,16 @@ export default async function Onboarding({searchParams}:{searchParams:Promise<{b
   }}
  if(!user){
   const websiteSource=getWebsiteFirstConfig(query.source);
-  if(websiteSource)return <main className="onboarding-shell website-first-onboarding"><WebsiteFirstBusiness defaultEmail="" source={websiteSource.source}/></main>;
+  if(websiteSource){
+   const next="/onboarding?source="+encodeURIComponent(websiteSource.source);
+   return <main className="onboarding-resume"><section><span className="sv-kicker">Website setup</span>
+    <h1>Verify your account to continue</h1><p>Sign in or create an account before creating your workspace.</p>
+    <div><Link className="sv-button" href={"/signup?next="+encodeURIComponent(next)+"&source="+encodeURIComponent(websiteSource.source)}>Create account</Link>
+    <Link className="sv-button sv-secondary" href={"/login?next="+encodeURIComponent(next)}>Sign in</Link></div></section></main>;
+  }
   redirect("/login?next=/onboarding");
  }
- const {data:userProfile}=await s.from("profiles").select("full_name").eq("id",user.id).maybeSingle();
- const defaultUserName=userProfile?.full_name?.trim()||String(user.user_metadata?.full_name??"").trim();
  const websiteSource=getWebsiteFirstConfig(query.source)||getWebsiteFirstConfig(user.user_metadata?.acquisition_source);
  if(websiteSource)return <main className="onboarding-shell website-first-onboarding"><WebsiteFirstBusiness defaultEmail={user.email??""} source={websiteSource.source}/></main>;
- return <main className="onboarding-shell"><OnboardingWizard defaultEmail={user.email??""} defaultUserName={defaultUserName} googleMapsApiKey={process.env.GOOGLE_MAPS_API_KEY?process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY:undefined}/></main>;
+ redirect("/setup");
 }
