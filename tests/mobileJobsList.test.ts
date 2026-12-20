@@ -28,11 +28,12 @@ test("native job screens explicitly request only their authorized scopes and iso
   for (const screen of [technician, office]) {
     assert.match(screen, /\["today","upcoming","past"\]/);
   }
-  assert.match(technician, /tenantQueryKey\(me\.data\?\.user\.id\?\?"pending",businessId,"jobs",range\)/);
+  assert.match(technician, /tenantQueryKey\(userId\?\?"pending",businessId,"jobs",range\)/);
   assert.match(technician, /mobileJobs\(businessId,range,signal,"assigned"\)/);
-  assert.match(office, /tenantQueryKey\(me\.data\?\.user\.id\?\?"pending",businessId,"jobs",`\$\{range\}:\$\{scope\}`\)/);
-  assert.match(office, /mobileJobs\(businessId,range,signal,scope\)/);
-  assert.match(office, /canViewAssigned=!!workspace\?\.technicianEligible/);
+  assert.match(office, /tenantQueryKey\(userId\?\?"pending",businessId,"jobs",/);
+  assert.match(office, /mobileJobs\(businessId,validFilter\?"today":range,signal,validFilter\?"all":scope,validFilter\)/);
+  assert.match(office, /workspace\?\.technicianEligible/);
+  assert.match(office, /validFilter\?"all":scope/);
   assert.match(technician, /technicianEligible/);
   assert.match(technician, /Showing the first 100/);
   assert.match(office, /Showing the first 100/);

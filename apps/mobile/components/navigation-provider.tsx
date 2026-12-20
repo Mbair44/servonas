@@ -2,6 +2,7 @@ import {createContext,useCallback,useContext,useEffect,useMemo,useRef,useSyncExt
 import {useQueryClient} from "@tanstack/react-query";
 import {supabase} from "../lib/supabase";
 import {mobileMe,MobileApiError} from "../lib/api";
+import {clearDashboardPreferences} from "../lib/dashboard-preference-storage";
 import {preferences} from "../lib/preferences";
 import {NavigationState} from "../lib/navigation-state";
 import {clearBookingDraftForWorkspace} from "../lib/bookingDraft";
@@ -39,7 +40,9 @@ export function NavigationProvider({children}:{children:React.ReactNode}){
   let live=true;
   const accept=(id:string|null)=>{
    if(previousUser.current===id)return;
+   const previous=previousUser.current;
    previousUser.current=id;
+   if(previous&&previous!==id)void clearDashboardPreferences(previous,navigation.getSnapshot().workspaces.map(w=>w.id)).catch(()=>undefined);
    client.clear();
    void navigation.session(id);
   };

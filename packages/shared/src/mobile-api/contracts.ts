@@ -99,6 +99,7 @@ export const mobileJobsScopeSchema = z.enum(["all", "assigned"]);
 export const mobileJobsQuerySchema = z.object({
   range: mobileJobsRangeSchema.default("today"),
   scope: mobileJobsScopeSchema.optional(),
+  filter: z.enum(["unassigned","pending-bookings"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 }).strict();
 export const mobileJobsListDataSchema = z.object({
@@ -390,3 +391,28 @@ export type MobileConversationMessagesData=z.infer<typeof mobileConversationMess
 export type SendConversationMessageRequest=z.infer<typeof sendConversationMessageRequestSchema>;
 export type PrepareConversationAttachmentRequest=z.infer<typeof prepareConversationAttachmentRequestSchema>;
 export type ForegroundLocationRequest = z.infer<typeof foregroundLocationRequestSchema>;
+
+/** Minimal operational booking projection for the mobile dashboard. */
+export const mobileUpcomingBookingsSchema=z.object({
+ timezone:z.string().min(1).max(100),
+ items:z.array(z.object({id:uuidSchema,number:z.number().int().nonnegative(),status:z.string().min(1).max(80),
+  startsAt:isoDateTimeSchema,customer:z.string().min(1).max(300).nullable(),jobId:uuidSchema.nullable()}).strict()).max(100),
+ truncated:z.boolean()
+}).strict();
+export const mobileUpcomingBookingsResponseSchema=mobileSuccessEnvelopeSchema(mobileUpcomingBookingsSchema);
+export type MobileUpcomingBookings=z.infer<typeof mobileUpcomingBookingsSchema>;
+
+export const mobileDashboardContextResponseSchema=mobileSuccessEnvelopeSchema(z.object({operationTypes:z.array(z.enum(["delivery","pickup"])).max(2),equipmentSummaries:z.array(z.string().min(1).max(300)).max(10).optional()}).strict());
+
+export const dashboardWidgetIdSchema=z.enum(["operations","attention","upcoming","workforce","financial"]);
+export const dashboardLayoutSchema=z.array(z.object({id:dashboardWidgetIdSchema,visible:z.boolean()}).strict()).min(4).max(5)
+ .refine(items=>new Set(items.map(i=>i.id)).size===items.length,"Duplicate widget");
+export const dashboardPreferenceWriteSchema=z.object({
+ layout:dashboardLayoutSchema,expectedRevision:z.number().int().positive().safe().nullable()
+}).strict();
+export const dashboardPreferenceSchema=z.object({
+ status:z.enum(["ok","conflict"]),layout:dashboardLayoutSchema,
+ revision:z.number().int().positive().safe().nullable(),updatedAt:isoDateTimeSchema.nullable()
+}).strict();
+export const dashboardPreferenceResponseSchema=mobileSuccessEnvelopeSchema(dashboardPreferenceSchema);
+export type DashboardPreference=z.infer<typeof dashboardPreferenceSchema>;
