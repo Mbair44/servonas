@@ -11,5 +11,5 @@ test("all 128 goal combinations and each individual goal are valid",()=>{
 });
 test("reject duplicate, unknown and malformed goals",()=>{
  for(const value of [null,"website",["website","website"],["admin"],[null],Array(8).fill("inventory")])assert.equal(validGoals(value),false);
- assert.equal(goalDestination("a/b","payments"),"/app/a%2Fb/settings/billing#payments");
+ assert.equal(goalDestination("a/b","payments"),"/app/a%2Fb/setup/payments");
 });
