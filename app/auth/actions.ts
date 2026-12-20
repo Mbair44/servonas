@@ -8,6 +8,7 @@ import {isWebsiteFirstSource} from "@/lib/websiteFirstConfig";
 import {linkAcquisitionSession} from "@/lib/acquisitionFunnel";
 import {claimWebsiteBuilderDraftForUser,getWebsiteBuilderDraftToken} from "@/lib/websiteBuilderDraft";
 import {minimalRegistrationEnabled,registrationName,minimalSetupPath} from "@/lib/minimalRegistration";
+import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
 import {safeAuthDestination} from "@/lib/onboardingAuth";
 import {onboardingResumeDestination} from "@/lib/onboardingResume";
 import {isServonasPlatformAdmin} from "@/lib/platformAccess";
@@ -51,6 +52,7 @@ function signupErrorMessage(message: string) {
 }
 
 export async function signUp(formData: FormData) {
+  if(await isSecureFoundationPaused())redirect("/signup?unavailable=1");
   const email = value(formData, "email");
   const firstName=value(formData,"firstName"),lastName=value(formData,"lastName");
   const minimal=minimalRegistrationEnabled()&&value(formData,"minimalRegistration")==="1"&&!isWebsiteFirstSource(value(formData,"source"));

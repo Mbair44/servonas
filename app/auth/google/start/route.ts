@@ -1,10 +1,13 @@
 import {NextResponse} from "next/server";
 import {createSupabaseServerClient} from "@/lib/supabaseServer";
 import {safeAuthDestination} from "@/lib/onboardingAuth";
+import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
 
 export async function GET(request:Request){
  const url=new URL(request.url);
  const mode=url.searchParams.get("mode")==="signup"?"signup":"login";
+ if(mode==="signup"&&await isSecureFoundationPaused())
+  return NextResponse.redirect(new URL("/signup?unavailable=1",url.origin));
  const next=safeAuthDestination(url.searchParams.get("next"),mode==="signup"?"/setup":"/app");
  const failure=new URL(mode==="signup"?"/signup":"/login",url.origin);
  failure.searchParams.set("next",next);

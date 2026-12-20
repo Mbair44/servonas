@@ -2307,3 +2307,26 @@ label.recommended-addon-row{cursor:pointer}
 .context-help a,.recovery-guidance a{text-decoration:underline;text-underline-offset:3px}
 .recovery-guidance{padding:1rem;border:1px solid #cbd9eb;border-radius:12px;background:#f3f7fc;margin:1rem 0;color:#233951}
 .recovery-guidance a{display:inline-block;margin-right:.8rem}
+
+/* Public pricing and signed in marketing navigation */
+.launch-plan-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.launch-plan{border:1px solid #d7e2ef;border-radius:18px;background:white;padding:24px;color:#172b4d}
+.launch-plan h2{font-size:clamp(28px,4vw,42px);margin:12px 0}
+.launch-plan h2 small{font-size:15px;font-weight:500}
+.pricing-availability{line-height:1.6}
+.launch-comparison{overflow-x:auto;margin:16px 0}
+.launch-comparison table{width:100%;border-collapse:collapse;text-align:left;background:white}
+.launch-comparison th,.launch-comparison td{padding:13px 10px;border-bottom:1px solid #d7e2ef}
+.sv-header-authenticated .launch-marketing-links{display:flex;gap:18px}
+.sv-header-authenticated .sv-nav:has(.launch-marketing-links){gap:18px}
+@media(max-width:900px){.sv-header-authenticated .launch-marketing-links{display:none}}
+@media(max-width:650px){.launch-plan-grid{grid-template-columns:1fr}.launch-plan{padding:18px}
+ .launch-comparison th,.launch-comparison td{padding:10px 6px;font-size:13px}
+ .sv-header-authenticated .sv-nav:has(.sv-brand){width:calc(100% - 24px)}
+ .sv-header-authenticated .sv-brand img{width:112px}
+}
+.launch-mobile-nav{display:none;position:relative}
+.launch-mobile-nav summary{cursor:pointer;font-weight:600;list-style:none}
+.launch-mobile-nav nav{position:absolute;top:100%;left:0;min-width:135px;background:white;border:1px solid #d7e2ef;border-radius:10px;padding:10px;box-shadow:0 8px 22px #172b4d20}
+.launch-mobile-nav nav a{display:block;padding:8px;color:#172b4d}
+@media(max-width:900px){.sv-header-authenticated .launch-mobile-nav{display:block}}

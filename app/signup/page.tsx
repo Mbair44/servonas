@@ -2,6 +2,8 @@ import {ContextHelp} from "@/components/ContextHelp";
 import AuthForm from "@/components/AuthForm";
 import {redirect} from "next/navigation";
 import {minimalRegistrationEnabled} from "@/lib/minimalRegistration";
+import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
+import Link from "next/link";
 import {isWebsiteFirstSource} from "@/lib/websiteFirstConfig";
 import { signUp } from "../auth/actions";
 import {createSupabaseServerClient, hasSupabaseAuthCookies} from "@/lib/supabaseServer";
@@ -23,6 +25,12 @@ export default async function Page({
     console.warn("Signup page auth lookup skipped",{message:error instanceof Error?error.message:String(error)});
   }
   if(signedIn)redirect("/app");
+  if(await isSecureFoundationPaused())return <main className="auth-shell"><section className="auth-card">
+    <Link href="/" className="auth-logo"><img src="/servonas-logo.svg" alt="Servonas"/></Link>
+    <h1>Registration is temporarily unavailable</h1>
+    <p>New workspaces are currently paused. Existing customers can still sign in.</p>
+    <Link className="sv-button" href="/login">Log in</Link> <Link className="sv-button sv-secondary" href="/pricing">View pricing</Link>
+  </section></main>;
   return (
     <><AuthForm
       title="Create your account"
