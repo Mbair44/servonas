@@ -1,3 +1,4 @@
+import {requestHostname} from "@/lib/requestHost";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import {platformLabelFromHost} from "@/lib/platformSubdomain";
@@ -25,7 +26,8 @@ export async function middleware(request:NextRequest){
   response.headers.set("X-Robots-Tag","noindex, nofollow");
   return response;
  }
- const hostname=request.nextUrl.hostname.toLowerCase(),productionHost=(process.env.NEXT_PUBLIC_APP_URL?new URL(process.env.NEXT_PUBLIC_APP_URL).hostname:"servonas.com").toLowerCase();
+ const hostname=requestHostname(request.headers,request.nextUrl.hostname),productionHost=(process.env.NEXT_PUBLIC_APP_URL?new URL(process.env.NEXT_PUBLIC_APP_URL).hostname:"servonas.com").toLowerCase();
+ if(!hostname)return new NextResponse(null,{status:400});
  const platformHosts=new Set([productionHost,`www.${productionHost}`,"localhost","127.0.0.1",process.env.VERCEL_URL?.toLowerCase()].filter(Boolean));
  if(!platformHosts.has(hostname)&&!hostname.endsWith(".vercel.app")){
   if(hostname.endsWith(".servonas.com")&&

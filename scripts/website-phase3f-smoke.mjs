@@ -29,7 +29,7 @@ for(const template of ["wb_playful","wb_modern","wb_signature","wb_showcase","wb
   ["/sites/ticket39-copper-state",null],["/","phase3f-rentals.servonas.com"],["/","phase3f.example.test"]
  ]){
   const response=await get(path,host);assert.equal(response.status,200,`${template} ${host??path}`);
-  const html=await response.text();assert.ok(html.includes("wt-"+template.slice(3)),`${template} renderer missing`);
+  const html=await response.text();assert.ok(html.includes("wt-"+template.slice(3)),`${template} renderer missing at ${host??path}`);
   assert.ok(html.includes("application/ld+json"));assert.ok(!html.includes("Sunnyday Party Co."));
   const about=await get(path.replace(/\/$/,"")+"/about",host);assert.equal(about.status,200);
  }

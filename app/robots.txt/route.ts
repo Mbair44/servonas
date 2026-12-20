@@ -1,9 +1,11 @@
+import {requestHostname} from "@/lib/requestHost";
 import {resolveVerifiedWebsiteDomain} from "@/lib/businessWebsite";
 import {loadPublicVisual,publicRendererEnabled} from "@/lib/website-builder/public-server";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 
 export async function GET(request:Request){
- const url=new URL(request.url),host=url.hostname.toLowerCase(),platformHost=new URL(process.env.NEXT_PUBLIC_APP_URL||"https://servonas.com").hostname.toLowerCase(),db=getSupabaseAdmin();
+ const url=new URL(request.url),host=requestHostname(request.headers,url.hostname),platformHost=new URL(process.env.NEXT_PUBLIC_APP_URL||"https://servonas.com").hostname.toLowerCase(),db=getSupabaseAdmin();
+ if(host)url.hostname=host;
  const lines=["User-agent: *","Disallow: /app/","Disallow: /api/","Disallow: /manage-booking/","Disallow: /invoice/"];
  if(db&&publicRendererEnabled()&&host!==platformHost&&host!==`www.${platformHost}`){
   const binding=await resolveVerifiedWebsiteDomain(db,host);
