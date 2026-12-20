@@ -26,7 +26,7 @@ import {
   mobileServiceJobPreview,
   MobileApiError,
 } from "../lib/api";
-import { bookingPickerTime } from "../lib/bookingPickerTime";
+import { BookingTimeField } from "./booking-time-field";
 import { tenantQueryKey } from "../lib/queryState";
 import type { BookingDraft } from "../lib/bookingDraft";
 import {
@@ -1225,13 +1225,18 @@ function Field({
     </View>
   );
 }
-function PickerField({
+function PickerField(props: Parameters<typeof NativePickerField>[0]) {
+  if (props.mode === "time") {
+    return <BookingTimeField label={props.label} value={props.value} disabled={props.disabled ?? false} onChange={props.onChange} />;
+  }
+  return <NativePickerField {...props} />;
+}
+
+function NativePickerField({
   label,
   value,
   onChange,
-  mode,
   timeZone,
-  date,
   minimumDate,
   maximumDate,
   disabled = false,
@@ -1248,35 +1253,13 @@ function PickerField({
 }) {
   const [open, setOpen] = useState(false),
     [pending, setPending] = useState<Date>();
-  const base = value
-    ? mode === "date"
-      ? rentalZonedDateTime(value, "12:00", timeZone)
-      : rentalZonedDateTime(
-          date ?? rentalBusinessDate(new Date(), timeZone),
-          value,
-          timeZone,
-        )
-    : new Date();
-  const format = (selected: Date) =>
-    mode === "date"
-      ? rentalBusinessDate(selected, timeZone)
-      : bookingPickerTime(selected, timeZone);
-  const display =
-    mode === "date" && value
-      ? new Intl.DateTimeFormat("en-US", {
-          timeZone,
-          weekday: "short",
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        }).format(base)
-      : mode === "time" && value
-        ? new Intl.DateTimeFormat("en-US", {
-            timeZone,
-            hour: "numeric",
-            minute: "2-digit",
-          }).format(base)
-        : value;
+  const base = value ? rentalZonedDateTime(value, "12:00", timeZone) : new Date();
+  const format = (selected: Date) => rentalBusinessDate(selected, timeZone);
+  const display = value
+    ? new Intl.DateTimeFormat("en-US", {
+        timeZone, weekday: "short", month: "short", day: "numeric", year: "numeric",
+      }).format(base)
+    : value;
   const valid = (selected?: Date): selected is Date =>
     !!selected && !Number.isNaN(selected.getTime());
   const choose = (event: DateTimePickerEvent, selected?: Date) => {
@@ -1315,11 +1298,11 @@ function PickerField({
         <DateTimePicker
           {...pickerProps}
           value={base}
-          mode={mode}
+          mode="date"
           display="default"
           timeZoneName={timeZone}
-          minimumDate={mode === "date" ? minimumDate : undefined}
-          maximumDate={mode === "date" ? maximumDate : undefined}
+          minimumDate={minimumDate}
+          maximumDate={maximumDate}
           onChange={choose}
         />
       ) : null}
@@ -1342,11 +1325,11 @@ function PickerField({
               <DateTimePicker
                 {...pickerProps}
                 value={pending ?? base}
-                mode={mode}
+                mode="date"
                 display="spinner"
                 timeZoneName={timeZone}
-                minimumDate={mode === "date" ? minimumDate : undefined}
-                maximumDate={mode === "date" ? maximumDate : undefined}
+                minimumDate={minimumDate}
+                maximumDate={maximumDate}
                 onChange={choose}
               />
             </View>
