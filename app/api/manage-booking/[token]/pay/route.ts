@@ -7,6 +7,7 @@ import {persistPaymentAllocation,associatePaymentAllocationCheckout} from "@/lib
 import {combinedEligibleAllocation} from "@/lib/pricing/paymentAllocation";
 import {getPricingProfile} from "@/lib/pricing/profile";
 import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
+import {ensureRentalDepositCheckout,DepositCheckoutError} from "@/lib/communications/rentalDepositCheckout";
 import {effectiveBookingObligation} from "@/lib/bookingManage/effectiveObligation";
 
 export async function POST(request:Request,{params}:{params:Promise<{token:string}>}){
@@ -14,7 +15,7 @@ export async function POST(request:Request,{params}:{params:Promise<{token:strin
  if(!access||!db||!key)return NextResponse.json({error:"This payment link is unavailable."},{status:404});
  try{await assertLegacyBookingChange(db,access.business_id,access.booking_id);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Booking changes are unavailable."},{status:409});}
  const body=await request.json().catch(()=>null),authorizeFutureBalance=body?.authorizeFutureBalance===true;
- const {data:b,error}=await db.from("bookings").select("id,business_id,booking_number,balance_due_cents,deposit_cents,amount_paid_cents,total_cents,payment_request_expires_at,payment_request_never_expires,status").eq("id",access.booking_id).eq("business_id",access.business_id).maybeSingle();
+ const {data:b,error}=await db.from("bookings").select("id,business_id,booking_number,balance_due_cents,deposit_cents,amount_paid_cents,total_cents,discount_cents,payment_request_expires_at,payment_request_never_expires,status").eq("id",access.booking_id).eq("business_id",access.business_id).maybeSingle();
  if(error||!b)return NextResponse.json({error:"This booking cannot accept payments."},{status:404});
  const {error:lockError}=await db.rpc("lock_booking_financial_operations",{p_business_id:b.business_id,p_booking_id:b.id});
  if(lockError)return NextResponse.json({error:"This booking is being updated. Please retry."},{status:409});
@@ -26,9 +27,16 @@ export async function POST(request:Request,{params}:{params:Promise<{token:strin
  const amount=requestDeposit?Math.max(0,Number(b.deposit_cents)-effective.amountPaidCents):effective.collectableBalanceCents;
  if(amount<=0)return NextResponse.json({error:"No balance is due."},{status:409});
  if(!["pending_payment","paid","confirmed","completed"].includes(b.status))return NextResponse.json({error:"This booking cannot accept payments."},{status:409});
- const {data:account}=await db.from("business_payment_accounts").select("provider_account_id,charges_enabled").eq("business_id",b.business_id).eq("provider","stripe").maybeSingle();
- if(!account?.provider_account_id||!account.charges_enabled)return NextResponse.json({error:"Online payments are temporarily unavailable. Please contact us."},{status:503});
+ const {data:account}=await db.from("business_payment_accounts").select("provider_account_id,charges_enabled,onboarding_status,payouts_enabled").eq("business_id",b.business_id).eq("provider","stripe").maybeSingle();
+ if(!account?.provider_account_id||!account.charges_enabled||account.onboarding_status!=="complete"||!account.payouts_enabled)return NextResponse.json({error:"Online payments are temporarily unavailable. Please contact us."},{status:503});
  try{
+  if(requestDeposit){
+   const site=(process.env.NEXT_PUBLIC_SITE_URL||"http://localhost:3000").replace(/\/$/,"");
+   const session=await ensureRentalDepositCheckout(db,new Stripe(key),b,account.provider_account_id,{site,deadline:b.payment_request_never_expires?null:new Date(b.payment_request_expires_at!),authorized:{token}});
+   const audit=await db.from("booking_change_audit").insert({booking_id:b.id,business_id:b.business_id,change_source:"customer",change_type:"balance_payment_started",new_values:{amount_cents:amount,final_payment_authorized:true},payment_reference:session.id,resulting_balance_due_cents:b.balance_due_cents});
+   if(audit.error)return NextResponse.json({error:"Payment authorization could not be recorded. Please retry."},{status:503});
+   return NextResponse.json({checkoutUrl:session.url});
+  }
   const suppliedAttemptKey=typeof body?.paymentAttemptKey==="string"&&/^[A-Za-z0-9_-]{16,120}$/.test(body.paymentAttemptKey)?body.paymentAttemptKey:null,profile=await getPricingProfile(db,b.business_id);
   if(profile.planKey!=="legacy"&&profile.rolloutEnabled&&!suppliedAttemptKey)return NextResponse.json({error:"This payment attempt could not be verified. Refresh and try again."},{status:409});
   const attemptKey=suppliedAttemptKey??crypto.randomUUID();
@@ -46,5 +54,8 @@ export async function POST(request:Request,{params}:{params:Promise<{token:strin
   if(requestDeposit)await db.from("bookings").update({stripe_checkout_session_id:session.id}).eq("id",b.id).eq("status","pending_payment");
   await db.from("booking_change_audit").insert({booking_id:b.id,business_id:b.business_id,change_source:"customer",change_type:"balance_payment_started",new_values:{amount_cents:amount,final_payment_authorized:requestDeposit},payment_reference:session.id,resulting_balance_due_cents:b.balance_due_cents});
   return NextResponse.json({checkoutUrl:session.url});
- }catch{return NextResponse.json({error:"We couldn't start your payment. Please try again."},{status:502});}
+ }catch(error){
+  if(error instanceof DepositCheckoutError)return NextResponse.json({error:error.message,code:error.code},{status:409});
+  return NextResponse.json({error:"We couldn't start your payment. Please try again."},{status:502});
+ }
 }

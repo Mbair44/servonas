@@ -31,7 +31,7 @@ export async function sendRentalBookingConfirmationSms(bookingId: string, jobId:
   return name ? [name] : [];
  });
  let manageBookingUrl:string|null=null;
- const {data:activeToken}=await db.from("booking_manage_tokens").select("id").eq("booking_id",bookingId).eq("business_id",booking.business_id).is("revoked_at",null).maybeSingle();
+ const {data:activeToken}=await db.from("booking_manage_tokens").select("id").eq("booking_id",bookingId).eq("business_id",booking.business_id).is("revoked_at",null).order("created_at",{ascending:false}).limit(1).maybeSingle();
  if(!activeToken){try{const token=await createBookingManageToken(bookingId,booking.business_id);manageBookingUrl=`${(process.env.NEXT_PUBLIC_SITE_URL||"http://localhost:3000").replace(/\/$/,"")}/manage-booking/${token}`;}catch{console.error("Manage booking link generation failed",{bookingId,businessId:booking.business_id});}}
  const christmas=booking.booking_items?.some(row=>(row.date_pricing_snapshot as {christmasExtraDays?:number}|null)?.christmasExtraDays!=null);
  const body = (mixed?`${business?.name??"Your rental business"}: Your rental is confirmed. ${mixed.lines.map((line,index)=>[rentalItemNames[index],rentalLineDescription(line)].filter(Boolean).join(" • ")).join("; ")}.${item?.rental_date?` Rental date ${item.rental_date}.`:""}${manageBookingUrl?` Manage booking: ${manageBookingUrl}`:""} Reply STOP to opt out.`:rentalBookingConfirmationSmsBody(business?.name ?? "Your rental business", rentalItemNames, item?.rental_date ?? null,manageBookingUrl,christmas?CHRISTMAS_MESSAGE:undefined));

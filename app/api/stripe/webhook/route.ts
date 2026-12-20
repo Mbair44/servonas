@@ -406,13 +406,27 @@ export async function POST(request: Request) {
         requireDatabaseSuccess(ledgerPayment.error,"persist_payment_ledger","payments");
         jobId=await fulfillPaidRentalBooking({
           confirmBooking:async()=>{
+            const depositRequest=session.metadata?.payment_kind==="rental_deposit_request";
+            let acceptedDeposit:{deposit_cents:number;amount_paid_cents:number;discount_cents:number}|null=null;
+            if(depositRequest){
+              const {data:accepted,error:lookup}=await supabase.from("bookings").select("business_id,status,total_cents,deposit_cents,amount_paid_cents,discount_cents,stripe_checkout_session_id").eq("id",bookingId).eq("business_id",businessId).maybeSingle();
+              requireDatabaseSuccess(lookup,"verify_deposit_booking","bookings");
+              const {data:connected,error:accountError}=await supabase.from("business_payment_accounts").select("provider_account_id").eq("business_id",businessId).eq("provider","stripe").maybeSingle();
+              requireDatabaseSuccess(accountError,"verify_deposit_connect_account","business_payment_accounts");
+              if(!accepted||!event.account||connected?.provider_account_id!==event.account||session.currency!=="usd"||accepted.stripe_checkout_session_id!==session.id||Number(accepted.total_cents)!==finalTotalCents||
+                (accepted.status==="pending_payment"?Number(accepted.deposit_cents)-Number(accepted.amount_paid_cents??0)!==amountPaidCents:!["confirmed","paid","completed"].includes(accepted.status)||Number(accepted.amount_paid_cents)<Number(accepted.deposit_cents)))
+                throw new PaidRentalWebhookError("The deposit payment requires reconciliation.","verify_deposit_payment","bookings",409,null);
+              acceptedDeposit=accepted;
+            }
+            const cumulativePaid=acceptedDeposit?Number(acceptedDeposit.amount_paid_cents??0)+amountPaidCents:amountPaidCents;
             const result=await supabase.rpc("confirm_legacy_rental_booking",{
               p_business:businessId,p_booking:bookingId,p_patch:{
               stripe_checkout_session_id:session.id,stripe_payment_intent_id:paymentIntentId,
-              deposit_cents:amountPaidCents,amount_paid_cents:amountPaidCents,discount_cents:discountCents,
-              balance_due_cents:Math.max(0,finalTotalCents-amountPaidCents),discount_id:session.metadata?.discount_id||null,
-              discount_code:session.metadata?.discount_code||null,discount_name:session.metadata?.discount_name||null,
-              stripe_promotion_code_id:promotionCodeId,stripe_coupon_id:couponId,paid_at:new Date().toISOString(),
+              deposit_cents:acceptedDeposit?acceptedDeposit.deposit_cents:amountPaidCents,amount_paid_cents:cumulativePaid,
+              balance_due_cents:Math.max(0,finalTotalCents-cumulativePaid),paid_at:new Date().toISOString(),
+              ...(depositRequest?{}:{discount_cents:discountCents,discount_id:session.metadata?.discount_id||null,
+               discount_code:session.metadata?.discount_code||null,discount_name:session.metadata?.discount_name||null,
+               stripe_promotion_code_id:promotionCodeId,stripe_coupon_id:couponId}),
               }
             });
             if(!result.error)scheduleBookingPush();
@@ -476,12 +490,9 @@ export async function POST(request: Request) {
     }
     if (bookingId) {
       const depositRequest=session.metadata?.payment_kind==="rental_deposit_request";
-      const {data:booking}=depositRequest?await supabase.from("bookings").select("status,payment_request_expires_at,stripe_checkout_session_id").eq("id",bookingId).maybeSingle():{data:null};
-      const deadlinePassed=Boolean(booking?.payment_request_expires_at&&new Date(booking.payment_request_expires_at)<=new Date());
-      if(!depositRequest||Boolean(booking&&booking.stripe_checkout_session_id===session.id&&deadlinePassed)){
-        await supabase.from("bookings").update({ status: "expired" }).eq("id", bookingId).eq("status", "pending_payment");
-        await supabase.from("booking_items").update({ status: "expired" }).eq("booking_id", bookingId).eq("status", "pending_payment");
-      }
+      if(depositRequest)return NextResponse.json({received:true});
+      await supabase.from("bookings").update({status:"expired"}).eq("id",bookingId).eq("status","pending_payment");
+      await supabase.from("booking_items").update({status:"expired"}).eq("booking_id",bookingId).eq("status","pending_payment");
       if(session.metadata?.business_id)await supabase.from("discount_redemptions").update({status:"voided"}).eq("business_id",session.metadata.business_id).eq("booking_id",bookingId).eq("status","pending");
     }
   }

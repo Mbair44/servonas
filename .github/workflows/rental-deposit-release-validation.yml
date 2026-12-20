@@ -1,0 +1,33 @@
+name: Rental deposit release validation
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install PostgreSQL 16
+        run: sudo apt-get update && sudo apt-get install -y postgresql-16
+      - name: Native PostgreSQL migration and concurrent claims
+        run: bash scripts/test-rental-deposit-attempts-postgres.sh
+        env:
+          PG_BIN: /usr/lib/postgresql/16/bin
+      - name: Targeted regression suite
+        run: |
+          PGLITE_TEST_ROOT="$PWD/node_modules/@electric-sql/pglite" node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/rentalDepositCheckout.test.ts tests/rentalDepositAttemptsDatabase.test.ts tests/rentalPaymentRequest.test.ts tests/assistedRentalPaymentTotal.test.ts tests/assistedPaymentRequestExpiry.test.ts tests/manageBookingEarlyPayment.test.ts tests/paymentAllocation.test.ts tests/platformFeeEngine.test.ts tests/rentalPaymentWebhookRecovery.test.ts tests/webBookingSmsConsent.test.ts
+      - name: Web TypeScript
+        run: pnpm exec tsc --noEmit --incremental false
+      - name: Mobile TypeScript
+        run: pnpm mobile:typecheck
