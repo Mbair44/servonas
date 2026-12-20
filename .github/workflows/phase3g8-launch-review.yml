@@ -9,14 +9,12 @@ on:
       - 'scripts/*phase3g8*'
       - 'tests/phase3g8*'
       - '.github/workflows/phase3g8-launch-review.yml'
-  push:
-    branches: [codex/phase3g8-release-review]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   registration-guard:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
