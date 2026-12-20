@@ -1,3 +1,4 @@
+import Link from "next/link";
 import {notFound} from "next/navigation";
 import {requireWorkspace} from "@/lib/workspace";
 import {startSetup} from "./actions";
@@ -14,5 +15,6 @@ export default async function Setup({params,searchParams}:{params:Promise<{busin
   <form action={startSetup.bind(null,businessSlug)}><button className="sv-button">Start personalized setup</button></form>
   <a href={`/app/${encodeURIComponent(businessSlug)}`}>Go to dashboard</a></section></main>;
  if(!validGoals(data.goals))notFound();
- return <main className="setup-shell"><PersonalizedSetup slug={business.slug} initial={data as SetupProgress} editGoals={(await searchParams).goals==="1"}/></main>;
+ const {data:defaults}=await supabase.from("business_defaults_review").select("business_id").eq("business_id",business.id).maybeSingle();
+ return <main className="setup-shell">{defaults&&<p className="setup-defaults-link"><Link href={`/app/${businessSlug}/setup/defaults`}>Review business defaults</Link></p>}<PersonalizedSetup slug={business.slug} initial={data as SetupProgress} editGoals={(await searchParams).goals==="1"}/></main>;
 }

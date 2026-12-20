@@ -66,7 +66,7 @@ export function PersonalizedSetup({slug,initial,editGoals}:{slug:string;initial:
     <h2>{g.label}</h2><p><strong>When you activate:</strong> {g.need}</p>
     {state==="deferred"?<><p>Skipped for now</p><button type="button" className="text-button" disabled={busy||conflict} onClick={()=>void task(id,"active")}>Resume task</button></>:<>
      {state==="opened"&&<p>Previously opened</p>}
-     <button type="button" className="sv-button" disabled={busy||conflict} onClick={()=>void task(id,"opened")}>Open setup</button>
+     <button type="button" className="sv-button" disabled={busy||conflict} onClick={()=>void task(id,"opened")}>{{inventory:"Add rental inventory",bookings:"Create a manual booking",website:"Edit website",online_bookings:"Configure online bookings",payments:"Review payment settings",employees:"Manage team",communications:"Review communications"}[id]}</button>
      <button type="button" className="text-button" disabled={busy||conflict} onClick={()=>void task(id,"deferred")}>Skip for now</button></>}
    </article>})}
   </div>}

@@ -2249,3 +2249,12 @@ label.recommended-addon-row{cursor:pointer}
 .setup-task h2 { font-size: 1.15rem; margin: 0 0 6px; }
 .setup-task p { margin: 0 0 12px; }
 .setup-task button + button { margin-left: 12px; }
+.defaults-review fieldset { border: 1px solid #d5dfed; border-radius: 12px; padding: 16px; margin: 16px 0; }
+.defaults-review label { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.defaults-review .defaults-days { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.defaults-review .defaults-times { display: flex; gap: 12px; flex-wrap: wrap; }
+.defaults-review .defaults-times label { flex-direction: column; align-items: start; }
+.setup-defaults-link { text-align: center; }
+.defaults-review label:has(> input[type="checkbox"]) { align-items: flex-start; }
+.defaults-review input[type="checkbox"] { width: auto; flex: 0 0 auto; margin-top: 4px; }
+.defaults-review > label, .defaults-review fieldset > label:has(> input:not([type="checkbox"])) { flex-direction: column; align-items: stretch; }
