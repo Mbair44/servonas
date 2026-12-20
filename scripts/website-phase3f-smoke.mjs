@@ -3,6 +3,7 @@ import documentModule from "../lib/website-builder/default-document.ts";
 const {createDefaultWebsiteDocument}=documentModule;
 import {readFile} from "node:fs/promises";
 import assert from "node:assert/strict";
+import {request} from "node:http";
 const {a,b,asset,first,second}=JSON.parse(await readFile(process.env.PHASE3F_STATE_FILE,"utf8"));
 const base="http://127.0.0.1:4192";
 assert.equal(new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname,"127.0.0.1");
@@ -12,7 +13,15 @@ const check=r=>{if(r.error)throw r.error;return r.data};
 check(await db.auth.signInWithPassword({email:"phase3f-owner@example.test",password:"Local-only-Phase3F-Password-123!"}));
 const site=check(await db.from("website_visual_sites").select("published_revision_id").eq("business_id",a).single());
 assert.equal(site.published_revision_id,first);
-const get=(path,host)=>fetch(base+path,{headers:host?{host}:{},redirect:"manual"});
+// Node fetch replaces Host with the URL authority. Use the HTTP client to
+// exercise real virtual hosts while keeping the connection on loopback.
+const get=(path,host)=>new Promise((resolve,reject)=>{
+ const req=request(base+path,{headers:host?{host}:{}},res=>{
+  const chunks=[];res.on("data",c=>chunks.push(c));res.on("end",()=>
+   resolve(new Response(Buffer.concat(chunks),{status:res.statusCode,headers:res.headers})));
+ });
+ req.on("error",reject);req.end();
+});
 const publicImage=rev=>`/api/website-public-media/${a}/${rev}/${asset}?w=480`;
 assert.equal((await get(publicImage(first))).status,200);
 assert.equal((await get(publicImage(second))).status,404);
