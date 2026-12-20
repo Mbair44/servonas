@@ -1,0 +1,60 @@
+import {createContext,useCallback,useContext,useEffect,useMemo,useRef,useSyncExternalStore} from "react";
+import {useQueryClient} from "@tanstack/react-query";
+import {supabase} from "../lib/supabase";
+import {mobileMe,MobileApiError} from "../lib/api";
+import {preferences} from "../lib/preferences";
+import {NavigationState} from "../lib/navigation-state";
+import {clearBookingDraftForWorkspace} from "../lib/bookingDraft";
+import {deactivateIncomingMessageNotifications} from "../lib/deviceNotifications";
+
+const Context=createContext<NavigationState|null>(null);
+export function NavigationProvider({children}:{children:React.ReactNode}){
+ const client=useQueryClient(),previousUser=useRef<string|null|undefined>(undefined);
+ const navigation=useMemo(()=>new NavigationState({
+  authorize:async signal=>{
+   try{return await mobileMe(signal);}
+   catch(error){
+    if(error instanceof MobileApiError&&error.status===401)void supabase.auth.signOut({scope:"local"});
+    throw error;
+   }
+  },
+  read:async()=>{const [workspace,experience]=await Promise.all([preferences.workspace(),preferences.experience()]);return {workspace,experience};},
+  write:async selection=>{
+   if(selection.workspaceId)await preferences.setWorkspace(selection.workspaceId);
+   else await preferences.clear();
+   if(selection.experience)await preferences.setExperience(selection.experience);
+   else await preferences.clearExperience();
+  },
+  reset:(previous,next)=>{
+   // Removing queries also cancels their retryers, including transports that ignore abort.
+   void client.cancelQueries({queryKey:["tenant"]});
+   client.removeQueries({queryKey:["tenant"]});
+   if(previous!==next){
+    if(previous){clearBookingDraftForWorkspace(previous);void deactivateIncomingMessageNotifications([previous]).catch(()=>undefined);}
+    if(next)clearBookingDraftForWorkspace(next);
+   }
+  }
+ }),[client]);
+ useEffect(()=>{
+  let live=true;
+  const accept=(id:string|null)=>{
+   if(previousUser.current===id)return;
+   previousUser.current=id;
+   client.clear();
+   void navigation.session(id);
+  };
+  const {data}=supabase.auth.onAuthStateChange((_event,session)=>{if(live)accept(session?.user.id??null);});
+  void supabase.auth.getSession().then(({data})=>{if(live&&previousUser.current===undefined)accept(data.session?.user.id??null);});
+  return()=>{live=false;data.subscription.unsubscribe();};
+ },[client,navigation]);
+ return <Context.Provider value={navigation}>{children}</Context.Provider>;
+}
+export function useNavigation(){
+ const navigation=useContext(Context);
+ if(!navigation)throw Error("Navigation provider is required");
+ const state=useSyncExternalStore(navigation.subscribe,navigation.getSnapshot,navigation.getSnapshot);
+ const workspace=state.workspaces.find(w=>w.id===state.workspaceId)??null;
+ const select=useCallback((id:string,experience?:import("../lib/preferences").Experience|null)=>navigation.select(id,experience),[navigation]);
+ const retry=useCallback(()=>navigation.session(navigation.getSnapshot().userId),[navigation]);
+ return {state,workspace,getSnapshot:navigation.getSnapshot,select,retry};
+}
