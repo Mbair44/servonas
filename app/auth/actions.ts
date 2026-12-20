@@ -9,6 +9,7 @@ import {linkAcquisitionSession} from "@/lib/acquisitionFunnel";
 import {claimWebsiteBuilderDraftForUser,getWebsiteBuilderDraftToken} from "@/lib/websiteBuilderDraft";
 import {minimalRegistrationEnabled,registrationName,minimalSetupPath} from "@/lib/minimalRegistration";
 import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
+import {issueAuthRegistrationPermit,validInvitedSignup} from "@/lib/authRegistrationPermit";
 import {safeAuthDestination} from "@/lib/onboardingAuth";
 import {onboardingResumeDestination} from "@/lib/onboardingResume";
 import {isServonasPlatformAdmin} from "@/lib/platformAccess";
@@ -52,10 +53,12 @@ function signupErrorMessage(message: string) {
 }
 
 export async function signUp(formData: FormData) {
-  if(await isSecureFoundationPaused())redirect("/signup?unavailable=1");
   const email = value(formData, "email");
+  const paused=await isSecureFoundationPaused();
+  const invited=paused&&await validInvitedSignup(value(formData,"next"),email);
+  if(paused&&!invited)redirect("/signup?unavailable=1");
   const firstName=value(formData,"firstName"),lastName=value(formData,"lastName");
-  const minimal=minimalRegistrationEnabled()&&value(formData,"minimalRegistration")==="1"&&!isWebsiteFirstSource(value(formData,"source"));
+  const minimal=!invited&&minimalRegistrationEnabled()&&value(formData,"minimalRegistration")==="1"&&!isWebsiteFirstSource(value(formData,"source"));
   const businessName=registrationName(formData.get("businessName"));
   const password = String(formData.get("password")??"");
   const confirm = String(formData.get("confirmPassword")??"");
@@ -92,12 +95,15 @@ export async function signUp(formData: FormData) {
     : (await headers()).get("origin") ?? process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
   if(!origin)redirectWithError(signupPath,"Registration is temporarily unavailable.");
   const supabase = await createSupabaseServerClient();
+  const adminForInvite=invited?getSupabaseAdmin():null;
+  if(invited&&!adminForInvite)redirectWithError(signupPath,"Your invitation could not be prepared. Please try again.");
+  const inviteProof=adminForInvite?await issueAuthRegistrationPermit(adminForInvite,email):undefined;
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
       emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(safeNext)}`,
-      data:{...(minimal?{registration_business_name:businessName}:{first_name:firstName,last_name:lastName,full_name:`${firstName} ${lastName}`}),...(source?{acquisition_source:source}:{})},
+      data:{...(minimal?{registration_business_name:businessName}:{first_name:firstName,last_name:lastName,full_name:`${firstName} ${lastName}`}),...(source?{acquisition_source:source}:{}),...(inviteProof?{phase3g8_invite_proof:inviteProof}:{})},
     },
   });
 

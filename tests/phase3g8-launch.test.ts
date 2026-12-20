@@ -5,6 +5,8 @@ import {PGlite} from "@electric-sql/pglite";
 import {pricingPlanCatalog,PLATFORM_FEE_BASIS_POINTS,PLATFORM_FEE_MONTHLY_CAP_CENTS} from "../lib/pricing/catalog";
 import {entitlementCatalog} from "../lib/entitlements/catalog";
 import {loadBillingCycleBounds} from "../lib/pricing/billingCycle";
+import {issueAuthRegistrationPermit,validInvitedSignup} from "../lib/authRegistrationPermit";
+import {createHash} from "node:crypto";
 
 test("public pricing uses the approved catalog and entitlements",()=>{
  assert.deepEqual(["starter","growth","scale"].map(k=>pricingPlanCatalog[k as "starter"|"growth"|"scale"].monthlyPriceCents),[0,5000,15000]);
@@ -59,23 +61,47 @@ test("signup checks the pause before creating an identity; login stays available
  assert.ok(google.includes("signInWithOAuth"));
 });
 
-test("auth hook blocks paused public signups while preserving pending invitations",async()=>{
+test("invited signup requires the matching active invitation token",async()=>{
+ let row:any={email:"invite@example.test",expires_at:"2099-01-01T00:00:00Z",accepted_at:null,revoked_at:null};
+ const db={from(){const q:any={select(){return q},eq(_column:string,token:string){assert.equal(token,"secret");return q},
+  async maybeSingle(){return {data:row,error:null}}};return q}};
+ const check=(next:string,email="invite@example.test")=>validInvitedSignup(next,email,db as any);
+ assert.equal(await check("/invite/accept?token=secret"),true);
+ assert.equal(await check("/invite/accept?token=secret","other@example.test"),false);
+ assert.equal(await check("https://example.test/invite/accept?token=secret"),false);
+ row.revoked_at="2026-01-01";
+ assert.equal(await check("/invite/accept?token=secret"),false);
+ row.revoked_at=null;row.expires_at="2000-01-01";
+ assert.equal(await check("/invite/accept?token=secret"),false);
+});
+
+test("server permits store only a hash bound to the intended email",async()=>{
+ let stored:any;
+ const db={from(table:string){assert.equal(table,"auth_registration_permits");return {
+  async insert(row:unknown){stored=row;return {error:null}}}}};
+ const proof=await issueAuthRegistrationPermit(db as any," Invite@Example.test ");
+ assert.match(proof,/^[0-9a-f]{64}$/);
+ assert.equal(stored.token_hash,createHash("sha256").update(proof).digest("hex"));
+ assert.equal(stored.email,"invite@example.test");
+ assert.ok(!JSON.stringify(stored).includes(proof));
+});
+
+test("auth hook requires a single-use server permit during a pause",async()=>{
  const db=new PGlite();
  try{
   await db.exec(`create role anon; create role authenticated; create role service_role; create role supabase_auth_admin;
    create table public.secure_foundation_rollout_control(id boolean,paused boolean);
    insert into public.secure_foundation_rollout_control values(true,true);
-   create table public.business_invitations(email text,accepted_at timestamptz,revoked_at timestamptz,expires_at timestamptz);
-   create table public.platform_business_owner_setups(owner_email text,owner_status text);`);
+   `);
   await db.exec(readFileSync("supabase/migrations/20261220153038_phase3g8_registration_guard.sql","utf8"));
   const check=async(email:string)=>((await db.query("select public.phase3g8_before_user_created(jsonb_build_object('user',jsonb_build_object('email',$1::text))) as result",[email])).rows[0] as any).result;
   assert.equal((await check("new@example.test")).error.http_code,403);
-  await db.exec("insert into public.business_invitations values('invite@example.test',null,null,now()+interval '1 day')");
-  assert.deepEqual(await check("INVITE@example.test"),{});
-  await db.exec("update public.business_invitations set revoked_at=now()");
   assert.equal((await check("invite@example.test")).error.http_code,403);
-  await db.exec("insert into public.platform_business_owner_setups values('owner@example.test','not_invited')");
-  assert.deepEqual(await check("owner@example.test"),{});
+  await db.exec("insert into public.auth_registration_permits values(encode(sha256(convert_to(repeat('a',64),'UTF8')),'hex'),'invite@example.test',now()+interval '5 minutes')");
+  const withProof=async(email:string)=>((await db.query("select public.phase3g8_before_user_created(jsonb_build_object('user',jsonb_build_object('email',$1::text,'user_metadata',jsonb_build_object('phase3g8_invite_proof',repeat('a',64))))) as result",[email])).rows[0] as any).result;
+  assert.equal((await withProof("other@example.test")).error.http_code,403);
+  assert.deepEqual(await withProof("INVITE@example.test"),{});
+  assert.equal((await withProof("invite@example.test")).error.http_code,403);
   await db.exec("update public.secure_foundation_rollout_control set paused=false");
   assert.deepEqual(await check("new@example.test"),{});
   const perms=await db.query("select has_function_privilege('anon','public.phase3g8_before_user_created(jsonb)','execute') as anon,has_function_privilege('supabase_auth_admin','public.phase3g8_before_user_created(jsonb)','execute') as auth");

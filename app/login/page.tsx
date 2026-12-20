@@ -4,6 +4,7 @@ import {redirect} from "next/navigation";
 import { signIn } from "../auth/actions";
 import {createSupabaseServerClient, hasSupabaseAuthCookies} from "@/lib/supabaseServer";
 import {cookies} from "next/headers";
+import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
 
 export default async function Page({
   searchParams,
@@ -27,6 +28,7 @@ export default async function Page({
       subtitle="Log in to manage your business."
       action={signIn}
       mode="login"
+      registrationAvailable={!await isSecureFoundationPaused()}
       error={query.error}
       next={query.next}
       email={query.email}

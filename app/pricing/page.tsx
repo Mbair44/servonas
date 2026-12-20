@@ -28,18 +28,19 @@ export default async function Pricing(){
  return <main className="pricing-page launch-pricing">
   <section className="pricing-hero"><div className="sv-container">
    <span className="sv-kicker">Servonas pricing</span><h1>Plans for your rental business.</h1>
-   <p>Start free and choose the tools that fit your operation.</p>
+    <p>Start free with 10 manual bookings per billing cycle. Choose more tools as your business grows.</p>
    <p className="pricing-availability">{paused?"Public registration is temporarily paused. Existing customers can still log in.":"Registration is available. Choose a plan to get started."}</p>
+   <p className="pricing-fee-summary">Eligible online payments carry a {PLATFORM_FEE_BASIS_POINTS/100}% Servonas platform fee, capped at {price(PLATFORM_FEE_MONTHLY_CAP_CENTS)} per billing cycle. Stripe processing fees are separate.</p>
    <div className="sv-actions"><Link className="sv-button" href={paused?"/login":"/signup"}>{paused?"Customer login":"Get started for free"}</Link></div>
   </div></section>
   <section className="sv-section"><div className="sv-container">
-   <div className="launch-plan-grid">{plans.map(plan=><article key={plan} className="launch-plan">
+   <div className="launch-plan-grid">{plans.map(plan=><article key={plan} className={`launch-plan${plan==="growth"?" launch-plan-recommended":""}`}>
+    {plan==="growth"&&<span className="launch-plan-badge">Recommended</span>}
     <span className="sv-kicker">{entitlementCatalog[plan].name}</span>
-    <h2>{price(pricingPlanCatalog[plan].monthlyPriceCents)}<small> / month</small></h2>
+    <h2>{plan==="starter"&&pricingPlanCatalog[plan].monthlyPriceCents===0?"Free":price(pricingPlanCatalog[plan].monthlyPriceCents)}<small> / month</small></h2>
     <p>{benefits[plan]}</p>
     <p>{pricingPlanCatalog[plan].manualBookingLimit===null?"Unlimited manual bookings":`${pricingPlanCatalog[plan].manualBookingLimit} manual bookings per billing cycle`}</p>
    </article>)}</div>
-   <p className="pricing-availability">Eligible online payments carry a {PLATFORM_FEE_BASIS_POINTS/100}% Servonas platform fee, capped at {price(PLATFORM_FEE_MONTHLY_CAP_CENTS)} per billing cycle. Stripe processing fees are separate.</p>
    <h2>Compare included features</h2>
    <div className="launch-comparison"><table><thead><tr><th scope="col">Feature</th>{plans.map(p=><th key={p} scope="col">{entitlementCatalog[p].name}</th>)}</tr></thead>
     <tbody>{features.map(([label,code])=><tr key={code}><th scope="row">{label}</th>{plans.map(p=><td key={p}>{entitlementCatalog[p].capabilities.includes(code)?"Included":"—"}</td>)}</tr>)}</tbody>

@@ -1,23 +1,33 @@
-# Phase 3G.8 local launch review
+# Phase 3G.8 release review
 
-Base: `85175b94ad013c01ce189b61e23d9c3ed6074e56`. No production changes.
+The candidate starts at `437913c877fd08419b31ba7674de3befd46db404`. Public onboarding remains paused. Production has no Auth hooks listed on the [Auth Hooks page](https://supabase.com/dashboard/project/epmnvizlyhftbqoomiql/auth/hooks), inspected read-only.
 
-## Findings and scope
+## Registration guard
 
-- Pricing used an early-access placeholder. The page now reads the existing pricing and entitlement catalogs and discloses the separate platform and Stripe fees. Registration availability is read server-side.
-- Signup previously called Auth without checking the pause; Google OAuth login can also create a new identity. The signup action now checks the pause, and the additive Before User Created function blocks new identities during a pause except pending authorized invitations and owner setups. Existing sign-ins do not create identities. Invitation acceptance still requires the existing verification and token checks.
-- The signed-in header previously replaced marketing navigation with account controls. Marketing pages now show both, with an Explore menu on narrow screens.
-- The fee panel required a pricing profile anchor, whereas self-service Starter can use its system entitlement start. The shared cycle resolver uses the tenant's authoritative anchor and preserves existing profile anchors for fee reporting.
-- Read-only investigation: Copper State Bounce has a published legacy site and connected custom domain `copperstatebounce.com`, public slug `copper-state-bounce`, and `guided_launch=false`. No matching platform subdomain reservation was found. DNS resolves the subdomain to Vercel, but the application returns 404: platform routing requires a reservation and guided launch. A public slug is not a reserved hostname. Use the existing custom domain or hosted URL. Separately review the reservation and launch configuration with the owner before proposing any change; do not turn on the visual renderer.
-- Cart subtotal, missing explicit delivery line, and transient “Price pending” are reported presentation issues. No checkout code changed. Repository issue searches for checkout and the reported terms returned no matches; the organization project board could not be read with the current token (missing `read:project`). Check the master board before creating tickets. The existing checkout validation notes describe starting prices before quote calculation.
-- Muse reported no reproduction of the December 28 Castle discount discrepancy, Seating for 24 package pricing failure, or Starter manual booking navigation to a disabled public website. These are acceptance observations, not new fixes.
+The original guard allowed a pending email address alone. The revised guard requires an unexpired, single-use random proof issued by the server after an authorized owner or employee invitation, or after validating a previously issued employee invitation token. Only a hash and the intended email are stored in `auth_registration_permits`. The Auth hook consumes the matching record atomically. The user metadata field transports the proof and supplies no authority on its own. A caller cannot create permits through the public API.
 
-## Release dependency
+Existing sign-ins do not create users. New public email and Google identities are rejected while paused. Existing invited users can sign in and accept the invitation. New invited users can use the invitation email signup path. A first-time Google identity cannot carry the invitation proof through the current OAuth flow. Use the invitation email flow or sign in with an already linked Google account.
 
-One additive migration: `20261220153038_phase3g8_registration_guard.sql`. No backfill or data changes. Applying it alone does **not** enable the Auth hook. Before release, an authorized operator must inspect existing Auth hooks, apply the reviewed migration, and configure Authentication → Hooks → Before User Created to call the Postgres function `public.phase3g8_before_user_created`. If a hook already exists, combine its policies under review rather than replacing it. Verify paused email and new Google identities are rejected, existing email/Google login works, and valid invitations and recovery work in an isolated environment. Do not unpause onboarding. Do not deploy until the hook and provider acceptance are verified.
+The privileged Auth admin create-user endpoint can bypass the hook. It requires the server's admin credentials. Current application invitation paths use the invite endpoint and supply a permit. Restrict direct admin creation to authorized operators and audit any future callers separately.
 
-## Validation and limits
+The hook fails closed if the rollout row is absent or paused. Database errors fail the Auth request. When the rollout is explicitly unpaused, new registrations follow the normal Auth flow. The guard does not grant workspace access. Existing invitation acceptance checks remain in force.
 
-Focused local tests cover catalog values, tenant-filtered cycle lookup, paid anchors, failure handling and the Auth function in an embedded PostgreSQL-compatible database, including permissions and invitation exceptions. Browser checks cover public pricing, paused signup and login at 1440, 375, 390 and 430 px, including overflow. The PDF uses actual local public screens and synthetic authenticated component fixtures. Real OAuth, email delivery and production hook configuration were not tested. Full workspace type checking reports missing mobile dependencies and associated type errors in unrelated mobile/shared files in this checkout.
+## Future operator instructions
 
-GO for local owner review; NO-GO for production release until the Auth hook and provider acceptance are verified. Real provider and controlled website renderer acceptance remain separate launch gates.
+1. Obtain separate release authorization. Confirm the project is `epmnvizlyhftbqoomiql` and onboarding remains paused. Check Auth Hooks for changes since review.
+2. Review and apply `supabase/migrations/20261220153038_phase3g8_registration_guard.sql` through the approved migration process. Verify the table has RLS enabled, only the service role can insert, and only `supabase_auth_admin` can execute the hook.
+3. Deploy the reviewed application only with separate authorization. Configure Authentication → Auth Hooks → Add hook → Before User Created → Postgres function → `public.phase3g8_before_user_created` only after separate hook authorization. If another hook exists, stop and review integration before changing it.
+4. In an authorized isolated environment verify new email and Google rejection, existing email and Google login, employee and owner invitations, previously invited signup and recovery, and a controlled acceptance using a server-issued permit. Verify normal registration after an authorized unpause in the isolated environment. Test actual Auth behavior with the deployed provider. The SQL tests exercise the hook contract only.
+5. Keep onboarding paused until separately authorized. Public renderer and reminders remain disabled.
+
+## Rollback
+
+Keep the guard active while investigating. Restore the known-good application only under release authorization. The older application cannot issue new permits, so pause new invitations until a compatible version is restored. Preserve the additive table and function. If the hook must be replaced, arrange a reviewed equivalent guard before removing it. Removing the only hook can allow direct Auth signup. Recheck provider login and invitation flows after recovery.
+
+## Other review items
+
+Pricing uses the existing catalogs and highlights Growth. The login screen hides the account creation link while paused. The fee cycle uses semantic time elements and HTML entities for separators. The source contained valid Unicode, so the reported encoding issue could not be reproduced from source alone.
+
+Copper State Bounce retains its connected `copperstatebounce.com` domain. The Servonas hostname resolves but lacks a platform reservation and guided launch is disabled. Review that hostname separately with the owner. No domain or website settings were changed.
+
+Native PostgreSQL tests model the hook, permissions, expiry, replay, missing rollout state and normal registration. Provider login, verification, invitation delivery and controlled acceptance require isolated live-provider checks. Local native PostgreSQL startup was unavailable because of the workstation shared-memory limit. GitHub CI runs the native tests on a disposable runner.

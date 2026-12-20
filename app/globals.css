@@ -2311,6 +2311,9 @@ label.recommended-addon-row{cursor:pointer}
 /* Public pricing and signed in marketing navigation */
 .launch-plan-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
 .launch-plan{border:1px solid #d7e2ef;border-radius:18px;background:white;padding:24px;color:#172b4d}
+.launch-plan-recommended{border:2px solid #2563eb;box-shadow:0 8px 24px #2563eb20}
+.launch-plan-badge{display:inline-block;background:#1d4ed8;color:white;border-radius:999px;padding:4px 10px;font-size:.75rem;font-weight:700;margin-bottom:8px}
+.pricing-fee-summary{max-width:760px;line-height:1.6;font-weight:600}
 .launch-plan h2{font-size:clamp(28px,4vw,42px);margin:12px 0}
 .launch-plan h2 small{font-size:15px;font-weight:500}
 .pricing-availability{line-height:1.6}

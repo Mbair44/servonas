@@ -3,6 +3,7 @@ import AuthForm from "@/components/AuthForm";
 import {redirect} from "next/navigation";
 import {minimalRegistrationEnabled} from "@/lib/minimalRegistration";
 import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
+import {validInvitedSignup} from "@/lib/authRegistrationPermit";
 import Link from "next/link";
 import {isWebsiteFirstSource} from "@/lib/websiteFirstConfig";
 import { signUp } from "../auth/actions";
@@ -25,7 +26,8 @@ export default async function Page({
     console.warn("Signup page auth lookup skipped",{message:error instanceof Error?error.message:String(error)});
   }
   if(signedIn)redirect("/app");
-  if(await isSecureFoundationPaused())return <main className="auth-shell"><section className="auth-card">
+  const paused=await isSecureFoundationPaused();
+  if(paused&&!await validInvitedSignup(query.next,query.email??""))return <main className="auth-shell"><section className="auth-card">
     <Link href="/" className="auth-logo"><img src="/servonas-logo.svg" alt="Servonas"/></Link>
     <h1>Registration is temporarily unavailable</h1>
     <p>New workspaces are currently paused. Existing customers can still sign in.</p>
@@ -37,6 +39,7 @@ export default async function Page({
       subtitle="Start building your Servonas workspace."
       action={signUp}
       mode="signup"
+      invitationOnly={paused}
       initialBusinessName={cookieStore.get("servonas_signup_business_name")?.value??""}
       minimalRegistration={minimalRegistrationEnabled()&&!isWebsiteFirstSource(query.source)&&(!query.next||["/setup","/setup/start","/app"].includes(query.next))}
       error={query.error}
