@@ -296,9 +296,10 @@ export async function updateTaxSettings(slug:string,formData:FormData){
 function paymentSetupUrl(slug:string,kind:"error"|"success",message:string){
  return `/app/${encodeURIComponent(slug)}/setup/payments?${kind}=${encodeURIComponent(message)}`;
 }
-export async function connectStripe(slug:string){
+export async function connectStripe(slug:string,formData?:FormData){
  const {business,role}=await requireWorkspace(slug);
  if(role!=="owner"&&role!=="admin")redirect(paymentSetupUrl(slug,"error","Only owners and admins can manage payments."));
+ if(formData?.get("feeDisclosure")!=="on")redirect(paymentSetupUrl(slug,"error","Review the payment fees before continuing."));
  let destination:string;
  try{
   const admin=getSupabaseAdmin();

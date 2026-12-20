@@ -2271,3 +2271,20 @@ label.recommended-addon-row{cursor:pointer}
 .payment-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .payment-secondary{border:1px solid #cbd5e1;background:white;color:#334155;border-radius:8px;padding:10px 15px;font-weight:600;cursor:pointer}
 .payment-note{font-size:13px;margin:20px 0 0}
+
+.fee-disclosure{border-top:1px solid #dbe3ee;margin:20px 0;padding-top:16px}
+.fee-disclosure h2{font-size:21px;margin:0 0 8px}
+.fee-disclosure summary{cursor:pointer;font-weight:700;color:#174776}
+.fee-example-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:10px;margin-top:12px}
+.fee-example{border:1px solid #dbe3ee;background:#f4f7fb;border-radius:10px;padding:12px;color:#243b53}
+.fee-example dl{margin:8px 0 0;font-size:13px}
+.fee-example dl div,.fee-detail-list div{display:flex;justify-content:space-between;gap:8px;padding:4px 0}
+.fee-example dd,.fee-detail-list dd{margin:0;font-weight:600;text-align:right}
+.fee-ack{display:flex;align-items:center;gap:8px;color:#334155;font-size:14px;margin:0 0 12px}
+.payment-actions{align-items:flex-end}
+.fee-detail-list{margin:10px 0;color:#334155}
+.fee-progress{width:100%;height:12px;accent-color:#2563eb}
+.fee-transaction-list{display:grid;gap:8px;padding:0;list-style:none}
+.fee-transaction-list a{display:block;padding:10px;border:1px solid #dbe3ee;border-radius:8px;color:#174776}
+.fee-ack input[type="checkbox"]{width:17px;height:17px;flex:0 0 17px;margin:0}
+.payment-actions form{min-width:0}

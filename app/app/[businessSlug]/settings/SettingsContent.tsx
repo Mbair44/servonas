@@ -8,7 +8,7 @@ import { defaultEmployeeNumbering } from "@/lib/employeeNumbering";
 import { stripePaymentsReady } from "@/lib/stripeConnect";
 import { stripeAutomaticTaxReadiness } from "@/lib/financial/stripeTax";
 import { SettingsDashboard } from "@/components/SettingsDashboard";
-import { connectStripe, deleteWorkspace, disconnectStripe, refreshStripeStatus, syncStripeTaxSettings, updateBusinessSettings, updateEmployeeNumbering, updateInboundSmsSettings, updateInvoicePaymentOptions, updateMissedCallRecoverySettings, updatePoolServiceSettings, updateRouteEndpoints, updateRoutingPolicy, updateTaxSettings, updateVoiceSettings } from "./actions";
+import { deleteWorkspace, disconnectStripe, refreshStripeStatus, syncStripeTaxSettings, updateBusinessSettings, updateEmployeeNumbering, updateInboundSmsSettings, updateInvoicePaymentOptions, updateMissedCallRecoverySettings, updatePoolServiceSettings, updateRouteEndpoints, updateRoutingPolicy, updateTaxSettings, updateVoiceSettings } from "./actions";
 import {MissedCallRecoverySettings} from "@/components/MissedCallRecoverySettings";
 import {PoolServiceSettings} from "@/components/PoolServiceSettings";
 import {hasIndustryCapability} from "@/lib/industryCapabilities";
@@ -73,7 +73,6 @@ export async function SettingsContent({businessSlug,q,section}:{businessSlug:str
    routingAction={updateRoutingPolicy.bind(null,businessSlug)}
    endpointAction={updateRouteEndpoints.bind(null,businessSlug)}
    numberingAction={updateEmployeeNumbering.bind(null,businessSlug)}
-   connectStripeAction={connectStripe.bind(null,businessSlug)}
    refreshStripeAction={refreshStripeStatus.bind(null,businessSlug)}
    syncStripeTaxSettingsAction={syncStripeTaxSettings.bind(null,businessSlug)}
    disconnectStripeAction={disconnectStripe.bind(null,businessSlug)}
