@@ -1,0 +1,73 @@
+name: Website builder Phase 3F release validation
+on:
+  push:
+    branches: [codex/website-builder-phase3f]
+permissions:
+  contents: read
+concurrency:
+  group: website-builder-phase3f
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: phase3a_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d phase3a_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PHASE3A_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/phase3a_test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Native migration, RLS and concurrency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          bash scripts/test-website-phase3f-native.sh
+  application:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Website and optional feature regressions
+        run: |
+          pnpm exec tsc -p tsconfig.website-builder.json
+          node --import tsx --test tests/website-builder/*.test.ts tests/businessWebsite.test.ts tests/websiteFirstAnonymousDraft.test.ts tests/websiteFirstEmailVerification.test.ts tests/websiteDomainEligibility.test.ts tests/booking-time.test.ts tests/bookingTax.test.ts tests/publicBookingDataCaching.test.ts tests/launchRemediation.test.ts tests/entitlements.test.ts
+      - name: Public responsive browser checks
+        run: |
+          pnpm exec playwright-core install --with-deps chromium
+          node --import tsx scripts/website-public-preview/server.ts > "$RUNNER_TEMP/website-preview.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:4191/sites/wb_modern > /dev/null; then break; fi
+            sleep 1
+          done
+          WEBSITE_SCREENSHOT_DIR="$RUNNER_TEMP/website-screenshots" node scripts/website-public-preview/check.cjs
+      - name: Clean Next.js production build
+        run: pnpm build
+  disposable-supabase:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Production-schema rehearsal and real disposable Storage
+        run: bash scripts/test-website-phase3f-storage.sh

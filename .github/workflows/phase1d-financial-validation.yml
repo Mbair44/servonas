@@ -13,7 +13,7 @@ on:
 
 jobs:
   financial-validation:
-    if: github.head_ref != 'codex/website-builder-phase3a' && (github.event_name != 'pull_request' || github.head_ref != 'codex/phase1-domain-rollout-guard-20261218' && github.head_ref != 'codex/phase2-launch-remediation' && github.head_ref != 'codex/self-service-launch-final')
+    if: github.head_ref != 'codex/website-builder-phase3a' && github.head_ref != 'codex/website-builder-phase3f' && (github.event_name != 'pull_request' || github.head_ref != 'codex/phase1-domain-rollout-guard-20261218' && github.head_ref != 'codex/phase2-launch-remediation' && github.head_ref != 'codex/self-service-launch-final')
     runs-on: ubuntu-latest
     services:
       postgres:

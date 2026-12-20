@@ -15,6 +15,10 @@ supabase_exclude=(
   -x gotrue -x realtime -x storage-api -x imgproxy -x mailpit
   -x postgres-meta -x studio -x edge-runtime -x logflare -x vector -x supavisor
 )
+if [[ "${PHASE3F_LOCAL_STORAGE:-0}" == 1 ]]; then
+  # Opt in only for the disposable Phase 3F CI stack.
+  supabase_exclude=(-x realtime -x imgproxy -x mailpit -x postgres-meta -x studio -x edge-runtime -x logflare -x vector -x supavisor)
+fi
 credentials_file="$work_root/ticket39.local.env"
 diagnostics_dir="$work_root/diagnostics"
 fixture_file="${TICKET39_FIXTURE_FILE:-$repo_root/supabase/seed-ticket39.sql}"
