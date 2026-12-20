@@ -12,6 +12,7 @@ port=$((20000 + RANDOM % 18000))
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS
 sql() { "$pg/psql" -X -h "$root/socket" -p "$port" -U harness -d postgres -v ON_ERROR_STOP=1 "$@"; }
 q() { sql -Atqc "$1"; }
+as_user() { printf "set role authenticated; set test.uid='%s'; %s" "$1" "$2"; }
 n=0
 eq() { [[ "$1" == "$2" ]] || { echo "FAIL $3: $1 != $2" >&2; exit 1; }; n=$((n+1)); }
 reject() { if sql -qc "$1" >/dev/null 2>&1; then echo "FAIL $2" >&2; exit 1; fi; n=$((n+1)); }
