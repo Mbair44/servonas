@@ -3,7 +3,7 @@ import {safeExternalUrl, validateDocument} from "../document";
 import type {TemplateId} from "../registry";
 
 export type WebsiteImage = {id:string;businessId:string;src:string;srcSet?:string;alt:string;width:number;height:number};
-export type RentalPresentation = {id:string;businessId:string;active:boolean;name:string;description:string;imageId:string|null;priceCents:number|null;category?:string};
+export type RentalPresentation = {id:string;businessId:string;active:boolean;name:string;description:string;imageId:string|null;priceCents:number|null;category?:string;categoryId?:string|null};
 export type WebsitePresentation = {
  businessId:string;name:string;phone:string|null;email:string|null;
  images:readonly WebsiteImage[];inventory:readonly RentalPresentation[];
@@ -15,7 +15,7 @@ export type RenderContext = {
  document:WebsiteDocument;page:Page;data:WebsitePresentation;
  pageHref:(page:Page)=>string;bookingHref:string|null;
  image:(id:string|null)=>WebsiteImage|undefined;
- inventory:(ids:readonly string[])=>RentalPresentation[];
+ inventory:(ids:readonly string[],categoryIds?:readonly string[])=>RentalPresentation[];
  href:(destination:Destination)=>string|null;
 };
 const imageSource = (src:string) => /^\/(?!\/)[^\s\\]*$/.test(src) || /^https:\/\/[^\s\\]+$/.test(src);
@@ -35,7 +35,13 @@ export function createRenderContext(input:{
  const pages=new Map(document.pages.map(p=>[p.id,p]));
  return {document,page,data,pageHref:input.pageHref,bookingHref,
   image:id=>id?images.get(id):undefined,
-  inventory:ids=>data.inventory.filter(item=>item.businessId===data.businessId&&item.active&&(!ids.length||ids.includes(item.id))),
+  inventory:(ids,categoryIds=[])=>{
+   const owned=data.inventory.filter(item=>item.businessId===data.businessId&&item.active);
+   if(!ids.length&&!categoryIds.length)return owned;
+   const byId=new Map(owned.map(i=>[i.id,i]));
+   return [...ids.flatMap(id=>byId.has(id)?[byId.get(id)!]:[]),
+    ...owned.filter(i=>!!i.categoryId&&categoryIds.includes(i.categoryId)&&!ids.includes(i.id))];
+  },
   href:destination=>{
    if(destination.kind==="booking") return bookingHref;
    if(destination.kind==="external") return safeExternalUrl(destination.url)?destination.url:null;

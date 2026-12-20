@@ -4,13 +4,13 @@ import type {Destination, Section} from "../document";
 import type {TemplateId} from "../registry";
 import type {RenderContext, WebsiteImage} from "./presentation";
 
-function Photo({image,hero=false,label="Image coming soon"}:{image?:WebsiteImage;hero?:boolean;label?:string}) {
+function Photo({image,hero=false,label="Image coming soon",focal,alt}:{image?:WebsiteImage;hero?:boolean;label?:string;focal?:{x:number;y:number};alt?:string}) {
  if(!image)return <div className="wt-placeholder" role="img" aria-label={label}>
   <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="8" width="38" height="32" rx="4"/><circle cx="17" cy="19" r="4"/><path d="m7 35 11-10 7 6 8-11 9 15"/></svg>
   <span>{label}</span>
  </div>;
- return <img src={image.src} srcSet={image.srcSet} sizes={hero?"(max-width: 760px) 100vw, 65vw":"(max-width: 600px) 100vw, (max-width: 1000px) 50vw, 33vw"}
-  alt={image.alt} width={image.width} height={image.height} loading={hero?"eager":"lazy"} fetchPriority={hero?"high":"auto"} />;
+ return <img style={focal?{objectPosition:focal.x+"% "+focal.y+"%"}:undefined} src={image.src} srcSet={image.srcSet} sizes={hero?"(max-width: 760px) 100vw, 65vw":"(max-width: 600px) 100vw, (max-width: 1000px) 50vw, 33vw"}
+  alt={alt??image.alt} width={image.width} height={image.height} loading={hero?"eager":"lazy"} fetchPriority={hero?"high":"auto"} />;
 }
 function Mark({template}:{template:TemplateId}) {
  const shapes:Record<TemplateId,React.ReactNode>={
@@ -54,6 +54,7 @@ function Header({ctx}:{ctx:RenderContext}) {
 }
 function Hero({ctx,section}:{ctx:RenderContext;section:Section}) {
  const photo=ctx.image(section.mediaIds[0]);
+ const focal=section.focalPoints?.[section.mediaIds[0]];
  const eyebrow:Record<TemplateId,string>={wb_playful:"Party rentals · Made for play",wb_modern:"Event rental collection",
   wb_signature:"Events with distinction",wb_showcase:"The rental collection",wb_classic:"Event rental specialists"};
  const copy=<><p className="wt-eyebrow">{eyebrow[ctx.document.template]}</p>
@@ -61,19 +62,19 @@ function Hero({ctx,section}:{ctx:RenderContext;section:Section}) {
   <div className="wt-actions">{section.links.map((d,i)=><Action key={i} ctx={ctx} destination={d} secondary={i>0}/>)}</div></>;
  switch(ctx.document.template) {
   case "wb_playful": return <section className={`wt-hero wt-hero-playful wt-hero-layout-${section.layout}`} id={section.id}>
-   <div className="wt-hero-copy">{copy}</div><div className="wt-playful-photo"><Photo image={photo} hero/>
+   <div className="wt-hero-copy">{copy}</div><div className="wt-playful-photo"><Photo image={photo} hero focal={focal} alt={section.altTexts?.[section.mediaIds[0]]}/>
     <span className="wt-playful-stamp" aria-hidden="true">LET’S<br/>CELEBRATE ✦</span></div></section>;
   case "wb_modern": return <section className={`wt-hero wt-hero-modern wt-hero-layout-${section.layout}`} id={section.id}>
    <div className="wt-hero-copy">{copy}<span className="wt-modern-rule" aria-hidden="true"/></div>
-   <div className="wt-modern-photo"><Photo image={photo} hero/></div></section>;
+   <div className="wt-modern-photo"><Photo image={photo} hero focal={focal} alt={section.altTexts?.[section.mediaIds[0]]}/></div></section>;
   case "wb_signature": return <section className={`wt-hero wt-hero-signature wt-hero-layout-${section.layout}`} id={section.id}>
-   <div className="wt-hero-copy">{copy}</div><div className="wt-signature-photo"><Photo image={photo} hero/></div></section>;
+   <div className="wt-hero-copy">{copy}</div><div className="wt-signature-photo"><Photo image={photo} hero focal={focal} alt={section.altTexts?.[section.mediaIds[0]]}/></div></section>;
   case "wb_showcase": return <section className={`wt-hero wt-hero-showcase wt-hero-layout-${section.layout}`} id={section.id}>
-   <div className="wt-showcase-photo"><Photo image={photo} hero/></div><div className="wt-hero-copy">{copy}</div>
+   <div className="wt-showcase-photo"><Photo image={photo} hero focal={focal} alt={section.altTexts?.[section.mediaIds[0]]}/></div><div className="wt-hero-copy">{copy}</div>
    <span className="wt-showcase-index" aria-hidden="true">01 / COLLECTION</span></section>;
   case "wb_classic": return <section className={`wt-hero wt-hero-classic wt-hero-layout-${section.layout}`} id={section.id}>
    <div className="wt-classic-frame"><div className="wt-hero-copy">{copy}</div>
-    <div className="wt-classic-photo"><Photo image={photo} hero/></div></div></section>;
+    <div className="wt-classic-photo"><Photo image={photo} hero focal={focal} alt={section.altTexts?.[section.mediaIds[0]]}/></div></div></section>;
  }
 }
 function SectionHeading({section}:{section:Section}) {
@@ -84,7 +85,7 @@ function SectionContent({ctx,section:s}:{ctx:RenderContext;section:Section}) {
  switch(s.type) {
   case "hero": return <Hero ctx={ctx} section={s}/>;
   case "inventory": {
-   const items=ctx.inventory(s.inventoryIds);
+   const items=ctx.inventory(s.inventoryIds,s.categoryIds);
    return <><SectionHeading section={s}/>{items.length?<div className="wt-inventory-grid">
     {items.map(item=><article className="wt-item" key={item.id}>
      <div className="wt-item-photo"><Photo image={ctx.image(item.imageId)} label="Photo coming soon"/></div>
@@ -94,7 +95,7 @@ function SectionContent({ctx,section:s}:{ctx:RenderContext;section:Section}) {
      </div></article>)}</div>:<p className="wt-empty">Our rental collection is being updated. Please contact us for availability.</p>}</>;
   }
   case "gallery": return <><SectionHeading section={s}/><div className="wt-gallery-grid">
-   {s.mediaIds.map(id=><div className="wt-gallery-photo" key={id}><Photo image={ctx.image(id)}/></div>)}
+   {s.mediaIds.map(id=><div className="wt-gallery-photo" key={id}><Photo image={ctx.image(id)} focal={s.focalPoints?.[id]} alt={s.altTexts?.[id]}/></div>)}
   </div>{!s.mediaIds.length&&<p className="wt-empty">Gallery photos are coming soon.</p>}</>;
   case "service_areas": return <><SectionHeading section={s}/><ul className="wt-areas">
    {data.areas.filter(a=>a.businessId===data.businessId).map(a=><li key={a.name}>{a.name}</li>)}
@@ -133,10 +134,13 @@ export function WebsiteTemplate({ctx}:{ctx:RenderContext}) {
  const rgb=([1,3,5] as const).map(i=>parseInt(tokens.primary.slice(i,i+2),16)/255)
   .map(c=>c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4));
  const luminance=rgb[0]*0.2126+rgb[1]*0.7152+rgb[2]*0.0722;
- const style={"--wt-primary":tokens.primary,"--wt-secondary":tokens.secondary,"--wt-bg":tokens.background,
-  "--wt-on-primary":luminance>0.179?"#15151a":"#ffffff"} as CSSProperties;
+ const secondaryRgb=([1,3,5] as const).map(i=>parseInt(tokens.secondary.slice(i,i+2),16)/255)
+  .map(c=>c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4));
+ const secondaryLum=secondaryRgb[0]*0.2126+secondaryRgb[1]*0.7152+secondaryRgb[2]*0.0722;
+ const style={"--wt-on-secondary":secondaryLum>0.179?"#000000":"#ffffff","--wt-primary":tokens.primary,"--wt-secondary":tokens.secondary,"--wt-bg":tokens.background,
+  "--wt-on-primary":luminance>0.179?"#000000":"#ffffff"} as CSSProperties;
  const template:TemplateId=ctx.document.template;
- return <div className={`wt-site wt-${template.slice(3)} wt-font-${tokens.font}`} style={style}>
+ return <div className={`wt-site wt-${template.slice(3)} wt-font-${tokens.font} wt-buttons-${ctx.document.appearance?.button??"solid"}`} style={style}>
   <a className="wt-skip" href="#wt-main">Skip to content</a>
   <Header ctx={ctx}/><main id="wt-main">
    {ctx.page.kind!=="home"&&<div className="wt-page-title"><p className="wt-eyebrow">{ctx.data.name}</p><h1>{ctx.page.title}</h1><p>{ctx.page.description}</p></div>}

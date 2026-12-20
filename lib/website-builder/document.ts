@@ -2,11 +2,13 @@ import {isTemplateId, layouts, sectionTypes, type DesignTokens, type SectionType
 export type Destination = {kind:"page";pageId:string}|{kind:"booking"}|{kind:"external";url:string};
 export type RichBlock = {type:"paragraph"|"heading"|"bullet";text:string};
 export type Section = {id:string;type:SectionType;visible:boolean;layout:string;
+ altTexts?:Record<string,string>;focalPoints?:Record<string,{x:number;y:number}>;categoryIds?:string[];
  responsive:"stack"|"auto";mediaIds:string[];inventoryIds:string[];heading:string;body:string;
  links:Destination[];blocks:RichBlock[]; faqs:{question:string;answer:string}[]};
 export type Page = {id:string;kind:"home"|"about"|"contact"|"faq"|"custom";slug:string;
- title:string;description:string;inNavigation:boolean;sections:Section[]};
+ title:string;description:string;seoTitle?:string;metaDescription?:string;inNavigation:boolean;sections:Section[]};
 export type WebsiteDocument = {schemaVersion:1;template:TemplateId;templateVersion:1;tokens:DesignTokens;
+ appearance?:{button:"solid"|"outline"};
  header:{logoAssetId:string|null;layout:"inline"|"compact"};seo:{title:string;description:string};
  navigation:{label:string;destination:Destination}[];pages:Page[]};
 export const reservedSlugs = new Set(["booking","book","checkout","auth","api","admin","app","login","logout","signup","setup","sites","privacy","terms","success","cancel","offer","upsell","manage-booking","rentals","careers","giveaways","sitemap","robots"]);
@@ -20,7 +22,7 @@ export function safeExternalUrl(value:unknown):boolean {
  !/^https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}(?:[/?#][^\s\\<>]*)?$/i.test(value)) return false;
  try {const u=new URL(value);return u.protocol==="https:" && !!u.hostname && !u.username && !u.password && u.hostname!=="servonas.com" && !u.hostname.endsWith(".servonas.com");} catch{return false;}
 }
-export function validateDocument(value:unknown):value is WebsiteDocument {
+function validateBaseDocument(value:unknown):value is WebsiteDocument {
  if(!record(value)||!keys(value,["schemaVersion","template","templateVersion","tokens","header","seo","navigation","pages"]) ||
  value.schemaVersion!==1||value.templateVersion!==1||!isTemplateId(value.template)||!record(value.tokens)) return false;
  if(!record(value.header)||!keys(value.header,["logoAssetId","layout"])||
@@ -65,6 +67,50 @@ export function validateDocument(value:unknown):value is WebsiteDocument {
   }
  }
  return true;
+}
+// Optional editor preferences are stripped before validating the Phase 3A contract.
+export function validateDocument(value:unknown):value is WebsiteDocument {
+ if(!record(value))return false;
+ const base=structuredClone(value);
+ if("appearance" in base){
+  const a=base.appearance;
+  if(!record(a)||!keys(a,["button"])||!["solid","outline"].includes(String(a.button)))return false;
+  delete base.appearance;
+ }
+ if(!Array.isArray(base.pages))return false;
+ for(const page of base.pages){
+  if(!record(page))return false;
+  for(const [key,max] of [["seoTitle",180],["metaDescription",500]] as const){
+   if(key in page){if(!str(page[key],max))return false;delete page[key];}
+  }
+  if(!Array.isArray(page.sections))return false;
+  for(const section of page.sections){
+   if(!record(section))return false;
+   if("categoryIds" in section){
+    const ids=section.categoryIds;
+    if(section.type!=="inventory"||!Array.isArray(ids)||ids.length>100||new Set(ids).size!==ids.length||
+     !ids.every(id=>typeof id==="string"&&uuid.test(id)))return false;
+    delete section.categoryIds;
+   }
+   if("altTexts" in section){
+    const alts=section.altTexts;
+    if(!record(alts)||!Array.isArray(section.mediaIds))return false;
+    const mediaIds=section.mediaIds;
+    if(!Object.entries(alts).every(([id,alt])=>mediaIds.includes(id)&&str(alt,500)))return false;
+    delete section.altTexts;
+   }
+   if("focalPoints" in section){
+    const points=section.focalPoints;
+    if(!record(points)||!Array.isArray(section.mediaIds))return false;
+    for(const [id,point] of Object.entries(points)){
+     if(!section.mediaIds.includes(id)||!record(point)||!keys(point,["x","y"])||
+      ![point.x,point.y].every(n=>typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=100))return false;
+    }
+    delete section.focalPoints;
+   }
+  }
+ }
+ return validateBaseDocument(base);
 }
 export function documentMediaIds(doc:WebsiteDocument):string[] {
  return [...new Set([...(doc.header.logoAssetId?[doc.header.logoAssetId]:[]),...doc.pages.flatMap(p=>p.sections.flatMap(s=>s.mediaIds))])];
