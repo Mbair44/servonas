@@ -11,7 +11,7 @@ export function PaymentSetupPanel({status,connect,view,refresh,feesHref,collecti
   <PaymentFeeDisclosure collectionEnabled={collectionEnabled}/>
   <div className="payment-actions">
    <form action={status.kind==="ready"?view:connect}>
-    {status.kind!=="ready"&&<label className="fee-ack"><input type="checkbox" name="feeDisclosure" required/> I have reviewed the payment fees.</label>}
+    {status.kind!=="ready"&&<label className="fee-ack"><input type="checkbox" name="feeDisclosure" required/> I have reviewed the payment fees (version 2026-12-v1).</label>}
     <button className="sv-button">{status.action}</button>
    </form>
    {status.kind!=="new"&&<form action={refresh}><button className="payment-secondary">Refresh status</button></form>}

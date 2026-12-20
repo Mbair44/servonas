@@ -14,7 +14,8 @@ export async function GET(request:Request){
   const businessId=session.metadata?.business_id,slug=session.metadata?.business_slug,source=session.metadata?.return_source;
   if(session.metadata?.purpose!=="servonas_subscription"||!businessId||!slug)throw new Error("Invalid subscription return session.");
   const subscription=typeof session.subscription==="string"?await stripe.subscriptions.retrieve(session.subscription):session.subscription;
-  if(!subscription)throw new Error("Stripe did not return the subscription.");
+  if(!subscription||session.status!=="complete"||subscription.metadata.business_id!==businessId||subscription.metadata.platform!=="servonas")
+   throw new Error("Stripe did not return a verified subscription.");
   const periodEnd=(subscription as typeof subscription&{current_period_end?:number}).current_period_end;
   const {error}=await db.from("business_platform_subscriptions").update({
    stripe_subscription_id:subscription.id,stripe_price_id:subscription.items.data[0]?.price.id??null,

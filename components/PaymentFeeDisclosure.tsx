@@ -4,11 +4,11 @@ export function PaymentFeeDisclosure({collectionEnabled}:{collectionEnabled?:boo
  const examples=[["Before the cap",9900],["$1 left before the cap",100],["After the cap",0]] as const;
  return <section className="fee-disclosure" aria-label="Payment fees">
   <h2>Payment fees</h2>
-  <p>Stripe processing fees apply to online payments. Your actual rate depends on your Stripe agreement, payment method and other factors. Stripe usually deducts processing fees from the connected business balance for this setup. Other account configurations may bill the platform. Check your Stripe pricing before accepting payments.</p>
+  <p>Stripe processing fees apply to online payments. Your actual rate depends on your Stripe agreement, payment method and other factors. Stripe usually deducts processing fees from the connected business balance for this setup. Other account configurations may bill the platform. Check <a href="https://stripe.com/pricing" target="_blank" rel="noreferrer">Stripe pricing</a> before accepting payments.</p>
   <p>Servonas charges 3% on eligible online payments, up to $99 per billing cycle. Stripe processing fees still apply after the Servonas cap. Cash and check payments have no Servonas transaction fee. Servonas subscriptions are separate.</p>
   {collectionEnabled===false&&<p className="payment-note">Platform fee collection is currently disabled for this workspace.</p>}
   {collectionEnabled===null&&<p className="payment-note">Current platform fee collection status could not be verified.</p>}
-  <details open><summary>Example payment breakdown</summary>
+  <details><summary>Example payment breakdown</summary>
    <p className="payment-note">Illustration only. Each example assumes a $100 eligible payment and a hypothetical $3 Stripe processing fee. This is not a Stripe rate or quote. Actual fees and proceeds may differ.</p>
    <div className="fee-example-list">{examples.map(([label,remaining])=>{
     const e=paymentExample(10000,300,remaining);

@@ -2,6 +2,7 @@ import {NextResponse} from "next/server";
 import Stripe from "stripe";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {stripeClient} from "@/lib/stripeConnect";
+import {subscriptionAccessState} from "@/lib/pricing/subscriptionAccessState";
 import {shouldApplySubscriptionEvent} from "@/lib/pricing/subscriptionEventOrdering";
 
 export const runtime="nodejs";
@@ -17,11 +18,14 @@ export async function POST(request:Request){
  catch(error){console.error("Invalid Servonas subscription webhook signature",{message:error instanceof Error?error.message:"Unknown error"});return NextResponse.json({error:"Invalid signature."},{status:400});}
 
  const eventCreatedAt=new Date(event.created*1000).toISOString();
- if(event.type==="checkout.session.completed"){
+ if(["checkout.session.completed","checkout.session.async_payment_failed","checkout.session.expired"].includes(event.type)){
   const session=event.data.object as Stripe.Checkout.Session;
   if(session.metadata?.purpose!=="servonas_subscription"||!session.metadata.business_id)return NextResponse.json({received:true,ignored:true});
   const subscriptionId=typeof session.subscription==="string"?session.subscription:session.subscription?.id;
-  if(!subscriptionId)return NextResponse.json({received:true,ignored:true});
+  if(!subscriptionId){
+   // Expiration and abandoned checkout never grant access.
+   return NextResponse.json({received:true,ignored:true});
+  }
   const claimed=await db.rpc("claim_stripe_subscription_event",{p_event_id:event.id,p_event_type:event.type,p_business_id:session.metadata.business_id,p_subscription_id:subscriptionId,p_event_created_at:eventCreatedAt});
   if(claimed.error)return NextResponse.json({error:"Subscription receipt could not be claimed."},{status:500});
   if(claimed.data!==true)return NextResponse.json({received:true,duplicate:true});
@@ -31,8 +35,17 @@ export async function POST(request:Request){
   return NextResponse.json({received:true,checkoutRecorded:true});
  }
 
- if(["customer.subscription.created","customer.subscription.updated","customer.subscription.deleted"].includes(event.type)){
-  const eventSubscription=event.data.object as Stripe.Subscription;
+ let invoiceSubscription:Stripe.Subscription|null=null;
+ if(event.type==="invoice.payment_failed"){
+  const invoice=event.data.object as Stripe.Invoice&{subscription?:string|Stripe.Subscription|null;parent?:{subscription_details?:{subscription?:string|Stripe.Subscription|null}}|null};
+  const sub=invoice.parent?.subscription_details?.subscription??invoice.subscription;
+  const id=typeof sub==="string"?sub:sub?.id;
+  if(!id)return NextResponse.json({received:true,ignored:true});
+  try{invoiceSubscription=await stripeClient().subscriptions.retrieve(id);}
+  catch{return NextResponse.json({error:"Subscription could not be retrieved."},{status:500});}
+ }
+ if(["customer.subscription.created","customer.subscription.updated","customer.subscription.deleted"].includes(event.type)||invoiceSubscription){
+  const eventSubscription=invoiceSubscription??event.data.object as Stripe.Subscription;
   const businessId=eventSubscription.metadata.business_id;
   if(!businessId)return NextResponse.json({received:true,ignored:true});
   const eventSubscriptionId=eventSubscription.id,claimed=await db.rpc("claim_stripe_subscription_event",{p_event_id:event.id,p_event_type:event.type,p_business_id:businessId,p_subscription_id:eventSubscriptionId,p_event_created_at:eventCreatedAt});
@@ -60,12 +73,20 @@ export async function POST(request:Request){
   },{onConflict:"business_id"});
   if(error)throw new Error("Subscription state could not be saved.");
 
+  if(stripePriceId&&priceMapping?.plan_key){
+   const activation=await db.rpc("activate_self_service_subscription",{p_business:businessId,p_subscription:subscription.id,p_price:stripePriceId,p_status:status});
+   if(activation.error)throw new Error("Self-service subscription activation could not be verified.");
+   if(activation.data===true){await db.rpc("complete_stripe_subscription_event",{p_event_id:event.id,p_state:"applied",p_error:null});return NextResponse.json({received:true});}
+  }
+  if(profile?.rollout_enabled===true&&["growth","scale"].includes(profile.plan_key)&&priceMapping?.plan_key&&["active","trialing","past_due"].includes(status)){
+   const update=await db.from("business_pricing_profiles").update({plan_key:priceMapping.plan_key,updated_at:new Date().toISOString()})
+    .eq("business_id",businessId).eq("rollout_enabled",true).in("plan_key",["growth","scale"]);
+   if(update.error)throw new Error("Subscription pricing profile could not be synchronized.");
+  }
   // Legacy profiles deliberately retain their historical entitlement. A subscription
   // event alone is never a migration authorization.
   if(profile?.plan_key==="legacy"||profile?.rollout_enabled!==true||!priceMapping?.plan_key){await db.rpc("complete_stripe_subscription_event",{p_event_id:event.id,p_state:"applied",p_error:null});return NextResponse.json({received:true,legacy:true});}
-  const active=status==="active"||status==="trialing",grace=status==="past_due";
-  const endsAt=active?null:new Date().toISOString();
-  const graceEndsAt=grace?new Date(Date.now()+7*86_400_000).toISOString():null;
+  const {active,grace,endsAt,graceEndsAt}=subscriptionAccessState(status);
   const {error:entitlementError}=await db.from("business_entitlements").update({
    entitlement_key:active||grace?priceMapping.plan_key:"pilot",status:active?"active":grace?"grace_period":"expired",
    source:"billing_sync",ends_at:endsAt,grace_period_ends_at:graceEndsAt,

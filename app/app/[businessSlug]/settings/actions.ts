@@ -305,6 +305,8 @@ export async function connectStripe(slug:string,formData?:FormData){
   const admin=getSupabaseAdmin();
   if(!admin)throw new PaymentSetupError("Payment setup is temporarily unavailable.");
   const session=await createSupabaseServerClient();
+  const {error:ackError}=await session.rpc("acknowledge_payment_fees",{p_business:business.id});
+  if(ackError)throw new PaymentSetupError("Payment fee acknowledgment could not be saved.");
   const stripe=stripeClient();
   const account=await prepareStripeAccount(session,admin,stripe,business.id);
   destination=await stripeAccountDestination(account,slug,stripe);

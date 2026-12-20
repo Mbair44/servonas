@@ -9,6 +9,7 @@ import {canManageBusiness} from "@/lib/access";
 import {defaultBusinessHours,validateBusinessHours,type DayHours} from "@/lib/onboardingHours";
 import {normalizeSkills,validateOnboardingService,type OnboardingServiceInput} from "@/lib/onboardingService";
 import {sendBusinessSetupNotification} from "@/lib/communications/businessSetupEmailService";
+import {openSubscriptionCheckout,SubscriptionCheckoutError} from "@/lib/pricing/servonasCheckout";
 import {platformBillingEnabled,servonasTrialDays} from "@/lib/platformBilling";
 import {configuredSubscriptionPriceId,isPaidSubscriptionPlan,type PaidSubscriptionPlan} from "@/lib/pricing/subscriptionPlans";
 import {stripeClient,stripeConnectBaseUrl} from "@/lib/stripeConnect";
@@ -152,42 +153,30 @@ export async function completeOnboarding(slug:string){
  redirect(`/app/${slug}?onboarding=complete`);
 }
 
-export async function startServonasSubscription(slug:string,source:"onboarding"|"settings"="onboarding",plan:PaidSubscriptionPlan="growth"){
- const {supabase,business,role}=await requireWorkspace(slug);
+export async function startServonasSubscription(slug:string,source:"onboarding"|"settings"="onboarding",plan:PaidSubscriptionPlan="growth",formData?:FormData){
+ const {business,role,entitlementSummary}=await requireWorkspace(slug);
  const returnPath=source==="settings"?`/app/${slug}/settings`:`/onboarding?business=${encodeURIComponent(slug)}`;
  const withError=(message:string)=>`${returnPath}${returnPath.includes("?")?"&":"?"}error=${encodeURIComponent(message)}`;
- if(!canManageBusiness(role))redirect(withError("Only owners and administrators can manage subscription billing."));
+ if(source!=="settings"&&source!=="onboarding")throw new Error("Invalid subscription source.");
+ if(role!=="owner"&&role!=="admin")redirect(withError("Only owners and administrators can manage subscription billing."));
  if(!platformBillingEnabled())redirect(returnPath);
+ const entitlement=entitlementSummary.entitlement?.entitlement_key;
+ if(entitlementSummary.effectiveStatus!=="active"||!(entitlement==="starter"||(source==="onboarding"&&entitlement==="pilot")))
+  redirect(withError("This workspace must manage its existing billing in settings."));
+
  if(!isPaidSubscriptionPlan(plan))redirect(withError("Choose Growth or Scale for subscription billing."));
  const priceId=configuredSubscriptionPriceId(plan);
  if(!priceId)redirect(withError("Servonas subscription billing is not configured."));
+ if(formData?.get("confirmSubscription")!=="on")redirect(`/app/${encodeURIComponent(slug)}/setup/subscription?plan=${plan}&source=${source}`);
+ const admin=getSupabaseAdmin();
+ if(!admin)redirect(withError("Subscription billing is temporarily unavailable."));
  let destination:string;
  try{
-  const stripe=stripeClient(),base=stripeConnectBaseUrl(),trialDays=servonasTrialDays();
-  const {data:existing}=await supabase.from("business_platform_subscriptions").select("stripe_customer_id").eq("business_id",business.id).maybeSingle();
-  let customerId=existing?.stripe_customer_id??null;
-  if(!customerId){
-   const customer=await stripe.customers.create({email:business.email||undefined,name:business.display_name||business.name,metadata:{business_id:business.id,platform:"servonas"}});
-   customerId=customer.id;
-  }
-  const session=await stripe.checkout.sessions.create({
-   mode:"subscription",customer:customerId,line_items:[{price:priceId,quantity:1}],
-   payment_method_collection:"always",
-   subscription_data:{trial_period_days:trialDays,metadata:{business_id:business.id,platform:"servonas",plan_key:plan}},
-   metadata:{business_id:business.id,business_slug:slug,purpose:"servonas_subscription",return_source:source,plan_key:plan},
-   success_url:`${base}/api/stripe/subscription-return?session_id={CHECKOUT_SESSION_ID}`,
-   cancel_url:source==="settings"?`${base}/app/${encodeURIComponent(slug)}/settings?error=${encodeURIComponent("Subscription setup was canceled.")}`:`${base}/onboarding?business=${encodeURIComponent(slug)}&billing=1&error=${encodeURIComponent("Subscription setup was canceled. You can skip it and add billing later.")}`,
-  });
-  const {error}=await supabase.from("business_platform_subscriptions").upsert({
-   business_id:business.id,stripe_customer_id:customerId,stripe_checkout_session_id:session.id,status:"checkout_pending",trial_ends_at:new Date(Date.now()+trialDays*86_400_000).toISOString(),
-  },{onConflict:"business_id"});
-  if(error)throw new Error(`Subscription setup could not be saved (${error.code}).`);
-  if(!session.url)throw new Error("Stripe did not return a subscription checkout URL.");
-  destination=session.url;
+  destination=await openSubscriptionCheckout(admin,stripeClient(),business,plan,{
+   priceId,trialDays:servonasTrialDays(),source,slug:business.slug,email:business.email||null,name:business.display_name||business.name,
+  },stripeConnectBaseUrl());
  }catch(error){
-  const message=error instanceof Error?error.message:"Subscription checkout could not be started.";
-  console.error("Servonas subscription checkout failed",{businessId:business.id,message});
-  redirect(withError(message));
+  redirect(withError(error instanceof SubscriptionCheckoutError?error.message:"Subscription checkout could not be opened. Please retry."));
  }
  redirect(destination);
 }

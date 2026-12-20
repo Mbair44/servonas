@@ -1,0 +1,19 @@
+import React from "react";
+import Link from "next/link";
+import type {PaidSubscriptionPlan} from "@/lib/pricing/subscriptionPlans";
+export function SubscriptionOptions({slug,plan,trialDays,available,canceled,action,source}:{slug:string;source:"settings"|"onboarding";plan:PaidSubscriptionPlan;trialDays:number;available:boolean;canceled:boolean;action:(form:FormData)=>void|Promise<void>}){
+ const base=`/app/${encodeURIComponent(slug)}/setup/subscription`;
+ return <section className="payment-setup-card"><p className="payment-eyebrow">Servonas subscription</p><h1>Choose your plan</h1>
+  <p>Starter is $0/month with 10 manual bookings per billing cycle. Growth and Scale are billed monthly.</p>
+  <div className="subscription-options">{([["growth","Growth","$50/month"],["scale","Scale","$150/month"]] as const).map(([key,label,price])=><article className="subscription-option" key={key}>
+   <h2>{label}</h2><strong>{price}</strong><p>{key===plan?"Selected":"Available plan"}</p>
+   <Link href={`${base}?plan=${key}&source=${source}`}>{key===plan?"Selected plan":"Select "+label}</Link>
+  </article>)}</div>
+  <p>Online payment fees are separate. The existing 3% eligible payment fee is capped at $99 per billing cycle when enabled. Stripe Connect is optional.</p>
+  <p>Checkout uses the existing {trialDays}-day trial terms, then the selected monthly price applies unless canceled. Applicable taxes and final totals are shown in checkout.</p>
+  {canceled&&<p role="status">Checkout was canceled. No subscription was confirmed here.</p>}
+  {!available?<p>Subscription checkout is unavailable for this workspace. Review billing settings.</p>:
+   <form action={action}><label className="fee-ack"><input type="checkbox" name="confirmSubscription" required/> I authorize the selected subscription terms.</label>
+    <button className="sv-button">Continue to {plan==="growth"?"Growth":"Scale"} checkout</button></form>}
+ </section>;
+}

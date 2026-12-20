@@ -2288,3 +2288,17 @@ label.recommended-addon-row{cursor:pointer}
 .fee-transaction-list a{display:block;padding:10px;border:1px solid #dbe3ee;border-radius:8px;color:#174776}
 .fee-ack input[type="checkbox"]{width:17px;height:17px;flex:0 0 17px;margin:0}
 .payment-actions form{min-width:0}
+
+.dashboard-readiness{display:grid;gap:14px;margin:18px 0}
+.readiness-card{padding:20px}
+.readiness-card header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.readiness-card h2{margin:4px 0 8px}
+.readiness-card ul{padding:0;list-style:none;margin:12px 0}
+.readiness-card li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #dbe3ee}
+.readiness-card li span{display:grid;gap:3px}
+.readiness-card small{color:#52647c}
+.usage-notice{background:#eaf2ff;color:#174776;border-radius:8px;padding:10px 14px;margin:10px 0}
+.subscription-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin:16px 0}
+.subscription-option{border:1px solid #dbe3ee;border-radius:12px;padding:18px;background:#f4f7fb}
+.subscription-option h2{margin:0 0 8px}
+.fee-ack input[type="checkbox"]{width:17px;height:17px;flex:0 0 17px;margin:0}
