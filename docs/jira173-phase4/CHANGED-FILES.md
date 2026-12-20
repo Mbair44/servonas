@@ -1,0 +1,34 @@
+# Changed files
+
+- `app/api/v1/mobile/businesses/[businessId]/dashboard-bookings/route.ts`
+- `app/api/v1/mobile/businesses/[businessId]/jobs/[jobId]/dashboard-context/route.ts`
+- `app/api/v1/mobile/businesses/[businessId]/jobs/route.ts`
+- `apps/mobile/app/(office)/office/[businessId].tsx`
+- `apps/mobile/app/(technician)/technician/[businessId].tsx`
+- `apps/mobile/components/dashboard-ui.tsx`
+- `apps/mobile/components/dashboard-workspace-selector.tsx`
+- `apps/mobile/components/mobile-tab-bar.tsx`
+- `apps/mobile/lib/api.ts`
+- `apps/mobile/lib/dashboard-layout.ts`
+- `docs/jira173-phase4/PREFERENCES-PROPOSAL.md`
+- `docs/jira173-phase4/REVIEW.md`
+- `docs/jira173-phase4/native-preview.tsx`
+- `docs/jira173-phase4/preview.tsx`
+- `docs/jira173-phase4/render.mjs`
+- `docs/jira173-phase4/screenshots/customization-dark.png`
+- `docs/jira173-phase4/screenshots/customization-light.png`
+- `docs/jira173-phase4/screenshots/owner-dark.png`
+- `docs/jira173-phase4/screenshots/owner-empty.png`
+- `docs/jira173-phase4/screenshots/owner-light.png`
+- `docs/jira173-phase4/screenshots/technician-break.png`
+- `docs/jira173-phase4/screenshots/technician-clocked-out.png`
+- `docs/jira173-phase4/screenshots/technician-dark.png`
+- `docs/jira173-phase4/screenshots/technician-empty.png`
+- `docs/jira173-phase4/screenshots/technician-light.png`
+- `docs/jira173-phase4/secure-preview.ts`
+- `packages/shared/src/mobile-api/contracts.ts`
+- `tests/jira173Dashboard.test.ts`
+- `tests/jira173DashboardRoutes.test.mjs`
+- `tests/mobileBookingCreationFoundation.test.ts`
+- `tests/mobileJobsList.test.ts`
+- `vercel.json`

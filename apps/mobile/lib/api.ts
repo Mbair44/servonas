@@ -1,3 +1,4 @@
+import {mobileDashboardContextResponseSchema,mobileUpcomingBookingsResponseSchema,type MobileUpcomingBookings} from "@servonas/shared";
 import {
   addJobNoteResponseSchema,
   jobDetailResponseSchema,
@@ -62,7 +63,7 @@ async function mobileGet<T>(path:string,schema:{parse:(value:unknown)=>{data:T}}
 export async function mobileMe(signal?:AbortSignal):Promise<MeResponse["data"]>{return mobileGet("/api/v1/mobile/me",meResponseSchema,signal);}
 export async function ownerManagerHome(businessId:string,signal?:AbortSignal):Promise<OwnerManagerDashboardData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/owner-home`,ownerManagerDashboardResponseSchema,signal);}
 export async function technicianHome(businessId:string,signal?:AbortSignal):Promise<TechnicianHomeData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/employee-home`,technicianHomeResponseSchema,signal);}
-export async function mobileJobs(businessId:string,range:MobileJobsRange,signal?:AbortSignal,scope:"all"|"assigned"="assigned"):Promise<MobileJobsListData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs?range=${range}&scope=${scope}&limit=100`,mobileJobsListResponseSchema,signal);}
+export async function mobileJobs(businessId:string,range:MobileJobsRange,signal?:AbortSignal,scope:"all"|"assigned"="assigned",filter?:"unassigned"|"pending-bookings"):Promise<MobileJobsListData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs?range=${range}&scope=${scope}&limit=100${filter?`&filter=${filter}`:""}`,mobileJobsListResponseSchema,signal);}
 export async function mobileTimekeeping(businessId:string,signal?:AbortSignal):Promise<MobileTimekeepingData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/timekeeping`,mobileTimekeepingResponseSchema,signal);}
 export async function mobileEmployeeTimecard(businessId:string,periodId?:string,signal?:AbortSignal):Promise<MobileEmployeeTimecardData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/timekeeping/timecards${periodId?`?periodId=${encodeURIComponent(periodId)}`:""}`,mobileEmployeeTimecardResponseSchema,signal);}
 export async function mobileClockIn(businessId:string,requestId:string):Promise<MobileClockInData>{return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/timekeeping/clock-in`,{requestId},mobileClockInResponseSchema);}
@@ -140,3 +141,7 @@ export function mobileRentalCompletionPreview(businessId:string,jobId:string,sig
 export function mobileCompleteRental(businessId:string,jobId:string,input:RentalCompletionRequest){
  return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs/${encodeURIComponent(jobId)}/rental-completion`,input,rentalCompletionResponseSchema);
 }
+
+export async function mobileDashboardBookings(businessId:string,signal?:AbortSignal):Promise<MobileUpcomingBookings>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/dashboard-bookings`,mobileUpcomingBookingsResponseSchema,signal);}
+
+export async function mobileDashboardContext(businessId:string,jobId:string,signal?:AbortSignal){return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs/${encodeURIComponent(jobId)}/dashboard-context`,mobileDashboardContextResponseSchema,signal);}

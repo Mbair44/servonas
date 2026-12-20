@@ -1,7 +1,7 @@
 import { mobileJobsListDataSchema, mobileJobsQuerySchema } from "@servonas/shared";
 import { createMobileAuthorizationContext, MobileApiError, newMobileRequestId, requireMobileWorkspace } from "@/lib/mobileApi";
 import { handleMobileApiError, mobileError, mobileSuccess } from "@/lib/mobileApiResponse";
-import { mobileBusiness, mobileJobRangeBounds, requireOffice, summary } from "@/lib/mobileReadModels";
+import { active, mobileBusiness, mobileJobRangeBounds, requireOffice, summary } from "@/lib/mobileReadModels";
 
 export const dynamic="force-dynamic";
 const relation=<T,>(value:T|T[]|null|undefined)=>Array.isArray(value)?value[0]??null:value??null;
@@ -13,6 +13,7 @@ export async function GET(request:Request,{params}:{params:Promise<{businessId:s
     const {businessId}=await params,query=mobileJobsQuerySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams));
     if(!query.success)throw new MobileApiError("VALIDATION_FAILED","Use a valid job range and limit.",400);
     const context=await createMobileAuthorizationContext(request),workspace=requireMobileWorkspace(context,businessId),technician=context.techniciansByBusinessId.get(businessId),business=await mobileBusiness(context,businessId),bounds=mobileJobRangeBounds(business.timezone,query.data.range),scope=query.data.scope??(workspace.membershipRole==="owner"?"all":"assigned");
+    if(query.data.filter && scope!=="all")throw new MobileApiError("FORBIDDEN","Office access is required for dashboard filters.",403);
     let rows:any[]|null=null,error:any=null;
     if(scope==="assigned"){
       if(!technician)throw new MobileApiError("FORBIDDEN","Technician access is required for assigned jobs.",403);
@@ -20,7 +21,10 @@ export async function GET(request:Request,{params}:{params:Promise<{businessId:s
       rows=result.data;error=result.error;
     }else{
       requireOffice(workspace);
-      const result=await context.supabase.from("jobs").select(jobSelect).eq("business_id",businessId).eq("is_deleted",false).gte("starts_at",bounds.start).lt("starts_at",bounds.end).order("starts_at",{ascending:bounds.ascending}).order("id",{ascending:bounds.ascending}).limit(query.data.limit+1);
+      let selection=context.supabase.from("jobs").select(jobSelect).eq("business_id",businessId).eq("is_deleted",false).gte("starts_at",bounds.start).lt("starts_at",bounds.end);
+      if(query.data.filter==="unassigned")selection=selection.is("assigned_technician_id",null).in("status",active);
+      if(query.data.filter==="pending-bookings")selection=selection.eq("status","pending").eq("booking_source","website");
+      const result=await selection.order("starts_at",{ascending:bounds.ascending}).order("id",{ascending:bounds.ascending}).limit(query.data.limit+1);
       rows=result.data;error=result.error;
     }
     if(error)throw new MobileApiError("SERVICE_UNAVAILABLE","Jobs are temporarily unavailable.",503,true);

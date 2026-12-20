@@ -3,12 +3,15 @@ import test from "node:test";
 import {readFile} from "node:fs/promises";
 
 test("booking creation is office-only and chooses supported booking types",async()=>{
- const [home,wizard]=await Promise.all([
+ const [home,wizard,dashboard]=await Promise.all([
   readFile(new URL("../apps/mobile/app/(office)/office/[businessId].tsx",import.meta.url),"utf8"),
   readFile(new URL("../apps/mobile/app/(office)/bookings/[businessId]/new.tsx",import.meta.url),"utf8"),
+  readFile(new URL("../apps/mobile/components/dashboard-ui.tsx",import.meta.url),"utf8"),
  ]);
  assert.match(home,/\["owner","admin","manager"\]/);
- assert.match(home,/Create booking/);
+ assert.match(dashboard,/label="New booking"/);
+ assert.match(home,/onCreate=\{\(\)=>router\.push/);
+ assert.match(home,/bookings\/\[businessId\]\/new/);
  assert.match(wizard,/bookingTypes\.rental/);assert.match(wizard,/bookingTypes\.service/);
  assert.match(wizard,/kinds\.length===1/);
 });
