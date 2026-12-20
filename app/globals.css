@@ -2258,3 +2258,16 @@ label.recommended-addon-row{cursor:pointer}
 .defaults-review label:has(> input[type="checkbox"]) { align-items: flex-start; }
 .defaults-review input[type="checkbox"] { width: auto; flex: 0 0 auto; margin-top: 4px; }
 .defaults-review > label, .defaults-review fieldset > label:has(> input:not([type="checkbox"])) { flex-direction: column; align-items: stretch; }
+
+.payment-setup-shell{max-width:820px;margin:0 auto;padding:32px 20px 64px}
+.payment-setup-shell>a{color:#475569;font-size:14px}
+.payment-setup-card{margin-top:22px;background:white;border:1px solid #dbe3ee;border-radius:20px;padding:clamp(22px,5vw,42px);color:#172b4d;box-shadow:0 8px 28px #182e4810}
+.payment-setup-card h1{font-size:clamp(28px,5vw,40px);line-height:1.15;margin:6px 0 14px;letter-spacing:-.035em}
+.payment-setup-card p{line-height:1.6;color:#475569}
+.payment-setup-card .payment-eyebrow{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#2563a0;margin:0}
+.payment-status{margin:24px 0;padding:18px;background:#f4f7fb;border:1px solid #dbe3ee;border-radius:12px}
+.payment-pill{display:inline-block;border-radius:30px;background:#dceafa;color:#174776;font-size:13px;font-weight:700;padding:6px 12px}
+.payment-status p{margin:8px 0 0}
+.payment-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.payment-secondary{border:1px solid #cbd5e1;background:white;color:#334155;border-radius:8px;padding:10px 15px;font-weight:600;cursor:pointer}
+.payment-note{font-size:13px;margin:20px 0 0}

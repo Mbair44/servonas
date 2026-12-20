@@ -3,7 +3,7 @@ export const setupGoals=[
  {id:"bookings",label:"Manage bookings and customers",path:"/assisted-booking",need:"Add inventory and customer details to create a manual rental booking."},
  {id:"website",label:"Build a website",path:"/website",need:"Review your website content before publishing."},
  {id:"online_bookings",label:"Accept online bookings",path:"/booking",need:"Review availability, booking rules and required terms before enabling online bookings."},
- {id:"payments",label:"Accept credit card payments",path:"/settings/billing#payments",need:"Connect and verify a payment account when you choose to accept payments."},
+ {id:"payments",label:"Accept credit card payments",path:"/setup/payments",need:"Connect and verify a payment account when you choose to accept payments."},
  {id:"employees",label:"Manage employees",path:"/team",need:"Invite team members and assign appropriate access."},
  {id:"communications",label:"Automate customer communications",path:"/settings/communications",need:"Review communication consent and notification settings before enabling messages."},
 ] as const;

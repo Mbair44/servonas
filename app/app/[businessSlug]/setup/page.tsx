@@ -16,5 +16,5 @@ export default async function Setup({params,searchParams}:{params:Promise<{busin
   <a href={`/app/${encodeURIComponent(businessSlug)}`}>Go to dashboard</a></section></main>;
  if(!validGoals(data.goals))notFound();
  const {data:defaults}=await supabase.from("business_defaults_review").select("business_id").eq("business_id",business.id).maybeSingle();
- return <main className="setup-shell">{defaults&&<p className="setup-defaults-link"><Link href={`/app/${businessSlug}/setup/defaults`}>Review business defaults</Link></p>}<PersonalizedSetup slug={business.slug} initial={data as SetupProgress} editGoals={(await searchParams).goals==="1"}/></main>;
+ return <main className="setup-shell">{defaults&&<p className="setup-defaults-link"><Link href={`/app/${businessSlug}/setup/defaults`}>Customize your business</Link></p>}<PersonalizedSetup slug={business.slug} initial={data as SetupProgress} editGoals={(await searchParams).goals==="1"}/></main>;
 }

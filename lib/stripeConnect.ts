@@ -11,6 +11,7 @@ export type StripeConnectState={
   requirements_currently_due:string[];
   requirements_eventually_due:string[];
   requirements_past_due:string[];
+  requirements_pending_verification:string[];
   disabled_reason:string|null;
   capabilities:Record<string,string>;
   provider_created_at:string;
@@ -43,6 +44,7 @@ export function stripeConnectState(account:Stripe.Account):StripeConnectState{
     requirements_currently_due:currentlyDue,
     requirements_eventually_due:eventuallyDue,
     requirements_past_due:pastDue,
+    requirements_pending_verification:account.requirements?.pending_verification??[],
     disabled_reason:disabledReason,
     capabilities:{...(account.capabilities??{})},
     provider_created_at:new Date((account.created??Math.floor(Date.now()/1000))*1000).toISOString(),

@@ -7,7 +7,7 @@ import {sendBookingPaymentReceiptEmail} from "@/lib/communications/bookingPaymen
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { sendRentalBookingConfirmationSms } from "@/lib/communications/rentalBookingConfirmationSms";
 import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms";
-import { stripeConnectState } from "@/lib/stripeConnect";
+import {processStripeAccountEvent} from "@/lib/stripeAccountWebhook";
 import { sendInvoiceFinancialEmail } from "@/lib/communications/invoiceEmailService";
 import {recordBookingFunnelEvent} from "@/lib/bookingFunnel";
 import {createBusinessNotification} from "@/lib/businessNotifications";
@@ -339,55 +339,10 @@ export async function POST(request: Request) {
     try{await recordPlatformFeeDispute(event,supabase);}catch(error){console.error("Platform fee dispute webhook failed",{eventId:event.id,message:error instanceof Error?error.message:"unknown"});return NextResponse.json({error:"Platform fee dispute reconciliation required."},{status:500});}
   }
 
-  if (event.type === "account.updated") {
-    const account = event.data.object as Stripe.Account;
-    const eventInsert = await supabase.from("payment_webhook_events").insert({
-      provider: "stripe", provider_event_id: event.id, provider_account_id: account.id,
-      event_type: event.type, processing_status: "processing", attempt_count: 1,
-      payload_hash: await payloadHash(rawBody), safe_metadata: {},
-    }).select("id").single();
-    if (eventInsert.error?.code === "23505") {
-      return NextResponse.json({ received: true, duplicate: true });
-    }
-    if (eventInsert.error || !eventInsert.data) {
-      console.error("Stripe account webhook ledger failed", { eventId: event.id, code: eventInsert.error?.code });
-      return NextResponse.json({ error: "Webhook ledger unavailable." }, { status: 500 });
-    }
-    const { data: paymentAccount, error: lookupError } = await supabase.from("business_payment_accounts")
-      .select("business_id").eq("provider", "stripe").eq("provider_account_id", account.id).maybeSingle();
-    if (lookupError) {
-      await supabase.from("payment_webhook_events").update({
-        processing_status: "failed", last_error: `Account lookup failed (${lookupError.code}).`,
-      }).eq("id", eventInsert.data.id);
-      console.error("Stripe account webhook tenant lookup failed", { eventId: event.id, accountId: account.id, code: lookupError.code });
-      return NextResponse.json({ error: "Account lookup failed." }, { status: 500 });
-    }
-    if (!paymentAccount) {
-      await supabase.from("payment_webhook_events").update({
-        processing_status: "ignored", processed_at: new Date().toISOString(),
-        safe_metadata: { reason: "connected_account_not_registered" },
-      }).eq("id", eventInsert.data.id);
-      console.warn("Stripe account webhook ignored", { eventId: event.id, accountId: account.id, reason: "not_registered" });
-      return NextResponse.json({ received: true, ignored: true });
-    }
-    const state = stripeConnectState(account);
-    const { error: updateError } = await supabase.from("business_payment_accounts").update(state)
-      .eq("business_id", paymentAccount.business_id).eq("provider", "stripe").eq("provider_account_id", account.id);
-    if (updateError) {
-      await supabase.from("payment_webhook_events").update({
-        processing_status: "failed", last_error: `Account update failed (${updateError.code}).`,
-        safe_metadata: { business_id: paymentAccount.business_id },
-      }).eq("id", eventInsert.data.id);
-      console.error("Stripe account webhook update failed", {
-        eventId: event.id, accountId: account.id, businessId: paymentAccount.business_id, code: updateError.code,
-      });
-      return NextResponse.json({ error: "Account status update failed." }, { status: 500 });
-    }
-    await supabase.from("payment_webhook_events").update({
-      processing_status: "processed", processed_at: new Date().toISOString(),
-      safe_metadata: { business_id: paymentAccount.business_id, onboarding_status: state.onboarding_status },
-    }).eq("id", eventInsert.data.id);
-    return NextResponse.json({ received: true });
+  if(event.type==="account.updated"){
+    const account=event.data.object as Stripe.Account;
+    const status=await processStripeAccountEvent(supabase,stripe,event.id,account.id,await payloadHash(rawBody));
+    return NextResponse.json({received:status===200},{status});
   }
 
   if([

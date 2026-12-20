@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { canManageBusiness } from "@/lib/access";
 import { requireWorkspace,requireWorkspaceCapability } from "@/lib/workspace";
-import { createStripeOnboardingLink,stripeClient,stripeConnectState,stripeProviderError,syncStripeConnectAccount } from "@/lib/stripeConnect";
+import { stripeClient,stripeProviderError } from "@/lib/stripeConnect";
 import { stripeAutomaticTaxReadiness } from "@/lib/financial/stripeTax";
 import {StripeTaxSettingsSyncError,syncConnectedStripeTaxSettings,type StripeTaxSettingsDiagnostic} from "@/lib/stripeTaxSettings";
 import {validStripeTaxCode} from "@/lib/stripeTaxCodes";
@@ -12,6 +12,8 @@ import {hasIndustryCapability} from "@/lib/industryCapabilities";
 import {poolChemistryFields} from "@/lib/poolService";
 import {isServonasPlatformAdmin} from "@/lib/platformAccess";
 import {createSupabaseServerClient} from "@/lib/supabaseServer";
+import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
+import {PaymentSetupError,prepareStripeAccount,refreshMappedStripeAccount,stripeAccountDestination} from "@/lib/turnkeyStripeConnect";
 const text=(f:FormData,k:string)=>String(f.get(k)??"").trim();
 export async function updateBusinessSettings(slug:string,formData:FormData){
  const {supabase,user,business,role}=await requireWorkspaceCapability(slug,"business_onboarding"); if(!canManageBusiness(role)) redirect(`/app/${slug}/settings?error=Only+owners+and+admins+can+change+settings`);
@@ -291,62 +293,50 @@ export async function updateTaxSettings(slug:string,formData:FormData){
  redirect(taxResult(slug,"success","Tax settings saved."));
 }
 
+function paymentSetupUrl(slug:string,kind:"error"|"success",message:string){
+ return `/app/${encodeURIComponent(slug)}/setup/payments?${kind}=${encodeURIComponent(message)}`;
+}
 export async function connectStripe(slug:string){
- const {supabase,business,role}=await requireWorkspaceCapability(slug,"invoices");
- if(!canManageBusiness(role))redirect(stripeResult(slug,"error","Only owners and admins can connect Stripe"));
+ const {business,role}=await requireWorkspace(slug);
+ if(role!=="owner"&&role!=="admin")redirect(paymentSetupUrl(slug,"error","Only owners and admins can manage payments."));
  let destination:string;
  try{
+  const admin=getSupabaseAdmin();
+  if(!admin)throw new PaymentSetupError("Payment setup is temporarily unavailable.");
+  const session=await createSupabaseServerClient();
   const stripe=stripeClient();
-  const {data:existing}=await supabase.from("business_payment_accounts").select("provider_account_id")
-   .eq("business_id",business.id).eq("provider","stripe").maybeSingle();
-  let accountId=existing?.provider_account_id;
-  if(!accountId){
-   const account=await stripe.accounts.create({
-    type:"express",country:"US",email:business.email||undefined,
-    capabilities:{card_payments:{requested:true},transfers:{requested:true}},
-    business_profile:{name:business.name,url:business.website_url||undefined},
-    metadata:{business_id:business.id,platform:"servonas"},
-   });
-   accountId=account.id;
-   const state=stripeConnectState(account);
-   const {error}=await supabase.from("business_payment_accounts").upsert({
-    business_id:business.id,provider:"stripe",provider_account_id:account.id,account_type:"express",
-    ...state,disconnected_at:null,
-   },{onConflict:"business_id,provider"});
-   if(error){
-    try{await stripe.accounts.del(account.id);}catch(cleanupError){console.error("Stripe orphan cleanup failed",{businessId:business.id,accountId:account.id,error:stripeProviderError(cleanupError)});}
-    throw new Error(`Connected account could not be saved (${error.code}).`);
-   }
-  }
-  const link=await createStripeOnboardingLink(accountId,slug,stripe);
-  destination=link.url;
+  const account=await prepareStripeAccount(session,admin,stripe,business.id);
+  destination=await stripeAccountDestination(account,slug,stripe);
  }catch(error){
-  const detail=stripeProviderError(error);
-  console.error("Stripe Connect start failed",{businessId:business.id,...detail});
-  await supabase.from("business_payment_accounts").update({last_provider_error:detail.message,last_provider_sync_at:new Date().toISOString()}).eq("business_id",business.id).eq("provider","stripe");
-  redirect(stripeResult(slug,"error",`Stripe connection failed: ${detail.message}`));
+  redirect(paymentSetupUrl(slug,"error",error instanceof PaymentSetupError?error.message:"Payment setup could not be opened. Please retry or contact support."));
  }
  redirect(destination);
 }
-
-export async function refreshStripeStatus(slug:string){
- const {supabase,business,role}=await requireWorkspaceCapability(slug,"invoices");
- if(!canManageBusiness(role))redirect(stripeResult(slug,"error","Only owners and admins can refresh Stripe"));
- const {data:paymentAccount}=await supabase.from("business_payment_accounts").select("provider_account_id")
-  .eq("business_id",business.id).eq("provider","stripe").maybeSingle();
- if(!paymentAccount?.provider_account_id)redirect(stripeResult(slug,"error","No Stripe account is connected"));
- let ready=false;
+export async function viewStripeAccount(slug:string){
+ const {supabase,business,role}=await requireWorkspace(slug);
+ if(role!=="owner"&&role!=="admin")redirect(paymentSetupUrl(slug,"error","Only owners and admins can manage payments."));
+ const {data}=await supabase.from("business_payment_accounts").select("provider_account_id").eq("business_id",business.id).eq("provider","stripe").maybeSingle();
+ if(!data?.provider_account_id)redirect(paymentSetupUrl(slug,"error","No payment account is connected."));
+ let destination:string;
  try{
-  const state=await syncStripeConnectAccount(supabase,business.id,paymentAccount.provider_account_id);
-  ready=state.onboarding_status==="complete";
- }catch(error){
-  const detail=stripeProviderError(error);
-  console.error("Stripe Connect refresh failed",{businessId:business.id,accountId:paymentAccount.provider_account_id,...detail});
-  await supabase.from("business_payment_accounts").update({last_provider_error:detail.message,last_provider_sync_at:new Date().toISOString()})
-   .eq("business_id",business.id).eq("provider_account_id",paymentAccount.provider_account_id);
-  redirect(stripeResult(slug,"error",`Stripe status refresh failed: ${detail.message}`));
- }
- redirect(stripeResult(slug,"success",ready?"Stripe is ready for payments":"Stripe status refreshed"));
+  const admin=getSupabaseAdmin();if(!admin)throw new PaymentSetupError("Payment setup is unavailable.");
+  const stripe=stripeClient();
+  const account=await refreshMappedStripeAccount(admin,stripe,business.id,data.provider_account_id);
+  destination=await stripeAccountDestination(account,slug,stripe,true);
+ }catch{redirect(paymentSetupUrl(slug,"error","The payment account could not be opened. Please retry or contact support."));}
+ redirect(destination);
+}
+export async function refreshStripeStatus(slug:string){
+ const {supabase,business,role}=await requireWorkspace(slug);
+ if(role!=="owner"&&role!=="admin")redirect(paymentSetupUrl(slug,"error","Only owners and admins can manage payments."));
+ const {data}=await supabase.from("business_payment_accounts").select("provider_account_id").eq("business_id",business.id).eq("provider","stripe").maybeSingle();
+ if(!data?.provider_account_id)redirect(paymentSetupUrl(slug,"error","No payment account is connected."));
+ try{
+  const admin=getSupabaseAdmin();if(!admin)throw new PaymentSetupError("Payment setup is unavailable.");
+  await refreshMappedStripeAccount(admin,stripeClient(),business.id,data.provider_account_id);
+ }catch{redirect(paymentSetupUrl(slug,"error","Payment status could not be refreshed. Please retry."));}
+ revalidatePath(`/app/${slug}/setup/payments`);
+ redirect(paymentSetupUrl(slug,"success","Payment status refreshed."));
 }
 
 export async function disconnectStripe(slug:string,formData:FormData){

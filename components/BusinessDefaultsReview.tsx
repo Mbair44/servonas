@@ -49,7 +49,7 @@ export function BusinessDefaultsReview({slug,initial}:{slug:string;initial:Defau
   }catch{setMessage("Connection lost. Please try again.");}finally{setBusy(false);}
  }
  return <section className="setup-card defaults-review"><div className="setup-kicker">Optional business settings</div>
-  <h1>Review business defaults</h1><p>Adjust these suggestions now or skip and return later. No payment, website or messaging feature will be activated.</p>
+  <h1>Customize your business</h1><p>Adjust these suggestions now or skip and return later. No payment, website or messaging feature will be activated.</p>
   <p><strong>Country and currency</strong> · {initial.country} / USD. Current rental checkout supports US dollars.</p>
   {!initial.uniform?<p role="alert">Your hours differ by day. Use booking settings to preserve your existing schedule.</p>:<>
    <label>Business timezone<input value={timezone} onChange={e=>{setTimezone(e.target.value);change();}} placeholder="America/New_York"/></label>
