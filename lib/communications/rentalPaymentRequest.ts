@@ -15,7 +15,7 @@ export type RentalPaymentRequestResult={url:string;expiresAt:string|null;phone:s
 /** Creates a customer-facing Checkout Session. Staff never receive card details. */
 export async function createRentalDepositPaymentRequest(bookingId:string,input:{neverExpires?:boolean}={}){
  const db=getSupabaseAdmin();if(!db)throw new Error("Supabase is unavailable.");
- const {data:booking,error}=await db.from("bookings").select("id,business_id,job_id,booking_number,status,deposit_cents,amount_paid_cents,total_cents,discount_cents,stripe_checkout_session_id,payment_request_expires_at,payment_request_never_expires,sms_consent,customers(email,phone_normalized,sms_consent_status),businesses(name,email)").eq("id",bookingId).maybeSingle();
+ const {data:booking,error}=await db.from("bookings").select("id,business_id,job_id,booking_number,status,deposit_cents,amount_paid_cents,total_cents,discount_cents,stripe_checkout_session_id,payment_request_expires_at,payment_request_never_expires,sms_consent,customers(email,phone_normalized,sms_consent_status),businesses!bookings_business_id_fkey(name,email)").eq("id",bookingId).maybeSingle();
  if(error||!booking||!booking.job_id)throw new Error("Booking details are unavailable.");
  await assertLegacyBookingChange(db,booking.business_id,booking.id);
  if(booking.status!=="pending_payment")throw new DepositCheckoutError("booking_changed","This booking is no longer awaiting a deposit. Refresh the booking.");
