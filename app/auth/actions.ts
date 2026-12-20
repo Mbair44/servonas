@@ -1,6 +1,6 @@
 "use server";
 
-import { headers } from "next/headers";
+import { headers, cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
@@ -65,6 +65,11 @@ export async function signUp(formData: FormData) {
   const safeNext = minimal?minimalSetupPath:safeAuthDestination(next);
   const signupPath = `/signup?next=${encodeURIComponent(safeNext)}&email=${encodeURIComponent(email)}${source?`&source=${source}`:""}${/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(utmContent)?`&utm_content=${encodeURIComponent(utmContent)}`:""}`;
 
+  if(minimal){
+    const jar=await cookies();
+    if(businessName)jar.set("servonas_signup_business_name",businessName,{httpOnly:true,sameSite:"lax",secure:process.env.NODE_ENV==="production",path:"/signup",maxAge:600});
+    else jar.set("servonas_signup_business_name","",{path:"/signup",maxAge:0});
+  }
   if(minimal&&!businessName)redirectWithError(signupPath,"Enter a business name between 2 and 120 characters.");
   if (!minimal&&(!firstName||!lastName||firstName.length>100||lastName.length>100)) {
     redirectWithError(signupPath,"Enter your first and last name.");
@@ -107,6 +112,7 @@ export async function signUp(formData: FormData) {
     redirectWithError(signupPath, signupErrorMessage(error.message));
   }
 
+  if(minimal)(await cookies()).set("servonas_signup_business_name","",{path:"/signup",maxAge:0});
   console.info("Signup accepted by Supabase Auth", {
     provider: "supabase_auth",
     operation: "signup_confirmation",

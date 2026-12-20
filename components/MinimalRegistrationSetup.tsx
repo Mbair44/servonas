@@ -54,7 +54,7 @@ export function MinimalRegistrationSetup({initialName,initialVersion}:{initialNa
     conflictRef.current=result.conflict;setConflict(result.conflict);
     setMessage(result.message);setSubmitting(false);return;
    }
-   window.location.assign("/app/"+encodeURIComponent(result.data.slug));
+   window.location.assign("/app/"+encodeURIComponent(result.data.slug)+"/setup");
   }catch{setMessage("Could not finish setup. Try again.");setSubmitting(false);}
  }
  return <form className="setup-form" onSubmit={submit}>

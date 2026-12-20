@@ -2239,3 +2239,13 @@ label.recommended-addon-row{cursor:pointer}
 .job-workflow-settings legend{font-weight:700;padding:0 6px}
 .job-workflow-settings .settings-check{display:flex;align-items:center;gap:9px}
 .job-workflow-settings .sv-button{justify-self:start}
+
+/* Personalized setup remains a lightweight, responsive optional workspace flow. */
+.personalized-setup { width: min(100%, 760px); }
+.personalized-setup .setup-journeys { margin: 20px 0; }
+.personalized-setup .setup-journeys label { cursor: pointer; }
+.setup-task-list { display: grid; gap: 14px; margin: 20px 0; }
+.setup-task { border: 1px solid #d5dfed; border-radius: 14px; padding: 16px; }
+.setup-task h2 { font-size: 1.15rem; margin: 0 0 6px; }
+.setup-task p { margin: 0 0 12px; }
+.setup-task button + button { margin-left: 12px; }

@@ -25,6 +25,7 @@ export default function AuthForm({
   utmContent,
   source,
   minimalRegistration=false,
+  initialBusinessName="",
 }: {
   title: string;
   subtitle: string;
@@ -36,6 +37,7 @@ export default function AuthForm({
   utmContent?: string;
   source?: string;
   minimalRegistration?:boolean;
+  initialBusinessName?:string;
 }) {
   const isSignup = mode === "signup";
   const isReset = mode === "reset";
@@ -105,6 +107,7 @@ export default function AuthForm({
         <Link href="/" className="auth-logo"><img src="/servonas-logo.svg" alt="Servonas" /></Link>
         <h1>{title}</h1>
         <p>{subtitle}</p>
+        {minimalRegistration&&isSignup&&<p>No credit card required.</p>}
         {error && <div className="auth-error">{error}</div>}
         {(mode==="signup"||mode==="login")&&<>
           <Link className="sv-button sv-secondary sv-full" href={`/auth/google/start?${googleQuery}`} prefetch={false}>Continue with Google</Link>
@@ -117,7 +120,7 @@ export default function AuthForm({
           {isSignup&&websiteAcquisitionSessionId&&<input type="hidden" name="acquisitionSessionId" value={websiteAcquisitionSessionId}/>}
           {minimalRegistration&&isSignup&&<>
             <input type="hidden" name="minimalRegistration" value="1"/>
-            <label>Business name<input name="businessName" autoComplete="organization" required minLength={2} maxLength={120}/></label>
+            <label>Business name<input name="businessName" defaultValue={initialBusinessName} autoComplete="organization" required minLength={2} maxLength={120}/></label>
           </>}
           {isSignup&&!minimalRegistration&&<>
             <label>First name<input name="firstName" autoComplete="given-name" required maxLength={100}/></label>
@@ -155,7 +158,7 @@ export default function AuthForm({
             </label>
           )}
           <button className="sv-button sv-full" type="submit" disabled={pending||passwordTooShort||confirmationTooShort||passwordsDiffer}>
-            {pending?"Please wait…":mode === "login" ? "Log in" : mode === "signup" ? "Create account" : mode === "forgot" ? "Send reset link" : "Update password"}
+            {pending?"Please wait…":mode === "login" ? "Log in" : mode === "signup" ? (minimalRegistration?"Get started for free":"Create account") : mode === "forgot" ? "Send reset link" : "Update password"}
           </button>
         </form>
         <div className="auth-links">

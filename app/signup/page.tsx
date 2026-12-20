@@ -28,6 +28,7 @@ export default async function Page({
       subtitle="Start building your Servonas workspace."
       action={signUp}
       mode="signup"
+      initialBusinessName={cookieStore.get("servonas_signup_business_name")?.value??""}
       minimalRegistration={minimalRegistrationEnabled()&&!isWebsiteFirstSource(query.source)&&(!query.next||["/setup","/setup/start","/app"].includes(query.next))}
       error={query.error}
       next={query.next}

@@ -1,5 +1,6 @@
 import {JobWorkflowSettings} from "@/components/JobWorkflowSettings";
 import {saveJobWorkflow} from "./jobWorkflowActions";
+import Link from "next/link";
 import { WorkspaceNav } from "../WorkspaceNav";
 import { requireWorkspace } from "@/lib/workspace";
 import { canManageBusiness, canManageFinancials } from "@/lib/access";
@@ -60,6 +61,7 @@ export async function SettingsContent({businessSlug,q,section}:{businessSlug:str
  };
  return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile} poolService={isPool}/><section className="epic3-content settings-page-redesign">
   {q.error&&<div className="workspace-notice error">{q.error}</div>}{q.success&&<div className="workspace-notice success">{q.success}</div>}
+  {section==="general"&&["owner","admin"].includes(role)&&<p><Link href={`/app/${businessSlug}/setup`}>Personalized setup preferences</Link></p>}
   {section==="operations"&&<JobWorkflowSettings settings={workflow?.data??null} editable={["owner","admin"].includes(role)} action={saveJobWorkflow.bind(null,businessSlug)}/>}
   {section!=="communications"&&section!=="pool-service"&&<SettingsDashboard section={section}
    business={business} timezone={business.timezone} editable={editable} entitlement={entitlement}
