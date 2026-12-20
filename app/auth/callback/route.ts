@@ -6,6 +6,7 @@ import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {claimWebsiteBuilderDraftForUser,getWebsiteBuilderDraftToken} from "@/lib/websiteBuilderDraft";
 import {safeAuthDestination} from "@/lib/onboardingAuth";
 import {isServonasPlatformAdmin} from "@/lib/platformAccess";
+import {minimalRegistrationEnabled,minimalSetupPath} from "@/lib/minimalRegistration";
 import {onboardingResumeDestination} from "@/lib/onboardingResume";
 
 export async function GET(request:Request){
@@ -38,7 +39,7 @@ export async function GET(request:Request){
       const resume=await onboardingResumeDestination(db,user.id);
       if(resume)return NextResponse.redirect(new URL(resume,url.origin));
       const {count,error}=await db.from("business_members").select("business_id",{count:"exact",head:true}).eq("user_id",user.id);
-      if(!error&&count===0)return NextResponse.redirect(new URL("/setup",url.origin));
+      if(!error&&count===0)return NextResponse.redirect(new URL(minimalRegistrationEnabled()?minimalSetupPath:"/setup",url.origin));
      }
      const destination=source&&(safeNext==="/app"||safeNext==="/onboarding")?
       `/onboarding?source=${source.source}`:safeNext;

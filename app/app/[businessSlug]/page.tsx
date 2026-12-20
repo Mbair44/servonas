@@ -172,7 +172,9 @@ export default async function Workspace({ params, searchParams }: {
       ].map(([label,value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div></article>
     </section>
 
-    <section className="quick-actions-section" aria-labelledby="quick-heading"><div className="section-heading compact"><div><span>Shortcuts</span><h2 id="quick-heading">Quick actions</h2></div></div><nav aria-label="Dashboard quick actions"><AddJobDrawer businessSlug={businessSlug} label="New job" className="dashboard-job-drawer-trigger"/><Link href={`/app/${businessSlug}/customers/new`}><span>＋</span>New customer</Link><Link href={`/book/${businessSlug}`}><span>↗</span>New booking</Link><Link href={`/app/${businessSlug}/dispatch`}><span>⌁</span>Dispatch board</Link><Link href={`/app/${businessSlug}/schedule`}><span>▦</span>Schedule</Link></nav></section>
+    <section className="quick-actions-section" aria-labelledby="quick-heading"><div className="section-heading compact"><div><span>Shortcuts</span><h2 id="quick-heading">Quick actions</h2></div></div><nav aria-label="Dashboard quick actions"><AddJobDrawer businessSlug={businessSlug} label="New job" className="dashboard-job-drawer-trigger"/><Link href={`/app/${businessSlug}/customers/new`}><span>＋</span>New customer</Link>{business.industry_profile==="party_rental"
+      ?<Link href={`/app/${businessSlug}/assisted-booking`}><span>＋</span>New manual booking</Link>
+      :<Link href={`/book/${businessSlug}`}><span>↗</span>Public booking page</Link>}<Link href={`/app/${businessSlug}/dispatch`}><span>⌁</span>Dispatch board</Link><Link href={`/app/${businessSlug}/schedule`}><span>▦</span>Schedule</Link></nav></section>
 
   </section></main>;
 }

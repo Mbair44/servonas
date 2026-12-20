@@ -24,6 +24,7 @@ export default function AuthForm({
   email,
   utmContent,
   source,
+  minimalRegistration=false,
 }: {
   title: string;
   subtitle: string;
@@ -34,6 +35,7 @@ export default function AuthForm({
   email?: string;
   utmContent?: string;
   source?: string;
+  minimalRegistration?:boolean;
 }) {
   const isSignup = mode === "signup";
   const isReset = mode === "reset";
@@ -95,7 +97,7 @@ export default function AuthForm({
   if (acquisitionSource&&source) preservedQuery.set("source", source);
   const queryString = preservedQuery.toString();
   const googleQuery=new URLSearchParams({mode:mode==="signup"?"signup":"login"});
-  googleQuery.set("next",next??(isSignup&&isWebsiteFirstSource(source)?`/onboarding?source=${source}`:isSignup?"/setup":"/app"));
+  googleQuery.set("next",minimalRegistration?"/setup/start":next??(isSignup&&isWebsiteFirstSource(source)?`/onboarding?source=${source}`:isSignup?"/setup":"/app"));
 
   return (
     <main className="auth-shell">
@@ -113,7 +115,11 @@ export default function AuthForm({
           {isSignup&&contentLead&&<input type="hidden" name="utmContent" value={contentLead}/>}
           {isSignup&&acquisitionSource&&source&&<input type="hidden" name="source" value={source}/>}
           {isSignup&&websiteAcquisitionSessionId&&<input type="hidden" name="acquisitionSessionId" value={websiteAcquisitionSessionId}/>}
-          {isSignup&&<>
+          {minimalRegistration&&isSignup&&<>
+            <input type="hidden" name="minimalRegistration" value="1"/>
+            <label>Business name<input name="businessName" autoComplete="organization" required minLength={2} maxLength={120}/></label>
+          </>}
+          {isSignup&&!minimalRegistration&&<>
             <label>First name<input name="firstName" autoComplete="given-name" required maxLength={100}/></label>
             <label>Last name<input name="lastName" autoComplete="family-name" required maxLength={100}/></label>
           </>}

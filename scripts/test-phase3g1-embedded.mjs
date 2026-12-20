@@ -1,0 +1,62 @@
+// Syntax and single-session behavior smoke test only. Native concurrency is separate.
+import {PGlite} from "@electric-sql/pglite";
+import {readFile} from "node:fs/promises";
+import assert from "node:assert/strict";
+const read=path=>readFile(new URL("../"+path,import.meta.url),"utf8");
+const db=new PGlite();
+let n=0;
+const check=(a,b)=>{assert.deepEqual(a,b);n++};
+const q=async sql=>(await db.query(sql)).rows[0];
+const reject=async sql=>{await assert.rejects(()=>db.exec(sql));n++};
+try{
+ await db.exec(await read("scripts/fixtures/self-service-provisioning-bootstrap.sql"));
+ const base=await read("supabase/migrations/20260727001000_epic_2_1_checkpoint_1_onboarding_foundation.sql");
+ await db.exec(base.slice(base.indexOf("create or replace function public.create_business_workspace("),base.indexOf("grant execute on function public.create_business_workspace")));
+ const canonical=await read("supabase/migrations/20261218140146_phase2c_rental_activation.sql");
+ await db.exec(canonical.slice(0,canonical.indexOf("-- Only the new self-service")));
+ const pricing=await read("supabase/migrations/20261122000100_three_tier_pricing_phase_b.sql");
+ const boundsStart=pricing.indexOf("create or replace function public.pricing_billing_cycle_bounds(");
+ await db.exec(pricing.slice(boundsStart,pricing.indexOf("end $$;",boundsStart)+7));
+ const launch=await read("supabase/migrations/20261219142748_launch_entitlement_invitation_security.sql");
+ const allowanceStart=launch.indexOf("create or replace function public.claim_manual_booking_allowance(");
+ await db.exec(launch.slice(allowanceStart,launch.indexOf("revoke all on function public.claim_manual_booking_allowance",allowanceStart)));
+ // The bootstrap has an older 12-argument stub. The production revocation targets 13.
+ await db.exec("create function public.create_guided_business_workspace(text,text,text,text,text,text,text,text,text,text,text,text,text) returns public.businesses language sql as $$select null::public.businesses$$");
+ await db.exec(await read("supabase/migrations/20261219172426_secure_self_service_provisioning.sql"));
+
+ await db.exec(await read("supabase/migrations/20261220050000_phase3g_minimal_registration.sql"));
+ const a="00000000-0000-0000-0000-000000000011",b="00000000-0000-0000-0000-000000000012",u="00000000-0000-0000-0000-000000000013";
+ const actor=async id=>db.exec(`reset role;set test.uid='${id}';set role authenticated;`);
+ await db.exec(`insert into auth.users values('${a}','a@example.test',now()),('${b}','b@example.test',now()),('${u}','u@example.test',null);`);
+ await actor(a);
+ await reject("select save_minimal_registration('Acme',0)");
+ await db.exec("reset role;update secure_foundation_rollout_control set paused=false;update minimal_registration_control set enabled=true");
+ await actor(u);
+ await reject("select save_minimal_registration('Unverified',0)");
+ await reject("select complete_minimal_registration('Unverified',0)");
+ await actor(a);
+ check((await q("select (save_minimal_registration('Acme',0)->>'version')::int n")).n,1);
+ await reject("select save_minimal_registration('Stale',0)");
+ check((await q("select (save_minimal_registration('Acme Rentals',1)->>'version')::int n")).n,2);
+ await reject("select complete_minimal_registration('Stale',1)");
+ await actor(b);
+ check((await q("select count(*)::int n from minimal_registration_drafts")).n,0);
+ await reject("update minimal_registration_drafts set business_name='Stolen'");
+ await db.exec("select save_minimal_registration('Other Rentals',0)");
+ check((await q("select count(*)::int n from minimal_registration_drafts")).n,1);
+ await actor(a);
+ const business=(await q("select complete_minimal_registration('Acme Rentals',2) id")).id;
+ check((await q("select complete_minimal_registration('Acme Rentals',2) id")).id,business);
+ await reject("select save_minimal_registration('Changed',3)");
+ await reject("select complete_minimal_registration('x',3)");
+ await db.exec("reset role");
+ check((await q("select count(*)::int n from businesses")).n,1);
+ check((await q("select count(*)::int n from business_entitlements where entitlement_key='starter' and status='active'")).n,1);
+ check((await q("select count(*)::int n from business_website_settings")).n,0);
+ check((await q("select count(*)::int n from business_members")).n,1);
+ check((await q("select has_function_privilege('anon','complete_minimal_registration(text,bigint)','execute') allowed")).allowed,false);
+ await db.exec("update secure_foundation_rollout_control set paused=true");
+ await actor(b);
+ await reject("select complete_minimal_registration('Other Rentals',1)");
+ console.log(`Phase 3G.1 embedded SQL: ${n} assertions passed (single-session interleaving).`);
+}finally{await db.close();}

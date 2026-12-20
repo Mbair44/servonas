@@ -1,8 +1,13 @@
+import {minimalRegistrationEnabled} from "./minimalRegistration";
 import type {SupabaseClient} from "@supabase/supabase-js";
 
 // Only opted-in workspaces are eligible. A missing Phase 2 migration leaves
 // existing sign-in behavior unchanged.
 export async function onboardingResumeDestination(db:SupabaseClient,userId:string){
+ if(minimalRegistrationEnabled()){
+  const {data,error}=await db.from("minimal_registration_drafts").select("business_id").eq("user_id",userId).maybeSingle();
+  if(!error&&data?.business_id)return "/app";
+ }
  const {data:members,error}=await db.from("business_members").select("business_id")
   .eq("user_id",userId).in("role",["owner","admin"]);
  if(error||!members?.length)return null;

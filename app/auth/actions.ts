@@ -7,6 +7,7 @@ import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {isWebsiteFirstSource} from "@/lib/websiteFirstConfig";
 import {linkAcquisitionSession} from "@/lib/acquisitionFunnel";
 import {claimWebsiteBuilderDraftForUser,getWebsiteBuilderDraftToken} from "@/lib/websiteBuilderDraft";
+import {minimalRegistrationEnabled,registrationName,minimalSetupPath} from "@/lib/minimalRegistration";
 import {safeAuthDestination} from "@/lib/onboardingAuth";
 import {onboardingResumeDestination} from "@/lib/onboardingResume";
 import {isServonasPlatformAdmin} from "@/lib/platformAccess";
@@ -52,6 +53,8 @@ function signupErrorMessage(message: string) {
 export async function signUp(formData: FormData) {
   const email = value(formData, "email");
   const firstName=value(formData,"firstName"),lastName=value(formData,"lastName");
+  const minimal=minimalRegistrationEnabled()&&value(formData,"minimalRegistration")==="1"&&!isWebsiteFirstSource(value(formData,"source"));
+  const businessName=registrationName(formData.get("businessName"));
   const password = String(formData.get("password")??"");
   const confirm = String(formData.get("confirmPassword")??"");
   const utmContent=value(formData,"utmContent");
@@ -59,10 +62,11 @@ export async function signUp(formData: FormData) {
   const marketingVisitorId=value(formData,"marketingVisitorId"),marketingSessionId=value(formData,"marketingSessionId");
   const acquisitionSessionId=value(formData,"acquisitionSessionId");
   const next = value(formData, "next") || (websiteSource?`/onboarding?source=${source}`:"/setup");
-  const safeNext = safeAuthDestination(next);
+  const safeNext = minimal?minimalSetupPath:safeAuthDestination(next);
   const signupPath = `/signup?next=${encodeURIComponent(safeNext)}&email=${encodeURIComponent(email)}${source?`&source=${source}`:""}${/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(utmContent)?`&utm_content=${encodeURIComponent(utmContent)}`:""}`;
 
-  if (!firstName||!lastName||firstName.length>100||lastName.length>100) {
+  if(minimal&&!businessName)redirectWithError(signupPath,"Enter a business name between 2 and 120 characters.");
+  if (!minimal&&(!firstName||!lastName||firstName.length>100||lastName.length>100)) {
     redirectWithError(signupPath,"Enter your first and last name.");
   }
   if (!email || password.length < 8) {
@@ -76,17 +80,17 @@ export async function signUp(formData: FormData) {
     redirectWithError(signupPath, "Passwords do not match.");
   }
 
-  const origin =
-    (await headers()).get("origin") ??
-    process.env.NEXT_PUBLIC_SITE_URL ??
-    "http://localhost:3000";
+  const origin = minimal
+    ? (process.env.NEXT_PUBLIC_SITE_URL || (process.env.NODE_ENV!=="production"?"http://localhost:3000":""))
+    : (await headers()).get("origin") ?? process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  if(!origin)redirectWithError(signupPath,"Registration is temporarily unavailable.");
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
       emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(safeNext)}`,
-      data:{first_name:firstName,last_name:lastName,full_name:`${firstName} ${lastName}`,...(source?{acquisition_source:source}:{})},
+      data:{...(minimal?{registration_business_name:businessName}:{first_name:firstName,last_name:lastName,full_name:`${firstName} ${lastName}`}),...(source?{acquisition_source:source}:{})},
     },
   });
 
@@ -151,10 +155,10 @@ export async function resendSignupVerification(formData: FormData) {
   const requestedNext=value(formData,"next")||(source?`/onboarding?source=${source}`:"/onboarding");
   const safeNext=requestedNext.startsWith("/")&&!requestedNext.startsWith("//")?requestedNext:"/onboarding";
   if (!email) redirectWithError("/auth/confirm", "Enter the email address used to sign up.");
-  const origin =
-    (await headers()).get("origin") ??
-    process.env.NEXT_PUBLIC_SITE_URL ??
-    "http://localhost:3000";
+  const origin = safeNext===minimalSetupPath
+    ? (process.env.NEXT_PUBLIC_SITE_URL || (process.env.NODE_ENV!=="production"?"http://localhost:3000":""))
+    : (await headers()).get("origin") ?? process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  if(!origin)redirectWithError("/auth/confirm", "Registration is temporarily unavailable.");
   const redirectTo = `${origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.resend({
@@ -193,6 +197,9 @@ export async function signIn(formData: FormData) {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
+  if(error?.code==="email_not_confirmed"&&minimalRegistrationEnabled()){
+    redirect(`/auth/confirm?email=${encodeURIComponent(email)}&next=${encodeURIComponent(minimalSetupPath)}`);
+  }
   if (error) redirectWithError("/login", error.message);
   const userId=data.user?.id;
   if(userId){
@@ -211,6 +218,10 @@ export async function signIn(formData: FormData) {
     if(safeNext==="/app"&&data.user&&!await isServonasPlatformAdmin(data.user)){
       const resume=await onboardingResumeDestination(supabase,userId);
       if(resume)redirect(resume);
+      if(minimalRegistrationEnabled()&&data.user.email_confirmed_at){
+        const {count,error}=await supabase.from("business_members").select("business_id",{count:"exact",head:true}).eq("user_id",userId);
+        if(!error&&count===0)redirect(minimalSetupPath);
+      }
     }
   }
   redirect(safeNext);
@@ -257,4 +268,16 @@ export async function updatePassword(formData: FormData) {
 
   if (error) redirectWithError("/reset-password", error.message);
   redirect("/app?passwordUpdated=1");
+}
+
+export async function verifyMinimalSignupCode(formData:FormData){
+ const email=value(formData,"email"),token=value(formData,"token");
+ const retry="/auth/confirm?next="+encodeURIComponent(minimalSetupPath)+"&email="+encodeURIComponent(email);
+ if(!minimalRegistrationEnabled()||!email||!/^\d{6,10}$/.test(token)){
+  redirectWithError(retry,"Enter the email and verification code.");
+ }
+ const db=await createSupabaseServerClient();
+ const {error}=await db.auth.verifyOtp({email,token,type:"signup"});
+ if(error)redirectWithError(retry,"The code is invalid or expired. Request another email and try again.");
+ redirect(minimalSetupPath);
 }
