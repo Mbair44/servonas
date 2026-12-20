@@ -36,6 +36,8 @@ jobs:
           tests/mobileBookingSubmission.test.ts
       - name: Rental booking route acceptance
         run: node --experimental-test-module-mocks --import tsx --test tests/mobileRentalBookingRouteAcceptance.test.mjs
+      - name: Mobile booking runtime regression
+        run: node --test tests/mobileBookingHermesRuntime.test.mjs
       - name: Typecheck mobile and backend
         run: |
           pnpm mobile:typecheck
