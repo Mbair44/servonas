@@ -20,4 +20,21 @@ source "$work/status.env"
 set +a
 # The bootstrap verifies DB_URL is loopback. Check the API endpoint again.
 node -e 'for(const k of ["API_URL","DB_URL"]){const u=new URL(process.env[k]);if(u.hostname!=="127.0.0.1")throw Error("Nonlocal "+k)}'
+export PHASE3F_STATE_FILE="$work/state.json"
 node --import tsx "$root/scripts/website-phase3f-storage.mjs"
+export NEXT_PUBLIC_SUPABASE_URL="$API_URL" NEXT_PUBLIC_SUPABASE_ANON_KEY="$ANON_KEY"
+export SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" WEBSITE_VISUAL_PUBLIC_ENABLED=true
+export WEBSITE_BOOKING_SIGNING_SECRET=local-only-phase3f-booking-signing-secret-123456789
+export SERVONAS_SUBDOMAINS_ENABLED=true NEXT_PUBLIC_APP_URL=http://127.0.0.1:4192
+pnpm exec next dev --hostname 127.0.0.1 --port 4192 > "$work/next.log" 2>&1 &
+server=$!
+stop_server(){ kill "$server" >/dev/null 2>&1 || true; }
+trap 'stop_server; cleanup' EXIT
+for attempt in $(seq 1 90); do
+  if curl -fsS http://127.0.0.1:4192/robots.txt >/dev/null 2>&1; then break; fi
+  if ! kill -0 "$server" 2>/dev/null; then tail -80 "$work/next.log"; exit 1; fi
+  sleep 2
+done
+if ! node --import tsx "$root/scripts/website-phase3f-smoke.mjs"; then
+  tail -100 "$work/next.log"; exit 1
+fi

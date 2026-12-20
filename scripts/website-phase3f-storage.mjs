@@ -1,6 +1,7 @@
 import {createClient} from "@supabase/supabase-js";
-import {createDefaultWebsiteDocument} from "../lib/website-builder/default-document.ts";
-import {readFile} from "node:fs/promises";
+import documentModule from "../lib/website-builder/default-document.ts";
+const {createDefaultWebsiteDocument}=documentModule;
+import {readFile,writeFile} from "node:fs/promises";
 import {execFileSync} from "node:child_process";
 import assert from "node:assert/strict";
 
@@ -49,4 +50,11 @@ assert.notEqual((await fetch(signed)).status,200,"Expired signed URL remained va
 const renewed=check(await admin.storage.from(bucket).createSignedUrl(key,60)).signedUrl;
 assert.equal((await fetch(renewed)).status,200);
 assert.equal(check(await admin.storage.from(bucket).download(key)).size,bytes.length);
+execFileSync("psql",[DB_URL,"-X","-v","ON_ERROR_STOP=1","-c",`
+ update public.website_visual_rollout set enabled=true;
+ update public.business_website_settings set custom_domain='phase3f.example.test',
+  domain_status='connected',guided_launch=true where business_id='${a}';
+ insert into public.platform_website_subdomains(business_id,label) values ('${a}','phase3f-rentals');`],{stdio:"pipe"});
+check(await client.rpc("website_visual_set_renderer",{b:a,target:"builder",confirmed:true}));
+if(process.env.PHASE3F_STATE_FILE)await writeFile(process.env.PHASE3F_STATE_FILE,JSON.stringify({a,b,asset,first,second}));
 console.log("Disposable Supabase storage upload, private access, signed expiry/renewal and revision rollback passed.");
