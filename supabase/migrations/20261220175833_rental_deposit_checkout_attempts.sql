@@ -51,11 +51,36 @@ create table public.rental_deposit_session_revocations (
  created_at timestamptz not null default now(),
  resolved_at timestamptz,
  outcome text,
+ attempt_count integer not null default 0,
+ next_attempt_at timestamptz not null default now(),
+ last_error text,
+ lease_token uuid,
+ lease_until timestamptz,
  primary key(business_id,booking_id,session_id)
 );
 alter table public.rental_deposit_session_revocations enable row level security;
 revoke all on public.rental_deposit_session_revocations from public,anon,authenticated;
 grant select,insert,update on public.rental_deposit_session_revocations to service_role;
+
+create index rental_deposit_revocations_due on public.rental_deposit_session_revocations(next_attempt_at,created_at) where resolved_at is null;
+
+-- Lease bounded batches. Expired leases are recoverable after a worker crash.
+create function public.claim_rental_deposit_revocations(p_business uuid default null,p_booking uuid default null,p_limit integer default 20)
+returns setof public.rental_deposit_session_revocations language sql security invoker set search_path=public as $$
+ with due as (
+  select business_id,booking_id,session_id from public.rental_deposit_session_revocations
+  where resolved_at is null and next_attempt_at<=now() and (lease_until is null or lease_until<=now())
+   and (p_business is null or business_id=p_business) and (p_booking is null or booking_id=p_booking)
+  order by next_attempt_at,created_at
+  limit greatest(1,least(coalesce(p_limit,20),50)) for update skip locked
+ )
+ update public.rental_deposit_session_revocations r
+ set lease_token=gen_random_uuid(),lease_until=now()+interval '10 minutes',attempt_count=r.attempt_count+1
+ from due where r.business_id=due.business_id and r.booking_id=due.booking_id and r.session_id=due.session_id
+ returning r.*;
+$$;
+revoke all on function public.claim_rental_deposit_revocations(uuid,uuid,integer) from public,anon,authenticated;
+grant execute on function public.claim_rental_deposit_revocations(uuid,uuid,integer) to service_role;
 
 create function public.queue_reconciled_rental_deposit_session() returns trigger
 language plpgsql security definer set search_path=public as $$

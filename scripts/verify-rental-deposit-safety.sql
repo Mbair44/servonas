@@ -13,6 +13,10 @@ select 'service_only_rpc',not has_function_privilege('authenticated','public.cla
  and not has_function_privilege('anon','public.finish_rental_deposit_attempt(uuid,uuid,uuid,text,timestamptz,boolean,boolean)','execute')
  and has_function_privilege('service_role','public.claim_rental_deposit_attempt(uuid,uuid,text,bigint)','execute')
 union all
+select 'revocation_claim_service_only',has_function_privilege('service_role','public.claim_rental_deposit_revocations(uuid,uuid,integer)','execute')
+ and not has_function_privilege('authenticated','public.claim_rental_deposit_revocations(uuid,uuid,integer)','execute')
+ and not has_function_privilege('anon','public.claim_rental_deposit_revocations(uuid,uuid,integer)','execute')
+union all
 select 'one_active_attempt',not exists(select 1 from public.rental_deposit_checkout_attempts where retired_at is null group by booking_id having count(*)>1)
 union all
 select 'fee_cap',not exists(select 1 from public.platform_fee_cycles where reserved_cents<0 or captured_cents<0 or reserved_cents+captured_cents>cap_cents);

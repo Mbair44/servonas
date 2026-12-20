@@ -58,6 +58,16 @@ create function lock_booking_financial_operations(uuid,uuid) returns void langua
   assert.equal(await call("select finish_rental_deposit_attempt($1,$2,$3,'cs_race',null,true,true) ok",[business,racing,racingAttempt]),false);
   assert.equal((await db.query("select session_id from rental_deposit_session_revocations where booking_id=$1",[racing])).rows[0].session_id,"cs_race");
   await assert.rejects(db.query("select claim_rental_deposit_attempt($1,$2,'acct_test',15000)",[business,racing]),/requires reconciliation/);
+  // Leases prevent duplicate work and permit a failed item to move behind other due rows.
+  await db.query("insert into rental_deposit_session_revocations(business_id,booking_id,session_id) values($1,$2,'cs_due_a'),($1,$2,'cs_due_b')",[business,racing]);
+  const lease=(await db.query("select * from claim_rental_deposit_revocations($1,$2,1)",[business,racing])).rows[0] as any;
+  assert.ok(lease.lease_token);assert.equal(lease.attempt_count,1);
+  const second=(await db.query("select * from claim_rental_deposit_revocations($1,$2,10)",[business,racing])).rows as any[];
+  assert.equal(second.length,2);assert.ok(second.every(row=>row.session_id!==lease.session_id));
+  await db.query("update rental_deposit_session_revocations set lease_until=now()-interval '1 second' where business_id=$1 and booking_id=$2",[business,racing]);
+  const recovered=(await db.query("select * from claim_rental_deposit_revocations($1,$2,10)",[business,racing])).rows as any[];
+  assert.equal(recovered.length,3);assert.ok(recovered.every(row=>row.attempt_count===2));
+  assert.equal(await call("select has_function_privilege('authenticated','claim_rental_deposit_revocations(uuid,uuid,integer)','execute') ok",[]),false);
   assert.equal(await call("select has_function_privilege('authenticated','claim_rental_deposit_attempt(uuid,uuid,text,bigint)','execute') ok",[]),false);
  }finally{await db.close();}
 });

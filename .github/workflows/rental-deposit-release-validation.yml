@@ -27,6 +27,14 @@ jobs:
       - name: Targeted regression suite
         run: |
           PGLITE_TEST_ROOT="$PWD/node_modules/@electric-sql/pglite" node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/rentalDepositCheckout.test.ts tests/rentalDepositAttemptsDatabase.test.ts tests/rentalDepositRevocation.test.ts tests/rentalDepositFeeSafety.test.ts tests/rentalDepositFeeDatabase.test.ts tests/rentalPaymentRequest.test.ts tests/assistedRentalPaymentTotal.test.ts tests/assistedPaymentRequestExpiry.test.ts tests/manageBookingEarlyPayment.test.ts tests/paymentAllocation.test.ts tests/platformFeeEngine.test.ts tests/rentalPaymentWebhookRecovery.test.ts tests/webBookingSmsConsent.test.ts
+      - name: Native financial safeguards
+        run: |
+          bash scripts/test-p0-lifecycle-security.sh
+          bash scripts/test-p0-completion-payment.sh
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+      - name: Financial regression checks
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/p0LifecycleSecurity.test.mjs tests/automaticPaymentReconciliationPhase1B.test.ts tests/completedJobPaymentOperation.test.ts tests/customerBalancePaymentFulfillment.test.ts tests/paymentSurfaceConsistency.test.ts
       - name: Web TypeScript
         run: pnpm exec tsc --noEmit --incremental false
       - name: Mobile TypeScript

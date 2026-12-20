@@ -75,6 +75,19 @@ begin
  if not exists(select 1 from rental_deposit_session_revocations where booking_id=k and session_id='cs_race') then raise exception 'race not queued'; end if;
 end $$;
 SQL
+# Concurrent workers lease distinct revocations.
+sql >/dev/null <<'SQL'
+insert into rental_deposit_session_revocations(business_id,booking_id,session_id)
+select '00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000004','cs_due_'||n from generate_series(1,6) n;
+SQL
+pids=()
+for n in 1 2 3 4 5 6 7; do
+ sql -Atqc "select session_id from claim_rental_deposit_revocations('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000004',1)" >"$root/lease$n" &
+ pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+[[ "$(cat "$root"/lease* | sort -u | wc -l | tr -d ' ')" == 7 ]]
+[[ "$(cat "$root"/lease* | wc -l | tr -d ' ')" == 7 ]]
 # Run the actual fee reservation and capture functions in a separate database.
 sql -c 'create database fee_test' >/dev/null
 fee_sql(){ "${psql[@]}" -d fee_test "$@"; }
