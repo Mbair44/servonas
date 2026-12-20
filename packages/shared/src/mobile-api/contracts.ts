@@ -408,11 +408,28 @@ export const dashboardWidgetIdSchema=z.enum(["operations","attention","upcoming"
 export const dashboardLayoutSchema=z.array(z.object({id:dashboardWidgetIdSchema,visible:z.boolean()}).strict()).min(4).max(5)
  .refine(items=>new Set(items.map(i=>i.id)).size===items.length,"Duplicate widget");
 export const dashboardPreferenceWriteSchema=z.object({
- layout:dashboardLayoutSchema,expectedRevision:z.number().int().positive().safe().nullable()
+ schemaVersion:z.literal(1),layout:dashboardLayoutSchema,expectedRevision:z.number().int().positive().safe().nullable()
 }).strict();
 export const dashboardPreferenceSchema=z.object({
- status:z.enum(["ok","conflict"]),layout:dashboardLayoutSchema,
+ schemaVersion:z.literal(1),status:z.enum(["ok","conflict"]),layout:dashboardLayoutSchema,
  revision:z.number().int().positive().safe().nullable(),updatedAt:isoDateTimeSchema.nullable()
 }).strict();
 export const dashboardPreferenceResponseSchema=mobileSuccessEnvelopeSchema(dashboardPreferenceSchema);
 export type DashboardPreference=z.infer<typeof dashboardPreferenceSchema>;
+
+export const mobileFinancialDashboardSchema=z.object({
+ schemaVersion:z.literal(1),available:z.boolean(),timezone:z.string().min(1),asOfDate:isoDateSchema,
+ currency:z.string().regex(/^[A-Z]{3}$/).nullable(),
+ collectedTodayCents:z.number().int().safe().nonnegative().nullable(),
+ collectedMonthCents:z.number().int().safe().nonnegative().nullable(),
+ outstandingCents:z.number().int().safe().nonnegative().nullable(),
+ bookedMonthCents:z.number().int().safe().nonnegative().nullable(),
+ confirmedMonthCount:z.number().int().safe().nonnegative().nullable(),
+ upcoming30DayCents:z.number().int().safe().nonnegative().nullable()
+}).strict().superRefine((value,ctx)=>{
+ if(value.available&&!value.currency)ctx.addIssue({code:"custom",message:"Available financials require a currency"});
+ if(!value.available&&[value.currency,value.collectedTodayCents,value.collectedMonthCents,value.outstandingCents,value.bookedMonthCents,value.confirmedMonthCount,value.upcoming30DayCents].some(v=>v!==null))
+  ctx.addIssue({code:"custom",message:"Unavailable financials must contain null values"});
+});
+export const mobileFinancialDashboardResponseSchema=mobileSuccessEnvelopeSchema(mobileFinancialDashboardSchema);
+export type MobileFinancialDashboard=z.infer<typeof mobileFinancialDashboardSchema>;

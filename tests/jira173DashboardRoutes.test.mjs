@@ -36,6 +36,6 @@ test("dashboard reads require office or active technician assignment and constra
  assert.equal((await bookings.GET(req,params())).status,200);
  assert.ok(calls.some(([t,f])=>t==="bookings"&&f.some(([k,v])=>k==="business_id"&&v===tenant)));
  calls=[];assigned=false;assert.equal((await context.GET(req,params())).status,403);assert.equal(calls.length,0);
- assigned=true;const result=await context.GET(req,params());assert.deepEqual(await result.json(),{operationTypes:["delivery"]});
+ assigned=true;const result=await context.GET(req,params());assert.deepEqual(await result.json(),{operationTypes:["delivery"],equipmentSummaries:[]});
  assert.ok(calls.some(([t,f])=>t==="rental_operations"&&["business_id","job_id","assignments.technician_id","assignments.is_active"].every(k=>f.some(([key])=>key===k))));
 });

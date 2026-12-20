@@ -9,7 +9,7 @@ const defaults=defaultLayout(ids);
 const changed=defaults.map(w=>w.id==="workforce"?{...w,visible:true}:w);
 const clone=<T,>(value:T):T=>JSON.parse(JSON.stringify(value));
 function fixture(){
- let cache:string|null=null,legacy:string|null=null,remote:DashboardPreference={status:"ok",layout:clone(defaults),revision:null,updatedAt:null};
+ let cache:string|null=null,legacy:string|null=null,remote:DashboardPreference={schemaVersion:1,status:"ok",layout:clone(defaults),revision:null,updatedAt:null};
  let offline=false,cleared=false;
  const ports:DashboardSyncPorts={
   read:async()=>cache,write:async v=>{cache=v;},legacy:async()=>legacy,clear:async()=>{cache=null;legacy=null;cleared=true;},
@@ -17,7 +17,7 @@ function fixture(){
   put:async(layout,revision)=>{
    if(offline)throw {status:0};
    if(revision!==remote.revision)return {...clone(remote),status:"conflict"};
-   remote={status:"ok",layout:clone(layout),revision:(remote.revision??0)+1,updatedAt:"2026-12-20T00:00:00Z"};return clone(remote);
+   remote={schemaVersion:1,status:"ok",layout:clone(layout),revision:(remote.revision??0)+1,updatedAt:"2026-12-20T00:00:00Z"};return clone(remote);
   }
  };
  return {ports,get cache(){return cache},get remote(){return remote},get cleared(){return cleared},
@@ -60,7 +60,7 @@ test("revocation clears local state and late responses after sign-out are ignore
  let finish!:(v:DashboardPreference)=>void;
  const delayed=new DashboardPreferenceSync({...f.ports,get:()=>new Promise(r=>{finish=r})},ids);
  const starting=delayed.start();await new Promise(r=>setTimeout(r,0));delayed.dispose();
- finish({status:"ok",layout:changed,revision:10,updatedAt:null});await starting;
+ finish({schemaVersion:1,status:"ok",layout:changed,revision:10,updatedAt:null});await starting;
  assert.notEqual(delayed.getSnapshot().revision,10);
 });
 test("separate workspace controllers cannot apply one another's responses",async()=>{

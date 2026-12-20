@@ -49,6 +49,10 @@ begin
 end;
 $$;
 
+alter table public.mobile_dashboard_preferences
+  add constraint mobile_dashboard_preferences_layout_valid
+  check (public.jira173_dashboard_layout_valid(layout,true));
+
 -- The persisted registry includes all five IDs. The response removes restricted IDs.
 create function public.jira173_dashboard_effective(p_layout jsonb, p_financial boolean)
 returns jsonb language sql immutable
@@ -67,7 +71,7 @@ begin
   select * into v_row from public.mobile_dashboard_preferences
     where user_id = auth.uid() and business_id = p_business_id;
   v_layout := coalesce(v_row.layout, '[{"id":"operations","visible":true},{"id":"attention","visible":true},{"id":"upcoming","visible":true},{"id":"workforce","visible":false},{"id":"financial","visible":false}]'::jsonb);
-  return jsonb_build_object('status','ok','layout',public.jira173_dashboard_effective(v_layout,v_role in ('owner','admin')),
+  return jsonb_build_object('schemaVersion',1,'status','ok','layout',public.jira173_dashboard_effective(v_layout,v_role in ('owner','admin')),
     'revision',v_row.revision,'updatedAt',v_row.updated_at);
 end;
 $$;
@@ -114,7 +118,7 @@ begin
     select * into v_row from public.mobile_dashboard_preferences
       where user_id = auth.uid() and business_id = p_business_id;
   end if;
-  return jsonb_build_object('status',case when v_written then 'ok' else 'conflict' end,
+  return jsonb_build_object('schemaVersion',1,'status',case when v_written then 'ok' else 'conflict' end,
     'layout',public.jira173_dashboard_effective(coalesce(v_row.layout,
       '[{"id":"operations","visible":true},{"id":"attention","visible":true},{"id":"upcoming","visible":true},{"id":"workforce","visible":false},{"id":"financial","visible":false}]'::jsonb),
       v_role in ('owner','admin')), 'revision',v_row.revision,'updatedAt',v_row.updated_at);
@@ -128,3 +132,9 @@ revoke all on function public.get_mobile_dashboard_preferences(uuid) from public
 revoke all on function public.save_mobile_dashboard_preferences(uuid,jsonb,bigint) from public, anon, authenticated;
 grant execute on function public.get_mobile_dashboard_preferences(uuid) to authenticated;
 grant execute on function public.save_mobile_dashboard_preferences(uuid,jsonb,bigint) to authenticated;
+
+-- Explicit ownership keeps SECURITY DEFINER execution under the migration owner.
+alter function public.jira173_dashboard_role(uuid) owner to postgres;
+alter function public.get_mobile_dashboard_preferences(uuid) owner to postgres;
+alter function public.save_mobile_dashboard_preferences(uuid,jsonb,bigint) owner to postgres;
+revoke all on public.mobile_dashboard_preferences from service_role;

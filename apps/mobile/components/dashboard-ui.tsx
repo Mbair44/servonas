@@ -1,6 +1,6 @@
 import {Pressable,StyleSheet,Text,View,Switch,Linking,Alert} from "react-native";
 import {createThemedStyles,useAppTheme} from "./theme-provider";
-import type {AssignedJobSummary,OwnerManagerDashboardData,TechnicianHomeData,MobileUpcomingBookings} from "@servonas/shared";
+import type {AssignedJobSummary,OwnerManagerDashboardData,TechnicianHomeData,MobileUpcomingBookings,MobileFinancialDashboard} from "@servonas/shared";
 import {timeLabel,statusLabel} from "../lib/presentation";
 import {eligibleWidgets,widgetLabels,moveWidget,nextAssignedJob,type Layout,type Widget} from "../lib/dashboard-layout";
 
@@ -57,7 +57,7 @@ function WorkRow({job,timezone,onJob}:{job:Job;timezone:string;onJob:(id:string)
 export type OwnerDashboardProps={
  data:OwnerManagerDashboardData; upcoming:MobileUpcomingBookings["items"]; upcomingLoading:boolean; upcomingError:boolean; truncated:boolean;
  layout:Layout; onWorkspace:()=>void; onCreate:()=>void; onEdit:()=>void; onJob:(id:string)=>void;
- displayName?:string|null; onSchedule:(filter:"today"|"pending"|"unassigned")=>void; onRetry:()=>void; canCreate:boolean;
+ displayName?:string|null; financial?:MobileFinancialDashboard|null; onSchedule:(filter:"today"|"pending"|"unassigned")=>void; onRetry:()=>void; canCreate:boolean;
 };
 export function businessDate(date:string){
  try{return new Intl.DateTimeFormat("en-US",{weekday:"long",month:"long",day:"numeric",timeZone:"UTC"}).format(new Date(date+"T12:00:00Z"));}
@@ -69,7 +69,7 @@ export function dashboardGreeting(name:string|null|undefined,timezone:string,now
  try{hour=Number(new Intl.DateTimeFormat("en-US",{hour:"numeric",hourCycle:"h23",timeZone:timezone}).format(now));}catch{/* Use neutral midday greeting. */}
  return `Good ${hour<12?"morning":hour<18?"afternoon":"evening"}, ${name.trim().split(/\s+/)[0]}`;
 }
-export function OwnerDashboard({data,upcoming,upcomingLoading,upcomingError,truncated,layout,onWorkspace,onCreate,onEdit,onJob,onSchedule,onRetry,canCreate,displayName}:OwnerDashboardProps){
+export function OwnerDashboard({data,upcoming,upcomingLoading,upcomingError,truncated,layout,onWorkspace,onCreate,onEdit,onJob,onSchedule,onRetry,canCreate,displayName,financial}:OwnerDashboardProps){
  const s=useStyles(),{colors:c}=useAppTheme(),o=data.operational,eligible=eligibleWidgets(data.workspace);
  const visible=layout.filter(e=>e.visible&&eligible.includes(e.id)).map(e=>e.id);
  const greeting=dashboardGreeting(displayName,o.timezone);
@@ -77,7 +77,7 @@ export function OwnerDashboard({data,upcoming,upcomingLoading,upcomingError,trun
  const widget=(id:Widget)=>{
   if(id==="operations")return <View style={s.hero}><Text style={s.heroEyebrow}>DAILY OVERVIEW</Text><Text style={s.heroTitle}>Today’s operations</Text>
    <View style={s.metrics}>{metric(o.jobsToday,"Jobs today")}{metric(o.inProgressJobs,"In progress")}{metric(o.techniciansWorking,"Techs working")}</View>
-   <DashboardButton label="View today’s schedule" onPress={()=>onSchedule("today")}/><Text style={s.heroLabel}>Job counts reflect up to 100 scheduled jobs.</Text></View>;
+   <DashboardButton label="View today’s schedule" onPress={()=>onSchedule("today")}/></View>;
   if(id==="attention")return <Section title="Needs attention"><View style={s.card}>
    <Pressable accessibilityRole="button" onPress={()=>onSchedule("unassigned")} style={s.lineRow}><DashboardIcon name="alert" color={c.warning}/><View style={s.grow}><Text style={s.cardTitle}>Unassigned jobs</Text><Text style={s.muted}>Today’s active work</Text></View><Text style={s.count}>{o.unassignedJobs}</Text></Pressable>
    <View style={s.divider}/><Pressable accessibilityRole="button" onPress={()=>onSchedule("pending")} style={s.lineRow}><DashboardIcon name="calendar" color={c.blue}/><View style={s.grow}><Text style={s.cardTitle}>Pending bookings</Text><Text style={s.muted}>Website bookings today</Text></View><Text style={s.count}>{o.pendingBookings}</Text></Pressable>
@@ -87,9 +87,14 @@ export function OwnerDashboard({data,upcoming,upcomingLoading,upcomingError,trun
    {truncated?<Text style={s.small}>Schedule limited to the first 100 jobs.</Text>:null}
   </View></Section>;
   if(id==="workforce")return <Section title="Workforce"><View style={s.card}><Text style={s.cardTitle}>{o.techniciansWorking} technicians working</Text><Text style={s.muted}>Assigned, en route or on site.</Text></View></Section>;
-  if(id==="financial")return <Section title="Financial overview"><View style={s.card}>{data.financial?
-   <>{([["Payments today",data.financial.paymentsTodayCents],["Payments this month",data.financial.paymentsMonthCents],["Outstanding invoices",data.financial.outstandingInvoiceCents],["Overdue invoices",data.financial.overdueInvoiceCents]] as const).map(([label,cents])=><View key={label} style={s.lineRow}><Text style={[s.cardTitle,s.grow]}>{label}</Text><Text style={s.count}>{new Intl.NumberFormat(undefined,{style:"currency",currency:data.financial!.currency}).format(cents/100)}</Text></View>)}</>:
-   <Text style={s.muted}>Financial data is currently unavailable.</Text>}</View></Section>;
+  if(id==="financial"){
+   const money=(cents:number|null|undefined)=>cents==null||!financial?.currency?"Unavailable":new Intl.NumberFormat(undefined,{style:"currency",currency:financial.currency}).format(cents/100);
+   const rows=[["Collected today",money(financial?.collectedTodayCents)],["Collected month to date",money(financial?.collectedMonthCents)],
+    ["Outstanding balances",money(financial?.outstandingCents)],["Booked revenue month to date",money(financial?.bookedMonthCents)],
+    ["Confirmed bookings month to date",financial?.confirmedMonthCount==null?"Unavailable":String(financial.confirmedMonthCount)],
+    ["Upcoming booking value · 30 days",money(financial?.upcoming30DayCents)]];
+   return <Section title="Financial overview"><View style={s.card}>{rows.map(([label,value])=><View key={label} style={s.lineRow}><Text style={[s.cardTitle,s.grow]}>{label}</Text><Text style={s.small}>{value}</Text></View>)}</View></Section>;
+  }
  };
  return <><DashboardHeader workspace={data.workspace.displayName} subtitle={greeting} detail={businessDate(o.asOfDate)} onWorkspace={onWorkspace}/>
  <View style={s.lineRow}>{canCreate?<DashboardButton label="New booking" primary icon="plus" onPress={onCreate}/>:null}<DashboardButton label="Edit dashboard" icon="edit" onPress={onEdit}/></View>
@@ -143,10 +148,9 @@ export function DashboardClockPanel({status,children}:{status:string;children:Re
 
 export function DashboardClockReadout({duration,started,breakDuration,today,week,children}:{duration?:string;started?:string;breakDuration?:string;today:string;week:string;children:React.ReactNode}){
  const s=useStyles();
- return <><Text style={s.clockDuration}>{duration?`${duration} this shift`:"No shift in progress"}</Text>
+ return <>{children}<Text style={s.clockDuration}>{duration?`${duration} this shift`:"No shift in progress"}</Text>
  {started?<Text style={s.muted}>Started {started}</Text>:null}
  {breakDuration?<Text style={s.muted}>Break: {breakDuration}</Text>:null}
- {children}
  <View style={s.lineRow}><View style={s.grow}><Text style={s.cardTitle}>{today}</Text><Text style={s.small}>Today payable</Text></View>
  <View style={s.grow}><Text style={s.cardTitle}>{week}</Text><Text style={s.small}>This workweek</Text></View></View></>;
 }

@@ -156,9 +156,14 @@ export async function saveDashboardPreferences(businessId:string,layout:Dashboar
  if(!session||session.user.id!==userId)throw new MobileApiError(401,"Your session has expired.");
  let response:Response;
  try{response=await fetch(`${baseUrl}/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/dashboard-preferences`,{
-  method:"PUT",headers:{Authorization:`Bearer ${session.access_token}`,"content-type":"application/json"},body:JSON.stringify({layout,expectedRevision})
+  method:"PUT",headers:{Authorization:`Bearer ${session.access_token}`,"content-type":"application/json"},body:JSON.stringify({schemaVersion:1,layout,expectedRevision})
  });}catch{throw new MobileApiError(0,"Network unavailable.");}
  const body:unknown=await response.json().catch(()=>null);
  if(!response.ok)throw new MobileApiError(response.status,(body as any)?.error?.message||"Unable to save dashboard preferences.");
  try{return dashboardPreferenceResponseSchema.parse(body).data;}catch{throw new MobileApiError(0,"Invalid dashboard response.");}
+}
+
+import {mobileFinancialDashboardResponseSchema,type MobileFinancialDashboard} from "@servonas/shared";
+export async function mobileDashboardFinancials(businessId:string,userId:string,signal?:AbortSignal):Promise<MobileFinancialDashboard>{
+ return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/dashboard-financials`,mobileFinancialDashboardResponseSchema,signal,userId);
 }
