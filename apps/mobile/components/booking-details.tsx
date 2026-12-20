@@ -29,6 +29,7 @@ import {
 import { BookingTimeField } from "./booking-time-field";
 import { tenantQueryKey } from "../lib/queryState";
 import type { BookingDraft } from "../lib/bookingDraft";
+import { createBookingSubmissionState } from "../lib/bookingSubmission";
 import {
   addRentalMinutes,
   defaultRentalSchedule,
@@ -123,6 +124,9 @@ export function BookingDetails({
   const queryClient = useQueryClient();
   const latest = useRef(0),
     previewInFlight = useRef(false);
+  const submission = useRef<ReturnType<typeof createBookingSubmissionState> | null>(null);
+  if (!submission.current)
+    submission.current = createBookingSubmissionState(draft.rentalRequestKey, draft.serviceRequestKey);
   const scheduleError =
     draft.kind === "rental" && scheduling
       ? validateRentalSchedule(draft, scheduling, timeZone)
@@ -440,9 +444,8 @@ export function BookingDetails({
       if (token === latest.current) setChecking(false);
     }
   };
-  const key = (existing: string | null) => existing ?? crypto.randomUUID();
   const submit = async () => {
-    if (checking) return;
+    if (checking || !submission.current?.begin()) return;
     setChecking(true);
     setError(undefined);
     try {
@@ -451,7 +454,7 @@ export function BookingDetails({
           throw new Error(
             "Refresh the quote and enter delivery details before submitting.",
           );
-        const requestKey = key(draft.rentalRequestKey);
+        const requestKey = submission.current.requestKey("rental");
         setDraft({ rentalRequestKey: requestKey });
         const result = await mobileRentalBooking(businessId, {
           idempotencyKey: requestKey,
@@ -493,7 +496,7 @@ export function BookingDetails({
       } else {
         if (!draft.customer || !draft.serviceId || !draft.servicePreview)
           throw new Error("Refresh service pricing before submitting.");
-        const requestKey = key(draft.serviceRequestKey);
+        const requestKey = submission.current.requestKey("service");
         setDraft({ serviceRequestKey: requestKey });
         const start = `${draft.eventDate}T${draft.eventStartTime}:00.000Z`,
           end = new Date(
@@ -576,6 +579,7 @@ export function BookingDetails({
             : "Submission outcome is unknown. Retry with the same request key.",
         );
     } finally {
+      submission.current?.end();
       setChecking(false);
     }
   };
