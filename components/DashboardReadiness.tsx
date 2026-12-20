@@ -1,3 +1,4 @@
+import {ContextHelp} from "./ContextHelp";
 import React from "react";
 import Link from "next/link";
 import type {ReadinessTask,loadStarterUsage} from "@/lib/pricing/dashboardReadiness";
@@ -25,8 +26,8 @@ export function DashboardReadiness({slug,tasks,dismissed,usage,hasSetup,paidPlan
    <progress className="fee-progress" value={usage.consumed} max={usage.limit} aria-label="Manual bookings used"/>
    <p>{date(usage.start)} – {date(usage.end)} UTC · Next reset {date(usage.end)}</p>
    {usage.reserved>0&&<small>{usage.reserved} booking request(s) pending.</small>}
-   {notice&&<div className="usage-notice" role="status">{notice.message}</div>}
-   <Link href={`/app/${encodeURIComponent(slug)}/setup/subscription`}>Compare Growth and Scale</Link>
+   {notice&&<div className="usage-notice" role="status">{notice.message}<ContextHelp topic="allowance" slug={slug}/></div>}
+   <Link className={notice?.level==="reached"?"sv-button":undefined} href={`/app/${encodeURIComponent(slug)}/setup/subscription`}>{notice?.level==="reached"?"Upgrade to Growth":"Compare Growth and Scale"}</Link>
   </section>}
   <Link href={`/app/${encodeURIComponent(slug)}/setup/payments/fees`}>Payment fees and transactions</Link>
  </div>;

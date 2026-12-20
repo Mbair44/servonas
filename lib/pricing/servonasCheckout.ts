@@ -32,6 +32,12 @@ export async function openSubscriptionCheckout(db:SupabaseClient,stripe:Stripe,b
   if(prior.status==="complete")throw new SubscriptionCheckoutError("Checkout is complete. Refresh billing status to confirm access.");
   if(prior.status!=="expired")throw new SubscriptionCheckoutError("Previous checkout status needs review.");
  }
+ // A customer with any previous platform subscription is not offered a second trial.
+ // Provider lookup failure aborts checkout rather than granting a trial.
+ if(existing?.stripe_customer_id){
+  const history=await stripe.subscriptions.list({customer:existing.stripe_customer_id,status:"all",limit:1});
+  if(history.data.length)payload={...payload,trialDays:0};
+ }
  const {data,error}=await db.rpc("reserve_subscription_checkout",{p_business:business.id,p_plan:plan,p_payload:payload});
  if(error||!data)throw new SubscriptionCheckoutError("Checkout could not be reserved. Check billing settings or contact support.");
  const attempt=data as Attempt;
@@ -56,7 +62,7 @@ export async function openSubscriptionCheckout(db:SupabaseClient,stripe:Stripe,b
  const p=attempt.payload;
  const session=await stripe.checkout.sessions.create({
   mode:"subscription",customer,line_items:[{price:p.priceId,quantity:1}],payment_method_collection:"always",
-  subscription_data:{trial_period_days:p.trialDays,metadata:{business_id:business.id,platform:"servonas",plan_key:plan}},
+  subscription_data:{...(p.trialDays>0?{trial_period_days:p.trialDays}:{}),metadata:{business_id:business.id,platform:"servonas",plan_key:plan}},
   metadata:{business_id:business.id,business_slug:p.slug,purpose:"servonas_subscription",return_source:p.source,plan_key:plan},
   success_url:`${base}/api/stripe/subscription-return?session_id={CHECKOUT_SESSION_ID}`,
   cancel_url:p.source==="settings"?`${base}/app/${encodeURIComponent(p.slug)}/setup/subscription?plan=${plan}&canceled=1`:

@@ -1,3 +1,4 @@
+import {ContextHelp} from "@/components/ContextHelp";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import {requireWorkspace} from "@/lib/workspace";
@@ -14,7 +15,7 @@ export default async function Subscription({params,searchParams}:{params:Promise
  const source=query.source==="onboarding"?"onboarding":"settings";
  const eligible=source==="onboarding"||(entitlementSummary.effectiveStatus==="active"&&entitlementSummary.entitlement?.entitlement_key==="starter");
  return <main className="payment-setup-shell"><Link href={`/app/${encodeURIComponent(businessSlug)}`}>← Dashboard</Link>
-  <SubscriptionOptions source={source} slug={businessSlug} plan={plan} trialDays={servonasTrialDays()} available={platformBillingEnabled()&&eligible}
+  <ContextHelp topic="subscription" slug={businessSlug}/><ContextHelp topic="billing" slug={businessSlug}/><SubscriptionOptions source={source} slug={businessSlug} plan={plan} trialDays={servonasTrialDays()} available={platformBillingEnabled()&&eligible}
    canceled={query.canceled==="1"} action={startServonasSubscription.bind(null,business.slug,source,plan)}/>
  </main>;
 }

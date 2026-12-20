@@ -1,3 +1,4 @@
+import {RecoveryGuidance} from "./RecoveryGuidance";
 import React from "react";
 import type {PaymentSetupStatus} from "@/lib/turnkeyStripeConnect";
 import {PaymentFeeDisclosure} from "./PaymentFeeDisclosure";
@@ -8,6 +9,7 @@ export function PaymentSetupPanel({status,connect,view,refresh,feesHref,collecti
   <h1>Payment setup</h1>
   <p>Accepting online payments is optional. You can keep managing bookings and your website without connecting a payment account.</p>
   <div className="payment-status" aria-live="polite"><span className="payment-pill">{status.label}</span><p>{status.detail}</p></div>
+  {["required","restricted","payouts","pending"].includes(status.kind)&&<RecoveryGuidance kind="payments" topic="payments"/>}
   <PaymentFeeDisclosure collectionEnabled={collectionEnabled}/>
   <div className="payment-actions">
    <form action={status.kind==="ready"?view:connect}>

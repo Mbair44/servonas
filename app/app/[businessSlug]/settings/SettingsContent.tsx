@@ -1,3 +1,4 @@
+import {ContextHelp} from "@/components/ContextHelp";
 import {JobWorkflowSettings} from "@/components/JobWorkflowSettings";
 import {saveJobWorkflow} from "./jobWorkflowActions";
 import Link from "next/link";
@@ -59,7 +60,7 @@ export async function SettingsContent({businessSlug,q,section}:{businessSlug:str
   key:entitlementSummary.entitlement?.entitlement_key??null,startsAt:entitlementSummary.entitlement?.starts_at??null,
   endsAt:entitlementSummary.entitlement?.ends_at??null,capabilities:entitlementSummary.capabilities,
  };
- return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile} poolService={isPool}/><section className="epic3-content settings-page-redesign">
+ return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile} poolService={isPool}/><section className="epic3-content settings-page-redesign"><ContextHelp topic="billing" slug={businessSlug}/><ContextHelp topic="tax" slug={businessSlug}/>
   {q.error&&<div className="workspace-notice error">{q.error}</div>}{q.success&&<div className="workspace-notice success">{q.success}</div>}
   {section==="general"&&["owner","admin"].includes(role)&&<p><Link href={`/app/${businessSlug}/setup`}>Personalized setup preferences</Link></p>}
   {section==="operations"&&<JobWorkflowSettings settings={workflow?.data??null} editable={["owner","admin"].includes(role)} action={saveJobWorkflow.bind(null,businessSlug)}/>}

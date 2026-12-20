@@ -1,3 +1,5 @@
+import {RecoveryGuidance} from "@/components/RecoveryGuidance";
+import {ContextHelp} from "@/components/ContextHelp";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import {requireWorkspace} from "@/lib/workspace";
@@ -18,7 +20,8 @@ export default async function Payments({params,searchParams}:{params:Promise<{bu
  const cycle=admin?await loadFeeCycle(admin,business.id).catch(()=>null):null;
  return <main className="payment-setup-shell">
   <Link href={`/app/${encodeURIComponent(businessSlug)}/setup`}>← Back to setup</Link>
-  {(query.error||query.success)&&<p role="status">{query.error||query.success}</p>}
-  <PaymentSetupPanel collectionEnabled={cycle?.collecting??null} feesHref={`/app/${encodeURIComponent(businessSlug)}/setup/payments/fees`} status={paymentSetupStatus(data)} connect={connectStripe.bind(null,businessSlug)} view={viewStripeAccount.bind(null,businessSlug)} refresh={refreshStripeStatus.bind(null,businessSlug)}/>
+  {query.error&&<RecoveryGuidance kind="payments" topic="payments" slug={businessSlug}/>}
+  {query.success&&<p role="status">Payment setup updated. Refresh status to confirm.</p>}
+  <ContextHelp topic="payments" slug={businessSlug}/><ContextHelp topic="fees" slug={businessSlug}/><PaymentSetupPanel collectionEnabled={cycle?.collecting??null} feesHref={`/app/${encodeURIComponent(businessSlug)}/setup/payments/fees`} status={paymentSetupStatus(data)} connect={connectStripe.bind(null,businessSlug)} view={viewStripeAccount.bind(null,businessSlug)} refresh={refreshStripeStatus.bind(null,businessSlug)}/>
  </main>;
 }

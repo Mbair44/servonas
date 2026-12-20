@@ -20,7 +20,7 @@ function fixture(){
    throw Error(name);
   }
  });
- const stripe=cast<Stripe>({prices:{retrieve:async()=>({active:true,currency:"usd",unit_amount:5000,recurring:{interval:"month",interval_count:1}})},
+ const stripe=cast<Stripe>({subscriptions:{list:async()=>({data:[]})},prices:{retrieve:async()=>({active:true,currency:"usd",unit_amount:5000,recurring:{interval:"month",interval_count:1}})},
   customers:{create:async(_p:unknown,o:{idempotencyKey:string})=>{if(!customers.has(o.idempotencyKey)){customerCreates++;customers.set(o.idempotencyKey,{id:"cus_a"});}return customers.get(o.idempotencyKey)},
    retrieve:async()=>({id:"cus_a",metadata:{business_id:"a",platform:"servonas"}})},
   checkout:{sessions:{
@@ -51,4 +51,13 @@ test("unverified prices and foreign customer identities fail closed",async()=>{
  const foreign=cast<Stripe>({...f.stripe,prices:{retrieve:async()=>({active:true,currency:"usd",unit_amount:5000,recurring:{interval:"month",interval_count:1}})},
   customers:{retrieve:async()=>({id:"cus_other",metadata:{business_id:"b",platform:"servonas"}})}});
  await assert.rejects(()=>openSubscriptionCheckout(f.db,foreign,business,"growth",payload,"https://app.example.test"),/ownership/);
+});
+test("prior platform subscription history does not receive another trial",async()=>{
+ let reserved:unknown;
+ const db=cast<SupabaseClient>({from:(table:string)=>({select(){return this},eq(){return this},maybeSingle:async()=>({data:table==="servonas_subscription_plan_prices"?{plan_key:"growth"}:{stripe_customer_id:"cus_a"}})}),
+  rpc:async(_name:string,args:{p_payload:unknown})=>{reserved=args.p_payload;return {error:{message:"stop before provider creation"}}}});
+ const stripe=cast<Stripe>({prices:{retrieve:async()=>({active:true,currency:"usd",unit_amount:5000,recurring:{interval:"month",interval_count:1}})},
+  customers:{retrieve:async()=>({metadata:{business_id:"a",platform:"servonas"}})},subscriptions:{list:async()=>({data:[{id:"sub_old"}]})}});
+ await assert.rejects(()=>openSubscriptionCheckout(db,stripe,business,"growth",payload,"https://app.example.test"));
+ assert.equal((reserved as typeof payload).trialDays,0);
 });

@@ -1,3 +1,4 @@
+import {ContextHelp} from "@/components/ContextHelp";
 import AuthForm from "@/components/AuthForm";
 import {redirect} from "next/navigation";
 import {minimalRegistrationEnabled} from "@/lib/minimalRegistration";
@@ -23,7 +24,7 @@ export default async function Page({
   }
   if(signedIn)redirect("/app");
   return (
-    <AuthForm
+    <><AuthForm
       title="Create your account"
       subtitle="Start building your Servonas workspace."
       action={signUp}
@@ -35,6 +36,6 @@ export default async function Page({
       email={query.email}
       utmContent={query.utm_content}
       source={query.source}
-    />
+    /><ContextHelp topic="registration"/><ContextHelp topic="google"/></>
   );
 }

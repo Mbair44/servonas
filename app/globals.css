@@ -2302,3 +2302,8 @@ label.recommended-addon-row{cursor:pointer}
 .subscription-option{border:1px solid #dbe3ee;border-radius:12px;padding:18px;background:#f4f7fb}
 .subscription-option h2{margin:0 0 8px}
 .fee-ack input[type="checkbox"]{width:17px;height:17px;flex:0 0 17px;margin:0}
+
+.context-help{font-size:.9rem;margin:.65rem 0;color:#28518b}
+.context-help a,.recovery-guidance a{text-decoration:underline;text-underline-offset:3px}
+.recovery-guidance{padding:1rem;border:1px solid #cbd9eb;border-radius:12px;background:#f3f7fc;margin:1rem 0;color:#233951}
+.recovery-guidance a{display:inline-block;margin-right:.8rem}
