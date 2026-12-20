@@ -117,6 +117,7 @@ export function BookingDetails({
       reference: string;
       total: number;
       jobId: string;
+      assignmentPending?: boolean;
     }>(),
     [reconfirm, setReconfirm] = useState(false);
   const queryClient = useQueryClient();
@@ -481,11 +482,13 @@ export function BookingDetails({
             },
           },
           setupProductIds: draft.setupProductIds,
+          technicianIds: draft.technicianProfileIds,
         });
         setConfirmation({
           reference: `Booking #${result.bookingNumber}`,
           total: result.totalCents,
           jobId: result.jobId,
+          assignmentPending: result.assignmentPending,
         });
       } else {
         if (!draft.customer || !draft.serviceId || !draft.servicePreview)
@@ -965,7 +968,7 @@ export function BookingDetails({
         ) : null}
         <Text style={styles.help}>
           {draft.kind === "rental"
-            ? "Delivery address fields marked * are required for the authoritative delivery quote."
+            ? "Delivery address fields marked * are required to calculate delivery."
             : "Service location is optional."}
         </Text>
         <Field
@@ -1007,13 +1010,12 @@ export function BookingDetails({
       <View style={styles.stack}>
         <Text style={styles.eyebrow}>5 of 7 · Assignment</Text>
         <Text style={styles.help}>
-          Assignments are optional. The server revalidates profile eligibility
-          before Phase B3 submission.
+          Assignments are optional. Select employees to assign to this booking, or continue without selecting anyone.
         </Text>
         {employees.isLoading || checking ? (
           <ActivityIndicator color={colors.blue} />
         ) : null}
-        {employees.isError ? (
+        {employees.isError && !employees.data ? (
           <ErrorState
             message={(employees.error as Error).message}
             onRetry={() => void employees.refetch()}
@@ -1021,7 +1023,7 @@ export function BookingDetails({
         ) : null}
         {error ? (
           <ErrorState
-            message={error}
+            message={draft.kind === "rental" ? `Quote could not be refreshed. ${error}` : `Pricing could not be refreshed. ${error}`}
             onRetry={() =>
               void (draft.kind === "rental"
                 ? preview("quote")
@@ -1049,7 +1051,7 @@ export function BookingDetails({
               <View style={styles.grow}>
                 <Text style={styles.title}>{person.displayName}</Text>
                 <Text style={styles.detail}>
-                  {person.roles.join(", ")} · assignment profile
+                  {person.roles.join(", ") || "Employee"}
                 </Text>
               </View>
               <Text>{selected ? "Selected" : ""}</Text>
@@ -1061,7 +1063,7 @@ export function BookingDetails({
             draft.kind === "rental"
               ? checking
                 ? "Refreshing quote…"
-                : "Review authoritative quote"
+                : "Review quote"
               : checking
                 ? "Refreshing total…"
                 : "Review service pricing"
@@ -1082,6 +1084,9 @@ export function BookingDetails({
         <Text style={styles.help}>
           {draft.customer?.displayName} · {money(confirmation?.total ?? 0)}
         </Text>
+        {confirmation?.assignmentPending ? (
+          <Text style={styles.validation}>Booking created. Employee assignment could not be saved. Update the assignment on the job.</Text>
+        ) : null}
         <Primary
           title="View job"
           onPress={() => confirmation && onViewJob(confirmation.jobId)}
@@ -1103,7 +1108,7 @@ export function BookingDetails({
       {draft.kind === "rental" && draft.rentalQuote ? (
         <>
           <Text style={styles.help}>
-            Authoritative quote · fingerprint retained for submission
+            Rental quote
           </Text>
           {draft.rentalQuote.lines.map((line) => (
             <Text key={line.inventoryItemId} style={styles.line}>
@@ -1112,16 +1117,12 @@ export function BookingDetails({
           ))}
           <Totals values={draft.rentalQuote} />
           <Text style={styles.help}>Creating this rental records the full balance as unpaid. No payment is collected or link, email, or text sent by this action. Any later collection requires separate authorization.</Text>
-          <Text style={styles.detail}>
-            Fingerprint: {draft.rentalQuote.quoteFingerprint.slice(0, 12)}…
-          </Text>
         </>
       ) : null}
       {draft.kind === "service" && draft.servicePreview ? (
         <>
           <Text style={styles.help}>
-            Staff-entered amounts remain authoritative. Catalog suggestion is
-            optional.
+            Your entered amounts will be used. The catalog suggestion is optional.
           </Text>
           {draft.servicePreview.catalogSuggestion ? (
             <Text style={styles.detail}>

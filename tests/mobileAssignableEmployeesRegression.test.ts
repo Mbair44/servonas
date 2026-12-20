@@ -26,7 +26,7 @@ class Query {
 function mockDatabase() {
   const calls: string[] = [];
   const rows: Record<string, unknown> = {
-    technician_profiles: [{ id: profileId, employee_id: employeeId, employees: { preferred_name: "Taylor Tech", profile_photo_url: null } }],
+    assignable_technician_directory_v1: [{ id: profileId, employee_id: employeeId, preferred_name: "Taylor Tech", profile_photo_url: null }],
     employee_role_assignments: [{ employee_id: employeeId, workforce_roles: { name: "Field technician" } }],
   };
   return { calls, from(table: string) { calls.push(`from:${table}`); return new Query({ data: rows[table], error: null }, calls); } };
@@ -54,10 +54,14 @@ test("assignable employee lookup is tenant-scoped, read-only, and returns only s
 
 test("employee eligibility matches technician assignment rules and excludes inactive or terminated records", async () => {
   const helper = await readFile(new URL("../lib/mobileAssignableEmployees.ts", import.meta.url), "utf8");
+  assert.ok(helper.includes('from("assignable_technician_directory_v1")'));
+  assert.ok(helper.includes('.eq("business_id", businessId)'));
+  const eligibility = await readFile(new URL("../supabase/migrations/20261212191000_jira126_assignment_eligibility.sql", import.meta.url), "utf8");
   for (const predicate of [
-    '.eq("is_active", true)', '.eq("is_technician", true)', '.eq("can_be_assigned_jobs", true)',
-    '.eq("employees.is_active", true)', '.eq("employees.employment_status", "active")', '.is("employees.termination_date", null)',
-  ]) assert.ok(helper.includes(predicate), predicate);
+    "t.business_id=p_business_id", "t.is_active", "t.is_technician", "t.can_be_assigned_jobs",
+    "e.is_active", "e.employment_status='active'", "e.termination_date is null",
+    "e.auth_user_id=t.member_user_id", "m.business_id=t.business_id",
+  ]) assert.ok(eligibility.includes(predicate), predicate);
   assert.doesNotMatch(helper, /\b(?:email|phone|legal_name|compensation|salary|wage)\b/);
   assert.doesNotMatch(helper, /\.(?:insert|update|delete|upsert|rpc)\(/);
 });

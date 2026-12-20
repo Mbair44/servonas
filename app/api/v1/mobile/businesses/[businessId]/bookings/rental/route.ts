@@ -5,6 +5,7 @@ import {handleMobileApiError,mobileError,mobileSuccess} from "@/lib/mobileApiRes
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {canManageCustomers} from "@/lib/access";
 import {claimManualBookingAllowance,finalizeManualBookingAllowance} from "@/lib/pricing/manualBookings";
+import {validateMobileRentalTechnicians,saveMobileRentalTechnicians,mobileRentalTechniciansMatch} from "@/lib/mobileRentalAssignments";
 import {ensureRentalBookingJob} from "@/lib/rentalBookingJob";
 import {mobileRentalQuoteFingerprint,previewMobileRentalQuote} from "@/lib/mobileRentalPreview";
 
@@ -40,8 +41,14 @@ export async function POST(request:Request,{params}:{params:Promise<{businessId:
     if(existing.assisted_pricing_snapshot?.creationMode&&existing.assisted_pricing_snapshot.creationMode!=="create_only")throw new MobileApiError("CONFLICT","This request key belongs to a different booking action.",409);
     if(existing.assisted_pricing_snapshot?.quoteFingerprint!==reviewedFingerprint)throw new MobileApiError("CONFLICT","This request already created a booking with a different quote.",409);
     const jobId=await ensureRentalBookingJob(db,existing.id);
-    return mobileSuccess(mobileRentalBookingDataSchema.parse({bookingId:existing.id,bookingNumber:bookingNumber(existing.booking_number),jobId,timezone:business.timezone,status:existing.status,totalCents:Number(existing.total_cents),duplicate:true}),requestId);
+    const assignmentPending=input.data.technicianIds===undefined?undefined:!await mobileRentalTechniciansMatch(context.supabase,businessId,jobId,input.data.technicianIds);
+    return mobileSuccess(mobileRentalBookingDataSchema.parse({...(assignmentPending===undefined?{}:{assignmentPending}),bookingId:existing.id,bookingNumber:bookingNumber(existing.booking_number),jobId,timezone:business.timezone,status:existing.status,totalCents:Number(existing.total_cents),duplicate:true}),requestId);
    }
+  }
+  if(input.data.technicianIds!==undefined){
+   const eligibility=await validateMobileRentalTechnicians(context.supabase,businessId,input.data.technicianIds);
+   if(eligibility==="unavailable")throw new MobileApiError("SERVICE_UNAVAILABLE","Employee eligibility could not be checked. Please try again.",503,true);
+   if(eligibility==="ineligible")throw new MobileApiError("VALIDATION_FAILED","A selected employee is no longer available for assignment. Refresh the employee list.",400);
   }
   let customer=input.data.customer;
   if(customer.existingCustomerId){const {data:existing,error}=await context.supabase.from("customers").select("first_name,last_name,email,phone").eq("business_id",businessId).eq("id",customer.existingCustomerId).eq("is_deleted",false).maybeSingle();if(error||!existing)throw new MobileApiError("NOT_FOUND","Customer not found.",404);customer={...customer,firstName:existing.first_name??undefined,lastName:existing.last_name??undefined,email:existing.email??undefined,phone:existing.phone??undefined};}
@@ -63,7 +70,9 @@ export async function POST(request:Request,{params}:{params:Promise<{businessId:
     p_bundle_snapshot:finalQuote.bundle?.bundleSnapshot??null,p_selection_snapshot:finalQuote.bundle?.selectionSnapshot??null,
     p_package_price_cents:finalQuote.bundle?.priceCents??null,p_creation_mode:"create_only",p_mobile_quote:finalQuote.bundle?null:details,
    });if(error)throw new MobileApiError(/reserved|unavailable|conflict/i.test(error.message)?"CONFLICT":"SERVICE_UNAVAILABLE",/reserved|unavailable|conflict/i.test(error.message)?"The rental is no longer available.":"The booking could not be created.",/reserved|unavailable|conflict/i.test(error.message)?409:503);
-   const created=one(data as {booking_id:string;booking_number:number|string}|{booking_id:string;booking_number:number|string}[]);if(!created?.booking_id)throw new MobileApiError("SERVICE_UNAVAILABLE","Booking could not be created.",503,true);await finalizeManualBookingAllowance(db,{usageId:allowance.usageId,bookingId:created.booking_id});allowance=null;const jobId=await ensureRentalBookingJob(db,created.booking_id);const {data:booking}=await db.from("bookings").select("status,total_cents").eq("business_id",businessId).eq("id",created.booking_id).single();if(booking?.status==="confirmed")scheduleBookingPush();return mobileSuccess(mobileRentalBookingDataSchema.parse({bookingId:created.booking_id,bookingNumber:bookingNumber(created.booking_number),jobId,timezone:business.timezone,status:booking?.status??"pending",totalCents:Number(booking?.total_cents??quote.totalCents),duplicate:false}),requestId);
+   const created=one(data as {booking_id:string;booking_number:number|string}|{booking_id:string;booking_number:number|string}[]);if(!created?.booking_id)throw new MobileApiError("SERVICE_UNAVAILABLE","Booking could not be created.",503,true);await finalizeManualBookingAllowance(db,{usageId:allowance.usageId,bookingId:created.booking_id});allowance=null;const jobId=await ensureRentalBookingJob(db,created.booking_id);
+   const assignmentPending=input.data.technicianIds===undefined?undefined:!await saveMobileRentalTechnicians(context.supabase,jobId,input.data.technicianIds,input.data.idempotencyKey);
+   const {data:booking}=await db.from("bookings").select("status,total_cents").eq("business_id",businessId).eq("id",created.booking_id).single();if(booking?.status==="confirmed")scheduleBookingPush();return mobileSuccess(mobileRentalBookingDataSchema.parse({...(assignmentPending===undefined?{}:{assignmentPending}),bookingId:created.booking_id,bookingNumber:bookingNumber(created.booking_number),jobId,timezone:business.timezone,status:booking?.status??"pending",totalCents:Number(booking?.total_cents??quote.totalCents),duplicate:false}),requestId);
   }
   throw new MobileApiError("VALIDATION_FAILED","Review a rental quote before submitting this booking.",400);
  }catch(error){if(allowance)await finalizeManualBookingAllowance(getSupabaseAdmin()!,{usageId:allowance.usageId,failed:true}).catch(()=>undefined);return handleMobileApiError(error,requestId);}
