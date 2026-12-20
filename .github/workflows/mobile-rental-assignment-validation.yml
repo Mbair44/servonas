@@ -1,0 +1,42 @@
+name: Mobile rental assignment validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/mobile-rental-assignment-validation.yml'
+      - 'app/api/v1/mobile/**'
+      - 'apps/mobile/**'
+      - 'lib/mobileAssignableEmployees.ts'
+      - 'lib/mobileRental*.ts'
+      - 'packages/shared/src/mobile-api/**'
+      - 'tests/mobile*.test.*'
+
+permissions:
+  contents: read
+
+jobs:
+  rental-assignment:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Rental assignment and booking regressions
+        run: >-
+          node --import tsx --test
+          tests/mobileRentalAssignmentRepair.test.ts
+          tests/mobileAssignableEmployeesRegression.test.ts
+          tests/mobileRentalPreview.test.ts
+          tests/mobileBookingDetailsFoundation.test.ts
+          tests/mobileBookingSubmission.test.ts
+      - name: Rental booking route acceptance
+        run: node --experimental-test-module-mocks --import tsx --test tests/mobileRentalBookingRouteAcceptance.test.mjs
+      - name: Typecheck mobile and backend
+        run: |
+          pnpm mobile:typecheck
+          pnpm exec tsc --noEmit
