@@ -48,10 +48,10 @@ function invalidResponseMessage(body:unknown,error:unknown,kind:"mobile"|"note")
   return `Servonas returned an invalid ${kind} response${path?` (${path})`:""}.${reference?` Reference: ${reference}.`:" Please try again."}`;
 }
 
-async function mobileGet<T>(path:string,schema:{parse:(value:unknown)=>{data:T}},signal?:AbortSignal):Promise<T>{
+async function mobileGet<T>(path:string,schema:{parse:(value:unknown)=>{data:T}},signal?:AbortSignal,expectedUserId?:string):Promise<T>{
   if(!baseUrl)throw new MobileApiError(0,"Mobile API URL is not configured.");
   const {data:{session}}=await supabase.auth.getSession();
-  if(!session)throw new MobileApiError(401,"Your session has expired.");
+  if(!session||expectedUserId&&session.user.id!==expectedUserId)throw new MobileApiError(401,"Your session has expired.");
   let response:Response;
   try{response=await fetch(`${baseUrl}${path}`,{headers:{Authorization:`Bearer ${session.access_token}`},signal});}
   catch{throw new MobileApiError(0,"Network unavailable. Check your connection and try again.");}
@@ -145,3 +145,20 @@ export function mobileCompleteRental(businessId:string,jobId:string,input:Rental
 export async function mobileDashboardBookings(businessId:string,signal?:AbortSignal):Promise<MobileUpcomingBookings>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/dashboard-bookings`,mobileUpcomingBookingsResponseSchema,signal);}
 
 export async function mobileDashboardContext(businessId:string,jobId:string,signal?:AbortSignal){return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs/${encodeURIComponent(jobId)}/dashboard-context`,mobileDashboardContextResponseSchema,signal);}
+
+import {dashboardPreferenceResponseSchema,type DashboardPreference} from "@servonas/shared";
+export async function getDashboardPreferences(businessId:string,userId:string):Promise<DashboardPreference>{
+ return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/dashboard-preferences`,dashboardPreferenceResponseSchema,undefined,userId);
+}
+export async function saveDashboardPreferences(businessId:string,layout:DashboardPreference["layout"],expectedRevision:number|null,userId:string):Promise<DashboardPreference>{
+ if(!baseUrl)throw new MobileApiError(0,"Mobile API URL is not configured.");
+ const {data:{session}}=await supabase.auth.getSession();
+ if(!session||session.user.id!==userId)throw new MobileApiError(401,"Your session has expired.");
+ let response:Response;
+ try{response=await fetch(`${baseUrl}/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/dashboard-preferences`,{
+  method:"PUT",headers:{Authorization:`Bearer ${session.access_token}`,"content-type":"application/json"},body:JSON.stringify({layout,expectedRevision})
+ });}catch{throw new MobileApiError(0,"Network unavailable.");}
+ const body:unknown=await response.json().catch(()=>null);
+ if(!response.ok)throw new MobileApiError(response.status,(body as any)?.error?.message||"Unable to save dashboard preferences.");
+ try{return dashboardPreferenceResponseSchema.parse(body).data;}catch{throw new MobileApiError(0,"Invalid dashboard response.");}
+}

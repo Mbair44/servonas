@@ -32,7 +32,7 @@ export default function TechnicianHome(){
  <View style={s.tabs}>{(["today","upcoming","past"] as const).map(value=><Pressable key={value} accessibilityRole="button" onPress={()=>setRange(value)} style={[s.tab,range===value&&s.selectedTab]}><Text style={[s.tabText,range===value&&s.selectedTabText]}>{value[0].toUpperCase()+value.slice(1)}</Text></Pressable>)}</View>
  {jobs.isLoading?<LoadingState/>:jobs.isError?<ErrorState message="Unable to load jobs." onRetry={()=>void jobs.refetch()}/>:jobs.data?.items.length?jobs.data.items.map(job=><JobCard key={job.id} job={job} timezone={jobs.data!.timezone} onPress={()=>go(job.id)}/>):<EmptyState title={`No ${range} jobs`} detail="There are no assigned jobs in this period."/>}
  {jobs.data?.truncated?<Text style={s.notice}>Showing the first 100 jobs.</Text>:null}
- </>:<TechnicianDashboard operationTypes={operation.data?.operationTypes} data={home.data} onWorkspace={()=>setSwitching(true)} onJob={go} clock={<TimeClockCard businessId={businessId} userId={userId!} router={router} data={clock.data} loading={clock.isLoading} error={clock.isError?(clock.error as Error).message:null} onRefresh={()=>clock.refetch()}/>}/>}
+ </>:<TechnicianDashboard operationTypes={operation.data?.operationTypes} equipmentSummaries={operation.data?.equipmentSummaries} data={home.data} onWorkspace={()=>setSwitching(true)} onJob={go} clock={<TimeClockCard businessId={businessId} userId={userId!} router={router} data={clock.data} loading={clock.isLoading} error={clock.isError?(clock.error as Error).message:null} onRefresh={()=>clock.refetch()}/>}/>}
  <DashboardWorkspaceSelector visible={switching} onClose={()=>setSwitching(false)}/>
  </Screen></SafeAreaView>;
 }
@@ -69,10 +69,10 @@ function TimeClockCard({businessId,userId,router,data,loading,error,onRefresh}:{
       started={data!.currentShift?timeLabel(data!.currentShift.startedAt,data!.timeZone):undefined}
       breakDuration={data!.activeBreak?durationLabel(breakSeconds):undefined}
       today={durationLabel(data!.todayPayableSeconds)} week={durationLabel(data!.workweek.regularSeconds+data!.workweek.overtimeSeconds)}>
-      <Pressable accessibilityRole="button" accessibilityLabel="View My Timecards" onPress={()=>router.push({pathname:"/(technician)/timecards/[businessId]",params:{businessId}})}><Text style={styles.clockTimecardsLink}>View My Timecards</Text></Pressable>
-    </DashboardClockReadout>
     {punch.isError&&punch.variables?.context===context?<Text accessibilityLiveRegion="polite" style={styles.clockError}>{punch.error instanceof Error?punch.error.message:"Your punch was not recorded. Try again."}</Text>:null}
     <View style={styles.clockControls}>{status==="Clocked Out"?<ClockButton label="Clock In" prominent pending={punch.isPending} onPress={()=>submit("clock-in")}/>:status==="On Break"?<ClockButton label="End Break" prominent pending={punch.isPending} onPress={()=>submit("end-break")}/>:<><ClockButton label="Clock Out" pending={punch.isPending} onPress={()=>submit("clock-out")}/><ClockButton label="Start Break" prominent pending={punch.isPending} onPress={chooseBreak}/></>}</View>
+    </DashboardClockReadout>
+    <Pressable accessibilityRole="button" accessibilityLabel="View My Timecards" onPress={()=>router.push({pathname:"/(technician)/timecards/[businessId]",params:{businessId}})}><Text style={styles.clockTimecardsLink}>View My Timecards</Text></Pressable>
   </DashboardClockPanel>;
 }
 function ClockButton({label,prominent,pending,onPress}:{label:string;prominent?:boolean;pending:boolean;onPress:()=>void}){

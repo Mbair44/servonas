@@ -28,7 +28,7 @@ try{
  const call=(m,p)=>send(m,p,sessionId),evaluate=async expression=>(await call("Runtime.evaluate",{expression,returnByValue:true})).result.value;
  await call("Page.enable");await call("Runtime.enable");
  await mkdir(path.join(dir,"screenshots"),{recursive:true});
- for(const [name,mode,query] of [["owner-light","light",""],["owner-dark","dark",""],["owner-empty","light","empty"],["customization-light","light","edit"],["customization-dark","dark","edit"],["technician-light","light","tech"],["technician-dark","dark","tech"],["technician-empty","dark","tech&empty&shift=Clocked%20Out"],["technician-break","light","tech&shift=On%20Break"],["technician-clocked-out","light","tech&shift=Clocked%20Out"]]){
+ for(const [name,mode,query] of [["owner-light","light",""],["owner-dark","dark",""],["owner-empty","light","empty"],["customization-light","light","edit"],["customization-dark","dark","edit"],["customization-offline","light","edit&offline"],["customization-conflict","dark","edit&conflict"],["technician-light","light","tech"],["technician-dark","dark","tech"],["technician-empty","dark","tech&empty&shift=Clocked%20Out"],["technician-break","light","tech&shift=On%20Break"],["technician-clocked-out","light","tech&shift=Clocked%20Out"]]){
   await call("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:false});
   await call("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:mode}]});
   await call("Page.navigate",{url:pathToFileURL(path.join(temp,"after.html")).href+"?"+query});

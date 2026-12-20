@@ -1,4 +1,4 @@
-import {Pressable,StyleSheet,Text,View,Switch} from "react-native";
+import {Pressable,StyleSheet,Text,View,Switch,Linking,Alert} from "react-native";
 import {createThemedStyles,useAppTheme} from "./theme-provider";
 import type {AssignedJobSummary,OwnerManagerDashboardData,TechnicianHomeData,MobileUpcomingBookings} from "@servonas/shared";
 import {timeLabel,statusLabel} from "../lib/presentation";
@@ -59,9 +59,20 @@ export type OwnerDashboardProps={
  layout:Layout; onWorkspace:()=>void; onCreate:()=>void; onEdit:()=>void; onJob:(id:string)=>void;
  displayName?:string|null; onSchedule:(filter:"today"|"pending"|"unassigned")=>void; onRetry:()=>void; canCreate:boolean;
 };
+export function businessDate(date:string){
+ try{return new Intl.DateTimeFormat("en-US",{weekday:"long",month:"long",day:"numeric",timeZone:"UTC"}).format(new Date(date+"T12:00:00Z"));}
+ catch{return date;}
+}
+export function dashboardGreeting(name:string|null|undefined,timezone:string,now=new Date()){
+ if(!name?.trim())return "Owner dashboard";
+ let hour=12;
+ try{hour=Number(new Intl.DateTimeFormat("en-US",{hour:"numeric",hourCycle:"h23",timeZone:timezone}).format(now));}catch{/* Use neutral midday greeting. */}
+ return `Good ${hour<12?"morning":hour<18?"afternoon":"evening"}, ${name.trim().split(/\s+/)[0]}`;
+}
 export function OwnerDashboard({data,upcoming,upcomingLoading,upcomingError,truncated,layout,onWorkspace,onCreate,onEdit,onJob,onSchedule,onRetry,canCreate,displayName}:OwnerDashboardProps){
  const s=useStyles(),{colors:c}=useAppTheme(),o=data.operational,eligible=eligibleWidgets(data.workspace);
  const visible=layout.filter(e=>e.visible&&eligible.includes(e.id)).map(e=>e.id);
+ const greeting=dashboardGreeting(displayName,o.timezone);
  const metric=(value:number,label:string)=> <View style={s.metric}><Text style={s.heroValue}>{value}</Text><Text style={s.heroLabel}>{label}</Text></View>;
  const widget=(id:Widget)=>{
   if(id==="operations")return <View style={s.hero}><Text style={s.heroEyebrow}>DAILY OVERVIEW</Text><Text style={s.heroTitle}>Today’s operations</Text>
@@ -80,22 +91,23 @@ export function OwnerDashboard({data,upcoming,upcomingLoading,upcomingError,trun
    <>{([["Payments today",data.financial.paymentsTodayCents],["Payments this month",data.financial.paymentsMonthCents],["Outstanding invoices",data.financial.outstandingInvoiceCents],["Overdue invoices",data.financial.overdueInvoiceCents]] as const).map(([label,cents])=><View key={label} style={s.lineRow}><Text style={[s.cardTitle,s.grow]}>{label}</Text><Text style={s.count}>{new Intl.NumberFormat(undefined,{style:"currency",currency:data.financial!.currency}).format(cents/100)}</Text></View>)}</>:
    <Text style={s.muted}>Financial data is currently unavailable.</Text>}</View></Section>;
  };
- return <><DashboardHeader workspace={data.workspace.displayName} subtitle={displayName?`Hello, ${displayName.split(" ")[0]}`:"Owner dashboard"} detail={`${o.asOfDate} · Business local time`} onWorkspace={onWorkspace}/>
+ return <><DashboardHeader workspace={data.workspace.displayName} subtitle={greeting} detail={businessDate(o.asOfDate)} onWorkspace={onWorkspace}/>
  <View style={s.lineRow}>{canCreate?<DashboardButton label="New booking" primary icon="plus" onPress={onCreate}/>:null}<DashboardButton label="Edit dashboard" icon="edit" onPress={onEdit}/></View>
  {visible.length?visible.map(id=><View key={id}>{widget(id)}</View>):<DashboardNotice title="No widgets visible" detail="Edit your dashboard to show a widget." onRetry={onEdit}/>}</>;
 }
-export function DashboardEditor({layout,onChange,onSave,onCancel,onDefault,saving,error}:{layout:Layout;onChange:(l:Layout)=>void;onSave:()=>void;onCancel:()=>void;onDefault:()=>void;saving:boolean;error:string|null}){
+export function DashboardEditor({layout,onChange,onSave,onCancel,onDefault,saving,error,conflict=false,dirty=true}:{layout:Layout;onChange:(l:Layout)=>void;onSave:()=>void;onCancel:()=>void;onDefault:()=>void;saving:boolean;error:string|null;conflict?:boolean;dirty?:boolean}){
  const s=useStyles(),{colors:c}=useAppTheme();
- return <Section title="Edit dashboard"><Text style={s.muted}>Choose and arrange widgets for this workspace.</Text><View style={s.card}>
+ return <Section title="Edit dashboard"><Text style={s.muted}>Choose and arrange widgets for this workspace.</Text><Text accessibilityLiveRegion="polite" style={s.small}>{dirty?"Unsaved changes":"No unsaved changes"}</Text><View style={s.card}>
  {layout.map((entry,i)=><View key={entry.id} style={s.editorRow}><View style={s.grow}><Text style={s.cardTitle}>{widgetLabels[entry.id]}</Text></View>
  <Pressable accessibilityRole="button" accessibilityLabel={`Move ${widgetLabels[entry.id]} up`} disabled={saving||i===0} onPress={()=>onChange(moveWidget(layout,entry.id,-1))} style={s.iconButton}><DashboardIcon name="up" color={i===0?c.border:c.blue} size={20}/></Pressable>
  <Pressable accessibilityRole="button" accessibilityLabel={`Move ${widgetLabels[entry.id]} down`} disabled={saving||i===layout.length-1} onPress={()=>onChange(moveWidget(layout,entry.id,1))} style={s.iconButton}><DashboardIcon name="down" color={i===layout.length-1?c.border:c.blue} size={20}/></Pressable>
  <Switch disabled={saving} accessibilityLabel={`Show ${widgetLabels[entry.id]}`} value={entry.visible} onValueChange={v=>onChange(layout.map(e=>e.id===entry.id?{...e,visible:v}:e))}/>
  </View>)}</View>
  {error?<Text style={s.error}>{error}</Text>:null}<DashboardButton label="Restore defaults" disabled={saving} onPress={onDefault}/>
- <View style={s.lineRow}><DashboardButton label="Cancel" disabled={saving} onPress={onCancel}/><DashboardButton label={saving?"Saving…":"Save changes"} disabled={saving} primary onPress={onSave}/></View></Section>;
+ <View style={s.fullWidth}><DashboardButton label={saving?"Saving…":"Save Dashboard"} disabled={saving||conflict||!dirty} primary onPress={onSave}/></View>
+ <DashboardButton label="Cancel" disabled={saving} onPress={onCancel}/></Section>;
 }
-export function TechnicianDashboard({data,onWorkspace,onJob,clock,operationTypes}:{data:TechnicianHomeData;operationTypes?:("delivery"|"pickup")[];onWorkspace:()=>void;onJob:(id:string)=>void;clock:React.ReactNode}){
+export function TechnicianDashboard({data,onWorkspace,onJob,clock,operationTypes,equipmentSummaries}:{data:TechnicianHomeData;operationTypes?:("delivery"|"pickup")[];equipmentSummaries?:string[];onWorkspace:()=>void;onJob:(id:string)=>void;clock:React.ReactNode}){
  const s=useStyles(),next=nextAssignedJob(data.currentJob,data.todayJobs,data.upcomingJobs),tz=(data as TechnicianHomeData & {timezone?:string}).timezone;
  return <><DashboardHeader workspace={data.workspace.displayName} subtitle="My day" detail={`Hello, ${data.technician.displayName.split(" ")[0]}`} onWorkspace={onWorkspace}/>
  <Section title={data.currentJob?"Current job":"Next assigned job"}>{next?<View style={s.hero}>
@@ -103,7 +115,9 @@ export function TechnicianDashboard({data,onWorkspace,onJob,clock,operationTypes
  <Text style={s.heroTitle}>{next.title}</Text><Text style={s.heroLabel}>{timeLabel(next.startsAt,tz)}</Text>
  {next.customerDisplayName?<Text style={s.heroLabel}>{next.customerDisplayName}</Text>:null}
  {next.serviceAddress?<View style={s.lineRow}><DashboardIcon name="pin" color="#FFFFFF" size={19}/><Text style={s.heroLabel}>{next.serviceAddress}</Text></View>:null}
- <DashboardButton label="View job and available actions" onPress={()=>onJob(next.id)}/></View>:
+ {equipmentSummaries?.length?<Text style={s.heroLabel}>Equipment · {equipmentSummaries.join(" · ")}</Text>:null}
+ <View style={s.lineRow}>{next.serviceAddress?<DashboardButton label="Directions" icon="pin" onPress={()=>{void Linking.openURL("https://www.google.com/maps/dir/?api=1&destination="+encodeURIComponent(next.serviceAddress!)).catch(()=>Alert.alert("Directions unavailable","Unable to open maps."));}}/>:null}
+ <DashboardButton label="View Job" onPress={()=>onJob(next.id)}/></View></View>:
  <DashboardNotice title="No assigned jobs" detail="Your next assignment will appear here."/>}</Section>
  {clock}
  <Section title="Today’s schedule">{data.todayJobs.length?<View style={s.card}>{data.todayJobs.map(job=><WorkRow key={job.id} job={job} timezone={tz??"UTC"} onJob={onJob}/>)}</View>:<DashboardNotice title="No jobs today" detail="There are no assigned jobs scheduled for today."/>}</Section>
@@ -113,11 +127,11 @@ const useStyles=createThemedStyles(c=>StyleSheet.create({
  header:{alignItems:"flex-start",gap:6,paddingTop:8},workspaceButton:{flexDirection:"row",alignItems:"center",gap:8,minHeight:48,maxWidth:"100%"},workspaceIcon:{width:36,height:36,borderRadius:12,backgroundColor:c.softBlue,alignItems:"center",justifyContent:"center"},grow:{flex:1,minWidth:0},eyebrow:{fontSize:11,fontWeight:"800",letterSpacing:2,color:c.blue},headerTitle:{fontSize:32,fontWeight:"800",color:c.navy,marginTop:3},
  selector:{flexDirection:"row",alignItems:"center",gap:4,maxWidth:"48%",minHeight:48,paddingHorizontal:10,borderWidth:1,borderColor:c.border,borderRadius:13,backgroundColor:c.card},selectorText:{color:c.navy,fontWeight:"700",fontSize:13,flexShrink:1},
  intro:{gap:10,alignItems:"flex-start"},small:{color:c.muted,fontSize:12,fontWeight:"600"},pageTitle:{fontSize:23,fontWeight:"800",color:c.navy},sectionHeading:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8},
- clockDuration:{fontSize:20,fontWeight:"800",color:c.navy},clockBadge:{backgroundColor:c.successSurface,color:c.success,fontSize:13,fontWeight:"800",paddingHorizontal:10,paddingVertical:5,borderRadius:16},section:{gap:10},sectionTitle:{fontSize:20,fontWeight:"800",color:c.navy},card:{backgroundColor:c.card,borderColor:c.border,borderWidth:1,borderRadius:20,padding:16,gap:10},
+ clockDuration:{fontSize:20,fontWeight:"800",color:c.navy},clockBadge:{backgroundColor:c.successSurface,color:c.success,fontSize:13,fontWeight:"800",paddingHorizontal:10,paddingVertical:5,borderRadius:16},section:{gap:10},sectionTitle:{fontSize:20,fontWeight:"800",color:c.navy},card:{backgroundColor:c.card,borderColor:c.border,borderWidth:1,borderRadius:20,padding:14,gap:8},
  cardTitle:{fontSize:16,fontWeight:"800",color:c.navy},muted:{fontSize:14,lineHeight:20,color:c.muted},
  button:{minHeight:48,borderWidth:1,borderColor:c.border,backgroundColor:c.card,borderRadius:13,paddingHorizontal:12,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6},buttonText:{fontSize:14,fontWeight:"800",color:c.blue},primary:{backgroundColor:c.primarySurface,borderColor:c.primarySurface},primaryText:{color:c.onPrimarySurface},
  hero:{backgroundColor:c.primarySurface,borderRadius:22,padding:18,gap:12},heroEyebrow:{fontSize:11,fontWeight:"800",letterSpacing:1.3,color:c.onPrimarySurface},heroTitle:{fontSize:23,fontWeight:"800",color:c.onPrimarySurface},heroLabel:{fontSize:13,lineHeight:19,color:c.onPrimarySurface},
- metrics:{flexDirection:"row",gap:8},metric:{flex:1,gap:3},heroValue:{fontSize:28,fontWeight:"800",color:c.onPrimarySurface},
+ metrics:{flexDirection:"row",gap:0},metric:{flex:1,gap:3,borderLeftWidth:1,borderColor:"rgba(255,255,255,0.35)",paddingLeft:10},fullWidth:{alignSelf:"stretch"},heroValue:{fontSize:28,fontWeight:"800",color:c.onPrimarySurface},
  lineRow:{flexDirection:"row",alignItems:"center",gap:10},count:{fontSize:21,fontWeight:"800",color:c.blue},divider:{height:1,backgroundColor:c.border},
  workRow:{flexDirection:"row",alignItems:"center",gap:8,paddingVertical:8},editorRow:{flexDirection:"row",alignItems:"center",gap:4,minHeight:52},iconButton:{width:44,minHeight:48,alignItems:"center",justifyContent:"center"},error:{color:c.danger,fontSize:14}
 }));
@@ -132,6 +146,7 @@ export function DashboardClockReadout({duration,started,breakDuration,today,week
  return <><Text style={s.clockDuration}>{duration?`${duration} this shift`:"No shift in progress"}</Text>
  {started?<Text style={s.muted}>Started {started}</Text>:null}
  {breakDuration?<Text style={s.muted}>Break: {breakDuration}</Text>:null}
+ {children}
  <View style={s.lineRow}><View style={s.grow}><Text style={s.cardTitle}>{today}</Text><Text style={s.small}>Today payable</Text></View>
- <View style={s.grow}><Text style={s.cardTitle}>{week}</Text><Text style={s.small}>This workweek</Text></View></View>{children}</>;
+ <View style={s.grow}><Text style={s.cardTitle}>{week}</Text><Text style={s.small}>This workweek</Text></View></View></>;
 }

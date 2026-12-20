@@ -402,4 +402,17 @@ export const mobileUpcomingBookingsSchema=z.object({
 export const mobileUpcomingBookingsResponseSchema=mobileSuccessEnvelopeSchema(mobileUpcomingBookingsSchema);
 export type MobileUpcomingBookings=z.infer<typeof mobileUpcomingBookingsSchema>;
 
-export const mobileDashboardContextResponseSchema=mobileSuccessEnvelopeSchema(z.object({operationTypes:z.array(z.enum(["delivery","pickup"])).max(2)}).strict());
+export const mobileDashboardContextResponseSchema=mobileSuccessEnvelopeSchema(z.object({operationTypes:z.array(z.enum(["delivery","pickup"])).max(2),equipmentSummaries:z.array(z.string().min(1).max(300)).max(10).optional()}).strict());
+
+export const dashboardWidgetIdSchema=z.enum(["operations","attention","upcoming","workforce","financial"]);
+export const dashboardLayoutSchema=z.array(z.object({id:dashboardWidgetIdSchema,visible:z.boolean()}).strict()).min(4).max(5)
+ .refine(items=>new Set(items.map(i=>i.id)).size===items.length,"Duplicate widget");
+export const dashboardPreferenceWriteSchema=z.object({
+ layout:dashboardLayoutSchema,expectedRevision:z.number().int().positive().safe().nullable()
+}).strict();
+export const dashboardPreferenceSchema=z.object({
+ status:z.enum(["ok","conflict"]),layout:dashboardLayoutSchema,
+ revision:z.number().int().positive().safe().nullable(),updatedAt:isoDateTimeSchema.nullable()
+}).strict();
+export const dashboardPreferenceResponseSchema=mobileSuccessEnvelopeSchema(dashboardPreferenceSchema);
+export type DashboardPreference=z.infer<typeof dashboardPreferenceSchema>;

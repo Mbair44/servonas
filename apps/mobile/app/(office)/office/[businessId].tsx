@@ -1,14 +1,16 @@
-import {StyleSheet,Text,View,SafeAreaView,Pressable} from "react-native";
+import {StyleSheet,Text,View,SafeAreaView,Pressable,AppState} from "react-native";
 import {useLocalSearchParams,useRouter} from "expo-router";
 import {useQuery} from "@tanstack/react-query";
 import {useEffect,useMemo,useState} from "react";
-import * as SecureStore from "expo-secure-store";
+
 import {mobileJobs,mobileMe,ownerManagerHome,mobileDashboardBookings} from "../../../lib/api";
 import {mobileMeQueryKey,tenantQueryKey} from "../../../lib/queryState";
 import {AppHeader,EmptyState,ErrorState,JobCard,LoadingState,Screen} from "../../../components/mobile-ui";
-import {DashboardEditor,OwnerDashboard} from "../../../components/dashboard-ui";
+import {DashboardButton,DashboardEditor,DashboardNotice,OwnerDashboard} from "../../../components/dashboard-ui";
 import {DashboardWorkspaceSelector} from "../../../components/dashboard-workspace-selector";
-import {dashboardKey,defaultLayout,eligibleWidgets,readLayout,type Layout} from "../../../lib/dashboard-layout";
+import {defaultLayout,eligibleWidgets,readLayout,type Layout} from "../../../lib/dashboard-layout";
+import {useNavigation} from "../../../components/navigation-provider";
+import {useDashboardPreferences} from "../../../lib/use-dashboard-preferences";
 import {createThemedStyles} from "../../../components/theme-provider";
 
 export default function OfficeHome(){
@@ -20,6 +22,11 @@ export default function OfficeHome(){
  const home=useQuery({queryKey:tenantQueryKey(userId??"pending",businessId,"owner-home"),queryFn:({signal})=>ownerManagerHome(businessId,signal),enabled:!!userId&&eligible,retry:(n,e:any)=>![401,403,404].includes(e?.status)&&n<1});
  const upcoming=useQuery({queryKey:tenantQueryKey(userId??"pending",businessId,"dashboard-bookings"),queryFn:({signal})=>mobileDashboardBookings(businessId,signal),enabled:!!userId&&eligible,retry:1});
  const schedule=useQuery({queryKey:tenantQueryKey(userId??"pending",businessId,"jobs",`${validFilter?"today":range}:${validFilter?"all":scope}:${validFilter??"all"}`),queryFn:({signal})=>mobileJobs(businessId,validFilter?"today":range,signal,validFilter?"all":scope,validFilter),enabled:!!userId&&eligible&&view==="schedule",retry:1});
+ const refetchMe=me.refetch,refetchHome=home.refetch,refetchUpcoming=upcoming.refetch;
+ useEffect(()=>{
+  const listener=AppState.addEventListener("change",state=>{if(state==="active"){void refetchMe();if(eligible){void refetchHome();void refetchUpcoming();}}});
+  return()=>listener.remove();
+ },[eligible,refetchMe,refetchHome,refetchUpcoming]);
  const job=(jobId:string)=>router.push({pathname:"/jobs/[businessId]/[jobId]",params:{businessId,jobId}});
  if(me.isLoading||home.isLoading&&eligible)return <SafeAreaView style={s.safe}><LoadingState/></SafeAreaView>;
  if(me.isError||home.isError||!eligible||!home.data||!userId)return <SafeAreaView style={s.safe}><Screen><AppHeader title="Office dashboard" onSettings={()=>router.replace("/")}/><ErrorState message={!eligible?"Office access is unavailable for this workspace.":"Unable to load the dashboard."} onRetry={()=>{void me.refetch();void home.refetch();}}/></Screen></SafeAreaView>;
@@ -37,13 +44,27 @@ export default function OfficeHome(){
  </Screen></SafeAreaView>;
 }
 function OwnerContent({userId,displayName,data,upcoming,upcomingLoading,upcomingError,onRetry,onJob,onCreate,onSchedule}:{userId:string;displayName?:string|null;data:NonNullable<ReturnType<typeof ownerManagerHome> extends Promise<infer T>?T:never>;upcoming?:Awaited<ReturnType<typeof mobileDashboardBookings>>;upcomingLoading:boolean;upcomingError:boolean;onRetry:()=>void;onJob:(id:string)=>void;onCreate:()=>void;onSchedule:(f:"today"|"pending"|"unassigned")=>void}){
- const eligible=useMemo(()=>eligibleWidgets(data.workspace),[data.workspace]),key=dashboardKey(userId,data.workspace.id);
- const [layout,setLayout]=useState<Layout>(()=>defaultLayout(eligible)),[draft,setDraft]=useState<Layout|null>(null),[ready,setReady]=useState(false),[switching,setSwitching]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState<string|null>(null);
- useEffect(()=>{let live=true;void SecureStore.getItemAsync(key).then(raw=>{if(live)setLayout(readLayout(raw,eligible));}).catch(()=>{if(live)setError("Saved layout could not be loaded. Defaults are shown.");}).finally(()=>{if(live)setReady(true);});return()=>{live=false;};},[key,eligible]);
- const save=async()=>{if(!draft||saving)return;const safe=readLayout(JSON.stringify(draft),eligible);setSaving(true);setError(null);
- try{await SecureStore.setItemAsync(key,JSON.stringify(safe));setLayout(safe);setDraft(null);}catch{setError("Could not save your layout. Please try again.");}finally{setSaving(false);}};
- return <>{draft?<DashboardEditor layout={readLayout(JSON.stringify(draft),eligible)} onChange={setDraft} onDefault={()=>setDraft(defaultLayout(eligible))} onCancel={()=>{setDraft(null);setError(null);}} onSave={()=>void save()} saving={saving} error={error}/>:
- <OwnerDashboard displayName={displayName} data={data} upcoming={upcoming?.items??[]} upcomingLoading={upcomingLoading} upcomingError={upcomingError} truncated={!!upcoming?.truncated} layout={readLayout(JSON.stringify(layout),eligible)} onWorkspace={()=>setSwitching(true)} onCreate={onCreate} canCreate={["owner","admin","manager"].includes(data.workspace.membershipRole)} onEdit={()=>{if(ready){setError(null);setDraft(readLayout(JSON.stringify(layout),eligible));}}} onJob={onJob} onSchedule={onSchedule} onRetry={onRetry}/>}
+ const eligible=useMemo(()=>eligibleWidgets(data.workspace),[data.workspace]);
+ const {state,controller}=useDashboardPreferences(userId,data.workspace.id,eligible);
+ const {retry}=useNavigation();
+ const [draft,setDraft]=useState<Layout|null>(null),[switching,setSwitching]=useState(false);
+ const effective=eligible.filter(id=>state.eligible.includes(id));
+ const signature=effective.join(",");
+ useEffect(()=>{setDraft(null);},[signature]);
+ const save=async()=>{if(!draft)return;const safe=readLayout(JSON.stringify(draft),effective);if(await controller.save(safe))setDraft(null);};
+ const resolve=async(choice:"server"|"mine")=>{await controller.resolve(choice);if(!controller.getSnapshot().conflict)setDraft(null);};
+ const conflict=state.conflict?<View>
+  <Text accessibilityRole="alert">Dashboard changes conflict with another device. Choose which version to keep.</Text>
+  <DashboardButton label="Use cloud version" disabled={state.busy} onPress={()=>void resolve("server")}/>
+  <DashboardButton label="Keep my changes" disabled={state.busy} onPress={()=>void resolve("mine")}/>
+ </View>:null;
+ if(state.revoked)return <DashboardNotice title="Dashboard access changed" detail="Refresh your workspace access to continue." onRetry={()=>void retry()}/>;
+ return <>{conflict}
+ {draft?<DashboardEditor layout={readLayout(JSON.stringify(draft),effective)} onChange={setDraft} onDefault={()=>setDraft(defaultLayout(effective))} onCancel={()=>setDraft(null)} onSave={()=>void save()} saving={state.busy} error={state.error} conflict={!!state.conflict} dirty={JSON.stringify(readLayout(JSON.stringify(draft),effective))!==JSON.stringify(readLayout(JSON.stringify(state.layout),effective))}/>:
+ <>
+ {state.error?<Text accessibilityLiveRegion="polite">{state.error}</Text>:state.pending?<Text>Changes waiting to sync.</Text>:null}
+ <OwnerDashboard displayName={displayName} data={data} upcoming={upcoming?.items??[]} upcomingLoading={upcomingLoading} upcomingError={upcomingError} truncated={!!upcoming?.truncated} layout={readLayout(JSON.stringify(state.layout),effective)} onWorkspace={()=>setSwitching(true)} onCreate={onCreate} canCreate={["owner","admin","manager"].includes(data.workspace.membershipRole)} onEdit={()=>{if(!state.loading&&!state.revoked&&!state.conflict)setDraft(readLayout(JSON.stringify(state.layout),effective));}} onJob={onJob} onSchedule={onSchedule} onRetry={onRetry}/>
+ </>}
  <DashboardWorkspaceSelector visible={switching} onClose={()=>setSwitching(false)}/></>;
 }
 const useStyles=createThemedStyles(c=>StyleSheet.create({safe:{flex:1,backgroundColor:c.background},link:{color:c.blue,fontWeight:"700",minHeight:48},tabs:{flexDirection:"row",gap:8},tab:{flex:1,minHeight:48,alignItems:"center",justifyContent:"center",borderRadius:12,backgroundColor:c.card,borderColor:c.border,borderWidth:1},selected:{backgroundColor:c.primarySurface},selectedText:{color:c.onPrimarySurface,fontWeight:"700"},linkText:{color:c.blue,fontWeight:"700"}}));

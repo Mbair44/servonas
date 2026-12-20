@@ -32,3 +32,4 @@ export function ScrollView({children,style,contentContainerStyle}:any){return <d
 
 export function TouchableWithoutFeedback({children}:any){return <>{children}</>;}
 export function Switch({value,onValueChange,accessibilityLabel}:any){return <button aria-label={accessibilityLabel} onClick={()=>onValueChange(!value)} style={{borderRadius:20,width:48,height:28,background:value?"#205BC4":"#65748a",padding:3}}><span style={{width:22,height:22,borderRadius:20,background:"white",marginLeft:value?20:0}}/></button>;}
+export const Linking={openURL:async()=>{}},Alert={alert:()=>{}};
