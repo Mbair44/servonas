@@ -26,6 +26,7 @@ import {
   mobileServiceJobPreview,
   MobileApiError,
 } from "../lib/api";
+import { bookingPickerTime } from "../lib/bookingPickerTime";
 import { tenantQueryKey } from "../lib/queryState";
 import type { BookingDraft } from "../lib/bookingDraft";
 import {
@@ -1259,11 +1260,7 @@ function PickerField({
   const format = (selected: Date) =>
     mode === "date"
       ? rentalBusinessDate(selected, timeZone)
-      : new Intl.DateTimeFormat("en-US", {
-          timeZone,
-          hour: "numeric",
-          minute: "2-digit",
-        }).format(selected);
+      : bookingPickerTime(selected, timeZone);
   const display =
     mode === "date" && value
       ? new Intl.DateTimeFormat("en-US", {
