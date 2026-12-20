@@ -60,6 +60,7 @@ export async function uploadEditorImage(slug:string,form:FormData):Promise<Uploa
  return asset?{ok:true,asset}:{ok:false,message:"Image saved. Reload the library to view it."};
 }
 
+import {invalidateWebsitePresentation,rolloutEnabled} from "@/lib/website-builder/public-server";
 import {publicationState,readRevision} from "@/lib/website-builder/publication-data";
 import type {PublicationResult} from "@/lib/website-builder/publishing";
 
@@ -81,7 +82,8 @@ export async function publishEditorWebsite(slug:string,version:number,pointer:st
  const {error}=await ctx.supabase.rpc("website_visual_publish_checked",{b:ctx.business.id,expected:version,expected_pointer:pointer});
  if(error)return {ok:false,conflict:error.code==="40001",message:error.code==="40001"?
   "The draft or published version changed. Refresh the review before publishing.":
-  error.code==="22023"?"An image is missing from storage. Replace it in the draft and try again.":"Publication failed. Check template eligibility, media and rental selections."};
+  error.code==="23505"?"A page URL conflicts with an existing website route. Choose a different URL.":error.code==="22023"?"An image is missing from storage. Replace it in the draft and try again.":"Publication failed. Check template eligibility, media and rental selections."};
+ invalidateWebsitePresentation(ctx.business.id);
  return {ok:true,state:await publicationState(ctx)};
 }
 export async function rollbackEditorWebsite(slug:string,revision:string,pointer:string|null):Promise<PublicationResult>{
@@ -93,6 +95,7 @@ export async function rollbackEditorWebsite(slug:string,revision:string,pointer:
  const {error}=await ctx.supabase.rpc("website_visual_rollback_checked",{b:ctx.business.id,revision,expected_pointer:pointer});
  if(error)return {ok:false,conflict:error.code==="40001",message:error.code==="40001"?
   "The published version changed. Refresh history before rollback.":"Rollback failed. Check the revision's rental selections."};
+ invalidateWebsitePresentation(ctx.business.id);
  return {ok:true,state:await publicationState(ctx)};
 }
 export async function refreshEditorPublication(slug:string){return publicationState(await editorContext(slug));}
@@ -100,4 +103,14 @@ export async function refreshEditorPublication(slug:string){return publicationSt
 export async function moreEditorRevisions(slug:string,offset:number){
  if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)throw new Error("Invalid history offset.");
  return publicationState(await editorContext(slug),offset);
+}
+
+export async function changeEditorRenderer(slug:string,target:"legacy"|"builder",confirmed:boolean):Promise<PublicationResult>{
+ const ctx=await editorContext(slug);
+ if(!confirmed||!["legacy","builder"].includes(target))return {ok:false,message:"Confirmation required."};
+ if(target==="builder"&&(ctx.role!=="owner"||!await rolloutEnabled()))return {ok:false,message:"Website activation is currently unavailable."};
+ const {error}=await ctx.supabase.rpc("website_visual_set_renderer",{b:ctx.business.id,target,confirmed});
+ if(error)return {ok:false,message:"The website could not be switched. Check the published version and current plan."};
+ invalidateWebsitePresentation(ctx.business.id);
+ return {ok:true,state:await publicationState(ctx)};
 }

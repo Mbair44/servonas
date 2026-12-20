@@ -57,6 +57,11 @@ export async function middleware(request:NextRequest){
   requestHeaders.set("x-servonas-onboarding-shell","true");
  if(shouldUseBarePublicShell(path))requestHeaders.set("x-servonas-public-shell","bare");
  let response=NextResponse.next({request:{headers:requestHeaders}});
+ if(path.startsWith("/book/")&&request.nextUrl.searchParams.has("wb")){
+  response.headers.set("Referrer-Policy","no-referrer");
+  response.headers.set("Cache-Control","private, no-store");
+  response.headers.set("X-Robots-Tag","noindex, nofollow");
+ }
  if(!(path.startsWith("/app")||path.startsWith("/tech")))return response;
  const url=process.env.NEXT_PUBLIC_SUPABASE_URL,key=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
  if(!url||!key) return response;

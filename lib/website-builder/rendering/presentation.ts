@@ -20,7 +20,7 @@ export type RenderContext = {
 };
 const imageSource = (src:string) => /^\/(?!\/)[^\s\\]*$/.test(src) || /^https:\/\/[^\s\\]+$/.test(src);
 export function createRenderContext(input:{
- document:unknown;data:WebsitePresentation;pageSlug:string;pageHref:(page:Page)=>string;
+ document:unknown;data:WebsitePresentation;pageSlug:string;pageHref:(page:Page)=>string;bookingHref?:string|null;
 }):RenderContext|null {
  if(!validateDocument(input.document)) return null;
  const document=input.document;
@@ -29,7 +29,7 @@ export function createRenderContext(input:{
  const data=input.data;
  const booking=data.booking;
  const bookingHref=booking?.enabled && booking.businessId===data.businessId &&
-  /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(booking.publicSlug) ? "/book/"+encodeURIComponent(booking.publicSlug) : null;
+  /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(booking.publicSlug) ? (input.bookingHref===undefined?"/book/"+encodeURIComponent(booking.publicSlug):input.bookingHref) : null;
  const images=new Map(data.images.filter(i=>i.businessId===data.businessId&&imageSource(i.src)&&
   (!i.srcSet || i.srcSet.split(",").every(part=>imageSource(part.trim().split(/\s+/)[0])))).map(i=>[i.id,i]));
  const pages=new Map(document.pages.map(p=>[p.id,p]));

@@ -1,3 +1,4 @@
+import {verifyLiveWebsiteBooking} from "@/lib/website-builder/booking-server";
 import {CheckoutTiming} from "@/lib/checkoutTiming";
 import {NextResponse} from "next/server";
 import {notifyCheckoutTaxReview} from "@/lib/checkoutTaxNotification";
@@ -39,6 +40,8 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
   if (!secret || secret.length<32) return NextResponse.json({error:"Checkout is temporarily unavailable."},{status:503});
   let body:Record<string,unknown>;
   try { body=await request.json(); } catch { return NextResponse.json({error:"Review your checkout details and try again."},{status:400}); }
+  if(body.websiteBookingProof!==undefined&&!await verifyLiveWebsiteBooking(body.websiteBookingProof,businessSlug,settings.business_id))
+    return NextResponse.json({error:"Website booking identity changed."},{status:409});
   let standaloneCandidate=false;
   try {
     const selections=parseRentalSelections(body.selections);

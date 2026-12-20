@@ -1,3 +1,4 @@
+import {verifyLiveWebsiteBooking} from "@/lib/website-builder/booking-server";
 import {scheduleBookingPush} from "@/lib/bookingPush/schedule";
 import {checkoutOrderSummary,rentalOrderSummaryLines,type OrderSummaryLine} from "@/lib/checkoutOrderSummary";
 import {bindTenantTaxLifecycle,loadTenantTaxEligibility} from "@/lib/taxLifecycle/accepted";
@@ -64,6 +65,7 @@ type CheckoutBody = {
   weatherPolicyText?:string;
   rentalWaiverPolicyText?:string;
   businessSlug?: string;
+  websiteBookingProof?:string;
   acceptedTotalCents?: number;
   acceptedDepositCents?: number;
   items?: RequestedItem[];
@@ -115,6 +117,9 @@ export async function POST(request: Request) {
   logCheckoutStage("request_started",{attemptId});
   try {
     const body = (await request.json()) as CheckoutBody;
+    if(body.websiteBookingProof!==undefined&&(!hasText(body.businessSlug)||
+      !await verifyLiveWebsiteBooking(body.websiteBookingProof,body.businessSlug!.trim())))
+      return NextResponse.json({error:"This website booking link has expired. Open booking from the website again."},{status:409});
     const quoteOnly=body.action==="quote";
     if(body.action!==undefined&&body.action!=="quote"&&body.action!=="submit")
       return NextResponse.json({error:"Invalid checkout action."},{status:400});
@@ -205,6 +210,9 @@ export async function POST(request: Request) {
     const {data: publicBooking}=hasText(body.businessSlug)
       ? await supabase.from("booking_settings").select("business_id,rental_deposit_percent,timezone,standard_rental_hours,allow_multi_day_rentals,additional_day_pricing_type,additional_day_discount_percent,additional_day_flat_rate_cents,max_rental_days,allow_extended_rental,additional_hour_price_cents,overnight_available,overnight_price_cents").ilike("public_slug",body.businessSlug.trim()).eq("enabled",true).maybeSingle()
       : {data:null};
+    if(body.websiteBookingProof!==undefined&&(!publicBooking||
+      !await verifyLiveWebsiteBooking(body.websiteBookingProof,body.businessSlug!.trim(),publicBooking.business_id)))
+      return NextResponse.json({error:"Website booking identity changed. Open booking again."},{status:409});
     const {data: business}=publicBooking
       ? await supabase.from("businesses").select("id,slug,name").eq("id",publicBooking.business_id).eq("industry_profile","party_rental").eq("is_deleted",false).maybeSingle()
       : {data:null};

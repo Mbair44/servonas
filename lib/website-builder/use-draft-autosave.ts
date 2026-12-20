@@ -55,5 +55,5 @@ export function useDraftAutosave(doc:WebsiteDocument|undefined,initialVersion:nu
   blocked.current=false;setMessage("");setStatus("unsaved");
  };
  const retry=()=>{if(!blocked.current){setStatus("unsaved");void saveNow();}};
- return {status:status==="conflict"||status==="failed"?status:dirty?status:"saved" as SaveStatus,dirty,message,saveNow,rebase,retry};
+ return {version:version.current,status:status==="conflict"||status==="failed"?status:dirty?status:"saved" as SaveStatus,dirty,message,saveNow,rebase,retry};
 }

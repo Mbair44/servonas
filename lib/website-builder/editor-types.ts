@@ -12,6 +12,7 @@ export type EditorData={
 export type SaveResult={ok:true;version:number}|{ok:false;conflict?:boolean;message:string};
 export type UploadResult={ok:true;asset:EditorAsset}|{ok:false;message:string};
 export type EditorActions={
+ changeRenderer?:(target:"legacy"|"builder",confirmed:boolean)=>Promise<PublicationResult>;
  refreshPublication?:()=>Promise<PublicationState>;
  moreRevisions?:(offset:number)=>Promise<PublicationState>;
  loadRevision?:(id:string)=>Promise<WebsiteDocument|null>;

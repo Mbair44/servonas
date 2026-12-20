@@ -1,6 +1,6 @@
 import type {WebsiteDocument} from "./document";
 export type Revision = {id:string;template:string;createdAt:string;actor:string;draftVersion:number};
-export type PublicationState = {pointer:string|null;timezone:string;retentionTarget?:number|null;hasMore?:boolean;revisions:Revision[]};
+export type PublicationState = {pointer:string|null;timezone:string;retentionTarget?:number|null;hasMore?:boolean;renderer?:"legacy"|"builder";activationAllowed?:boolean;publicUrl?:string|null;publishedDraftVersion?:number|null;revisions:Revision[]};
 export type PublicationResult = {ok:true;state:PublicationState}|{ok:false;conflict?:boolean;message:string};
 export function retentionCandidates<T extends {id:string}>(newestFirst:readonly T[],target:number,
  protectedIds:ReadonlySet<string>):T[] {

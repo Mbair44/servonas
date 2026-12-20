@@ -1,4 +1,5 @@
 "use server";
+import {verifyLiveWebsiteBooking} from "@/lib/website-builder/booking-server";
 
 import { redirect } from "next/navigation";
 import { scheduleBookingPush } from "@/lib/bookingPush/schedule";
@@ -27,6 +28,7 @@ export async function submitPublicBooking(
   publicSlug: string,
   _previousState: BookingActionState,
   formData: FormData,
+  websiteProof?:string,
 ): Promise<BookingActionState> {
   const values = Object.fromEntries(
     [...formData.entries()]
@@ -49,6 +51,8 @@ export async function submitPublicBooking(
     .eq("enabled", true)
     .maybeSingle();
   if (!settings) return fail("This booking page is not available.");
+  if(websiteProof!==undefined&&!await verifyLiveWebsiteBooking(websiteProof,publicSlug,settings.business_id))
+    return fail("This website booking link has expired. Return to the website and open booking again.");
   const bookingAccess=await getCapabilityAccess(supabase,settings.business_id,"online_booking");
   if(!bookingAccess.allowed){
     console.warn("Public booking blocked by entitlement",{businessId:settings.business_id,reason:bookingAccess.reason});

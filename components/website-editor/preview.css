@@ -320,3 +320,6 @@
 .wt-buttons-outline .wt-showcase .wt-header .wt-button,.wt-showcase.wt-buttons-outline .wt-header .wt-button{background:var(--wt-bg)!important;color:var(--wt-secondary)!important}
 
 .wt-buttons-outline .wt-hero-showcase .wt-button{color:white!important;border-color:white!important}
+
+/* Public pages use the same responsive container as the editor preview. */
+.wt-public-container{container:wt-preview / inline-size}

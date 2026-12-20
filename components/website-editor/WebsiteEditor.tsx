@@ -26,7 +26,7 @@ function Button({children,onClick,disabled=false,kind=""}:{children:React.ReactN
 export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:EditorActions}){
  const [history,setHistory]=useState<History|null>(initial.draft?{past:[],present:clone(initial.draft.document),future:[]}:null);
  const [publication,setPublication]=useState<PublicationState|undefined>(initial.publication);
- const [dialog,setDialog]=useState<"publish"|"history"|"conflict"|"rollback"|"preview"|"success"|null>(null);
+ const [dialog,setDialog]=useState<"publish"|"history"|"conflict"|"rollback"|"preview"|"success"|"activate"|"legacy"|null>(null);
  const [revisionId,setRevisionId]=useState("");
  const [revisionPreview,setRevisionPreview]=useState<WebsiteDocument|null>(null);
  const [remote,setRemote]=useState<{document:WebsiteDocument;version:number}|null>(null);
@@ -158,6 +158,16 @@ export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:Edit
  }
  function undo(){setHistory(h=>!h||!h.past.length?h:{past:h.past.slice(0,-1),present:h.past[h.past.length-1],future:[h.present,...h.future]});}
  function redo(){setHistory(h=>!h||!h.future.length?h:{past:[...h.past,h.present],present:h.future[0],future:h.future.slice(1)});}
+ async function changeRenderer(target:"legacy"|"builder"){
+  if(!actions.changeRenderer)return;
+  setBusy(true);
+  try{const r=await actions.changeRenderer(target,true);
+   if(!r.ok){setNotice(r.message);return;}
+   setPublication(r.state);setNotice(target==="builder"?"Your new website is now live.":"Your previous website design is now live.");
+   setDialog(null);
+  }catch{setNotice("The website status could not be confirmed. Refresh before trying again.");}
+  finally{setBusy(false);}
+ }
  async function showHistory(){
   setDialog("history");
   if(actions.refreshPublication)try{setPublication(await actions.refreshPublication());}catch{setNotice("Could not refresh revision history.");}
@@ -200,7 +210,7 @@ export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:Edit
    const result=await actions.publish(v,publication?.pointer??null);
    if(!result.ok){setNotice(result.message);setDialog(null);
     if(result.conflict&&actions.refreshPublication)setPublication(await actions.refreshPublication());return;}
-   setPublication(result.state);setDialog("success");setNotice("Website revision published. Public renderer remains unchanged.");
+   setPublication(result.state);setDialog("success");setNotice("Website revision published.");
   }catch{setNotice("Publication could not be confirmed. Refresh history before retrying.");setDialog(null);}
   finally{setBusy(false);}
  }
@@ -295,6 +305,16 @@ export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:Edit
     <Button kind="primary" onClick={()=>setDialog("publish")} disabled={!valid||!actions.publish||busy||autosave.status==="conflict"}>Publish website</Button>
    </div>
   </header>
+  <div className="we-publication-bar">
+   <span>{publication?.renderer==="builder"&&publication.pointer&&!dirty&&publication.publishedDraftVersion===autosave.version?
+    "Published website":publication?.pointer?"Unpublished changes":"Saved draft"}</span>
+   {publication?.publicUrl&&<a href={publication.publicUrl} target="_blank" rel="noopener noreferrer">
+    {publication.renderer==="builder"?"View live website":"Website address"}</a>}
+   {publication?.activationAllowed&&publication.renderer==="legacy"&&publication.pointer&&
+    <Button onClick={()=>setDialog("activate")}>Activate new website</Button>}
+   {publication?.renderer==="builder"&&actions.changeRenderer&&
+    <Button onClick={()=>setDialog("legacy")}>Restore previous design</Button>}
+  </div>
   {(notice||autosave.message)&&<div className="we-notice" role="status">{notice||autosave.message}
    {autosave.status==="conflict"&&<Button onClick={()=>void openConflict()} disabled={busy}>Review conflict</Button>}
    {autosave.status==="failed"&&<Button onClick={autosave.retry}>Retry save</Button>}</div>}
@@ -460,11 +480,16 @@ export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:Edit
    </aside>
   </div>
   {dialog&&<div className="we-modal-backdrop"><div className="we-modal" role="dialog" aria-modal="true" aria-label="Website publication">
-   {dialog==="publish"&&<><h2>Publish website?</h2><p>This creates an immutable revision from the current draft. Your public renderer remains unchanged during this phase.</p>
+   {dialog==="publish"&&<><h2>Publish website?</h2><p>This creates an immutable revision from the current draft. Your current website stays as it is until you activate the new design.</p>
     <p>Template: {label(doc.template)}. Booking and payment settings are unaffected.</p>
     <div className="we-row"><Button onClick={()=>setDialog(null)} disabled={busy}>Cancel</Button><Button kind="primary" onClick={()=>void publish()} disabled={busy}>{busy?"Publishing…":"Confirm publication"}</Button></div></>}
-   {dialog==="success"&&<><h2>Publication successful</h2><p>An immutable revision was created. Public rendering remains unchanged until a later release.</p>
-    <div className="we-row"><Button onClick={()=>setDialog("history")}>View revision history</Button><Button kind="primary" onClick={()=>setDialog(null)}>Done</Button></div></>}
+   {(dialog==="activate"||dialog==="legacy")&&<><h2>{dialog==="activate"?"Activate new website?":"Restore previous design?"}</h2>
+    <p>{dialog==="activate"?"Your published design will replace the current website at its existing address. Booking and payments remain unchanged.":
+     "Your existing website design will return at the same address. Your new design and revision history will be kept."}</p>
+    <div className="we-row"><Button onClick={()=>setDialog(null)} disabled={busy}>Cancel</Button>
+     <Button kind="primary" onClick={()=>void changeRenderer(dialog==="activate"?"builder":"legacy")} disabled={busy}>Confirm change</Button></div></>}
+   {dialog==="success"&&<><h2>Publication successful</h2><p>An immutable revision was created. Your published design is saved. Activate it when you are ready.</p>
+    <div className="we-row">{publication?.renderer==="builder"&&publication.publicUrl&&<a className="we-button" href={publication.publicUrl} target="_blank" rel="noopener noreferrer">View live website</a>}<Button onClick={()=>setDialog("history")}>View revision history</Button><Button kind="primary" onClick={()=>setDialog(null)}>Done</Button></div></>}
    {dialog==="history"&&<><h2>Revision history</h2><p>Times shown in {publication?.timezone}.{publication?.retentionTarget?` Retention target: ${publication.retentionTarget} revisions.`:""}</p>
     {!publication?.revisions.length&&<p>No published revisions yet.</p>}
     <div className="we-revisions">{publication?.revisions.map(r=><div key={r.id}><strong>{label(r.template)} {r.id===publication.pointer&&"· Current published"}</strong>
@@ -480,7 +505,7 @@ export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:Edit
     })()}</div>
     <div className="we-row"><Button onClick={()=>setDialog("history")}>Back</Button><Button onClick={restoreRevision} disabled={!initial.eligible.includes(revisionPreview.template)}>Restore to draft</Button>
      <Button kind="primary" onClick={()=>setDialog("rollback")} disabled={revisionId===publication?.pointer||!initial.eligible.includes(revisionPreview.template)}>Roll back publication</Button></div></>}
-   {dialog==="rollback"&&<><h2>Confirm rollback</h2><p>Point the published revision to this earlier version? Your draft remains unchanged.</p>
+   {dialog==="rollback"&&<><h2>Confirm rollback</h2><p>Restore this earlier published version? Visitors will see it if the new design is active. Your draft stays unchanged.</p>
     <div className="we-row"><Button onClick={()=>setDialog("history")} disabled={busy}>Cancel</Button>
      <Button kind="primary" onClick={()=>void rollback()} disabled={busy}>Confirm rollback</Button></div></>}
    {dialog==="conflict"&&<><h2>Another editor saved changes</h2><p>Review the saved version before choosing. Both versions remain available in this session through Undo. Download either copy for a backup.</p>
