@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { parseBookingTime, serializeBookingTime, type BookingTimeSelection } from "../lib/bookingTimeSelection";
-import { colors } from "./mobile-ui";
+import { createThemedStyles } from "./theme-provider";
 
 export function BookingTimeField({ label, value, disabled, onChange }: {
   label: string;
@@ -9,6 +9,7 @@ export function BookingTimeField({ label, value, disabled, onChange }: {
   disabled: boolean;
   onChange: (value: string) => void;
 }) {
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<BookingTimeSelection>(() => parseBookingTime(value));
   const display = parseBookingTime(value);
@@ -72,7 +73,7 @@ export function BookingTimeField({ label, value, disabled, onChange }: {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles(colors => StyleSheet.create({
   field: { gap: 5 },
   label: { fontSize: 14, fontWeight: "800", color: colors.navy },
   input: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 12, minHeight: 48, paddingHorizontal: 13, justifyContent: "center" },
@@ -87,4 +88,4 @@ const styles = StyleSheet.create({
   button: { minWidth: 52, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 10, backgroundColor: colors.softBlue },
   selected: { borderWidth: 2, borderColor: colors.blue },
   number: { width: 64, height: 48, textAlign: "center", fontSize: 22, color: colors.navy, borderWidth: 1, borderColor: colors.border, borderRadius: 10 },
-});
+}));

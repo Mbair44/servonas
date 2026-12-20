@@ -8,9 +8,12 @@ import {loadESLint} from "eslint";
 const root=process.cwd(),base=process.env.BASE_SHA;
 if(!base||!/^[0-9a-f]{40}$/i.test(base))throw Error("BASE_SHA must be a full commit SHA.");
 const git=(args,cwd=root)=>execFileSync("git",args,{cwd,encoding:"utf8",stdio:["ignore","pipe","pipe"]});
-const files=["tests/mobileRentalPreview.test.ts","tests/mobileRentalSetupInstructions.test.ts"];
+const files=["tests/mobileBookingFoundation.test.ts","tests/mobileJobNotes.test.ts","tests/mobileRentalPreview.test.ts","tests/mobileRentalSetupInstructions.test.ts","tests/workspaceNavigation.test.ts"];
 const expected=[
- "mobile assisted package previews use the canonical package resolver and allocated package cents",
+ "navigation uses grouped labels without changing routes",
+ "mobile booking route reuses locked reservation, tenant entitlement, and job creation services",
+ "v2 mobile booking revalidates the authoritative quote before invoking the versioned RPC",
+ "job detail resolves a verified dual-role assignment without granting office-only users technician actions",
  "mobile setup is loaded only after assigned-job authorization and stays tenant scoped"
 ];
 function failures(cwd){
