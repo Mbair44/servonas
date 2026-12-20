@@ -1,3 +1,5 @@
+import {publicVisualPage,visualMetadata,verifiedVisualDomain} from "@/lib/website-builder/public-server";
+import {PublicVisualWebsite} from "@/components/PublicVisualWebsite";
 import {loadPromotionEligibility,filterPromotionInventory} from "@/lib/promotionEligibility";
 import {notFound} from "next/navigation";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
@@ -23,7 +25,12 @@ export const dynamic="force-dynamic";
 
 export async function generateMetadata({params}:{params:Promise<{domain:string;promotionSlug:string}>}):Promise<Metadata>{
  const {domain,promotionSlug}=await params,db=getSupabaseAdmin();if(!db)return{};
+ const early=await verifiedVisualDomain(domain,promotionSlug);
+ if(early)return visualMetadata(early.result,early.settings,`https://${domain}`);
  const website=await resolveVerifiedWebsiteDomain(db,domain);if(!website)return{};
+ const visual=await publicVisualPage(website.business_id,promotionSlug,"");
+ if(visual)return visualMetadata(visual,website,`https://${domain}`);
+
  if(promotionSlug==="thanksgiving"&&website.business_id===COPPER_STATE_BOUNCE_BUSINESS_ID)return tenantMetadata({settings:website,fallbackBase:`https://${domain}`,path:"/thanksgiving",title:"Thanksgiving Inflatable Rentals | Copper State Bounce",description:"Get your Copper State Bounce inflatable Wednesday and enjoy it through Friday for the one-day rental price."});
  if(promotionSlug==="christmas"&&website.business_id===COPPER_STATE_BOUNCE_BUSINESS_ID)return tenantMetadata({settings:website,fallbackBase:`https://${domain}`,path:"/christmas",title:"Christmas Inflatable Rentals | Copper State Bounce",description:"Get your Copper State Bounce inflatable for Christmas with Wednesday, December 23 delivery, Saturday pickup, and the price of one day."});
  const [location,category,promotion]=await Promise.all([db.from("business_location_pages").select("page_title,meta_description,og_title,og_description,slug").eq("business_id",website.business_id).ilike("slug",promotionSlug).eq("status","published").maybeSingle(),db.from("category_website_pages").select("category_id,title,intro,seo_title,meta_description,slug").eq("business_id",website.business_id).ilike("slug",promotionSlug).eq("status","published").maybeSingle(),db.from("promotions").select("headline,subheadline,slug").eq("business_id",website.business_id).ilike("slug",promotionSlug).eq("status","active").eq("landing_page_enabled",true).maybeSingle()]);
@@ -34,8 +41,13 @@ export async function generateMetadata({params}:{params:Promise<{domain:string;p
 
 export default async function DomainLandingPage({params}:{params:Promise<{domain:string;promotionSlug:string}>}){
  const {domain,promotionSlug}=await params;
+ const early=await verifiedVisualDomain(domain,promotionSlug);
+ if(early)return <PublicVisualWebsite result={early.result} settings={early.settings} base="" fallback={`https://${domain}`}/>;
  const [record,db]=await Promise.all([loadPublishedBusinessWebsiteByDomain(domain,"/sites/domain/[domain]"),Promise.resolve(getSupabaseAdmin())]);
  if(!db||record.kind!=="ok")notFound();
+ const visual=await publicVisualPage(record.settings.business_id,promotionSlug,"");
+ if(visual)return <PublicVisualWebsite result={visual} settings={record.settings} base="" fallback={`https://${domain}`}/>;
+
  const site=record.site,businessId=record.settings.business_id;
  if(promotionSlug==="thanksgiving"&&businessId===COPPER_STATE_BOUNCE_BUSINESS_ID)return <>{site.metaPixelId&&<TenantMetaPixel pixelId={site.metaPixelId} defaultMeasurementEnabled={Boolean(site.metaPixelDefaultMeasurementEnabled)}/>} {site.bookingSlug&&<TenantBookingFunnelTracker businessSlug={site.bookingSlug} landingType="promotion" landingLabel="thanksgiving"/>}<ThanksgivingLanding bookingPath="/booking" websitePath="/" includeFunnelTracker={false}/></>;
  if(promotionSlug==="christmas"&&businessId===COPPER_STATE_BOUNCE_BUSINESS_ID)return <>{site.metaPixelId&&<TenantMetaPixel pixelId={site.metaPixelId} defaultMeasurementEnabled={Boolean(site.metaPixelDefaultMeasurementEnabled)}/>} {site.bookingSlug&&<TenantBookingFunnelTracker businessSlug={site.bookingSlug} landingType="promotion" landingLabel="christmas"/>}<ChristmasLanding bookingPath="/booking" websitePath="/" includeFunnelTracker={false}/></>;

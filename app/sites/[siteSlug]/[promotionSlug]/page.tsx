@@ -1,3 +1,5 @@
+import {publicVisualPage,visualMetadata} from "@/lib/website-builder/public-server";
+import {PublicVisualWebsite} from "@/components/PublicVisualWebsite";
 import {loadPromotionEligibility,filterPromotionInventory} from "@/lib/promotionEligibility";
 import {notFound} from "next/navigation";
 import type {Metadata} from "next";
@@ -21,12 +23,18 @@ export const dynamic="force-dynamic";
 export async function generateMetadata({params}:{params:Promise<{siteSlug:string;promotionSlug:string}>}):Promise<Metadata>{
  const {siteSlug,promotionSlug}=await params,db=getSupabaseAdmin();if(!db)return{};
  const {data:website}=await db.from("business_website_settings").select("business_id,custom_domain,domain_status").ilike("public_slug",siteSlug).eq("status","published").maybeSingle();if(!website)return{};
+ const visual=await publicVisualPage(website.business_id,promotionSlug,`/sites/${encodeURIComponent(siteSlug)}`);
+ if(visual)return {...visualMetadata(visual,website,`${publicSeoPlatformUrl}/sites/${encodeURIComponent(siteSlug)}`),robots:hostedTenantRobots(website)};
+
  const [location,category,promotion]=await Promise.all([db.from("business_location_pages").select("page_title,meta_description,og_title,og_description,slug").eq("business_id",website.business_id).ilike("slug",promotionSlug).eq("status","published").maybeSingle(),db.from("category_website_pages").select("category_id,title,intro,seo_title,meta_description,slug").eq("business_id",website.business_id).ilike("slug",promotionSlug).eq("status","published").maybeSingle(),db.from("promotions").select("headline,subheadline,slug").eq("business_id",website.business_id).ilike("slug",promotionSlug).eq("status","active").eq("landing_page_enabled",true).maybeSingle()]);const fallback=`${publicSeoPlatformUrl}/sites/${encodeURIComponent(siteSlug)}`,index=hostedTenantRobots(website).index;if(location.data)return tenantMetadata({settings:website,fallbackBase:fallback,path:`/${location.data.slug}`,title:location.data.page_title,description:location.data.meta_description,index,openGraphTitle:location.data.og_title,openGraphDescription:location.data.og_description});if(category.data){const {data:items}=await db.from("inventory_items").select("category_id").eq("business_id",website.business_id).eq("active",true).eq("category_id",category.data.category_id).limit(1);return tenantMetadata({settings:website,fallbackBase:fallback,path:`/${category.data.slug}`,title:category.data.seo_title||category.data.title,description:category.data.meta_description||category.data.intro,index:index&&categoryPageIsIndexable(category.data.category_id,items??[])});}if(promotion.data)return tenantMetadata({settings:website,fallbackBase:fallback,path:`/${promotion.data.slug}`,title:promotion.data.headline,description:promotion.data.subheadline||"Check availability and book online.",index});return{};
 }
 
 export default async function PublicLandingPage({params}:{params:Promise<{siteSlug:string;promotionSlug:string}>}){
  const {siteSlug,promotionSlug}=await params,db=getSupabaseAdmin();if(!db)notFound();
  const {data:website}=await db.from("business_website_settings").select("*").ilike("public_slug",siteSlug).eq("status","published").maybeSingle();if(!website)notFound();
+ const base=`/sites/${encodeURIComponent(siteSlug)}`,visual=await publicVisualPage(website.business_id,promotionSlug,base);
+ if(visual)return <PublicVisualWebsite result={visual} settings={website} base={base} fallback={`${publicSeoPlatformUrl}${base}`}/>;
+
  const metaPixelId=typeof website.meta_pixel_id==="string"&&/^[0-9]{8,24}$/.test(website.meta_pixel_id.trim())?website.meta_pixel_id.trim():null,websiteUrl=`/sites/${encodeURIComponent(siteSlug)}`;
  const [{data:promotion},{data:categoryPage},{data:locationPage},{data:marketingPage},{data:nearbyPages},{data:categoryPages},{data:business},{data:items},{data:services},{data:bookingBrand}]=await Promise.all([
   db.from("promotions").select("*,discounts(*)").eq("business_id",website.business_id).ilike("slug",promotionSlug).eq("landing_page_enabled",true).maybeSingle(),

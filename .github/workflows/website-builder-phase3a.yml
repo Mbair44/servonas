@@ -1,0 +1,45 @@
+name: Website builder Phase 3A native validation
+on:
+  push:
+    branches: [codex/website-builder-phase3a]
+permissions:
+  contents: read
+concurrency:
+  group: website-builder-phase3a
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: phase3a_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d phase3a_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PHASE3A_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/phase3a_test
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Focused TypeScript and regression tests
+        run: |
+          pnpm exec tsc -p tsconfig.website-builder.json
+          node --import tsx --test tests/website-builder/foundation.test.ts tests/phase2cRental.test.ts tests/phase2dLaunch.test.ts tests/entitlements.test.ts tests/websiteFirstAnonymousDraft.test.ts tests/websiteFirstEmailVerification.test.ts tests/publicBookingDataCaching.test.ts tests/websiteDomainEligibility.test.ts
+      - name: Native additive migration and authorization
+        run: bash scripts/test-website-builder-native.sh
+      - name: Native concurrent draft writes
+        run: bash scripts/test-website-builder-concurrency.sh

@@ -1,3 +1,4 @@
+import {requestHostname} from "@/lib/requestHost";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import {platformLabelFromHost} from "@/lib/platformSubdomain";
@@ -25,7 +26,8 @@ export async function middleware(request:NextRequest){
   response.headers.set("X-Robots-Tag","noindex, nofollow");
   return response;
  }
- const hostname=request.nextUrl.hostname.toLowerCase(),productionHost=(process.env.NEXT_PUBLIC_APP_URL?new URL(process.env.NEXT_PUBLIC_APP_URL).hostname:"servonas.com").toLowerCase();
+ const hostname=requestHostname(request.headers,request.nextUrl.hostname),productionHost=(process.env.NEXT_PUBLIC_APP_URL?new URL(process.env.NEXT_PUBLIC_APP_URL).hostname:"servonas.com").toLowerCase();
+ if(!hostname)return new NextResponse(null,{status:400});
  const platformHosts=new Set([productionHost,`www.${productionHost}`,"localhost","127.0.0.1",process.env.VERCEL_URL?.toLowerCase()].filter(Boolean));
  if(!platformHosts.has(hostname)&&!hostname.endsWith(".vercel.app")){
   if(hostname.endsWith(".servonas.com")&&
@@ -57,6 +59,11 @@ export async function middleware(request:NextRequest){
   requestHeaders.set("x-servonas-onboarding-shell","true");
  if(shouldUseBarePublicShell(path))requestHeaders.set("x-servonas-public-shell","bare");
  let response=NextResponse.next({request:{headers:requestHeaders}});
+ if(path.startsWith("/book/")&&request.nextUrl.searchParams.has("wb")){
+  response.headers.set("Referrer-Policy","no-referrer");
+  response.headers.set("Cache-Control","private, no-store");
+  response.headers.set("X-Robots-Tag","noindex, nofollow");
+ }
  if(!(path.startsWith("/app")||path.startsWith("/tech")))return response;
  const url=process.env.NEXT_PUBLIC_SUPABASE_URL,key=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
  if(!url||!key) return response;

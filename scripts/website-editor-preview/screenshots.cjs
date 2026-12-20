@@ -1,0 +1,47 @@
+const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||"playwright-core");
+const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
+const output=path.resolve("docs/phase3c/screenshots");
+fs.mkdirSync(output,{recursive:true});
+(async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH}:{})});
+ const page=await browser.newPage({viewport:{width:1600,height:1000}});
+ const shot=async name=>page.screenshot({path:path.join(output,name+".png")});
+ try{
+  await page.goto("http://127.0.0.1:4182/",{waitUntil:"networkidle"});
+  await page.locator(".wt-hero img").evaluate(i=>i.decode());
+  await shot("01-workspace");
+  await page.getByRole("button",{name:"02 Featured rentals"}).click();
+  await shot("02-section-editing");
+  await page.getByRole("button",{name:"Templates",exact:true}).click();
+  assert.equal(await page.getByRole("button",{name:/Signature Growth or Scale/}).isDisabled(),true);
+  await shot("03-starter-templates");
+  await page.getByRole("button",{name:"Add page",exact:false}).click();
+  await shot("04-page-settings");
+  await page.getByRole("button",{name:"Branding",exact:true}).click();
+  await shot("05-branding");
+  await page.getByRole("button",{name:"Choose business logo"}).click();
+  await shot("06-media-library");
+  await page.getByRole("button",{name:"Close",exact:true}).click();
+  await page.getByRole("button",{name:"Mobile",exact:true}).click();
+  await shot("07-mobile-preview");
+  await page.getByRole("button",{name:"Save draft",exact:true}).click();
+  await page.getByText("Draft saved.",{exact:true}).waitFor();
+  await page.goto("http://127.0.0.1:4182/?plan=growth",{waitUntil:"networkidle"});
+  await page.getByRole("button",{name:"Templates",exact:true}).click();
+  await page.getByRole("button",{name:/Signature Preview template/}).click();
+  assert.equal(await page.locator(".wt-signature").count(),1);
+  await shot("10-template-switching");
+  await page.getByRole("button",{name:"Undo",exact:true}).click();
+  assert.equal(await page.locator(".wt-modern").count(),1);
+  await page.getByRole("button",{name:"Redo",exact:true}).click();
+  assert.equal(await page.locator(".wt-signature").count(),1);
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole("button",{name:"Preview",exact:true}).click();
+  await page.getByRole("button",{name:"Mobile",exact:true}).click();
+  await shot("08-mobile-editor");
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.getByRole("button",{name:"Settings",exact:true}).click();
+  await shot("09-mobile-settings");
+  console.log("Editor screenshots and interaction checks completed.");
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {"incremental": false},
+  "include": ["lib/website-builder/**/*.ts", "lib/website-builder/**/*.tsx", "scripts/website-builder-preview/**/*.ts", "tests/website-builder/**/*.ts", "components/website-editor/**/*.tsx", "app/app/*/settings/website/editor/**/*.ts", "app/app/*/settings/website/editor/**/*.tsx"],
+  "exclude": ["node_modules"]
+}

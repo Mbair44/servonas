@@ -6,6 +6,7 @@ import {loadWebsiteBuilderDraftForBusinessSlug} from "@/lib/websiteBuilderDraft"
 import {submitWebsiteRequest} from "../../[siteSlug]/actions";
 
 export const dynamic="force-dynamic";
+export const metadata={robots:{index:false,follow:false}};
 
 export default async function DraftWebsitePreview({params}:{params:Promise<{siteSlug:string}>}){
  const {siteSlug}=await params;
