@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { classifyInvitationDelivery, invitationDeliveryMessage, type InvitationDeliveryOutcome } from "@/lib/invitationDelivery";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import {issueAuthRegistrationPermit} from "@/lib/authRegistrationPermit";
 import { requireWorkspaceCapability } from "@/lib/workspace";
 
 const value = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
@@ -153,9 +154,10 @@ async function deliverInvitation({
     return { outcome: classifyInvitationDelivery({ adminConfigured: false, hasAuthUser: false, hasError: false }) };
   }
   try {
+    const inviteProof=await issueAuthRegistrationPermit(admin,email);
     const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
       redirectTo,
-      data: { business_name: businessName },
+      data: { business_name: businessName, phase3g8_invite_proof:inviteProof },
     });
     const user = data?.user;
     const outcome = classifyInvitationDelivery({

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import {issueAuthRegistrationPermit} from "@/lib/authRegistrationPermit";
 import { invitationDeliveryMessage } from "@/lib/invitationDelivery";
 import { activationPasswordError, invitationFailureMessage } from "@/lib/ownerActivation";
 import { validWorkspaceSlug } from "@/lib/access";
@@ -141,9 +142,12 @@ export async function sendOwnerInvitation(formData: FormData) {
     }
     redirect(target(`/app/admin/businesses/${businessId}`, "success", "Confirmation resend requested. Verified owners can sign in and activate their workspace."));
   }
+  let inviteProof:string;
+  try{inviteProof=await issueAuthRegistrationPermit(admin,setup.owner_email);}
+  catch{redirect(target(`/app/admin/businesses/${businessId}`, "error", "The invitation could not be prepared. Please try again."));}
   const { data: authInvite, error: authError } = await admin.auth.admin.inviteUserByEmail(setup.owner_email, {
     redirectTo,
-    data: { business_slug: business.slug, business_name: business.name, owner_activation: true },
+    data: { business_slug: business.slug, business_name: business.name, owner_activation: true, phase3g8_invite_proof:inviteProof },
   });
   if (authError || !authInvite?.user?.id) {
     console.warn("Owner invitation delivery failed", { businessId, code: authError?.code ?? "unknown" });

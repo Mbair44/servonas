@@ -1,3 +1,4 @@
+import {loadBillingCycleBounds} from "./billingCycle";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import type {SetupGoal,SetupProgress} from "../personalizedSetup";
 import {STARTER_MANUAL_BOOKING_LIMIT} from "./catalog";
@@ -24,25 +25,12 @@ export function usageNotice(consumed:number,limit=STARTER_MANUAL_BOOKING_LIMIT){
  consumed===limit-2?{level:"near" as const,remaining,message:"Two free manual bookings remaining."}:null;
 }
 export async function loadStarterUsage(db:SupabaseClient,businessId:string){
- const now=new Date().toISOString();
- const {data:profile,error}=await db.from("business_pricing_profiles").select("plan_key,rollout_enabled,billing_anchor_at").eq("business_id",businessId).maybeSingle();
- if(error)return null;
- let anchor:string|null=null;
- if(profile?.rollout_enabled&&profile.plan_key!=="legacy"){
-  if(profile.plan_key!=="starter")return null;
-  anchor=profile.billing_anchor_at;
- }
- if(!anchor){
-  const {data:entitlement,error:e}=await db.from("business_entitlements").select("starts_at").eq("business_id",businessId)
-   .eq("entitlement_key","starter").eq("status","active").eq("source","system").contains("metadata",{provisioned_by:"self_service"})
-   .lte("starts_at",now).or(`ends_at.is.null,ends_at.gt.${now}`).order("starts_at",{ascending:false}).limit(1).maybeSingle();
-  if(e||!entitlement)return null;
-  anchor=entitlement.starts_at;
- }
- if(!anchor)return null;
- const {data:bounds,error:be}=await db.rpc("pricing_billing_cycle_bounds",{p_anchor:anchor,p_at:now});
- const b=Array.isArray(bounds)?bounds[0]:bounds;
- if(be||!b)return null;
+ const bounds=await loadBillingCycleBounds(db,businessId);
+ if(!bounds)return null;
+ const {profile}=bounds;
+ if(profile?.rollout_enabled&&profile.plan_key!=="legacy"&&profile.plan_key!=="starter")return null;
+ if(profile?.rollout_enabled&&profile.plan_key==="legacy")return null;
+ const b={cycle_starts_at:bounds.start,cycle_ends_at:bounds.end};
  const {data:rows,error:le}=await db.from("manual_booking_usage_ledger").select("state").eq("business_id",businessId)
   .eq("cycle_starts_at",b.cycle_starts_at).in("state",["reserved","consumed"]);
  if(le||!rows)return null;

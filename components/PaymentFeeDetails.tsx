@@ -7,7 +7,7 @@ export function FeeCyclePanel({cycle,timezone="UTC"}:{cycle:Cycle|null;timezone?
  const date=(s:string)=>new Intl.DateTimeFormat("en-US",{dateStyle:"medium",timeZone:timezone}).format(new Date(s));
  return <section className="payment-setup-card"><h2>Platform fee cap</h2>
   {!cycle?<p>Current billing cycle information is unavailable.</p>:<>
-   <p>{date(cycle.start)} – {date(cycle.end)} · Next cycle starts {date(cycle.end)}</p>
+   <p><time dateTime={cycle.start}>{date(cycle.start)}</time> &ndash; <time dateTime={cycle.end}>{date(cycle.end)}</time> &middot; Next cycle starts <time dateTime={cycle.end}>{date(cycle.end)}</time></p>
    <progress className="fee-progress" value={Math.min(cycle.captured,cycle.cap)} max={cycle.cap||1} aria-label="Captured platform fees"/>
    <dl className="fee-detail-list">
     <div><dt>Platform fees collected</dt><dd>{money(cycle.captured)}</dd></div>

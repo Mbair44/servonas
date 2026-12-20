@@ -1,81 +1,51 @@
 import Link from "next/link";
-import type { Metadata } from "next";
+import type {Metadata} from "next";
+import {entitlementCatalog,type CapabilityCode} from "@/lib/entitlements/catalog";
+import {pricingPlanCatalog,PLATFORM_FEE_BASIS_POINTS,PLATFORM_FEE_MONTHLY_CAP_CENTS} from "@/lib/pricing/catalog";
+import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
 
-export const metadata: Metadata = {
-  title: "Party Rental Software Early Access | Servonas",
-  description:
-    "Join early access for Servonas, party rental software for bounce house, inflatable, and event rental businesses.",
-  alternates: { canonical: "/pricing" },
+export const metadata:Metadata={
+ title:"Party Rental Software Pricing | Servonas",
+ description:"Compare Starter, Growth and Scale plans for party rental businesses.",
+ alternates:{canonical:"/pricing"},
 };
-
-export default function Pricing() {
-  return (
-    <main className="pricing-page">
-      <section className="pricing-hero">
-        <div className="sv-container">
-          <span className="sv-kicker">Servonas early access</span>
-          <h1>Simple pricing is coming.</h1>
-          <p>
-            We&apos;re opening Servonas to a limited number of party rental
-            businesses while we finalize plans and pricing.
-          </p>
-          <div className="sv-actions">
-            <Link className="sv-button" href="/early-access">
-              Join Early Access
-            </Link>
-            <Link className="sv-button sv-secondary" href="/party-rental-software">
-              Explore party rental software
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      <section className="sv-section">
-        <div className="sv-container pricing-content">
-          <div className="sv-heading">
-            <span className="sv-kicker">Help shape what comes next</span>
-            <h2>Built with party rental operators.</h2>
-            <p>
-              Early-access conversations help us understand the workflows that
-              matter most for bounce house, inflatable, and event rental
-              businesses. We&apos;ll share plan and pricing details directly when
-              they are ready.
-            </p>
-          </div>
-          <div className="pricing-assurances">
-            <article>
-              <div>
-                <strong>Tell us about your operation</strong>
-                <span>Share the equipment, event dates, and delivery work your team manages.</span>
-              </div>
-            </article>
-            <article>
-              <div>
-                <strong>See the workflow in context</strong>
-                <span>Explore how bookings, inventory, payment terms, and delivery work can stay connected.</span>
-              </div>
-            </article>
-            <article>
-              <div>
-                <strong>Get details when they are ready</strong>
-                <span>We&apos;ll follow up with early-access availability, plans, and pricing information.</span>
-              </div>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      <section className="pricing-bottom-cta">
-        <div className="sv-container">
-          <div>
-            <h2>Want to help shape Servonas?</h2>
-            <p>Join early access to tell us how your rental operation works.</p>
-          </div>
-          <Link className="sv-button" href="/early-access">
-            Join Early Access
-          </Link>
-        </div>
-      </section>
-    </main>
-  );
+const plans=["starter","growth","scale"] as const;
+const features:readonly [string,CapabilityCode][]=[
+ ["Inventory and manual bookings","inventory"],["Website builder","website_builder"],
+ ["Online booking","online_booking"],["Email notifications","email_notifications"],
+ ["SMS messaging","sms_messaging"],["Fleet routing","fleet_route_management"],
+ ["Smart Upsells","smart_upsells"],["Multiple locations","multi_location"],
+ ["Advanced reporting","advanced_reporting"],["Advanced team permissions","advanced_team_permissions"],
+];
+const benefits={
+ starter:"Start managing rentals and customers with the essentials.",
+ growth:"Add communications, Smart Upsells and fleet tools as your business grows.",
+ scale:"Manage multiple locations with advanced reporting and team permissions.",
+};
+const price=(cents:number|null)=>cents===null?"Unavailable":`$${cents/100}`;
+export default async function Pricing(){
+ const paused=await isSecureFoundationPaused();
+ return <main className="pricing-page launch-pricing">
+  <section className="pricing-hero"><div className="sv-container">
+   <span className="sv-kicker">Servonas pricing</span><h1>Plans for your rental business.</h1>
+    <p>Start free with 10 manual bookings per billing cycle. Choose more tools as your business grows.</p>
+   <p className="pricing-availability">{paused?"Public registration is temporarily paused. Existing customers can still log in.":"Registration is available. Choose a plan to get started."}</p>
+   <p className="pricing-fee-summary">Eligible online payments carry a {PLATFORM_FEE_BASIS_POINTS/100}% Servonas platform fee, capped at {price(PLATFORM_FEE_MONTHLY_CAP_CENTS)} per billing cycle. Stripe processing fees are separate.</p>
+   <div className="sv-actions"><Link className="sv-button" href={paused?"/login":"/signup"}>{paused?"Customer login":"Get started for free"}</Link></div>
+  </div></section>
+  <section className="sv-section"><div className="sv-container">
+   <div className="launch-plan-grid">{plans.map(plan=><article key={plan} className={`launch-plan${plan==="growth"?" launch-plan-recommended":""}`}>
+    {plan==="growth"&&<span className="launch-plan-badge">Recommended</span>}
+    <span className="sv-kicker">{entitlementCatalog[plan].name}</span>
+    <h2>{plan==="starter"&&pricingPlanCatalog[plan].monthlyPriceCents===0?"Free":price(pricingPlanCatalog[plan].monthlyPriceCents)}<small> / month</small></h2>
+    <p>{benefits[plan]}</p>
+    <p>{pricingPlanCatalog[plan].manualBookingLimit===null?"Unlimited manual bookings":`${pricingPlanCatalog[plan].manualBookingLimit} manual bookings per billing cycle`}</p>
+   </article>)}</div>
+   <h2>Compare included features</h2>
+   <div className="launch-comparison"><table><thead><tr><th scope="col">Feature</th>{plans.map(p=><th key={p} scope="col">{entitlementCatalog[p].name}</th>)}</tr></thead>
+    <tbody>{features.map(([label,code])=><tr key={code}><th scope="row">{label}</th>{plans.map(p=><td key={p}>{entitlementCatalog[p].capabilities.includes(code)?"Included":"—"}</td>)}</tr>)}</tbody>
+   </table></div>
+   <p>Feature availability also depends on workspace configuration. Website, online bookings and Stripe Connect are optional.</p>
+  </div></section>
+ </main>;
 }

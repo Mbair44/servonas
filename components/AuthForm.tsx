@@ -26,6 +26,8 @@ export default function AuthForm({
   source,
   minimalRegistration=false,
   initialBusinessName="",
+  invitationOnly=false,
+  registrationAvailable=true,
 }: {
   title: string;
   subtitle: string;
@@ -38,6 +40,8 @@ export default function AuthForm({
   source?: string;
   minimalRegistration?:boolean;
   initialBusinessName?:string;
+  invitationOnly?:boolean;
+  registrationAvailable?:boolean;
 }) {
   const isSignup = mode === "signup";
   const isReset = mode === "reset";
@@ -109,7 +113,8 @@ export default function AuthForm({
         <p>{subtitle}</p>
         {minimalRegistration&&isSignup&&<p>No credit card required.</p>}
         {error && <div className="auth-error">{error}</div>}
-        {(mode==="signup"||mode==="login")&&<>
+        {invitationOnly&&<p>Use the email address this invitation was sent to.</p>}
+        {(mode==="signup"||mode==="login")&&!invitationOnly&&<>
           <Link className="sv-button sv-secondary sv-full" href={`/auth/google/start?${googleQuery}`} prefetch={false}>Continue with Google</Link>
           <p className="auth-divider">or use email</p>
         </>}
@@ -165,7 +170,7 @@ export default function AuthForm({
           {mode === "login" && (
             <>
               <Link href="/forgot-password">Forgot password?</Link>
-              <span>New to Servonas? <Link href={`/signup${queryString ? `?${queryString}` : ""}`}>Create an account</Link></span>
+              {registrationAvailable&&<span>New to Servonas? <Link href={`/signup${queryString ? `?${queryString}` : ""}`}>Create an account</Link></span>}
             </>
           )}
           {mode === "signup" && (

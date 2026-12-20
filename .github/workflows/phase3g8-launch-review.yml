@@ -1,0 +1,32 @@
+name: Phase 3G.8 launch review
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'components/**'
+      - 'lib/**'
+      - 'supabase/migrations/20261220153038_phase3g8_registration_guard.sql'
+      - 'scripts/*phase3g8*'
+      - 'tests/phase3g8*'
+      - '.github/workflows/phase3g8-launch-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  registration-guard:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install PostgreSQL
+        run: sudo apt-get update && sudo apt-get install -y postgresql-16
+      - name: Native PostgreSQL guard validation
+        run: bash scripts/test-phase3g8-postgres.sh
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16/bin
+      - name: Install application dependencies
+        run: corepack enable && pnpm install --frozen-lockfile
+      - name: Focused application checks
+        run: node --import tsx --test tests/phase3g8-launch.test.ts

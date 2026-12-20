@@ -1,20 +1,19 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
 import type Stripe from "stripe";
+import {loadBillingCycleBounds} from "./billingCycle";
 import {feeCapProgress,chargeTransparency,directChargeFeePayer} from "./paymentTransparency";
 import {platformFeeCollectionEnabled} from "./platformFeeEngine";
 
 export async function loadFeeCycle(db:SupabaseClient,businessId:string){
- const {data:profile,error}=await db.from("business_pricing_profiles").select("billing_anchor_at,rollout_enabled,plan_key").eq("business_id",businessId).maybeSingle();
- if(error||!profile?.billing_anchor_at)return null;
- const {data:bounds,error:boundsError}=await db.rpc("pricing_billing_cycle_bounds",{p_anchor:profile.billing_anchor_at,p_at:new Date().toISOString()});
- const bound=Array.isArray(bounds)?bounds[0]:bounds;
- if(boundsError||!bound?.cycle_starts_at||!bound?.cycle_ends_at)return null;
+ const bounds=await loadBillingCycleBounds(db,businessId,new Date().toISOString(),true);
+ if(!bounds)return null;
+ const {start,end,profile}=bounds;
  const {data:cycle,error:cycleError}=await db.from("platform_fee_cycles").select("captured_cents,reserved_cents,cap_cents")
-  .eq("business_id",businessId).eq("cycle_starts_at",bound.cycle_starts_at).maybeSingle();
+  .eq("business_id",businessId).eq("cycle_starts_at",start).maybeSingle();
  if(cycleError)return null;
- return {start:bound.cycle_starts_at as string,end:bound.cycle_ends_at as string,
+ return {start,end,
   ...feeCapProgress(Number(cycle?.captured_cents??0),Number(cycle?.reserved_cents??0),Number(cycle?.cap_cents??9900)),
-  collecting:profile.rollout_enabled===true&&["starter","growth","scale"].includes(profile.plan_key)&&platformFeeCollectionEnabled()};
+  collecting:profile?.rollout_enabled===true&&["starter","growth","scale"].includes(profile.plan_key)&&platformFeeCollectionEnabled()};
 }
 export type PaymentReference={id:string;provider:string;provider_account_id:string|null;provider_charge_id:string|null;payment_method_type:string|null;amount_cents:number;currency:string;status:string;created_at:string};
 export async function loadTransactionEvidence(payment:PaymentReference,businessId:string,mappedAccountId:string|null,stripe:Pick<Stripe,"charges"|"accounts">){
