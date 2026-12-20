@@ -1,5 +1,6 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
 import type Stripe from "stripe";
+import {revokeRentalDepositSessions} from "./rentalDepositRevocation.ts";
 import {persistPaymentAllocation,associatePaymentAllocationCheckout} from "../pricing/persistPaymentAllocation.ts";
 import {combinedEligibleAllocation} from "../pricing/paymentAllocation.ts";
 import {preparePlatformFee} from "../pricing/platformFeeEngine.ts";
@@ -21,6 +22,10 @@ export async function ensureRentalDepositCheckout(db:SupabaseClient,stripe:Strip
  for(let iteration=0;iteration<5;iteration++){
   const claim=await db.rpc("claim_rental_deposit_attempt",{...args,p_account:account,p_amount:amount});
   if(claim.error){
+   if(String(claim.error.message).includes("requires reconciliation")){
+    await revokeRentalDepositSessions(db,stripe,{businessId:b.business_id,bookingId:b.id}).catch(()=>undefined);
+    throw new DepositCheckoutError("reconciliation_required","This deposit needs payment reconciliation. Contact support before requesting another payment.");
+   }
    if(claim.error.code==="P0001"&&String(claim.error.message).includes("Deposit is paid"))throw paid();
    throw retry();
   }
@@ -71,7 +76,7 @@ export async function ensureRentalDepositCheckout(db:SupabaseClient,stripe:Strip
      metadata:{booking_id:b.id,business_id:b.business_id,booking_number:String(b.booking_number),payment_kind:"rental_deposit_request",deposit_cents:String(amount),total_cents:String(b.total_cents),discount_cents:String(b.discount_cents??0),payment_request_expires_at:options.deadline?.toISOString()??"never",
       ...(fee.reservationId?{servonas_fee_reservation_id:fee.reservationId}:{}),
       ...(options.authorized?{final_payment_authorized:"true",final_payment_authorized_at:a.created_at,final_payment_authorization_version:"assisted_rental_v1"}:{})},
-     payment_intent_data:{...(options.authorized?{setup_future_usage:"off_session" as const}:{}),...(fee.applicationFeeCents?{application_fee_amount:fee.applicationFeeCents,metadata:{servonas_fee_reservation_id:fee.reservationId!}}:{})}};
+     payment_intent_data:{...(options.authorized?{setup_future_usage:"off_session" as const}:{}),...(fee.applicationFeeCents?{application_fee_amount:fee.applicationFeeCents,metadata:{servonas_fee_reservation_id:fee.reservationId!,business_id:b.business_id}}:{})}};
     const saved=await db.from("rental_deposit_checkout_attempts").update({create_params:proposed,fee_reservation_id:fee.reservationId}).eq("id",a.id).eq("business_id",b.business_id).is("create_params",null).is("retired_at",null);
     if(saved.error)throw retry();
     const read=await db.from("rental_deposit_checkout_attempts").select("create_params").eq("id",a.id).eq("business_id",b.business_id).is("retired_at",null).maybeSingle();
@@ -87,6 +92,7 @@ export async function ensureRentalDepositCheckout(db:SupabaseClient,stripe:Strip
    // Persist the Stripe identity before any subsequent action, including allocation association.
    const saved=await db.rpc("finish_rental_deposit_attempt",{...args,p_attempt:a.id,p_session:session.id,p_deadline:options.deadline?.toISOString()??null,p_never:options.deadline===null,p_update_deadline:!options.authorized});
    if(saved.error||!saved.data){
+    await revokeRentalDepositSessions(db,stripe,{businessId:b.business_id,bookingId:b.id}).catch(()=>undefined);
     // A paid or changed booking must not retain a newly created collectible session.
     try{await stripe.checkout.sessions.expire(session.id,{}, {stripeAccount:account,idempotencyKey:`${key}:abandon`});}catch{/* Reconciliation retains the attempt and its fee. */}
     throw retry();
@@ -98,7 +104,10 @@ export async function ensureRentalDepositCheckout(db:SupabaseClient,stripe:Strip
    await associatePaymentAllocationCheckout(db,{allocationId:allocation?.id??null,businessId:b.business_id,checkoutSessionId:session.id});
   }
   const finish=await db.rpc("finish_rental_deposit_attempt",{...args,p_attempt:a.id,p_session:session.id,p_deadline:options.deadline?.toISOString()??null,p_never:options.deadline===null,p_update_deadline:!options.authorized});
-  if(finish.error||!finish.data)throw retry();
+  if(finish.error||!finish.data){
+   await revokeRentalDepositSessions(db,stripe,{businessId:b.business_id,bookingId:b.id}).catch(()=>undefined);
+   throw retry();
+  }
   if(session.status==="expired")continue;
   if(session.payment_status==="paid"||session.status==="complete")throw paid();
   if(!session.url)throw retry();

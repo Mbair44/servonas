@@ -26,7 +26,7 @@ jobs:
           PG_BIN: /usr/lib/postgresql/16/bin
       - name: Targeted regression suite
         run: |
-          PGLITE_TEST_ROOT="$PWD/node_modules/@electric-sql/pglite" node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/rentalDepositCheckout.test.ts tests/rentalDepositAttemptsDatabase.test.ts tests/rentalPaymentRequest.test.ts tests/assistedRentalPaymentTotal.test.ts tests/assistedPaymentRequestExpiry.test.ts tests/manageBookingEarlyPayment.test.ts tests/paymentAllocation.test.ts tests/platformFeeEngine.test.ts tests/rentalPaymentWebhookRecovery.test.ts tests/webBookingSmsConsent.test.ts
+          PGLITE_TEST_ROOT="$PWD/node_modules/@electric-sql/pglite" node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/rentalDepositCheckout.test.ts tests/rentalDepositAttemptsDatabase.test.ts tests/rentalDepositRevocation.test.ts tests/rentalDepositFeeSafety.test.ts tests/rentalDepositFeeDatabase.test.ts tests/rentalPaymentRequest.test.ts tests/assistedRentalPaymentTotal.test.ts tests/assistedPaymentRequestExpiry.test.ts tests/manageBookingEarlyPayment.test.ts tests/paymentAllocation.test.ts tests/platformFeeEngine.test.ts tests/rentalPaymentWebhookRecovery.test.ts tests/webBookingSmsConsent.test.ts
       - name: Web TypeScript
         run: pnpm exec tsc --noEmit --incremental false
       - name: Mobile TypeScript

@@ -1,3 +1,4 @@
+import {processFeeIntentWebhook,isTerminalUnpaidCheckout} from "@/lib/pricing/feeIntentWebhook";
 import {scheduleBookingPush} from "@/lib/bookingPush/schedule";
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
@@ -16,7 +17,7 @@ import {applyPaidBookingItemAmendment} from "@/lib/bookingManage/stagedAmendment
 import {closeVerifiedCheckoutClaim} from "@/lib/bookingManage/closeVerifiedCheckoutClaim";
 import {fulfillCustomerBalanceCheckoutPayment} from "@/lib/financial/customerBalancePaymentFulfillment";
 import {sendSmartUpsellBusinessNotification} from "@/lib/communications/smartUpsellEmailService";
-import {captureReservedPlatformFee,releaseReservedPlatformFee,queuePlatformFeeReconciliation} from "@/lib/pricing/feeLifecycle";
+import {releaseReservedPlatformFee,queuePlatformFeeReconciliation} from "@/lib/pricing/feeLifecycle";
 import {refundCapturedPlatformFee} from "@/lib/pricing/applicationFeeRefunds";
 
 export const runtime = "nodejs";
@@ -318,19 +319,13 @@ export async function POST(request: Request) {
     const reservationId=intent.metadata?.servonas_fee_reservation_id,accountId=typeof event.account==="string"?event.account:null;
     if(reservationId&&accountId){
       try{
-        if(event.type==="payment_intent.succeeded"){
-          const verified=await stripe.paymentIntents.retrieve(intent.id,{expand:["latest_charge.application_fee"]},{stripeAccount:accountId});
-          const charge=typeof verified.latest_charge==="object"?verified.latest_charge as Stripe.Charge:null;
-          const applicationFee=charge&&typeof charge.application_fee==="object"?charge.application_fee:null;
-          if(!charge?.id||!applicationFee?.id)throw new Error("Application fee could not be verified.");
-          await captureReservedPlatformFee(supabase,{reservationId,paymentIntentId:verified.id,chargeId:charge.id,applicationFeeId:applicationFee.id,applicationFeeCents:applicationFee.amount,eventId:event.id});
-        }else await releaseReservedPlatformFee(supabase,{reservationId,eventId:event.id,reason:event.type});
+        await processFeeIntentWebhook(supabase,stripe,event);
       }catch(error){const message=error instanceof Error?error.message:"unknown";const businessId=intent.metadata?.business_id;if(businessId)await queuePlatformFeeReconciliation(supabase,{businessId,reservationId,connectedAccountId:accountId,paymentIntentId:intent.id,type:"missing_application_fee",error:message}).catch(()=>undefined);console.error("Platform fee lifecycle requires reconciliation",{eventId:event.id,reservationId,message});return NextResponse.json({error:"Platform fee reconciliation required."},{status:500});}
     }
   }
   if(event.type==="checkout.session.expired"){
     const expired=event.data.object as Stripe.Checkout.Session,reservationId=expired.metadata?.servonas_fee_reservation_id,accountId=typeof event.account==="string"?event.account:null,businessId=expired.metadata?.business_id;
-    if(reservationId&&accountId&&businessId){try{const session=await stripe.checkout.sessions.retrieve(expired.id,{expand:["payment_intent"]},{stripeAccount:accountId});const intent=typeof session.payment_intent==="object"?session.payment_intent:null;if(session.status!=="expired"||["succeeded","processing"].includes(intent?.status??""))await queuePlatformFeeReconciliation(supabase,{businessId,reservationId,connectedAccountId:accountId,paymentIntentId:intent?.id??null,checkoutSessionId:session.id,type:"checkout_expiration_uncertain",error:"Expired event did not prove terminal payment state."});else await releaseReservedPlatformFee(supabase,{reservationId,eventId:event.id,reason:"checkout.session.expired"});}catch(error){await queuePlatformFeeReconciliation(supabase,{businessId,reservationId,connectedAccountId:accountId,checkoutSessionId:expired.id,type:"checkout_expiration_uncertain",error:error instanceof Error?error.message:"unknown"}).catch(()=>undefined);}}
+    if(reservationId&&accountId&&businessId){try{const session=await stripe.checkout.sessions.retrieve(expired.id,{expand:["payment_intent"]},{stripeAccount:accountId});const intent=typeof session.payment_intent==="object"?session.payment_intent:null;if(!isTerminalUnpaidCheckout(session))await queuePlatformFeeReconciliation(supabase,{businessId,reservationId,connectedAccountId:accountId,paymentIntentId:intent?.id??null,checkoutSessionId:session.id,type:"checkout_expiration_uncertain",error:"Expired event did not prove terminal payment state."});else await releaseReservedPlatformFee(supabase,{reservationId,eventId:event.id,reason:"checkout.session.expired"});}catch(error){await queuePlatformFeeReconciliation(supabase,{businessId,reservationId,connectedAccountId:accountId,checkoutSessionId:expired.id,type:"checkout_expiration_uncertain",error:error instanceof Error?error.message:"unknown"}).catch(()=>undefined);}}
   }
   if(event.type==="charge.refunded"){
     try{await reconcilePlatformFeeRefundEvent(event,stripe,supabase);}catch(error){console.error("Platform fee refund webhook failed",{eventId:event.id,message:error instanceof Error?error.message:"unknown"});return NextResponse.json({error:"Platform fee refund reconciliation required."},{status:500});}

@@ -45,6 +45,19 @@ create function lock_booking_financial_operations(uuid,uuid) returns void langua
   const adopted=(await db.query("select * from claim_rental_deposit_attempt($1,$2,'acct_test',15000)",[business,legacy])).rows[0];
   assert.equal(adopted.session_id,"cs_legacy");assert.equal(adopted.checkout_claim_id,oldClaim);
   await assert.rejects(db.query("select claim_rental_deposit_attempt($1,$2,'acct_test',15000)",[booking,legacy]));
+  // Existing and newly created attempts must both stop when reconciliation is required.
+  await db.query("update bookings set payment_reconciliation_status='reconciliation_required' where id=$1",[legacy]);
+  await assert.rejects(db.query("select claim_rental_deposit_attempt($1,$2,'acct_test',15000)",[business,legacy]),/requires reconciliation/);
+  assert.equal(await call("select finish_rental_deposit_attempt($1,$2,$3,'cs_legacy',null,true,true) ok",[business,legacy,adopted.id]),false);
+  const queued=(await db.query("select session_id from rental_deposit_session_revocations where booking_id=$1",[legacy])).rows;
+  assert.equal(queued[0].session_id,"cs_legacy");
+  const racing="00000000-0000-0000-0000-000000000004";
+  await db.query("insert into bookings(id,business_id,status,deposit_cents,amount_paid_cents) values($1,$2,'pending_payment',15000,0)",[racing,business]);
+  const racingAttempt=(await db.query("select id from claim_rental_deposit_attempt($1,$2,'acct_test',15000)",[business,racing])).rows[0].id;
+  await db.query("update bookings set payment_reconciliation_status='reconciliation_required' where id=$1",[racing]);
+  assert.equal(await call("select finish_rental_deposit_attempt($1,$2,$3,'cs_race',null,true,true) ok",[business,racing,racingAttempt]),false);
+  assert.equal((await db.query("select session_id from rental_deposit_session_revocations where booking_id=$1",[racing])).rows[0].session_id,"cs_race");
+  await assert.rejects(db.query("select claim_rental_deposit_attempt($1,$2,'acct_test',15000)",[business,racing]),/requires reconciliation/);
   assert.equal(await call("select has_function_privilege('authenticated','claim_rental_deposit_attempt(uuid,uuid,text,bigint)','execute') ok",[]),false);
  }finally{await db.close();}
 });

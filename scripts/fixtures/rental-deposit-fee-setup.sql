@@ -1,0 +1,7 @@
+-- Minimal isolated schema for executing the production fee RPC definitions.
+create table business_pricing_profiles(business_id uuid primary key,plan_key text,rollout_enabled boolean,billing_anchor_at timestamptz);
+create table platform_fee_cycles(id uuid primary key default gen_random_uuid(),business_id uuid,cycle_starts_at timestamptz,cycle_ends_at timestamptz,cap_cents integer default 9900,reserved_cents integer default 0,captured_cents integer default 0,updated_at timestamptz,unique(business_id,cycle_starts_at));
+create table platform_fee_reservations(id uuid primary key default gen_random_uuid(),business_id uuid,cycle_id uuid,idempotency_key text,eligible_amount_cents integer,reserved_fee_cents integer,state text,expires_at timestamptz,payment_reference text,provider_charge_id text,provider_application_fee_id text,captured_at timestamptz,released_at timestamptz,updated_at timestamptz,unique(business_id,idempotency_key));
+create table platform_fee_ledger(business_id uuid,cycle_id uuid,reservation_id uuid,event_key text unique,event_type text,amount_cents integer,eligible_amount_cents integer,provider_payment_id text,metadata jsonb);
+create function pricing_billing_cycle_bounds(timestamptz,timestamptz) returns table(cycle_starts_at timestamptz,cycle_ends_at timestamptz) language sql as $$select '2026-12-01'::timestamptz,'2027-01-01'::timestamptz$$;
+insert into business_pricing_profiles values('00000000-0000-0000-0000-000000000001','starter',true,'2026-12-01');

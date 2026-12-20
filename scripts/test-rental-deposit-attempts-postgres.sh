@@ -30,8 +30,9 @@ SQL
 sed -n '15,35p' supabase/migrations/20261217060002_p0_checkout_collection_coordination.sql | sql >/dev/null
 sql -f supabase/migrations/20261220175833_rental_deposit_checkout_attempts.sql >/dev/null
 claim="select id from claim_rental_deposit_attempt('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002','acct_test',15000)"
-for n in 1 2 3 4 5 6; do sql -Atqc "$claim" >"$root/claim$n" & done
-wait
+pids=()
+for n in 1 2 3 4 5 6; do sql -Atqc "$claim" >"$root/claim$n" & pids+=("$!"); done
+for pid in "${pids[@]}"; do wait "$pid"; done
 [[ "$(sort -u "$root"/claim* | wc -l | tr -d ' ')" == 1 ]]
 sql >/dev/null <<'SQL'
 do $$
@@ -47,4 +48,44 @@ begin
  if has_function_privilege('authenticated','claim_rental_deposit_attempt(uuid,uuid,text,bigint)','execute') then raise exception 'public RPC exposed'; end if;
 end $$;
 SQL
+sql >/dev/null <<'SQL'
+insert into bookings(id,business_id,status,deposit_cents,amount_paid_cents,stripe_checkout_session_id)
+values('00000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-000000000001','pending_payment',15000,0,'cs_legacy');
+select claim_p0_booking_checkout('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000003',15000,'legacy');
+update p0_booking_checkout_claims set session_id='cs_legacy' where request_key='legacy';
+select claim_rental_deposit_attempt('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000003','acct_test',15000);
+update bookings set payment_reconciliation_status='reconciliation_required' where stripe_checkout_session_id='cs_legacy';
+do $$
+declare b uuid:='00000000-0000-0000-0000-000000000001'; k uuid:='00000000-0000-0000-0000-000000000003'; a uuid;
+begin
+ select id into strict a from rental_deposit_checkout_attempts where booking_id=k;
+ begin perform claim_rental_deposit_attempt(b,k,'acct_test',15000); raise exception 'guard bypass'; exception when sqlstate '55000' then null; end;
+ if finish_rental_deposit_attempt(b,k,a,'cs_legacy',null,true,true) then raise exception 'reconciliation finalized'; end if;
+ if not exists(select 1 from rental_deposit_session_revocations where booking_id=k and session_id='cs_legacy') then raise exception 'legacy not queued'; end if;
+end $$;
+insert into bookings(id,business_id,status,deposit_cents,amount_paid_cents)
+values('00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000001','pending_payment',15000,0);
+select claim_rental_deposit_attempt('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000004','acct_test',15000);
+update bookings set payment_reconciliation_status='reconciliation_required' where id='00000000-0000-0000-0000-000000000004';
+do $$
+declare b uuid:='00000000-0000-0000-0000-000000000001'; k uuid:='00000000-0000-0000-0000-000000000004'; a uuid;
+begin
+ select id into strict a from rental_deposit_checkout_attempts where booking_id=k;
+ if finish_rental_deposit_attempt(b,k,a,'cs_race',null,true,true) then raise exception 'race finalized'; end if;
+ if not exists(select 1 from rental_deposit_session_revocations where booking_id=k and session_id='cs_race') then raise exception 'race not queued'; end if;
+end $$;
+SQL
+# Run the actual fee reservation and capture functions in a separate database.
+sql -c 'create database fee_test' >/dev/null
+fee_sql(){ "${psql[@]}" -d fee_test "$@"; }
+fee_sql -f scripts/fixtures/rental-deposit-fee-setup.sql >/dev/null
+sed -n '/^create or replace function public.reserve_platform_fee/,/^end \$\$;/p' supabase/migrations/20261122000100_three_tier_pricing_phase_b.sql | fee_sql >/dev/null
+sed -n '/^create or replace function public.finalize_platform_fee_reservation(/,/^end \$\$;/p' supabase/migrations/20261123000100_platform_fee_application_fee_identity.sql | fee_sql >/dev/null
+fee_sql -f scripts/fixtures/rental-deposit-fee-assert.sql >/dev/null
+pids=()
+for n in 1 2 3 4 5 6; do
+ fee_sql -Atqc "select fee_cents from reserve_platform_fee('00000000-0000-0000-0000-000000000001','2026-12-01','2027-01-01','parallel-$n',1000000,now()+interval '1 hour')" >"$root/fee$n" & pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+fee_sql -Atqc "select case when reserved_cents=9450 and captured_cents=450 and cap_cents=9900 then 1 else 0 end from platform_fee_cycles" | grep -qx 1
 echo 'PASS: concurrent claims, finish, retirement, paid protection, RPC permissions'

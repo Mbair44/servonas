@@ -42,6 +42,46 @@ alter table public.rental_deposit_checkout_attempts enable row level security;
 revoke all on public.rental_deposit_checkout_attempts from public, anon, authenticated;
 grant select,insert,update on public.rental_deposit_checkout_attempts to service_role;
 
+-- Durable revocation requests also cover sessions created before this migration.
+create table public.rental_deposit_session_revocations (
+ business_id uuid not null references public.businesses(id),
+ booking_id uuid not null references public.bookings(id),
+ session_id text not null,
+ account_id text,
+ created_at timestamptz not null default now(),
+ resolved_at timestamptz,
+ outcome text,
+ primary key(business_id,booking_id,session_id)
+);
+alter table public.rental_deposit_session_revocations enable row level security;
+revoke all on public.rental_deposit_session_revocations from public,anon,authenticated;
+grant select,insert,update on public.rental_deposit_session_revocations to service_role;
+
+create function public.queue_reconciled_rental_deposit_session() returns trigger
+language plpgsql security definer set search_path=public as $$
+begin
+ if new.payment_reconciliation_status='reconciliation_required'
+    and (old.payment_reconciliation_status is distinct from new.payment_reconciliation_status
+      or old.stripe_checkout_session_id is distinct from new.stripe_checkout_session_id)
+    and new.stripe_checkout_session_id is not null then
+  insert into public.rental_deposit_session_revocations(business_id,booking_id,session_id,account_id)
+  values(new.business_id,new.id,new.stripe_checkout_session_id,
+   (select account_id from public.rental_deposit_checkout_attempts where business_id=new.business_id and booking_id=new.id and session_id=new.stripe_checkout_session_id limit 1))
+  on conflict do nothing;
+ end if;
+ return new;
+end $$;
+-- Include pre-migration links already awaiting reconciliation.
+insert into public.rental_deposit_session_revocations(business_id,booking_id,session_id)
+select business_id,id,stripe_checkout_session_id from public.bookings
+where status='pending_payment' and payment_reconciliation_status='reconciliation_required'
+ and stripe_checkout_session_id is not null
+on conflict do nothing;
+revoke all on function public.queue_reconciled_rental_deposit_session() from public,anon,authenticated;
+create trigger rental_deposit_reconciliation_revocation
+after update of payment_reconciliation_status,stripe_checkout_session_id on public.bookings
+for each row execute function public.queue_reconciled_rental_deposit_session();
+
 create function public.claim_rental_deposit_attempt(p_business uuid,p_booking uuid,p_account text,p_amount bigint)
 returns public.rental_deposit_checkout_attempts language plpgsql security invoker set search_path=public as $$
 declare b public.bookings; a public.rental_deposit_checkout_attempts; c public.p0_booking_checkout_claims; claim_id uuid;
@@ -51,9 +91,13 @@ begin
  if not found or b.status<>'pending_payment' or coalesce(b.deposit_cents,0)-coalesce(b.amount_paid_cents,0)<>p_amount or p_amount<=0 then
   raise exception 'Deposit is paid or booking changed';
  end if;
+ if b.payment_reconciliation_status='reconciliation_required' then raise exception 'Deposit requires reconciliation' using errcode='55000'; end if;
  select * into a from public.rental_deposit_checkout_attempts where booking_id=p_booking and business_id=p_business and retired_at is null;
  if found then
   if a.account_id<>p_account or a.amount_cents<>p_amount then raise exception 'Deposit attempt needs reconciliation'; end if;
+  select * into c from public.p0_booking_checkout_claims where id=a.checkout_claim_id and business_id=p_business and booking_id=p_booking and status='active';
+  if not found then raise exception 'Deposit requires reconciliation' using errcode='55000'; end if;
+  perform public.claim_p0_booking_checkout(p_business,p_booking,p_amount,c.request_key);
   return a;
  end if;
  select * into c from public.p0_booking_checkout_claims where business_id=p_business and booking_id=p_booking and status='active' for update;
@@ -61,7 +105,7 @@ begin
   if c.session_id is null or c.session_id is distinct from b.stripe_checkout_session_id or c.amount_cents<>p_amount then
    raise exception 'Another checkout requires reconciliation' using errcode='55000';
   end if;
-  claim_id:=c.id;
+  claim_id:=public.claim_p0_booking_checkout(p_business,p_booking,p_amount,c.request_key);
  end if;
  insert into public.rental_deposit_checkout_attempts(business_id,booking_id,account_id,amount_cents,session_id)
  values(p_business,p_booking,p_account,p_amount,b.stripe_checkout_session_id) returning * into a;
@@ -77,13 +121,26 @@ end $$;
 
 create function public.finish_rental_deposit_attempt(p_business uuid,p_booking uuid,p_attempt uuid,p_session text,p_deadline timestamptz,p_never boolean,p_update_deadline boolean)
 returns boolean language plpgsql security invoker set search_path=public as $$
-declare b public.bookings; a public.rental_deposit_checkout_attempts;
+declare b public.bookings; a public.rental_deposit_checkout_attempts; c public.p0_booking_checkout_claims;
 begin
  perform public.lock_booking_financial_operations(p_business,p_booking);
  select * into b from public.bookings where id=p_booking and business_id=p_business for update;
  select * into a from public.rental_deposit_checkout_attempts where id=p_attempt and booking_id=p_booking and business_id=p_business and retired_at is null for update;
  if not found or b.status<>'pending_payment' or coalesce(b.deposit_cents,0)-coalesce(b.amount_paid_cents,0)<>a.amount_cents
   or (a.session_id is not null and a.session_id<>p_session) then return false; end if;
+ select * into c from public.p0_booking_checkout_claims where id=a.checkout_claim_id and business_id=p_business and booking_id=p_booking and status='active' for update;
+ if not found or (c.session_id is not null and c.session_id<>p_session) then return false; end if;
+ if b.payment_reconciliation_status='reconciliation_required' then
+  -- Retain the Stripe identity for webhook reconciliation even when returning a link is forbidden.
+  update public.p0_booking_checkout_claims set session_id=p_session,updated_at=now() where id=c.id;
+  update public.rental_deposit_checkout_attempts set session_id=p_session where id=a.id;
+  update public.bookings set stripe_checkout_session_id=p_session where id=p_booking and business_id=p_business
+   and (stripe_checkout_session_id is null or stripe_checkout_session_id=p_session);
+  insert into public.rental_deposit_session_revocations(business_id,booking_id,session_id,account_id)
+  values(p_business,p_booking,p_session,a.account_id) on conflict do nothing;
+  return false;
+ end if;
+ perform public.claim_p0_booking_checkout(p_business,p_booking,a.amount_cents,c.request_key);
  update public.p0_booking_checkout_claims set session_id=p_session,updated_at=now()
   where id=a.checkout_claim_id and business_id=p_business and booking_id=p_booking and status='active'
    and (session_id is null or session_id=p_session);
