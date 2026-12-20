@@ -1,3 +1,4 @@
+import {processOnboardingReminders} from "@/lib/onboardingSupport/delivery";
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { sendRentalLifecycleSms } from "@/lib/communications/rentalLifecycleSms";
@@ -33,5 +34,7 @@ export async function GET(request: Request) {
     Promise.all(reviewIds.map((bookingId) => sendRentalLifecycleSms({ bookingId, type: "review_request" }))),
     sendFleetRegistrationReminders(),
   ]);
-  return NextResponse.json({ tomorrow, yesterday, reminders: reminderResults, reviews: reviewResults,fleetRegistration });
+  // Reuse the daily schedule. A disabled reminder feature performs no provider calls.
+  const onboarding=await processOnboardingReminders(supabase).catch(()=>({enabled:true,processed:0,error:true}));
+  return NextResponse.json({ onboarding, tomorrow, yesterday, reminders: reminderResults, reviews: reviewResults,fleetRegistration });
 }

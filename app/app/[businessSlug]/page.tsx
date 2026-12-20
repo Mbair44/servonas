@@ -1,3 +1,7 @@
+import {setDashboardDismissed} from "./setup/dashboard-actions";
+import {DashboardReadiness} from "@/components/DashboardReadiness";
+import {loadReadinessStatus,loadStarterUsage,readinessTasks} from "@/lib/pricing/dashboardReadiness";
+import {validGoals,type SetupProgress} from "@/lib/personalizedSetup";
 import {SalesPerformance} from "@/components/SalesPerformance";
 import Link from "next/link";
 import { addDays, dateInTimeZone, zonedDateTimeToUtc } from "@/lib/bookingTime";
@@ -32,9 +36,19 @@ export default async function Workspace({ params, searchParams }: {
   const { businessSlug } = await params;
   const query = await searchParams;
   const { supabase, user, business, role, entitlementSummary } = await requireWorkspace(businessSlug);
+  const setupPreferences=role==="owner"||role==="admin"
+    ?await supabase.from("personalized_workspace_setup").select("goals,choice_made,task_states,version,dashboard_dismissed_at").eq("business_id",business.id).maybeSingle()
+    :null;
   // requireWorkspace has already authorized this platform administrator for the
   // tenant. Keep privileged financial reads server-only and tenant-scoped.
   const financialDb=role==="platform_admin"?(getSupabaseAdmin()??supabase):supabase;
+  const setup=setupPreferences?.data&&validGoals(setupPreferences.data.goals)?setupPreferences.data as SetupProgress&{dashboard_dismissed_at:string|null}:null;
+  const readinessDb=(role==="owner"||role==="admin")?getSupabaseAdmin():null;
+  const [readinessStatus,starterUsage]=readinessDb?await Promise.all([
+   setup?loadReadinessStatus(readinessDb,business.id,setup.goals,business):Promise.resolve({}),
+   loadStarterUsage(readinessDb,business.id),
+  ]):[{},null];
+  const tasks=setup?readinessTasks(businessSlug,setup,readinessStatus):[];
   const now = new Date();
   const nowMs = now.getTime();
   const today = dateInTimeZone(now, business.timezone);
@@ -172,7 +186,12 @@ export default async function Workspace({ params, searchParams }: {
       ].map(([label,value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div></article>
     </section>
 
-    <section className="quick-actions-section" aria-labelledby="quick-heading"><div className="section-heading compact"><div><span>Shortcuts</span><h2 id="quick-heading">Quick actions</h2></div></div><nav aria-label="Dashboard quick actions"><AddJobDrawer businessSlug={businessSlug} label="New job" className="dashboard-job-drawer-trigger"/><Link href={`/app/${businessSlug}/customers/new`}><span>＋</span>New customer</Link><Link href={`/book/${businessSlug}`}><span>↗</span>New booking</Link><Link href={`/app/${businessSlug}/dispatch`}><span>⌁</span>Dispatch board</Link><Link href={`/app/${businessSlug}/schedule`}><span>▦</span>Schedule</Link></nav></section>
+    {(setup||starterUsage||((role==="owner"||role==="admin")&&["growth","scale"].includes(entitlementSummary.entitlement?.entitlement_key??"")))&&<DashboardReadiness dismissAction={setDashboardDismissed.bind(null,businessSlug)} paidPlan={entitlementSummary.effectiveStatus==="active"&&
+     (entitlementSummary.entitlement?.entitlement_key==="growth"||entitlementSummary.entitlement?.entitlement_key==="scale")
+      ?entitlementSummary.entitlement.entitlement_key:null} hasSetup={!!setup} slug={businessSlug} tasks={tasks} dismissed={!!setup?.dashboard_dismissed_at} usage={starterUsage}/>}
+    <section className="quick-actions-section" aria-labelledby="quick-heading"><div className="section-heading compact"><div><span>Shortcuts</span><h2 id="quick-heading">Quick actions</h2></div></div><nav aria-label="Dashboard quick actions">{business.industry_profile!=="party_rental"&&<AddJobDrawer businessSlug={businessSlug} label="New job" className="dashboard-job-drawer-trigger"/>}<Link href={`/app/${businessSlug}/customers/new`}><span>＋</span>New customer</Link>{business.industry_profile==="party_rental"
+      ?<Link href={`/app/${businessSlug}/assisted-booking`}><span>＋</span>New manual booking</Link>
+      :<Link href={`/book/${businessSlug}`}><span>↗</span>Public booking page</Link>}<Link href={`/app/${businessSlug}/dispatch`}><span>⌁</span>Dispatch board</Link><Link href={`/app/${businessSlug}/schedule`}><span>▦</span>Schedule</Link>{setupPreferences?.data?.choice_made&&<Link href={`/app/${businessSlug}/setup`}><span>⚙</span>Setup preferences</Link>}</nav></section>
 
   </section></main>;
 }

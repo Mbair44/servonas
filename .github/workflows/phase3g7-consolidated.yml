@@ -1,0 +1,58 @@
+name: Phase 3G.7 consolidated validation
+on:
+  push:
+    branches: [codex/phase3g7-consolidated]
+permissions:
+  contents: read
+concurrency:
+  group: phase3g7-consolidated
+  cancel-in-progress: true
+jobs:
+  application:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Types and focused regression tests
+        run: |
+          pnpm exec tsc --noEmit --incremental false
+          pnpm --filter @servonas/mobile typecheck
+          node --import tsx --test tests/phase3g1-registration.test.ts tests/personalizedSetup.test.ts tests/businessDefaults.test.ts tests/turnkeyStripeConnect.test.ts tests/stripeConnect.test.ts tests/paymentTransparency.test.ts tests/dashboardReadiness.test.ts tests/servonasCheckout.test.ts tests/subscriptionPlans.test.ts tests/subscriptionEventOrdering.test.ts tests/onboardingSupport.test.ts tests/mobileRentalAssignmentRepair.test.ts tests/mobileBookingTimeSelection.test.ts
+      - name: Embedded migration smoke tests
+        run: |
+          for phase in 1 2 3 4 5 6; do node "scripts/test-phase3g${phase}-embedded.mjs"; done
+      - name: Clean production build
+        run: pnpm build
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Native PostgreSQL provisioning and defaults concurrency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-16 postgresql-client-16
+          PG_BIN=/usr/lib/postgresql/16/bin bash scripts/test-phase3g1-postgres.sh
+          PG_BIN=/usr/lib/postgresql/16/bin bash scripts/test-phase3g3-postgres.sh
+      - name: Disposable Supabase full migration chain and native concurrency
+        env:
+          CI: "true"
+          PHASE3G7_VALIDATE: "true"
+          SUPABASE_TELEMETRY_DISABLED: "1"
+        run: bash scripts/test-secure-foundation-chain.sh

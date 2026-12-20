@@ -1,5 +1,7 @@
+import {ContextHelp} from "@/components/ContextHelp";
 import {JobWorkflowSettings} from "@/components/JobWorkflowSettings";
 import {saveJobWorkflow} from "./jobWorkflowActions";
+import Link from "next/link";
 import { WorkspaceNav } from "../WorkspaceNav";
 import { requireWorkspace } from "@/lib/workspace";
 import { canManageBusiness, canManageFinancials } from "@/lib/access";
@@ -7,7 +9,7 @@ import { defaultEmployeeNumbering } from "@/lib/employeeNumbering";
 import { stripePaymentsReady } from "@/lib/stripeConnect";
 import { stripeAutomaticTaxReadiness } from "@/lib/financial/stripeTax";
 import { SettingsDashboard } from "@/components/SettingsDashboard";
-import { connectStripe, deleteWorkspace, disconnectStripe, refreshStripeStatus, syncStripeTaxSettings, updateBusinessSettings, updateEmployeeNumbering, updateInboundSmsSettings, updateInvoicePaymentOptions, updateMissedCallRecoverySettings, updatePoolServiceSettings, updateRouteEndpoints, updateRoutingPolicy, updateTaxSettings, updateVoiceSettings } from "./actions";
+import { deleteWorkspace, disconnectStripe, refreshStripeStatus, syncStripeTaxSettings, updateBusinessSettings, updateEmployeeNumbering, updateInboundSmsSettings, updateInvoicePaymentOptions, updateMissedCallRecoverySettings, updatePoolServiceSettings, updateRouteEndpoints, updateRoutingPolicy, updateTaxSettings, updateVoiceSettings } from "./actions";
 import {MissedCallRecoverySettings} from "@/components/MissedCallRecoverySettings";
 import {PoolServiceSettings} from "@/components/PoolServiceSettings";
 import {hasIndustryCapability} from "@/lib/industryCapabilities";
@@ -17,7 +19,7 @@ import {notFound} from "next/navigation";
 import {isServonasPlatformAdmin} from "@/lib/platformAccess";
 import {VoiceSettings} from "@/components/VoiceSettings";
 import {TenantBillingDashboard} from "@/components/TenantBillingDashboard";
-import {startServonasSubscription} from "@/app/onboarding/actions";
+import {manageServonasSubscription} from "@/app/onboarding/actions";
 
 export async function SettingsContent({businessSlug,q,section}:{businessSlug:string;q:Record<string,string|undefined>;section:SettingsSection}){
  const {supabase,user,business,role,entitlementSummary}=await requireWorkspace(businessSlug);
@@ -58,8 +60,9 @@ export async function SettingsContent({businessSlug,q,section}:{businessSlug:str
   key:entitlementSummary.entitlement?.entitlement_key??null,startsAt:entitlementSummary.entitlement?.starts_at??null,
   endsAt:entitlementSummary.entitlement?.ends_at??null,capabilities:entitlementSummary.capabilities,
  };
- return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile} poolService={isPool}/><section className="epic3-content settings-page-redesign">
+ return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile} poolService={isPool}/><section className="epic3-content settings-page-redesign"><ContextHelp topic="billing" slug={businessSlug}/><ContextHelp topic="tax" slug={businessSlug}/>
   {q.error&&<div className="workspace-notice error">{q.error}</div>}{q.success&&<div className="workspace-notice success">{q.success}</div>}
+  {section==="general"&&["owner","admin"].includes(role)&&<p><Link href={`/app/${businessSlug}/setup`}>Personalized setup preferences</Link></p>}
   {section==="operations"&&<JobWorkflowSettings settings={workflow?.data??null} editable={["owner","admin"].includes(role)} action={saveJobWorkflow.bind(null,businessSlug)}/>}
   {section!=="communications"&&section!=="pool-service"&&<SettingsDashboard section={section}
    business={business} timezone={business.timezone} editable={editable} entitlement={entitlement}
@@ -71,7 +74,6 @@ export async function SettingsContent({businessSlug,q,section}:{businessSlug:str
    routingAction={updateRoutingPolicy.bind(null,businessSlug)}
    endpointAction={updateRouteEndpoints.bind(null,businessSlug)}
    numberingAction={updateEmployeeNumbering.bind(null,businessSlug)}
-   connectStripeAction={connectStripe.bind(null,businessSlug)}
    refreshStripeAction={refreshStripeStatus.bind(null,businessSlug)}
    syncStripeTaxSettingsAction={syncStripeTaxSettings.bind(null,businessSlug)}
    disconnectStripeAction={disconnectStripe.bind(null,businessSlug)}
@@ -79,7 +81,7 @@ export async function SettingsContent({businessSlug,q,section}:{businessSlug:str
    taxSettingsAction={updateTaxSettings.bind(null,businessSlug)}
    deleteWorkspaceAction={deleteWorkspace.bind(null,businessSlug)}
   />}
-  {section==="billing"&&<TenantBillingDashboard businessSlug={businessSlug} editable={editable} startGrowthAction={startServonasSubscription.bind(null,businessSlug,"settings","growth")} startScaleAction={startServonasSubscription.bind(null,businessSlug,"settings","scale")}/>}
+  {section==="billing"&&<TenantBillingDashboard businessSlug={businessSlug} editable={editable} manageAction={manageServonasSubscription.bind(null,businessSlug)}/>}
   {section==="communications"&&<header className="settings-page-header"><span>Workspace configuration</span><h1>Communication settings</h1><p>Manage inbound messages, automatic responses, and missed-call recovery.</p></header>}
   {editable&&section==="communications"&&<section className="settings-summary-card" id="inbound-sms"><header className="settings-section-header"><div><span>Customer communications</span><h2>Inbound text messages</h2><p>Turn texts to a designated Twilio number into matched customer conversations and optional automatic replies.</p></div></header><form action={updateInboundSmsSettings.bind(null,businessSlug)} className="settings-drawer-form single"><label className="settings-check wide"><input name="enabled" type="checkbox" defaultChecked={inboundSmsSettings?.enabled}/>Enable inbound SMS intake</label><label className="wide">Designated Twilio phone number<input required name="inboundNumber" type="tel" defaultValue={inboundSmsSettings?.inbound_number_e164??process.env.TWILIO_PHONE_NUMBER??""} placeholder="+14805550123"/></label><label className="settings-check wide"><input name="autoReplyEnabled" type="checkbox" defaultChecked={inboundSmsSettings?.auto_reply_enabled??true}/>Send an automatic acknowledgment</label><label className="settings-check wide"><input name="emailAlertsEnabled" type="checkbox" defaultChecked={inboundSmsSettings?.email_alerts_enabled??false}/>Email me when a customer texts</label><p className="wide">Email alerts go to the business email address in General settings and include a secure link to the message thread. They do not send an additional SMS.</p><label className="wide">Automatic reply<textarea required name="autoReply" maxLength={1200} defaultValue={inboundSmsSettings?.auto_reply_body??"Thanks for contacting us. We received your message and a team member will follow up shortly. Reply STOP to opt out."}/></label><label className="wide">Urgent-message reply<textarea required name="emergencyReply" maxLength={1200} defaultValue={inboundSmsSettings?.emergency_reply_body??"We received your urgent message. If anyone is in immediate danger, call 911. A team member has been alerted."}/></label><p className="wide">Configure Twilio’s incoming-message webhook as <code>{`${process.env.NEXT_PUBLIC_APP_URL??"https://your-domain.com"}/api/twilio/inbound`}</code>. STOP messages are recorded and never receive an automated Servonas reply.</p><button className="sv-button">Save inbound SMS settings</button></form></section>}
   {editable&&section==="communications"&&<MissedCallRecoverySettings settings={missedCallSettings} defaultPhone={process.env.TWILIO_PHONE_NUMBER??""} baseUrl={process.env.NEXT_PUBLIC_APP_URL??"https://your-domain.com"} action={updateMissedCallRecoverySettings.bind(null,businessSlug)}/>}

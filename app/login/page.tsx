@@ -1,3 +1,4 @@
+import {ContextHelp} from "@/components/ContextHelp";
 import AuthForm from "@/components/AuthForm";
 import {redirect} from "next/navigation";
 import { signIn } from "../auth/actions";
@@ -21,7 +22,7 @@ export default async function Page({
   }
   if(signedIn)redirect("/app");
   return (
-    <AuthForm
+    <><AuthForm
       title="Welcome back"
       subtitle="Log in to manage your business."
       action={signIn}
@@ -29,6 +30,6 @@ export default async function Page({
       error={query.error}
       next={query.next}
       email={query.email}
-    />
+    /><ContextHelp topic="registration"/><ContextHelp topic="google"/></>
   );
 }
