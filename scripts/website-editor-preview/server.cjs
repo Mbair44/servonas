@@ -10,6 +10,8 @@ http.createServer((req,res)=>{
  const url=new URL(req.url,"http://127.0.0.1:4182");
  if(url.pathname==="/editor.js"){res.writeHead(200,{"content-type":"text/javascript"});return res.end(bundle);}
  if(url.pathname==="/editor.css"){res.writeHead(200,{"content-type":"text/css"});return res.end(css);}
+ const thumb=/^\/website-template-thumbnails\/(wb_(?:playful|modern|signature|showcase|classic)\.webp)$/.exec(url.pathname);
+ if(thumb){res.writeHead(200,{"content-type":"image/webp"});return res.end(fs.readFileSync(path.join(root,"public/website-template-thumbnails",thumb[1])));}
  const media=/^\/media\/([a-z]+-(?:800|1600)\.webp)$/.exec(url.pathname);
  if(media){try{res.writeHead(200,{"content-type":"image/webp"});return res.end(fs.readFileSync(path.join(root,"assets/website-templates",media[1])));}catch{res.writeHead(404);return res.end();}}
  if(url.pathname!=="/"){res.writeHead(404);return res.end();}

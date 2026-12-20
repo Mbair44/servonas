@@ -5,6 +5,8 @@ import {createRenderContext} from "../../lib/website-builder/rendering/presentat
 import {layouts,sectionTypes,templateIds,templates,type SectionType,type TemplateId} from "../../lib/website-builder/registry";
 import {validateDocument,type Page,type Section,type WebsiteDocument,type Destination} from "../../lib/website-builder/document";
 import {colorContrast,move,newId,newSection,removePageReferences,switchTemplate,syncNavigation,validPageSlug} from "../../lib/website-builder/editor-state";
+import {useDraftAutosave} from "../../lib/website-builder/use-draft-autosave";
+import {formatPublicationDate,type PublicationState} from "../../lib/website-builder/publishing";
 import type {EditorActions,EditorAsset,EditorData} from "../../lib/website-builder/editor-types";
 
 const label=(value:string)=>value.replace(/^wb_/,"").replace(/_/g," ").replace(/\b\w/g,c=>c.toUpperCase());
@@ -23,8 +25,13 @@ function Button({children,onClick,disabled=false,kind=""}:{children:React.ReactN
 }
 export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:EditorActions}){
  const [history,setHistory]=useState<History|null>(initial.draft?{past:[],present:clone(initial.draft.document),future:[]}:null);
- const [saved,setSaved]=useState(initial.draft?JSON.stringify(initial.draft.document):"");
- const [version,setVersion]=useState(initial.draft?.version??1);
+ const [publication,setPublication]=useState<PublicationState|undefined>(initial.publication);
+ const [dialog,setDialog]=useState<"publish"|"history"|"conflict"|"rollback"|"preview"|"success"|null>(null);
+ const [revisionId,setRevisionId]=useState("");
+ const [revisionPreview,setRevisionPreview]=useState<WebsiteDocument|null>(null);
+ const [remote,setRemote]=useState<{document:WebsiteDocument;version:number}|null>(null);
+ const [busy,setBusy]=useState(false);
+ const [expanded,setExpanded]=useState(false);
  const [assets,setAssets]=useState(initial.assets);
  const [pageId,setPageId]=useState(initial.draft?.document.pages[0].id??"");
  const [sectionId,setSectionId]=useState(initial.draft?.document.pages[0]?.sections[0]?.id??"");
@@ -56,17 +63,44 @@ export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:Edit
   return ()=>observer.disconnect();
  },[view,history===null,mobileTab]);
  const doc=history?.present;
- const dirty=!!doc&&JSON.stringify(doc)!==saved;
+
  const page=doc?.pages.find(p=>p.id===pageId)??doc?.pages[0];
  const section=page?.sections.find(s=>s.id===sectionId);
  const contrast=doc?colorContrast(doc.tokens.secondary,doc.tokens.background):21;
  const invalidSlugs=!!doc?.pages.some(p=>p.kind!=="home"&&!validPageSlug(p.slug,doc.pages,p.id));
- const valid=!!doc&&validateDocument(doc)&&!invalidSlugs&&contrast>=4.5;
+ const eligibleTemplate=!!doc&&initial.eligible.includes(doc.template);
+ const valid=!!doc&&validateDocument(doc)&&!invalidSlugs&&contrast>=4.5&&eligibleTemplate;
+ const autosave=useDraftAutosave(doc,initial.draft?.version??1,actions,valid);
+ const dirty=autosave.dirty;
+ useEffect(()=>{
+  const root=previewRef.current;
+  if(!root||panel!=="section"||!section)return;
+  const node=root.querySelector<HTMLElement>('[id="'+section.id+'"]');
+  if(!node)return;
+  node.classList.add("we-selected-section");
+  return ()=>node.classList.remove("we-selected-section");
+ },[section,panel,doc,view]);
  const ctx=useMemo(()=>{
   if(!doc||!page)return null;
   return createRenderContext({document:doc,pageSlug:page.slug,pageHref:p=>"#preview-"+p.id,
    data:{...initial.presentation,images:[...assets,...initial.presentation.images]}});
  },[doc,page,assets,initial]);
+ useEffect(()=>{
+  if(!dialog)return;
+  const previous=document.activeElement as HTMLElement|null;
+  const modal=document.querySelector<HTMLElement>('.we-modal[aria-label="Website publication"]');
+  const focusable=()=>Array.from(modal?.querySelectorAll<HTMLElement>("button:not(:disabled),a[href],input:not(:disabled)")??[]);
+  focusable()[0]?.focus();
+  const key=(e:KeyboardEvent)=>{
+   if(e.key==="Escape"&&!busy){setDialog(null);return;}
+   if(e.key!=="Tab")return;
+   const items=focusable(),first=items[0],last=items.at(-1);
+   if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}
+   else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
+  };
+  document.addEventListener("keydown",key);
+  return ()=>{document.removeEventListener("keydown",key);previous?.focus();};
+ },[dialog,busy]);
  useEffect(()=>{
   if(!mediaTarget)return;
   const previous=document.activeElement as HTMLElement|null;
@@ -87,6 +121,15 @@ export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:Edit
   if(!dirty)return;
   const handler=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};
   window.addEventListener("beforeunload",handler);return ()=>window.removeEventListener("beforeunload",handler);
+ },[dirty]);
+ useEffect(()=>{
+  if(!dirty)return;
+  const guard=(e:MouseEvent)=>{
+   const a=(e.target as Element|null)?.closest?.("a[href]") as HTMLAnchorElement|null;
+   if(!a||a.target==="_blank"||e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||a.closest(".we-preview-container"))return;
+   if(!window.confirm("Your draft has unsaved changes. Leave this editor?")){e.preventDefault();e.stopPropagation();}
+  };
+  document.addEventListener("click",guard,true);return ()=>document.removeEventListener("click",guard,true);
  },[dirty]);
  function change(fn:(d:WebsiteDocument)=>WebsiteDocument|void){
   setHistory(h=>{
@@ -115,22 +158,78 @@ export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:Edit
  }
  function undo(){setHistory(h=>!h||!h.past.length?h:{past:h.past.slice(0,-1),present:h.past[h.past.length-1],future:[h.present,...h.future]});}
  function redo(){setHistory(h=>!h||!h.future.length?h:{past:[...h.past,h.present],present:h.future[0],future:h.future.slice(1)});}
- function save(){
-  if(!doc||!valid)return;
-  const snapshot=clone(doc);
-  startTransition(async()=>{
-   try{const result=await actions.save(version,snapshot);
-    if(result.ok){setConflict(false);setVersion(result.version);setSaved(JSON.stringify(snapshot));setNotice("Draft saved.");}
-    else {setNotice(result.message);setConflict(!!result.conflict);}
-   }catch{setNotice("Could not save the draft. Try again.");}
-  });
+ async function showHistory(){
+  setDialog("history");
+  if(actions.refreshPublication)try{setPublication(await actions.refreshPublication());}catch{setNotice("Could not refresh revision history.");}
+ }
+ async function loadMore(){
+  if(!actions.moreRevisions||!publication)return;
+  setBusy(true);
+  try{
+   const next=await actions.moreRevisions(publication.revisions.length);
+   setPublication({...next,revisions:[...publication.revisions,...next.revisions.filter(r=>!publication.revisions.some(old=>old.id===r.id))]});
+  }catch{setNotice("Could not load older revisions. Try again.");}
+  finally{setBusy(false);}
+ }
+ function save(){void autosave.saveNow();}
+ async function openConflict(){
+  if(!actions.loadDraft)return;
+  setBusy(true);
+  try{setRemote(await actions.loadDraft());setDialog("conflict");}
+  catch{setNotice("Could not load the other draft. Check your connection and retry.");}
+  finally{setBusy(false);}
+ }
+ function downloadDraft(document:WebsiteDocument,name:string){
+  const url=URL.createObjectURL(new Blob([JSON.stringify(document,null,2)],{type:"application/json"}));
+  const a=window.document.createElement("a");a.href=url;a.download=name+".json";a.click();
+  window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }
+ function resolveConflict(keepLocal:boolean){
+  if(!remote||!doc)return;
+  autosave.rebase(remote.document,remote.version);
+  if(!keepLocal)setHistory(h=>h?{past:[...h.past,h.present].slice(-80),present:clone(remote.document),future:[]}:h);
+  else setHistory(h=>h?{past:[...h.past,clone(remote.document)].slice(-80),present:h.present,future:[]}:h);
+  setDialog(null);setRemote(null);setNotice(keepLocal?"Local draft retained. Autosave will save it against the reviewed version.":"Remote draft loaded. Your previous edits remain available with Undo.");
+ }
+ async function publish(){
+  if(!actions.publish||!valid)return;
+  setBusy(true);
+  try{
+   const v=await autosave.saveNow();
+   if(v===null){setDialog(null);return;}
+   const result=await actions.publish(v,publication?.pointer??null);
+   if(!result.ok){setNotice(result.message);setDialog(null);
+    if(result.conflict&&actions.refreshPublication)setPublication(await actions.refreshPublication());return;}
+   setPublication(result.state);setDialog("success");setNotice("Website revision published. Public renderer remains unchanged.");
+  }catch{setNotice("Publication could not be confirmed. Refresh history before retrying.");setDialog(null);}
+  finally{setBusy(false);}
+ }
+ async function inspectRevision(id:string){
+  if(!actions.loadRevision)return;
+  setBusy(true);
+  try{const d=await actions.loadRevision(id);if(!d){setNotice("Revision unavailable.");return;}
+   setRevisionId(id);setRevisionPreview(d);setDialog("preview");
+  }catch{setNotice("Could not load revision.");}finally{setBusy(false);}
+ }
+ function restoreRevision(){
+  if(!revisionPreview)return;
+  change(()=>clone(revisionPreview));setPageId(revisionPreview.pages[0].id);setSectionId("");setDialog(null);
+  setNotice("Revision restored into the draft. The published revision is unchanged.");
+ }
+ async function rollback(){
+  if(!actions.rollback)return;
+  setBusy(true);
+  try{const r=await actions.rollback(revisionId,publication?.pointer??null);
+   if(!r.ok){setNotice(r.message);if(r.conflict&&actions.refreshPublication)setPublication(await actions.refreshPublication());setDialog("history");return;}
+   setPublication(r.state);setDialog(null);setNotice("Published pointer rolled back. Draft remains unchanged.");
+  }catch{setNotice("Rollback could not be confirmed. Refresh history before retrying.");setDialog(null);}
+  finally{setBusy(false);}
  }
  function start(){
   startTransition(async()=>{
    try{const r=await actions.optIn(startTemplate);
     if(!r.ok){setNotice(r.message);return;}
-    setHistory({past:[],present:r.document,future:[]});setSaved(JSON.stringify(r.document));
-    setVersion(r.version);setPageId(r.document.pages[0].id);setNotice("Draft created.");
+    setHistory({past:[],present:r.document,future:[]});autosave.rebase(r.document,r.version);setPageId(r.document.pages[0].id);setNotice("Draft created.");
    }catch{setNotice("Could not create the draft.");}
   });
  }
@@ -186,18 +285,20 @@ export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:Edit
   <Button kind="primary" onClick={start} disabled={pending||initial.role!=="owner"||!initial.eligible.length}>Create draft</Button>
   {initial.role!=="owner"&&<p>The workspace owner can start the draft.</p>}{notice&&<p role="status">{notice}</p>}
  </div></div>;
- return <div className={"we-root we-mobile-"+mobileTab}>
+ return <div className={"we-root we-mobile-"+mobileTab+(expanded?" we-expanded":"")}>
   <header className="we-header">
    <div><div className="we-kicker">Website studio</div><h1>Website editor</h1></div>
-   <div className="we-header-actions"><span className={"we-status "+(dirty?"changed":"")}>{dirty?"Unsaved changes":"Draft saved"}</span>
+   <div className="we-header-actions"><span role="status" className={"we-status "+(dirty?"changed":"")}>{({saved:"Saved",unsaved:"Unsaved changes",saving:"Saving…",failed:"Save failed",conflict:"Draft conflict"})[autosave.status]}</span>
     <Button onClick={undo} disabled={!history.past.length}>Undo</Button><Button onClick={redo} disabled={!history.future.length}>Redo</Button>
-    <Button kind="primary" onClick={save} disabled={!dirty||!valid||pending}>{pending?"Working…":"Save draft"}</Button>
+    <Button onClick={save} disabled={!dirty||!valid||autosave.status==="saving"||autosave.status==="conflict"}>Save draft</Button>
+    <Button onClick={()=>void showHistory()} disabled={!publication}>Revision history</Button>
+    <Button kind="primary" onClick={()=>setDialog("publish")} disabled={!valid||!actions.publish||busy||autosave.status==="conflict"}>Publish website</Button>
    </div>
   </header>
-  {notice&&<div className="we-notice" role="status">{notice} {conflict&&<Button onClick={()=>{
-   if(window.confirm("Reload the saved draft and discard your unsaved changes?"))window.location.reload();
-  }}>Reload saved draft</Button>}</div>}
-  {!valid&&<div className="we-notice" role="alert">{contrast<4.5?"Increase text and background contrast to 4.5:1.":"Check page URLs and field values before saving."}</div>}
+  {(notice||autosave.message)&&<div className="we-notice" role="status">{notice||autosave.message}
+   {autosave.status==="conflict"&&<Button onClick={()=>void openConflict()} disabled={busy}>Review conflict</Button>}
+   {autosave.status==="failed"&&<Button onClick={autosave.retry}>Retry save</Button>}</div>}
+  {!valid&&<div className="we-notice" role="alert">{!eligibleTemplate?"This draft uses a template outside your current plan. Choose an eligible template to save or publish.":contrast<4.5?"Increase text and background contrast to 4.5:1.":"Check page URLs and field values before saving."}</div>}
   <nav className="we-mobile-tabs" aria-label="Editor panels">
    {(["pages","preview","settings"] as const).map(t=><Button key={t} kind={mobileTab===t?"active":""} onClick={()=>setMobileTab(t)}>{label(t)}</Button>)}
   </nav>
@@ -224,11 +325,12 @@ export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:Edit
    </aside>
    <section className="we-canvas">
     <div className="we-canvas-toolbar"><div><strong>{page.title||"Untitled page"}</strong><small>Live draft preview</small></div>
+     <Button onClick={()=>setExpanded(v=>!v)}>{expanded?"Exit expanded":"Expand preview"}</Button>
      <div className="we-view-controls" aria-label="Preview size">{(Object.keys(viewWidths) as View[]).map(v=>
       <Button key={v} kind={view===v?"active":""} onClick={()=>setView(v)}>{label(v)}</Button>)}</div>
     </div>
     <div className="we-preview-scroll" ref={scrollRef}><div className="we-preview-stage" style={{width:viewWidths[view]*size.scale,height:size.height*size.scale}}>
-     <div className="we-preview-container" ref={previewRef} style={{width:viewWidths[view],transform:"scale("+size.scale+")"}}
+     <div className={"we-preview-container "+(panel==="section"&&section?"we-has-selection":"")} data-selected={section?.id} ref={previewRef} style={{width:viewWidths[view],transform:"scale("+size.scale+")"}}
      onClickCapture={e=>{
       const target=e.target as HTMLElement;
       const link=target.closest("a");
@@ -250,7 +352,7 @@ export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:Edit
     {panel==="templates"&&<><h2>Choose a template</h2><p>Preview your content in any template included in your plan.</p>
      <div className="we-template-list">{templateIds.map(id=><button type="button" key={id} disabled={!initial.eligible.includes(id)}
       className={doc.template===id?"selected":""} onClick={()=>change(d=>switchTemplate(d,id))}>
-      <i className={"we-swatch "+id}/><strong>{label(id)}</strong><small>{doc.template===id?"Selected":initial.eligible.includes(id)?"Preview template":"Growth or Scale"}</small>
+      <img className="we-template-thumb" src={"/website-template-thumbnails/"+id+".webp"} alt=""/><strong>{label(id)}</strong><small>{doc.template===id?"Selected":initial.eligible.includes(id)?"Preview template":"Requires Growth or Scale"}</small>
      </button>)}</div></>}
     {panel==="branding"&&<><h2>Branding</h2>
      <Button onClick={()=>openMedia("logo")}>Choose business logo</Button>
@@ -357,6 +459,39 @@ export function WebsiteEditor({initial,actions}:{initial:EditorData;actions:Edit
     </>)}
    </aside>
   </div>
+  {dialog&&<div className="we-modal-backdrop"><div className="we-modal" role="dialog" aria-modal="true" aria-label="Website publication">
+   {dialog==="publish"&&<><h2>Publish website?</h2><p>This creates an immutable revision from the current draft. Your public renderer remains unchanged during this phase.</p>
+    <p>Template: {label(doc.template)}. Booking and payment settings are unaffected.</p>
+    <div className="we-row"><Button onClick={()=>setDialog(null)} disabled={busy}>Cancel</Button><Button kind="primary" onClick={()=>void publish()} disabled={busy}>{busy?"Publishing…":"Confirm publication"}</Button></div></>}
+   {dialog==="success"&&<><h2>Publication successful</h2><p>An immutable revision was created. Public rendering remains unchanged until a later release.</p>
+    <div className="we-row"><Button onClick={()=>setDialog("history")}>View revision history</Button><Button kind="primary" onClick={()=>setDialog(null)}>Done</Button></div></>}
+   {dialog==="history"&&<><h2>Revision history</h2><p>Times shown in {publication?.timezone}.{publication?.retentionTarget?` Retention target: ${publication.retentionTarget} revisions.`:""}</p>
+    {!publication?.revisions.length&&<p>No published revisions yet.</p>}
+    <div className="we-revisions">{publication?.revisions.map(r=><div key={r.id}><strong>{label(r.template)} {r.id===publication.pointer&&"· Current published"}</strong>
+     <small>{formatPublicationDate(r.createdAt,publication.timezone)} · {r.actor}</small>
+     <Button onClick={()=>void inspectRevision(r.id)} disabled={busy}>Preview revision</Button></div>)}</div>
+    {publication?.hasMore&&actions.moreRevisions&&<Button onClick={()=>void loadMore()} disabled={busy}>Load older revisions</Button>}
+    <Button onClick={()=>setDialog(null)}>Close</Button></>}
+   {dialog==="preview"&&revisionPreview&&<><h2>Revision preview</h2>
+    <div className="we-revision-preview">{(()=>{
+     const p=revisionPreview.pages.find(p=>p.kind==="home")!;
+     const preview=createRenderContext({document:revisionPreview,pageSlug:p.slug,pageHref:()=>"#",data:{...initial.presentation,images:[...assets,...initial.presentation.images]}});
+     return preview?<WebsiteTemplate ctx={preview}/>:<p>Preview unavailable.</p>;
+    })()}</div>
+    <div className="we-row"><Button onClick={()=>setDialog("history")}>Back</Button><Button onClick={restoreRevision} disabled={!initial.eligible.includes(revisionPreview.template)}>Restore to draft</Button>
+     <Button kind="primary" onClick={()=>setDialog("rollback")} disabled={revisionId===publication?.pointer||!initial.eligible.includes(revisionPreview.template)}>Roll back publication</Button></div></>}
+   {dialog==="rollback"&&<><h2>Confirm rollback</h2><p>Point the published revision to this earlier version? Your draft remains unchanged.</p>
+    <div className="we-row"><Button onClick={()=>setDialog("history")} disabled={busy}>Cancel</Button>
+     <Button kind="primary" onClick={()=>void rollback()} disabled={busy}>Confirm rollback</Button></div></>}
+   {dialog==="conflict"&&<><h2>Another editor saved changes</h2><p>Review the saved version before choosing. Both versions remain available in this session through Undo. Download either copy for a backup.</p>
+    <p>Saved draft version {remote?.version} · {remote?.document.pages.length} pages · {remote&&label(remote.document.template)}</p>
+    <p>Saved homepage heading: {remote?.document.pages.find(p=>p.kind==="home")?.sections.find(s=>s.type==="hero")?.heading||"Not set"}</p>
+    <div className="we-row"><Button onClick={()=>downloadDraft(doc,"local-draft")}>Download my draft</Button>
+     <Button onClick={()=>{if(remote)downloadDraft(remote.document,"saved-draft");}}>Download saved draft</Button></div>
+    <div className="we-row"><Button onClick={()=>setDialog(null)}>Cancel</Button>
+     <Button onClick={()=>resolveConflict(false)}>Use saved draft</Button>
+     <Button kind="primary" onClick={()=>{if(window.confirm("Save your local changes over the reviewed saved draft?"))resolveConflict(true);}}>Keep my changes</Button></div></>}
+  </div></div>}
   {mediaTarget&&<div className="we-modal-backdrop"><div className="we-modal" role="dialog" aria-modal="true" aria-label="Media library">
    <div className="we-modal-header"><h2>Media library</h2><Button onClick={()=>setMediaTarget(null)}>Close</Button></div>
    <p>Select {mediaTarget==="logo"?"one logo":"images"} from your workspace or upload an image.</p>

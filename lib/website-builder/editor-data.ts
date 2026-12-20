@@ -12,8 +12,9 @@ export async function editorContext(slug:string){
  if(ctx.isPlatformAdmin || !["owner","admin"].includes(ctx.role))throw new Error("Owner or admin access required.");
  return ctx;
 }
-export async function signedEditorAsset(businessId:string,row:{id:string;storage_key:string;alt_text:string}):Promise<EditorAsset|null>{
+export async function signedEditorAsset(businessId:string,row:{id:string;storage_key:string;alt_text:string},slug?:string):Promise<EditorAsset|null>{
  if(!row.storage_key.startsWith(businessId+"/"))return null;
+ if(slug)return {id:row.id,businessId,src:"/api/website-visual-media/"+encodeURIComponent(slug)+"/"+row.id,alt:row.alt_text,width:1200,height:800};
  const admin=getSupabaseAdmin();
  if(!admin)return null;
  const {data,error}=await admin.storage.from(visualMediaBucket).createSignedUrl(row.storage_key,3600);
@@ -21,7 +22,8 @@ export async function signedEditorAsset(businessId:string,row:{id:string;storage
  return {id:row.id,businessId,src:data.signedUrl,alt:row.alt_text,width:1200,height:800};
 }
 export async function loadEditor(slug:string):Promise<EditorData>{
- const {supabase,business,role,entitlementSummary}=await editorContext(slug);
+ const ctx=await editorContext(slug);
+ const {supabase,business,role,entitlementSummary}=ctx;
  const b=business.id;
  const [draft,assets,items,categories,booking,territories,settings]=await Promise.all([
   supabase.from("website_visual_drafts").select("document,version").eq("business_id",b).maybeSingle(),
@@ -44,8 +46,10 @@ export async function loadEditor(slug:string):Promise<EditorData>{
  const presentation={businessId:b,name:business.name,phone:business.phone??null,email:business.email??null,
   images,inventory,areas:(territories.data??[]).map(t=>({businessId:b,name:t.name})),reviews,
   booking:booking.data?{businessId:b,publicSlug:booking.data.public_slug,enabled:booking.data.enabled}:null};
- const signed=await Promise.all((assets.data??[]).map(row=>signedEditorAsset(b,row)));
- return {slug,name:business.name,businessId:b,role,
+ const signed=await Promise.all((assets.data??[]).map(row=>signedEditorAsset(b,row,slug)));
+ const {publicationState}=await import("./publication-data");
+ const publication=await publicationState(ctx);
+ return {publication,timezone:business.timezone??"America/Phoenix",slug,name:business.name,businessId:b,role,
   eligible:templateIds.filter(id=>mayPublishTemplate(entitlementSummary.entitlement,id)),
   draft:draft.data?{document:draft.data.document,version:Number(draft.data.version)}:null,
   assets:signed.filter((a):a is EditorAsset=>!!a),

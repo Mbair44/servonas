@@ -56,6 +56,48 @@ export async function uploadEditorImage(slug:string,form:FormData):Promise<Uploa
  if(uploadError)return {ok:false,message:"Image upload failed."};
  const {data:id,error}=await ctx.supabase.rpc("website_visual_register_asset",{b:ctx.business.id,storage_key:key,alt});
  if(error||!id){await admin.storage.from(visualMediaBucket).remove([key]);return {ok:false,message:"Image registration failed."};}
- const asset=await signedEditorAsset(ctx.business.id,{id,storage_key:key,alt_text:alt});
+ const asset=await signedEditorAsset(ctx.business.id,{id,storage_key:key,alt_text:alt},slug);
  return asset?{ok:true,asset}:{ok:false,message:"Image saved. Reload the library to view it."};
+}
+
+import {publicationState,readRevision} from "@/lib/website-builder/publication-data";
+import type {PublicationResult} from "@/lib/website-builder/publishing";
+
+export async function loadEditorDraft(slug:string){
+ const ctx=await editorContext(slug);
+ const {data,error}=await ctx.supabase.from("website_visual_drafts").select("document,version")
+  .eq("business_id",ctx.business.id).single();
+ if(error||!validateDocument(data?.document))throw new Error("Could not load the saved draft.");
+ return {document:data.document,version:Number(data.version)};
+}
+export async function loadEditorRevision(slug:string,id:string){return readRevision(slug,id);}
+export async function publishEditorWebsite(slug:string,version:number,pointer:string|null):Promise<PublicationResult>{
+ const ctx=await editorContext(slug);
+ if(!Number.isSafeInteger(version)||version<1)return {ok:false,message:"Invalid draft version."};
+ const draft=await loadEditorDraft(slug);
+ if(draft.version!==version)return {ok:false,conflict:true,message:"The draft changed. Review the latest draft before publishing."};
+ if(!mayPublishTemplate(ctx.entitlementSummary.entitlement,draft.document.template)||!validEditorColors(draft.document))
+  return {ok:false,message:"Choose an eligible template and accessible text colors before publishing."};
+ const {error}=await ctx.supabase.rpc("website_visual_publish_checked",{b:ctx.business.id,expected:version,expected_pointer:pointer});
+ if(error)return {ok:false,conflict:error.code==="40001",message:error.code==="40001"?
+  "The draft or published version changed. Refresh the review before publishing.":
+  error.code==="22023"?"An image is missing from storage. Replace it in the draft and try again.":"Publication failed. Check template eligibility, media and rental selections."};
+ return {ok:true,state:await publicationState(ctx)};
+}
+export async function rollbackEditorWebsite(slug:string,revision:string,pointer:string|null):Promise<PublicationResult>{
+ const ctx=await editorContext(slug);
+ if(!/^[0-9a-f-]{36}$/i.test(revision))return {ok:false,message:"Invalid revision."};
+ const doc=await readRevision(slug,revision);
+ if(!doc||!mayPublishTemplate(ctx.entitlementSummary.entitlement,doc.template))
+  return {ok:false,message:"This revision is unavailable or its template is no longer eligible."};
+ const {error}=await ctx.supabase.rpc("website_visual_rollback_checked",{b:ctx.business.id,revision,expected_pointer:pointer});
+ if(error)return {ok:false,conflict:error.code==="40001",message:error.code==="40001"?
+  "The published version changed. Refresh history before rollback.":"Rollback failed. Check the revision's rental selections."};
+ return {ok:true,state:await publicationState(ctx)};
+}
+export async function refreshEditorPublication(slug:string){return publicationState(await editorContext(slug));}
+
+export async function moreEditorRevisions(slug:string,offset:number){
+ if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)throw new Error("Invalid history offset.");
+ return publicationState(await editorContext(slug),offset);
 }
