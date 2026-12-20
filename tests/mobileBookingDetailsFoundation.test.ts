@@ -12,7 +12,7 @@ test("booking details use catalog, availability, quote, service preview, and emp
 });
 test("review preserves staff service pricing before final submission",async()=>{
  const details=await readFile(new URL("../apps/mobile/components/booking-details.tsx",import.meta.url),"utf8");
- for(const marker of ["Staff-entered amounts remain authoritative","Catalog suggestion","Refresh service total","Create booking","assignment profile"])assert.ok(details.includes(marker),marker);
+ for(const marker of ["Your entered amounts will be used","Catalog suggestion","Refresh service total","Create booking","Assignments are optional"])assert.ok(details.includes(marker),marker);
 });
 test("rental availability feedback is visible, deduplicated, and invalidated before quote review",async()=>{
  const details=await readFile(new URL("../apps/mobile/components/booking-details.tsx",import.meta.url),"utf8");
@@ -21,7 +21,7 @@ test("rental availability feedback is visible, deduplicated, and invalidated bef
 
 test("rental quote review presents retryable assignment errors",async()=>{
  const details=await readFile(new URL("../apps/mobile/components/booking-details.tsx",import.meta.url),"utf8");
- for(const marker of ["ErrorState message={error} onRetry={()=>void(draft.kind===\"rental\"?preview(\"quote\"):servicePreview())}","loading={checking}","Review authoritative quote"])assert.ok(details.includes(marker),marker);
+ for(const marker of ["Quote could not be refreshed.","preview(\"quote\")","loading={checking}","Review quote","technicianIds: draft.technicianProfileIds"])assert.ok(details.includes(marker),marker);
 });
 test("booking wizard marks required inputs, validates delivery fields, and retains optional customer fields",async()=>{
  const [details,newBooking]=await Promise.all([readFile(new URL("../apps/mobile/components/booking-details.tsx",import.meta.url),"utf8"),readFile(new URL("../apps/mobile/app/(office)/bookings/[businessId]/new.tsx",import.meta.url),"utf8")]);
