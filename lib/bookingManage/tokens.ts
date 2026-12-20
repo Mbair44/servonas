@@ -4,3 +4,12 @@ export async function createBookingManageToken(bookingId:string,businessId:strin
 export async function createBookingPaymentRequestToken(bookingId:string,businessId:string,expiresAt:Date|null){const db=getSupabaseAdmin();if(!db)throw new Error("Unavailable");const {error:revokeError}=await db.from("booking_manage_tokens").update({revoked_at:new Date().toISOString()}).eq("booking_id",bookingId).eq("business_id",businessId).is("revoked_at",null);if(revokeError)throw new Error("Unable to rotate payment link");const token=crypto.randomBytes(32).toString("base64url");const {error}=await db.from("booking_manage_tokens").insert({booking_id:bookingId,business_id:businessId,token_hash:bookingManageTokenHash(token),expires_at:expiresAt?.toISOString()??null});if(error)throw new Error("Unable to create payment link");return token;}
 export async function resolveBookingManageToken(token:string){const db=getSupabaseAdmin();if(!db||!token||token.length<32)return null;const {data}=await db.from("booking_manage_tokens").select("booking_id,business_id").eq("token_hash",bookingManageTokenHash(token)).is("revoked_at",null).or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`).maybeSingle();if(data)await db.from("booking_manage_tokens").update({last_used_at:new Date().toISOString()}).eq("token_hash",bookingManageTokenHash(token));return data??null;}
 export async function revokeBookingManageToken(bookingId:string,businessId:string){const db=getSupabaseAdmin();if(!db)throw new Error("Unavailable");const {error}=await db.from("booking_manage_tokens").update({revoked_at:new Date().toISOString()}).eq("booking_id",bookingId).eq("business_id",businessId).is("revoked_at",null);if(error)throw new Error("Unable to revoke link");}
+
+// Resends keep existing links valid, including when two staff requests overlap.
+export async function createAdditionalBookingPaymentRequestToken(bookingId:string,businessId:string,expiresAt:Date|null){
+ const db=getSupabaseAdmin();if(!db)throw new Error("Unavailable");
+ const token=crypto.randomBytes(32).toString("base64url");
+ const {error}=await db.from("booking_manage_tokens").insert({booking_id:bookingId,business_id:businessId,token_hash:bookingManageTokenHash(token),source:"payment_request",expires_at:expiresAt?.toISOString()??null});
+ if(error)throw new Error("Unable to create payment link. Retry the request.");
+ return token;
+}

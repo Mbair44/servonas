@@ -14,7 +14,8 @@ export function ManageBookingLinkControls({ slug, jobId, status, recentSessions=
     try {
       const result = await manageBookingLink(slug, jobId, action);
       if ("url" in result && result.url) {
-        setCurrentUrl(result.url); await navigator.clipboard.writeText(result.url);
+        if("error" in result){setNotice(String(result.error));return;}
+      setCurrentUrl(result.url); await navigator.clipboard.writeText(result.url);
         setNotice(action === "copy" || action === "regenerate" ? "New manage booking link copied. The previous link is disabled." : "Manage booking link created and copied.");
       } else { setCurrentUrl(null); setNotice("Manage booking link disabled."); }
     } catch { setNotice("Could not update the manage booking link."); }
@@ -24,6 +25,7 @@ export function ManageBookingLinkControls({ slug, jobId, status, recentSessions=
       const selected=attribution.startsWith("session:")?recentSessions.find(item=>item.id===attribution.slice(8)):null;
       const manual=attribution.startsWith("manual:")?attribution.slice(7) as "meta_ads"|"google_ads"|"google_business_profile"|"organic"|"organic_social"|"referral"|"direct"|"unknown":null;
       const result = await sendRentalDepositPaymentRequest(slug, jobId,selected?{kind:"tracked",sessionId:selected.id,recoveredFromBookingId:selected.recoveredFromBookingId??null}:manual?{kind:"manual",source:manual}:undefined,neverExpires);
+      if("error" in result){setNotice(String(result.error));return;}
       setCurrentUrl(result.url);
       const masked = result.phone ? `***-***-${result.phone.replace(/\D/g, "").slice(-4)}` : "the customer";
       const smsNotice=result.smsAccepted?`Text sent to ${masked}.`:result.smsStatus==="failed"?`Text failed — ${result.smsFailureReason||"please try again."}`:`Text not sent — ${result.smsFailureReason||"no valid SMS consent."}`;

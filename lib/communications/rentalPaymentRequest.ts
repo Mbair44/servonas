@@ -1,13 +1,10 @@
 import {assertLegacyBookingChange} from "@/lib/rentalBookingPresentation";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {stripeClient} from "@/lib/stripeConnect";
-import {persistPaymentAllocation,associatePaymentAllocationCheckout} from "@/lib/pricing/persistPaymentAllocation";
-import {combinedEligibleAllocation} from "@/lib/pricing/paymentAllocation";
-import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
-import type Stripe from "stripe";
+import {ensureRentalDepositCheckout,DepositCheckoutError} from "@/lib/communications/rentalDepositCheckout";
 import {sendTenantTwilioMessage} from "@/lib/twilio/messageUsage";
 import {rentalEmailDeliveryIsLive} from "@/lib/emailDeliveryMode";
-import {createBookingPaymentRequestToken} from "@/lib/bookingManage/tokens";
+import {createAdditionalBookingPaymentRequestToken} from "@/lib/bookingManage/tokens";
 import {resolveCurrentSmsConsent} from "@/lib/smsConsent";
 
 const first=<T,>(value:T|T[]|null)=>Array.isArray(value)?value[0]??null:value;
@@ -18,18 +15,25 @@ export type RentalPaymentRequestResult={url:string;expiresAt:string|null;phone:s
 /** Creates a customer-facing Checkout Session. Staff never receive card details. */
 export async function createRentalDepositPaymentRequest(bookingId:string,input:{neverExpires?:boolean}={}){
  const db=getSupabaseAdmin();if(!db)throw new Error("Supabase is unavailable.");
- const {data:booking,error}=await db.from("bookings").select("id,business_id,job_id,booking_number,status,deposit_cents,amount_paid_cents,total_cents,stripe_checkout_session_id,payment_request_expires_at,payment_request_never_expires,sms_consent,customers(email,phone_normalized,sms_consent_status),businesses(name,email)").eq("id",bookingId).maybeSingle();
+ const {data:booking,error}=await db.from("bookings").select("id,business_id,job_id,booking_number,status,deposit_cents,amount_paid_cents,total_cents,discount_cents,stripe_checkout_session_id,payment_request_expires_at,payment_request_never_expires,sms_consent,customers(email,phone_normalized,sms_consent_status),businesses(name,email)").eq("id",bookingId).maybeSingle();
  if(error||!booking||!booking.job_id)throw new Error("Booking details are unavailable.");
  await assertLegacyBookingChange(db,booking.business_id,booking.id);
- if(booking.status!=="pending_payment")throw new Error("Only a booking awaiting its deposit can receive this payment request.");
- const depositCents=Math.max(0,Number(booking.deposit_cents)-Number(booking.amount_paid_cents??0));if(!depositCents)throw new Error("This booking does not have a deposit due.");
+ if(booking.status!=="pending_payment")throw new DepositCheckoutError("booking_changed","This booking is no longer awaiting a deposit. Refresh the booking.");
+ const depositCents=Math.max(0,Number(booking.deposit_cents)-Number(booking.amount_paid_cents??0));if(!depositCents)throw new DepositCheckoutError("deposit_paid","This booking has no deposit due. Refresh the booking.");
  const {data:account}=await db.from("business_payment_accounts").select("provider_account_id,charges_enabled,onboarding_status,payouts_enabled").eq("business_id",booking.business_id).eq("provider","stripe").maybeSingle();
- if(!account?.provider_account_id||!account.charges_enabled||account.onboarding_status!=="complete"||!account.payouts_enabled)throw new Error("Stripe payments are not available for this business.");
- const site=(process.env.NEXT_PUBLIC_SITE_URL||"http://localhost:3000").replace(/\/$/,"");const customer=first(booking.customers),business=first(booking.businesses),stripe=stripeClient(),nowMs=Date.now(),neverExpires=input.neverExpires===true,priorDeadline=booking.payment_request_expires_at?new Date(booking.payment_request_expires_at):null,priorRequestIsUsable=!neverExpires&&!booking.payment_request_never_expires&&Boolean(priorDeadline&&priorDeadline.getTime()>nowMs),deadline=neverExpires?null:(priorRequestIsUsable?priorDeadline!:new Date(nowMs+24*60*60*1000));let session:Stripe.Checkout.Session|null=null;
- // An expired request is intentionally replaced with a fresh 24-hour Checkout Session and token.
- if(booking.stripe_checkout_session_id&&priorRequestIsUsable)try{const existing=await stripe.checkout.sessions.retrieve(booking.stripe_checkout_session_id,{}, {stripeAccount:account.provider_account_id});if(existing.status==="open"&&existing.url&&Number(existing.expires_at)*1000>nowMs)session=existing;}catch{/* Create a replacement only when the previous session cannot be used. */}
- if(!session){const paymentKey=`deposit-link:${booking.id}:${depositCents}`,allocation=await persistPaymentAllocation(db,{businessId:booking.business_id,paymentKey,sourceReference:`booking:${booking.id}`,allocation:combinedEligibleAllocation("payment_link",depositCents,"USD")}),fee=await preparePlatformFee(db,{businessId:booking.business_id,idempotencyKey:paymentKey,allocation:{eligibleAmountCents:depositCents,excludedAmountCents:0,reason:"allocation_v1"},expiresAt:new Date(Date.now()+30*60_000).toISOString()});session=await stripe.checkout.sessions.create({mode:"payment",customer_email:customer?.email||undefined,payment_method_types:["card"],line_items:[{quantity:1,price_data:{currency:"usd",unit_amount:depositCents,product_data:{name:`Required rental deposit · Booking #${booking.booking_number}`}}}],success_url:`${site}/success?session_id={CHECKOUT_SESSION_ID}`,cancel_url:`${site}/manage-booking`,expires_at:Math.floor(Date.now()/1000)+30*60,metadata:{booking_id:booking.id,business_id:booking.business_id,booking_number:String(booking.booking_number),payment_kind:"rental_deposit_request",deposit_cents:String(depositCents),total_cents:String(booking.total_cents),payment_request_expires_at:deadline?.toISOString()??"never",...(fee.reservationId?{servonas_fee_reservation_id:fee.reservationId}:{})},payment_intent_data:fee.applicationFeeCents?{application_fee_amount:fee.applicationFeeCents,metadata:{servonas_fee_reservation_id:fee.reservationId!}}:undefined},{stripeAccount:account.provider_account_id,idempotencyKey:paymentKey});await associatePaymentAllocationCheckout(db,{allocationId:allocation?.id??null,businessId:booking.business_id,checkoutSessionId:session.id});}
- if(!session.url)throw new Error("Stripe did not return a payment link.");const {error:updateError}=await db.from("bookings").update({stripe_checkout_session_id:session.id,payment_request_expires_at:deadline?.toISOString()??null,payment_request_never_expires:neverExpires}).eq("id",booking.id).eq("business_id",booking.business_id);if(updateError)throw new Error("The payment request could not be saved.");const token=await createBookingPaymentRequestToken(booking.id,booking.business_id,deadline),paymentUrl=`${site}/manage-booking/${token}`;
+ if(!account?.provider_account_id||!account.charges_enabled||account.onboarding_status!=="complete"||!account.payouts_enabled)throw new DepositCheckoutError("connect_unavailable","Stripe payments are unavailable. Check the business payment account settings.");
+ const site=(process.env.NEXT_PUBLIC_SITE_URL||"http://localhost:3000").replace(/\/$/,"");
+ const customer=first(booking.customers),business=first(booking.businesses),neverExpires=input.neverExpires===true;
+ const priorDeadline=booking.payment_request_expires_at?new Date(booking.payment_request_expires_at):null;
+ const priorRequestIsUsable=!neverExpires&&!booking.payment_request_never_expires&&Boolean(priorDeadline&&priorDeadline.getTime()>Date.now());
+ const deadline=neverExpires?null:(priorRequestIsUsable?priorDeadline!:new Date(Date.now()+24*60*60*1000));
+ let session;
+ try{session=await ensureRentalDepositCheckout(db,stripeClient(),booking,account.provider_account_id,{deadline,site,customerEmail:customer?.email});}
+ catch(error){
+  if(error instanceof DepositCheckoutError)throw error;
+  throw new DepositCheckoutError("checkout_unavailable","The payment link could not be prepared. Retry shortly or contact support.");
+ }
+ const token=await createAdditionalBookingPaymentRequestToken(booking.id,booking.business_id,deadline),paymentUrl=`${site}/manage-booking/${token}`;
  const {data:phoneConsent}=customer?.phone_normalized?await db.from("customer_sms_consents").select("status").eq("business_id",booking.business_id).eq("phone_e164",customer.phone_normalized).maybeSingle():{data:null};
  // Transactional booking messages use the current customer consent ledger. A later
  // booking record must not erase an existing explicit consent; an opt-out wins.
