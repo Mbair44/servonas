@@ -1,8 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CapabilityCode } from "./catalog";
-import { entitlementCatalog, isEntitlementCode } from "./catalog";
-import { effectiveStatus, evaluateCapability, type EntitlementRecord } from "./evaluate";
-import { EntitlementAccessError, EntitlementEvaluationError } from "./errors";
+import type { CapabilityCode } from "./catalog.ts";
+import { entitlementCatalog, isEntitlementCode } from "./catalog.ts";
+import { effectiveStatus, evaluateCapability, type EntitlementRecord } from "./evaluate.ts";
+import { EntitlementAccessError, EntitlementEvaluationError } from "./errors.ts";
 
 export type CurrentEntitlement = EntitlementRecord & {
   business_id: string;
