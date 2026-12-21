@@ -185,21 +185,21 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
     query=query.or(`rental_starts_at.${op}.${cursor.modern.startsAt},and(rental_starts_at.eq.${cursor.modern.startsAt},id.${op}.${cursor.modern.id})`);
   }
   const ascending=range.ascending;
-  // Legacy rows have no booking-level date for PostgREST ordering.
-  // Bound the read and fail explicitly if the legacy population exceeds it.
-  if(legacy)return query.order("id",{ascending:true}).limit(501);
+  // Legacy dates live on items. Scan by a unique key in bounded batches;
+  // retain only the next page in rental-date order below.
+  if(legacy)return query;
   return query.order("rental_starts_at",{ascending}).order("id",{ascending}).limit(filters.limit+1);
   }
-  const [modernResult,legacyResult]=await Promise.all([buildQuery(false),buildQuery(true)]);
-  if(modernResult.error||legacyResult.error){
-    console.error("mobile_booking_list_failed",{businessId,code:modernResult.error?.code??legacyResult.error?.code});
+  const modernResult=await buildQuery(false);
+  function readFailure(error:any):never{
+    console.error("mobile_booking_list_failed",{businessId,code:error?.code});
     throw new MobileApiError("SERVICE_UNAVAILABLE","Bookings are temporarily unavailable.",503,true);
   }
+  if(modernResult.error)readFailure(modernResult.error);
   const modern=(modernResult.data??[]).map((row:any)=>({row,kind:"modern" as const,startsAt:row.rental_starts_at as string}));
-  if((legacyResult.data??[]).length>500)throw new MobileApiError("SERVICE_UNAVAILABLE","Legacy bookings are temporarily unavailable.",503,true);
   const startDate=range.start?dateInTimeZone(new Date(range.start),business.timezone):null;
   const endDate=range.end?dateInTimeZone(new Date(range.end),business.timezone):null;
-  const legacy=(legacyResult.data??[]).flatMap((row:any)=>{
+  const legacyRow=(row:any)=>{
     const date=(row.items??[]).map((i:any)=>i.rental_date).filter((d:any)=>typeof d==="string"&&/^\d{4}-\d\d-\d\d$/.test(d)).sort()[0] as string|undefined;
     if(!date)return [];
     const time=row.event_start_time??null,startsAt=legacyStart(date,time,business.timezone);
@@ -213,7 +213,25 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
       if(range.ascending?diff<=0:diff>=0)return [];
     }
     return [{row,kind:"legacy" as const,startsAt,legacyDate:date}];
-  });
+  };
+  const compare=(a:{startsAt:string;row:any},b:{startsAt:string;row:any})=>{
+    const diff=compareBookingStarts(a.startsAt,b.startsAt);
+    return (range.ascending?1:-1)*(diff||String(a.row.id).localeCompare(String(b.row.id)));
+  };
+  let legacy:ReturnType<typeof legacyRow>=[],after:string|null=null;
+  const batchSize=250;
+  for(;;){
+    let query=buildQuery(true);
+    if(after)query=query.gt("id",after);
+    const result=await query.order("id",{ascending:true}).limit(batchSize);
+    if(result.error)readFailure(result.error);
+    const rows=result.data??[];
+    legacy=[...legacy,...rows.flatMap(legacyRow)].sort(compare).slice(0,filters.limit+1);
+    if(rows.length<batchSize)break;
+    const last=rows[rows.length-1]?.id;
+    if(typeof last!=="string"||(after!==null&&last<=after))readFailure(null);
+    after=last;
+  }
   const ordered=[...modern,...legacy].sort((a,b)=>{
     const diff=compareBookingStarts(a.startsAt,b.startsAt);
     return (range.ascending?1:-1)*(diff||String(a.row.id).localeCompare(String(b.row.id)));
