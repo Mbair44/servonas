@@ -25,6 +25,7 @@ export async function POST(request:Request,{params}:{params:Promise<{businessId:
   });
   if(!allowed)throw new MobileApiError("FORBIDDEN","You may message customers assigned to your jobs only.",403);
   const result=await replyToConversation(db,businessId,{key:key.data,body:input.data.body,attachmentIds:input.data.attachmentIds,requestId:input.data.idempotencyKey,attachmentOwnerId:context.user.id},sendTenantTwilioMessage);
+  if(result.persistenceWarning)throw new MobileApiError("PRECONDITION_FAILED",result.persistenceWarning,409);
   return mobileSuccess(sendConversationMessageDataSchema.parse({messageId:result.id,status:result.status,submitted:true,uncertain:false}),requestId);
  } catch(error) {
   if(error instanceof TenantSmsError&&error.messageSid)

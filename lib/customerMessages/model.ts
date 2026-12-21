@@ -4,6 +4,7 @@ export type CustomerMessage = {
  read_at:string|null; created_at:string; sent_at:string|null; received_at:string|null;
  provider_message_id:string|null;
  attachments?:CustomerMessageAttachment[];
+ persistenceWarning?:string;
 };
 export type CustomerMessageAttachment={id:string;ordinal:number;direction:"inbound"|"outbound";content_type:string;file_size_bytes:number|null;processing_status:"queued"|"processing"|"ready"|"failed"|"uploaded";failure_reason:string|null;};
 export type Contact = {id:string;first_name:string|null;last_name:string|null;company_name:string|null};
