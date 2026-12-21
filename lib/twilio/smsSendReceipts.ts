@@ -2,8 +2,8 @@ import {createHash} from "node:crypto";
 import {getSupabaseAdmin} from "../supabaseAdmin.ts";
 
 export type SmsReceiptInput={businessId:string;accountSid:string;sourceType:string;sourceId:string;to:string;body:string;customerId:string|null;attachmentIds:string[];customerFacing:boolean};
-export type SmsReceipt={id:string;business_id:string;account_sid:string;source_type:string;source_id:string;recipient:string;body:string;customer_id:string|null;attachment_ids:string[];customer_facing:boolean;message_sid:string|null;state:string;created_at:string;payload_hash:string};
-const receiptColumns="id,business_id,account_sid,source_type,source_id,recipient,body,customer_id,attachment_ids,customer_facing,message_sid,state,created_at,payload_hash";
+export type SmsReceipt={id:string;business_id:string;account_sid:string;source_type:string;source_id:string;recipient:string;body:string;customer_id:string|null;attachment_ids:string[];customer_facing:boolean;message_sid:string|null;state:string;failure_stage?:string|null;created_at:string;payload_hash:string};
+const receiptColumns="id,business_id,account_sid,source_type,source_id,recipient,body,customer_id,attachment_ids,customer_facing,message_sid,state,failure_stage,created_at,payload_hash";
 export const validMessageSid=(sid:string)=>/^(SM|MM)[0-9A-Za-z]{32}$/.test(sid);
 export const validReceiptId=(id:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 export function smsPayloadHash(input:SmsReceiptInput){return createHash("sha256").update(JSON.stringify([input.accountSid,input.to,input.body,input.customerId,input.attachmentIds,input.customerFacing])).digest("hex");}
