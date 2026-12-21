@@ -1,5 +1,5 @@
 import {Pressable,StyleSheet,Text,View} from "react-native";
-import type {BookingListItem} from "@servonas/shared";
+import {nextRentalAction,type BookingListItem} from "@servonas/shared";
 import {DashboardIcon} from "./dashboard-ui";
 import {createThemedStyles,useAppTheme} from "./theme-provider";
 import {bookingListLabel,bookingLocalDate,bookingWindowLabel} from "../lib/booking-list-state";
@@ -17,24 +17,19 @@ export function BookingBadge({label,tone}:{label:string;tone:ReturnType<typeof b
   const bg=tone==="success"?c.successSurface:tone==="warning"?c.warningSurface:tone==="danger"?c.dangerSurface:tone==="blue"?c.softBlue:c.background;
   return <View style={[s.badge,{backgroundColor:bg}]}><Text style={[s.badgeText,{color}]}>{label}</Text></View>;
 }
-export function nextBookingAction(item:BookingListItem){
-  if(["completed","cancelled","expired","refunded"].includes(item.status))return null;
-  const next=item.operations.find(o=>!["completed","canceled"].includes(o.status));
-  if(!next)return null;
-  if(!next.employees.length)return "Assign "+next.type;
-  return "View "+next.type;
-}
+export function nextBookingAction(item:BookingListItem){return nextRentalAction(item.status,item.operations)?.label??null;}
 export function BookingListCard({item,timezone,onPress}:{item:BookingListItem;timezone:string;onPress:()=>void}){
   const s=useStyles(),{colors:c}=useAppTheme(),next=nextBookingAction(item);
   return <Pressable accessibilityRole="button" accessibilityLabel={"Open booking "+item.number+" for "+(item.customer??"customer")} onPress={onPress} style={({pressed})=>[s.card,pressed&&{opacity:.75}]}>
-    <View style={s.row}><View style={s.grow}><Text style={s.name}>{item.customer??"Customer unavailable"}</Text><Text style={s.muted}>#{item.number}</Text></View><BookingBadge label={bookingStatusLabel(item.status)} tone={bookingTone(item.status)}/></View>
+    <View style={s.row}><View style={s.grow}><Text style={s.name}>{item.customer??"Customer unavailable"}</Text><Text style={s.muted}>#{item.number}</Text></View><BookingBadge label={item.status==="pending_payment"&&["partially_paid","paid"].includes(item.payment??"")?"Confirmation pending":bookingStatusLabel(item.status)} tone={bookingTone(item.status)}/></View>
+    {item.custodyException?<Text style={[s.muted,{color:c.warning}]}>Outstanding custody · {bookingWindowLabel(item.startsAt,item.endsAt,timezone)}</Text>:null}
     {item.product?<Text style={s.product}>{item.product}{item.additionalProducts?" · +"+item.additionalProducts+" more":""}</Text>:null}
     {item.endsAt&&bookingLocalDate(item.startsAt,timezone)!==bookingLocalDate(item.endsAt,timezone)?<Text style={s.muted}>Multi-day rental · {bookingWindowLabel(item.startsAt,item.endsAt,timezone)}</Text>:null}
     {item.payment?<View style={s.badgeRow}><BookingBadge label={bookingListLabel(item.payment)} tone={bookingTone(item.payment)}/></View>:null}
     {item.operations.map(op=><View key={op.type} style={s.operation}>
       <DashboardIcon name={op.type} color={op.type==="delivery"?c.blue:c.purple} size={19}/>
       <View style={s.grow}><Text style={[s.opTitle,{color:op.type==="delivery"?c.blue:c.purple}]}>{bookingListLabel(op.type)} · {bookingListLabel(op.status)}</Text>
-        <Text style={s.muted}>{bookingWindowLabel(op.startsAt,op.endsAt,timezone)}</Text>
+        <Text style={s.muted}>{op.scheduleConfirmed===false?"Suggested · ":""}{bookingWindowLabel(op.startsAt,op.endsAt,timezone)}</Text>
         {op.employees.length?<Text style={s.muted}>{op.employees.join(", ")}</Text>:!["completed","canceled"].includes(op.status)?<Text style={[s.muted,{color:c.warning}]}>Unassigned</Text>:null}
       </View>
     </View>)}
@@ -42,9 +37,9 @@ export function BookingListCard({item,timezone,onPress}:{item:BookingListItem;ti
   </Pressable>;
 }
 const useStyles=createThemedStyles(c=>StyleSheet.create({
-  card:{backgroundColor:c.card,borderColor:c.border,borderWidth:1,borderRadius:20,padding:16,gap:8},
+  card:{backgroundColor:c.card,borderColor:c.border,borderWidth:1,borderRadius:20,padding:12,gap:5},
   row:{flexDirection:"row",alignItems:"flex-start",gap:8,flexWrap:"wrap"},grow:{flex:1,minWidth:100},
-  name:{fontSize:19,fontWeight:"700",color:c.navy},muted:{fontSize:14,color:c.muted,lineHeight:20},
+  name:{fontSize:17,fontWeight:"700",color:c.navy},muted:{fontSize:14,color:c.muted,lineHeight:18},
   product:{fontSize:16,fontWeight:"600",color:c.navy},badge:{borderRadius:30,paddingHorizontal:10,paddingVertical:5,alignSelf:"flex-start"},
   badgeText:{fontSize:13,fontWeight:"700"},badgeRow:{flexDirection:"row"},
   operation:{flexDirection:"row",alignItems:"flex-start",gap:8},opTitle:{fontSize:14,fontWeight:"700"},

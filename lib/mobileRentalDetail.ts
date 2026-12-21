@@ -65,14 +65,14 @@ export async function readMobileRentalDetail(context:MobileAuthorizationContext,
     const next=assigned?nextAssignedOperationStatus(op.status,op.schedule_confirmed===true):null;
     const phase=op.operation_type==="delivery"?"loading":"pickup";
     const checklist=assigned&&manifest?.status==="ready"&&!["completed","canceled"].includes(op.status)?manifest.rows.map(row=>({key:row.key,name:row.name??row.catalogName??"Equipment",quantity:row.quantity,verified:row[phase]?.quantity??null,damaged:row[phase]?.damaged??0,notes:row[phase]?.notes??""})):undefined;
-    return [{type:op.operation_type,status:op.status,startsAt:op.starts_at??null,endsAt:op.ends_at??null,...(checklist?{checklist}:{}) ,
+    return [{type:op.operation_type,status:op.status,scheduleConfirmed:op.schedule_confirmed===true,startsAt:op.starts_at??null,endsAt:op.ends_at??null,...(checklist?{checklist}:{}) ,
       ...(assigned&&op.id&&!["completed","canceled"].includes(op.status)?{assignedOperationId:op.id}:{}),
       ...(next&&op.id?{assignedAction:{operationId:op.id,nextStatus:next}}:{}),
       employees:active.filter((a:any)=>!assigned||a.technician_id===technicianId).map((a:any)=>text(one(a.technician)?.display_name)).filter(Boolean)}];
   });
   return mobileRentalDetailSchema.parse({id:booking.id,jobId:booking.job_id??null,number:Number(booking.booking_number),status:booking.status,timezone:base.timezone,
     startsAt:booking.rental_starts_at??null,endsAt:booking.rental_ends_at??null,legacyDate:(items.data??[]).map((i:any)=>i.rental_date).filter(Boolean).sort()[0]??null,
-    customer:{name:c?base.customerName:"Customer",phone:text(c?.phone),...(!assigned?{email:text(c?.email)}:{})},address:base.deliveryAddress,
+    customer:{name:c?base.customerName.replace(/[,\s]+$/g,"").trim()||"Customer":"Customer",phone:text(c?.phone),...(!assigned?{email:text(c?.email)}:{})},address:base.deliveryAddress,
     ...(!assigned?{notes:text(booking.notes)}:{}),equipment:base.items,packages:base.packages,accessories:[...lines(addons.data??[]),...lines(banners.data??[])],operations:ops,
     ...(financial?{financial:{totalCents:cents(booking.total_cents),paidCents:cents(booking.amount_paid_cents),balanceCents:cents(booking.balance_due_cents),status:bookingPayment(booking)}}:{})});
 }

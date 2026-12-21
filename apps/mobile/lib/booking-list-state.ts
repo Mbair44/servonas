@@ -11,7 +11,7 @@ export function saveBookingView(key:string,state:BookingListViewState){states.se
 export function clearBookingViews(){states.clear();}
 export function activeBookingFilters(filters:BookingListFilters){
   return Number(filters.range!=="upcoming")+Number(!!filters.status)+Number(!!filters.payment)+Number(!!filters.employee)+
-    Number(!!filters.unassigned)+Number(!!filters.operation)+Number(!!filters.operationStatus);
+    Number(!!filters.includeTest)+Number(!!filters.includeInactive)+Number(!!filters.unassigned)+Number(!!filters.operation)+Number(!!filters.operationStatus);
 }
 let lastZone="",dateFormatter:Intl.DateTimeFormat;
 export function bookingLocalDate(value:string,timezone:string){
@@ -28,4 +28,14 @@ export function bookingWindowLabel(start:string|null,end:string|null,timezone:st
   const time=(v:string)=>new Intl.DateTimeFormat("en-US",{timeZone:timezone,hour:"numeric",minute:"2-digit"}).format(new Date(v));
   const day=(v:string)=>new Intl.DateTimeFormat("en-US",{timeZone:timezone,month:"short",day:"numeric"}).format(new Date(v));
   return [day(start),time(start),end?`${bookingLocalDate(start,timezone)!==bookingLocalDate(end,timezone)?day(end)+" ":""}${time(end)}`:null].filter(Boolean).join(" · ");
+}
+
+export function rentalPeriodLabel(start:string|null,end:string|null,zone:string){
+  if(!start)return "Date unavailable";
+  const clock=(v:string)=>new Intl.DateTimeFormat("en-GB",{timeZone:zone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(v));
+  if(end&&clock(start)==="00:00"&&clock(end)==="23:59"){
+    const day=(v:string)=>new Intl.DateTimeFormat("en-US",{timeZone:zone,month:"short",day:"numeric"}).format(new Date(v));
+    return `${day(start)}${bookingLocalDate(start,zone)!==bookingLocalDate(end,zone)?" – "+day(end):""} · All day`;
+  }
+  return bookingWindowLabel(start,end,zone);
 }

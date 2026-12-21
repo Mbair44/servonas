@@ -125,7 +125,7 @@ export default function JobDetail(){
       {text:"Cancel",style:"cancel"},{text:"Confirm",onPress:()=>operationMutation.mutate({id:action.operationId,status:action.nextStatus})}]);
   };
   const canCompleteAssigned=!assigned||!!rentalDetail?.operations.some(op=>op.type==="pickup"&&op.status!=="canceled");
-  const primary=activeRental&&!assigned?["en_route","arrived","in_progress","completed","dispatched","scheduled","confirmed"].find(s=>data.permittedStatusTransitions.includes(s as never)&&(s!=="completed"||canCompleteAssigned)):undefined;
+  const primary=activeRental&&!assigned&&!rentalDetail?.operations.length?["en_route","arrived","in_progress","completed","dispatched","scheduled","confirmed"].find(s=>data.permittedStatusTransitions.includes(s as never)&&(s!=="completed"||canCompleteAssigned)):undefined;
   const submitReturn=(items?:RentalReturnItemReport[])=>{
     const context=returnPreview.data?.context;
     if(!context||returnMutation.isPending)return;
