@@ -1,11 +1,13 @@
-import {StyleSheet} from "react-native";
+import {StyleSheet,type AppStateStatus} from "react-native";
 import {createThemedStyles,useAppTheme} from "../components/theme-provider";
 import { useEffect, useState } from "react";
-import {ActivityIndicator,Button,Image,KeyboardAvoidingView,Linking,Platform,Pressable,SafeAreaView,ScrollView,Text,TextInput,View} from "react-native";
+import {ActivityIndicator,AppState,Button,Image,KeyboardAvoidingView,Linking,Platform,Pressable,SafeAreaView,ScrollView,Text,TextInput,View} from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import {readPendingMessage,clearPendingMessage,messageAccountAllowed} from "../lib/messageNotification";
 import {readPendingBooking,clearPendingBooking,pendingAccountAllowed} from "../lib/bookingNotification";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery,useQueryClient } from "@tanstack/react-query";
+import {mobileSubscriptionStatus} from "../lib/api";
+import {tenantQueryKey} from "../lib/queryState";
 import { supabase } from "../lib/supabase";
 import {useNavigation} from "../components/navigation-provider";
 import { preferences,type Experience } from "../lib/preferences";
@@ -55,6 +57,18 @@ export default function FoundationScreen() {
     return()=>{active=false;};
   },[ready,session?.user.id,router]);
 
+  const subscription=useQuery({
+    queryKey:tenantQueryKey(navigation.userId??"pending",workspace?.id??"pending","subscription"),
+    queryFn:({signal}:{signal:AbortSignal})=>mobileSubscriptionStatus(workspace!.id,signal),
+    enabled:!!navigation.userId&&!!workspace&&["owner","admin"].includes(workspace.membershipRole),
+    staleTime:0,refetchOnMount:"always",refetchInterval:30_000,
+  });
+  const refetchSubscription=subscription.refetch;
+  useEffect(()=>{
+    const listener=AppState.addEventListener("change",(state:AppStateStatus)=>{if(state==="active"&&workspace&&["owner","admin"].includes(workspace.membershipRole))void refetchSubscription();});
+    return()=>listener.remove();
+  },[workspace,refetchSubscription]);
+
   const workspaces=navigation.workspaces;
   const experience=navigation.experience;
   useEffect(()=>{
@@ -96,6 +110,9 @@ export default function FoundationScreen() {
   return <SafeAreaView style={styles.safe}>
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.title}>{workspace.displayName}</Text>
+      {["owner","admin"].includes(workspace.membershipRole)&&<Text style={styles.body}>
+        {subscription.data?`Plan: ${subscription.data.plan??"Not assigned"} · ${subscription.data.status??"Unavailable"}`:subscription.isError?"Plan status unavailable.":"Loading plan status…"}
+      </Text>}
       <Text style={styles.sectionTitle}>Workspace</Text>
       {workspaces.length > 1 && <View style={styles.list}>{workspaces.map((item) => {
         const selected = item.id === workspace.id;

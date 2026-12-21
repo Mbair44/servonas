@@ -1,26 +1,25 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
 import type Stripe from "stripe";
 import type {PaidSubscriptionPlan} from "./subscriptionPlans";
-import {subscriptionPlanPriceCents} from "./subscriptionPlans";
+import {verifyBillingPrice} from "./subscriptionReconciliation";
 
 export class SubscriptionCheckoutError extends Error{}
 export type CheckoutPayload={priceId:string;trialDays:number;source:"onboarding"|"settings";slug:string;email:string|null;name:string};
 type Attempt={attempt_id:string;plan_key:PaidSubscriptionPlan;payload:CheckoutPayload;session_id:string|null;state:string};
 export async function openSubscriptionCheckout(db:SupabaseClient,stripe:Stripe,business:{id:string;name:string;display_name?:string|null;email?:string|null},plan:PaidSubscriptionPlan,payload:CheckoutPayload,base:string){
- const price=await stripe.prices.retrieve(payload.priceId);
- if(!price.active||price.currency!=="usd"||price.unit_amount!==subscriptionPlanPriceCents(plan)||price.recurring?.interval!=="month"||price.recurring.interval_count!==1)
-  throw new SubscriptionCheckoutError("The configured subscription price needs review.");
+ await verifyBillingPrice(stripe,payload.priceId,plan);
  const {data:mapping,error:mapError}=await db.from("servonas_subscription_plan_prices").select("plan_key").eq("stripe_price_id",payload.priceId).eq("active",true).maybeSingle();
  if(mapError||mapping?.plan_key!==plan)throw new SubscriptionCheckoutError("Subscription pricing is not ready. Please contact support.");
  const {data:existing,error:existingError}=await db.from("business_platform_subscriptions")
-  .select("stripe_customer_id,stripe_subscription_id,stripe_checkout_session_id").eq("business_id",business.id).maybeSingle();
- if(existingError||existing?.stripe_subscription_id)throw new SubscriptionCheckoutError("Manage your existing subscription in billing settings.");
+  .select("stripe_customer_id,stripe_subscription_id,stripe_checkout_session_id,status").eq("business_id",business.id).maybeSingle();
+ const ended=!!existing?.stripe_subscription_id&&["canceled","incomplete_expired"].includes(existing.status);
+ if(existingError||(existing?.stripe_subscription_id&&!ended))throw new SubscriptionCheckoutError("Manage your existing subscription in billing settings.");
  if(existing?.stripe_customer_id){
   const customer=await stripe.customers.retrieve(existing.stripe_customer_id);
   if(("deleted" in customer&&customer.deleted)||!("metadata" in customer)||customer.metadata.business_id!==business.id||customer.metadata.platform!=="servonas")
    throw new SubscriptionCheckoutError("Billing customer ownership needs review.");
  }
- if(existing?.stripe_checkout_session_id){
+ if(existing?.stripe_checkout_session_id&&!ended){
   const prior=await stripe.checkout.sessions.retrieve(existing.stripe_checkout_session_id);
   if(prior.metadata?.business_id!==business.id||prior.metadata?.purpose!=="servonas_subscription")throw new SubscriptionCheckoutError("Previous checkout ownership needs review.");
   if(prior.status==="open"&&prior.url){
