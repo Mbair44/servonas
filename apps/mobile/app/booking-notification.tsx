@@ -37,7 +37,7 @@ export default function BookingNotification(){
     await clearPendingBooking();
     if(!active)return;
     if(detail.kind==="service")router.replace({pathname:"/jobs/[businessId]/[jobId]",params:{businessId:t.businessId,jobId:id}});
-    else router.replace({pathname:"/rental-notice/[businessId]/[bookingId]" as never,params:{businessId:t.businessId,bookingId:id}} as never);
+    else router.replace({pathname:"/(office)/bookings/[businessId]/[bookingId]" as never,params:{businessId:t.businessId,bookingId:id}} as never);
    }catch(e){
     if(!active)return;
     if(e instanceof MobileApiError&&e.status===401){

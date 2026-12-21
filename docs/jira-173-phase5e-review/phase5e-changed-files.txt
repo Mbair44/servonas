@@ -1,0 +1,17 @@
+apps/mobile/app/(protected)/jobs/[businessId]/[jobId].tsx
+apps/mobile/components/rental-workspace.tsx
+apps/mobile/lib/rental-action-labels.ts
+docs/jira-173-phase5e-review/README.md
+docs/jira-173-phase5e-review/eas-production-evidence.json
+docs/jira-173-phase5e-review/focused-tests.tap
+docs/jira-173-phase5e-review/module-mock-tests.tap
+docs/jira-173-phase5e-review/screens/03-technician-delivery.png
+docs/jira-173-phase5e-review/screens/12-enlarged-text.png
+docs/jira-173-phase5e-review/screens/14-outstanding-balance.png
+docs/jira-173-phase5e-review/screens/15-dark-balance.png
+docs/jira-173-phase5e-review/synthetic-query-plans.txt
+scripts/jira173-phase5b-preview/phase5d.tsx
+scripts/jira173-phase5b-preview/render-details.mjs
+tests/mobileRentalActionLabels.test.ts
+tests/mobileRentalDetail.test.ts
+vercel.json

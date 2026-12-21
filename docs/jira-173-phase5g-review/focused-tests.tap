@@ -1,0 +1,88 @@
+✔ parent assignment uses one transactional rental synchronization RPC (0.388333ms)
+✔ rental assignment reconciliation is explicitly read-only (0.364375ms)
+✔ Jira 126 uses independent non-financial delivery and pickup operations (6.822375ms)
+✔ Jira 126 disambiguates operation assignment embeddings for employee and owner views (12.549792ms)
+✔ Jira 126 operation mutation is assignment-scoped, replay-safe, and role-neutral (4.454208ms)
+✔ Jira 126 Field App separates operation completion from pickup billing (3.748416ms)
+✔ delivery lead collection uses live operation assignment and the existing transactional RPC (1.140291ms)
+✔ rental operation renders v2 status and the existing payment form in place (0.332416ms)
+✔ rejects missing and malformed mobile bearer credentials (14.145917ms)
+✔ projects multiple current memberships and never treats staff as a technician (1.043917ms)
+✔ keeps the PostgREST many-to-one business object when normalizing memberships (0.998792ms)
+✔ returns no workspaces for an authenticated user with no current memberships (0.082ms)
+✔ requires an active technician profile linked to an active employee (0.13975ms)
+✔ projects role capabilities without platform-admin email bypass (0.066458ms)
+✔ excludes removed, unauthorized, and invalid tenant memberships from the mobile projection (0.064416ms)
+✔ denies a requested workspace outside the authenticated membership projection (0.092167ms)
+✔ calendar arithmetic handles leap days and month boundaries independently of DST (5.181042ms)
+✔ unique bookings cover rental days and separately scheduled operations across DST (32.842292ms)
+✔ operation and assignment filters stay independent (0.271292ms)
+✔ booking details use catalog, availability, quote, service preview, and employee APIs (7.225416ms)
+✔ review preserves staff service pricing before final submission (1.666208ms)
+✔ rental availability feedback is visible, deduplicated, and invalidated before quote review (2.021625ms)
+✔ rental quote review presents retryable assignment errors (6.289ms)
+✔ booking wizard marks required inputs, validates delivery fields, and retains optional customer fields (3.110042ms)
+✔ filters validate dates, bounds, states and boolean values (3.002625ms)
+✔ business midnight respects daylight saving changes and multi-day start grouping (10.533667ms)
+✔ cursor binds tenant, user, role capability and filters, preserving timestamp precision (0.443667ms)
+✔ projection keeps independent operations and omits financial fields for managers (1.893792ms)
+✔ search normalizes reserved punctuation without losing email or phone digits (0.111375ms)
+✔ read model rejects staff and restricted payment filters before querying (0.412834ms)
+✔ owner/admin and manager reads use tenant filters and distinct financial projections (1.501ms)
+✔ keyset pagination uses the unique id tie-breaker and never reports capped totals (0.54025ms)
+✔ revoked and cross-tenant users cannot resolve a workspace (0.195083ms)
+✔ booking navigation is office-only and preserves the existing creation route (0.7855ms)
+✔ view state is scoped and cleared on workspace or account changes (0.114584ms)
+✔ business date grouping, active filters and appearance follow existing tokens (13.741666ms)
+✔ action labels describe transitions independently of current status (0.693167ms)
+✔ quote projects the strict availability contract without leaking internal fields (2.863375ms)
+✔ rental booking accepts optional unique technician IDs (3.370416ms)
+✔ assignment eligibility is checked for the requested tenant and fails closed (0.500458ms)
+✔ booking assignment uses the authenticated canonical sync for empty and selected lists (0.128666ms)
+✔ retry checks current tenant assignments without modifying them (0.129666ms)
+✔ office roles receive independent operations and only authorized financial fields (4.399917ms)
+✔ assigned technicians see only their operation and no financial or customer email/notes (0.663ms)
+✔ cross-tenant, revoked assignment, and missing bookings fail closed (0.269958ms)
+✔ completed and canceled bookings retain their authoritative status (0.270667ms)
+✔ assigned operation actions follow independent schedules and terminal states (0.052791ms)
+✔ operation progression uses the canonical RPC and reports failures without side effects (0.133917ms)
+✔ an operation assignment alone does not grant mobile job access (0.096334ms)
+✔ bulk confirmation uses existing return and guarded transition before billing (0.672959ms)
+✔ a direct completion can use the same custody and billing path (0.074458ms)
+✔ exceptions never complete or bill (0.069459ms)
+✔ existing guards remain authoritative and no billing occurs on failure (0.241959ms)
+✔ recorded returns can resume completion without fabricating another receipt (0.072875ms)
+✔ contracts reject extra financial data and malformed reports (2.160292ms)
+✔ rental return custody and inventory capacity (681.803584ms)
+✔ standalone and historical individual inventory uses accepted quantities and names (1.0535ms)
+✔ accepted seating components and standalone rentals combine into 1 bounce house, 6 tables and 30 chairs (4.434958ms)
+✔ multiple units of different packages expand with shared resources counted once per allocation (0.24575ms)
+✔ legacy expanded bundle items and reserved accessories retain their accepted identities (0.099458ms)
+✔ setup instructions use the accepted quantities and support complimentary and explicit decline (0.295375ms)
+✔ partial loading and pickup progress remain separate and stale observations are ignored (7.276708ms)
+✔ production booking detail manifest renders both checklists without identifiers and with images (41.168167ms)
+✔ completed pickup is read-only while the delivery checklist retains its own phase (7.661208ms)
+✔ authorized persistence reads tenant-scoped observations and writes only checklist progress (10.38425ms)
+✔ the technician action verifies assignment before calling checklist persistence (12.71275ms)
+✔ operation checklist saves navigate back to that operation and reject completed phases (4.734041ms)
+✔ mobile manifest is opt-in and the existing workspace and assignment checks run first (8.931166ms)
+✔ repeated ledger projections do not double a checklist (0.089416ms)
+ℹ tests 69
+ℹ suites 0
+ℹ pass 69
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1005.880541
+✔ operation access requires active workspace and never reads privileged data on denial (0.596292ms)
+✔ operation access checks exact tenant, operation and job before privileged lookup (0.453583ms)
+✔ deleted jobs fail closed (0.062542ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 166.02275

@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   validate:
-    if: github.head_ref == 'codex/launch-polish-20261221'
+    if: (github.event_name != 'pull_request' || github.head_ref != 'codex/jira173-phase5g-local') && (github.head_ref == 'codex/launch-polish-20261221')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

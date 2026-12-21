@@ -5,7 +5,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 jobs:
   validation:
-    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'codex/jira171-booking-push-foundation'
+    if: (github.event_name != 'pull_request' || github.head_ref != 'codex/jira173-phase5g-local') && (github.event_name == 'workflow_dispatch' || github.head_ref == 'codex/jira171-booking-push-foundation')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

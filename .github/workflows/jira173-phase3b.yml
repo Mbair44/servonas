@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   mobile-foundations:
-    if: github.head_ref == 'codex/jira173-phase3b-final'
+    if: (github.event_name != 'pull_request' || github.head_ref != 'codex/jira173-phase5g-local') && (github.head_ref == 'codex/jira173-phase3b-final')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
