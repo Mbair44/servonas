@@ -1,8 +1,6 @@
+import {deliverPaidBookingCommunications} from "./communications/paidBookingCommunications";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {ensureRentalBookingJob} from "./rentalBookingJob";
-import {sendRentalBookingConfirmationEmail,sendRentalBookingBusinessNotification} from "./communications/rentalBookingEmailService";
-import {sendRentalBookingConfirmationSms} from "./communications/rentalBookingConfirmationSms";
-import {sendBookingPaymentReceiptEmail} from "./communications/bookingPaymentReceiptEmailService";
 import {recordBookingFunnelEvent} from "./bookingFunnel";
 
 type Scope={businessId:string;bookingId:string};
@@ -27,12 +25,7 @@ export async function deliverMixedCheckoutFulfillment(db:SupabaseClient,scope:Sc
    const logged=await recordBookingFunnelEvent(db,{...common,event,eventKey:`${scope.bookingId}:${event}`});
    if(logged.error&&logged.error.code!=="23505")throw Error("Booking conversion could not be recorded.");
   }
-  const results=await Promise.all([
-   sendRentalBookingConfirmationEmail(scope.bookingId,jobId),
-   sendRentalBookingBusinessNotification(scope.bookingId,jobId),
-   sendRentalBookingConfirmationSms(scope.bookingId,jobId),
-   sendBookingPaymentReceiptEmail(scope.bookingId,jobId),
-  ]);
+  const results=await deliverPaidBookingCommunications({...scope,jobId});
   if(results.some(result=>!result.ok))throw Error("A confirmation or receipt needs delivery review.");
   const {data:undelivered,error:communicationError}=await db.from("job_communication_events").select("id")
    .eq("job_id",jobId).in("template_key",["booking_confirmation","manager_new_booking","payment_receipt"])

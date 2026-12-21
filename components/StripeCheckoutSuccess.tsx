@@ -21,7 +21,7 @@ export async function StripeCheckoutSuccess({sessionId,expectedBusinessId,includ
  if(sessionId&&stripeKey){
   try{
    const stripe=new Stripe(stripeKey),db=getSupabaseAdmin();
-   const {data:booking}=db?await db.from("bookings").select("id,business_id,status,total_cents,businesses(name)").eq("stripe_checkout_session_id",sessionId).maybeSingle():{data:null};
+   const {data:booking}=db?await db.from("bookings").select("id,business_id,status,total_cents,businesses!bookings_business_id_fkey(name)").eq("stripe_checkout_session_id",sessionId).maybeSingle():{data:null};
    if(expectedBusinessId&&booking?.business_id!==expectedBusinessId)notFound();
    bookingId=booking?.id??null;
    bookingTotalCents=Number.isSafeInteger(Number(booking?.total_cents))&&Number(booking?.total_cents)>=0?Number(booking?.total_cents):null;

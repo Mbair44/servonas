@@ -1,3 +1,4 @@
+import {claimBookingEmailEvent} from "./claimBookingEmailEvent";
 import { readAcceptedRentalSetup } from "@/lib/rentalSetupService";
 import {mixedBookingMayConfirm,resolveMixedBookingPresentation,rentalLineDescription} from "@/lib/rentalBookingPresentation";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -11,7 +12,7 @@ export async function sendBookingPaymentReceiptEmail(bookingId: string, jobId: s
   const db = getSupabaseAdmin();
   if (!db) return { ok: false, error: "Supabase is unavailable." };
   const { data: booking, error } = await db.from("bookings")
-    .select("id,business_id,booking_number,status,tax_snapshot,booking_bundle_selections(rental_subtotal_cents,bundle_snapshot,selection_snapshot),amount_paid_cents,balance_due_cents,paid_at,businesses(name,email),customers(first_name,email)")
+    .select("id,business_id,booking_number,status,tax_snapshot,booking_bundle_selections(rental_subtotal_cents,bundle_snapshot,selection_snapshot),amount_paid_cents,balance_due_cents,paid_at,businesses!bookings_business_id_fkey(name,email),customers(first_name,email)")
     .eq("id", bookingId).maybeSingle();
   if (error || !booking) return { ok: false, error: "Booking details are unavailable." };
   const mixed=resolveMixedBookingPresentation(booking.booking_bundle_selections);
@@ -44,7 +45,7 @@ export async function sendBookingPaymentReceiptEmail(bookingId: string, jobId: s
   });
   const live = rentalEmailDeliveryIsLive();
   const payload = { job_id: jobId, channel: "email", template_key: "payment_receipt", event_key: eventKey, recipient_email: customer.email, message_body: receipt.text, status: live ? "queued" : "stubbed" };
-  const saved = existing ? await db.from("job_communication_events").update(payload).eq("id", existing.id).select("id").single() : await db.from("job_communication_events").insert(payload).select("id").single();
+  const saved = await claimBookingEmailEvent(db, existing ?? null, payload);
   if (saved.error || !saved.data) return { ok: false, error: "Receipt email could not be recorded." };
   if (!live) return { ok: true, stubbed: true };
   const key = process.env.RESEND_API_KEY?.trim(), configuredFrom = process.env.EMAIL_FROM?.trim();

@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import * as setupService from "../lib/rentalSetupService.ts";
 import * as access from "../lib/access.ts";
+import {claimBookingEmailEvent} from "../lib/communications/claimBookingEmailEvent";
 
 test("customer receipt and payment confirmation read the immutable setup snapshot",()=>{
   const receipt=fs.readFileSync("app/receipt/[token]/page.tsx","utf8");
@@ -196,6 +197,7 @@ test("confirmation email uses the accepted setup amount and does not send from t
       return query;
     }};
     const email=loadDocument("lib/communications/rentalBookingEmailService.ts",{
+      "./claimBookingEmailEvent":{claimBookingEmailEvent},
       "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>db},
       "@/lib/rentalBookingPresentation":{resolveMixedBookingPresentation:()=>null},
       "@/lib/emailDeliveryMode":{rentalEmailDeliveryIsLive:()=>false},

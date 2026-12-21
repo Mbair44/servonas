@@ -206,7 +206,7 @@ test("two-request furniture review preserves the accepted contract through reser
  assert.equal(reserved,true);assert.equal(created,true);assert.deepEqual(result,{kind:"checkout",url:"https://checkout.stripe.com/cs_fixture"});
 });
 
-test("fulfillment retries a failed email and skips completed work on repeated delivery",async()=>{
+test("fulfillment requires communication review and skips completed work on repeated delivery",async()=>{
  const {readFileSync}=await import("node:fs");
  const {runInNewContext}=await import("node:vm");
  const {default:ts}=await import("typescript");
@@ -216,16 +216,11 @@ test("fulfillment retries a failed email and skips completed work on repeated de
  const eventKeys=new Set<string>();
  const modules:Record<string,unknown>={
   "./rentalBookingJob":{ensureRentalBookingJob:async()=> "job"},
-  "./communications/rentalBookingEmailService":{
-   sendRentalBookingConfirmationEmail:async()=>({ok:++emailCalls>1}),
-   sendRentalBookingBusinessNotification:async()=>({ok:true}),
-  },
-  "./communications/rentalBookingConfirmationSms":{sendRentalBookingConfirmationSms:async()=>{
-   if(smsSends)return {ok:true,duplicate:true};
-   smsSends++;
-   return {ok:true};
+  "./communications/paidBookingCommunications":{deliverPaidBookingCommunications:async()=>{
+   const ok=++emailCalls>1;
+   if(!smsSends)smsSends++;
+   return [{ok}];
   }},
-  "./communications/bookingPaymentReceiptEmailService":{sendBookingPaymentReceiptEmail:async()=>({ok:true})},
   "./bookingFunnel":{recordBookingFunnelEvent:async(_:unknown,input:{eventKey:string})=>{
    if(eventKeys.has(input.eventKey))return {error:{code:"23505"}};
    eventKeys.add(input.eventKey);

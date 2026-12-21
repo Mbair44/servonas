@@ -10,7 +10,8 @@ const webhook = readFileSync(new URL("../app/api/stripe/webhook/route.ts", impor
 
 test("confirmation SMS is consent-gated, tenant-scoped, and atomically claimed", () => {
  assert.match(helper, /if \(!booking\.sms_consent\)/);
- assert.match(helper, /customer\.sms_consent_status === "opted_out"/);
+ assert.match(helper, /resolveCurrentSmsConsent/);
+ assert.match(helper, /if\(!consent\.canSendSms\)/);
  assert.match(helper, /sendTenantTwilioMessage\(\{ businessId: booking\.business_id/);
  assert.match(helper, /sourceType: "booking_confirmation"/);
  assert.match(helper, /event\.error\?\.code === "23505"/);
@@ -25,7 +26,7 @@ async function sendConfirmation(names: string[], overrides: Record<string, unkno
  const booking = {
   business_id: "tenant-1", booking_number: 57, status: "confirmed", sms_consent: true,
   businesses: { name: "Copper State Bounce" },
-  customers: { phone_normalized: "+16025550123", sms_consent_status: "opted_in" },
+  customers: { phone_normalized: "+16025550123", sms_consent_status: "express" },
   delivery_fee_cents: 5000, tax_cents: 1500, discount_cents: 1000,
   booking_items: names.map((name, index) => ({
    rental_date: "2026-09-19", quantity: 1,
@@ -35,7 +36,8 @@ async function sendConfirmation(names: string[], overrides: Record<string, unkno
   ...overrides,
  };
  const db = { from(table: string) {
-  if(table === "booking_manage_tokens") return {select:()=>({eq:()=>({eq:()=>({is:()=>({maybeSingle:async()=>({data:{id:"existing-token"}})})})})})};
+  if(table === "customer_sms_consents") return {select:()=>({eq:()=>({eq:()=>({maybeSingle:async()=>({data:{status:"express"}})})})})};
+  if(table === "booking_manage_tokens") return {select:()=>({eq:()=>({eq:()=>({is:()=>({order:()=>({limit:()=>({maybeSingle:async()=>({data:{id:"existing-token"}})})})})})})})};
   if (table === "bookings") return { select(query: string) {
    queries.push(query);
    return { eq: () => ({ maybeSingle: async () => ({ data: booking }) }) };
@@ -47,6 +49,7 @@ async function sendConfirmation(names: string[], overrides: Record<string, unkno
   };
  } };
  const context = vm.createContext({ exports: {}, console, require(id: string) {
+  if (id === "@/lib/smsConsent") return {resolveCurrentSmsConsent: (input:{customerStatus:string;ledgerStatus:string})=>({canSendSms:input.customerStatus==="express"&&input.ledgerStatus==="express",reason:"opted_out"})};
   if (id === "@/lib/rentalBookingPresentation") return {resolveMixedBookingPresentation:()=>null,mixedBookingMayConfirm:async()=>true,rentalLineDescription:()=>""};
   if (id === "@/lib/thanksgivingRentalOffer") return {CHRISTMAS_MESSAGE:"Delivered Wednesday, Dec 23 · Picked up Saturday, Dec 26 · One-day price"};
   if (id === "@/lib/bookingManage/tokens") return {createBookingManageToken:async()=>"token"};
@@ -96,7 +99,7 @@ test("confirmation still requires booking consent and respects customer opt-out"
 
 test("both durable booking-confirmation paths use the shared helper", () => {
  assert.match(checkout, /sendRentalBookingConfirmationSms\(booking\.booking_id,jobId\)/);
- assert.match(webhook, /sendRentalBookingConfirmationSms\(bookingId,jobId\)/);
+ assert.match(webhook, /deliverPaidBookingCommunications\(\{businessId,bookingId,jobId/);
  assert.match(checkout, /Invoice-later rental confirmation SMS failed/);
  assert.doesNotMatch(webhook, /sendBookingSms\(bookingId,"confirmation"\)/);
 });

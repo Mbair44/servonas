@@ -10,7 +10,7 @@ test("paid Stripe booking success uses the immutable full booking total and neve
  const [success,component,checkout,webhook,managePayment]=await Promise.all([
   read("components/StripeCheckoutSuccess.tsx"),read("components/GoogleAdsBookingConversion.tsx"),read("app/api/checkout/route.ts"),read("app/api/stripe/webhook/route.ts"),read("app/api/manage-booking/[token]/pay/route.ts"),
  ]);
- assert.match(success,/select\("id,business_id,status,total_cents,businesses\(name\)"\)/);
+ assert.match(success,/select\("id,business_id,status,total_cents,businesses!bookings_business_id_fkey\(name\)"\)/);
  assert.match(success,/bookingTotalCents=Number\.isSafeInteger\(Number\(booking\?\.total_cents\)\)/);
  assert.match(success,/<GoogleAdsBookingConversion bookingId=\{bookingId\} destination=\{googleAdsBookingConversionDestination\} totalCents=\{bookingTotalCents\} currency="USD"/);
  assert.match(success,/session\?\.payment_status==="paid"/);
@@ -23,7 +23,7 @@ test("paid Stripe booking success uses the immutable full booking total and neve
  assert.match(checkout,/total_cents:String\(totalCents\)/);
  assert.match(checkout,/unit_amount: depositCents/);
  assert.match(webhook,/finalTotalCents=Number\(session\.metadata\?\.total_cents\|\|0\)/);
- assert.match(webhook,/balance_due_cents:Math\.max\(0,finalTotalCents-amountPaidCents\)/);
+ assert.match(webhook,/balance_due_cents:Math\.max\(0,finalTotalCents-cumulativePaid\)/);
  // Customer balance and payment-request Checkouts return to manage-booking, never /success.
  assert.match(managePayment,/success_url:`\$\{process\.env\.NEXT_PUBLIC_SITE_URL.*\/manage-booking\/\$\{token\}\?payment=processing`/);
  assert.doesNotMatch(managePayment,/\/success\?session_id/);

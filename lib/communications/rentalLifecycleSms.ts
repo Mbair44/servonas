@@ -31,7 +31,7 @@ export async function sendRentalLifecycleSms(input: { type: LifecycleType; booki
   if (error || !data) return { ok: true, skipped: true, reason: "payment_not_succeeded" };
   payment = data; jobId = jobId ?? data.job_id;
  }
- let bookingQuery = db.from("bookings").select("id,business_id,customer_id,job_id,status,sms_consent,booking_number,total_cents,amount_paid_cents,balance_due_cents,receipt_token,power_outlets_required,power_requirements_unconfigured,power_selection,generator_coverage_confirmed,electrical_snapshot,customers(phone_normalized,sms_consent_status),businesses(name),booking_items(rental_date,inventory_items(name))");
+ let bookingQuery = db.from("bookings").select("id,business_id,customer_id,job_id,status,sms_consent,booking_number,total_cents,amount_paid_cents,balance_due_cents,receipt_token,power_outlets_required,power_requirements_unconfigured,power_selection,generator_coverage_confirmed,electrical_snapshot,customers(phone_normalized,sms_consent_status),businesses!bookings_business_id_fkey(name),booking_items(rental_date,inventory_items(name))");
  bookingQuery = input.bookingId ? bookingQuery.eq("id", input.bookingId) : bookingQuery.eq("job_id", jobId ?? "");
  const { data: booking, error: bookingError } = await bookingQuery.maybeSingle();
  if (bookingError || !booking || !booking.job_id || !["paid", "confirmed", "completed"].includes(booking.status)) return { ok: true, skipped: true, reason: "rental_booking_not_confirmed" };

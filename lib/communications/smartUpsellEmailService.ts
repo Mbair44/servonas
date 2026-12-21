@@ -10,7 +10,7 @@ const money=(cents:number)=>new Intl.NumberFormat("en-US",{style:"currency",curr
 export async function sendSmartUpsellBusinessNotification(input:{businessId:string;bookingId:string;offerId:string;amendmentId:string;amountPaidCents:number}){
  const db=getSupabaseAdmin();if(!db)return {ok:false,error:"Supabase is unavailable."};
  const [{data:booking,error:bookingError},{data:offer,error:offerError}]=await Promise.all([
-  db.from("bookings").select("booking_number,total_cents,balance_due_cents,businesses(name,email,owner_user_id),customers(first_name,last_name,email,phone)").eq("id",input.bookingId).eq("business_id",input.businessId).maybeSingle(),
+  db.from("bookings").select("booking_number,total_cents,balance_due_cents,businesses!bookings_business_id_fkey(name,email,owner_user_id),customers(first_name,last_name,email,phone)").eq("id",input.bookingId).eq("business_id",input.businessId).maybeSingle(),
   db.from("smart_upsell_offers").select("id,inventory_item_id,discounted_price_cents,tax_cents,inventory_items(name)").eq("id",input.offerId).eq("business_id",input.businessId).eq("booking_id",input.bookingId).eq("status","accepted").maybeSingle(),
  ]);
  if(bookingError||!booking)return {ok:false,error:"Booking details are unavailable."};
