@@ -22,7 +22,7 @@ test("active holds block normal availability and permanent reservation writes",(
 });
 test("staging calculates an incremental tenant deposit and starts Checkout only when needed",()=>{
  assert.match(staged,/incrementalDepositCents/);
- assert.match(staged,/Math\.round\(Math\.max\(0,input\.newTotalCents\).*depositPercent/);
+ assert.match(staged,/Math\.round\(Math\.max\(0,input\.newTotalCents-\(input\.depositPercent>=100\?0:input\.taxCents\)\).*depositPercent/);
  assert.match(staged,/if\(requiredPaymentCents===0\)/);
  assert.match(staged,/payment_kind:"booking_item_amendment"/);
 });

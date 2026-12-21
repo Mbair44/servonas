@@ -39,7 +39,7 @@ export async function calculateBookingTax(input:{lines:BookingTaxLine[];discount
  const taxCents=snapshots.reduce((sum,line)=>sum+line.taxCents,0),taxableSubtotalCents=snapshots.reduce((sum,line)=>sum+line.taxableBasisCents,0);
  const totalCents=subtotalCents+deliveryAmountCents-discountCents+(settings.displayMode==='inclusive'?0:taxCents);
  const excluded=input.depositExcludedLineIds??new Set<string>();
- const depositBaseCents=excluded.size===0?totalCents:snapshots.reduce((sum,line)=>sum+(excluded.has(line.id)?0:line.amountCents+(settings.displayMode==='inclusive'?0:line.taxCents)),0);
+ const depositBaseCents=input.depositPercent>=100?totalCents:snapshots.reduce((sum,line)=>sum+(excluded.has(line.id)?0:line.amountCents-(settings.displayMode==='inclusive'?line.taxCents:0)),0);
  const depositCents=Math.round(depositBaseCents*Math.max(0,Math.min(100,input.depositPercent))/100);
  return {subtotalCents,discountCents,deliveryFeeCents:deliveryAmountCents,taxableSubtotalCents,taxCents,totalCents,depositCents,remainingBalanceCents:totalCents-depositCents,snapshot:{version:1,settings:{...settings},customerExempt:input.exempt,calculatedAt:new Date().toISOString(),calculationId:result?.calculationId??null,providerMetadata:result?.metadata??null,lines:snapshots}};
 }

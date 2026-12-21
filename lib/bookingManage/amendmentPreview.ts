@@ -95,7 +95,7 @@ export async function previewBookingItemAmendment(db:Db,input:{businessId:string
  }
  const subtotal=Number(booking.subtotal_cents??0)+added.reduce((sum,item)=>sum+item.lineTotalCents,0)+setupDelta;
  const tax=Array.isArray(proposedTaxSnapshot.lines)?proposedTaxSnapshot.lines.reduce((sum:number,line:any)=>sum+Number(line.taxCents??0),0):Number(booking.tax_cents??0);
- const taxDelta=tax-Number(booking.tax_cents??0),total=Math.max(0,subtotal-discount)+Number(booking.delivery_fee_cents??0)+(taxSettings?.displayMode==="inclusive"?0:tax),paid=Number(booking.amount_paid_cents??0),dueNow=incrementalDepositCents({newTotalCents:total,amountPaidCents:paid,depositPercent:Number(settings.rental_deposit_percent??0)});
+ const taxDelta=tax-Number(booking.tax_cents??0),total=Math.max(0,subtotal-discount)+Number(booking.delivery_fee_cents??0)+(taxSettings?.displayMode==="inclusive"?0:tax),paid=Number(booking.amount_paid_cents??0),dueNow=incrementalDepositCents({newTotalCents:total,taxCents:tax,amountPaidCents:paid,depositPercent:Number(settings.rental_deposit_percent??0)});
  const financial=amendmentFinancialConsequences({originalTotalCents:Number(booking.total_cents??0),newTotalCents:total,amountPaidCents:paid,refundedCents:Number(booking.refunded_cents??0)});
  // Preview uses the proposed accepted equipment, without changing the saved snapshot.
  const electricalItems=new Map<string,number>();

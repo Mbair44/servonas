@@ -121,7 +121,7 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   const setupAcceptedLines=calculated.snapshot.lines.filter(line=>line.id.startsWith("rental_setup_service:"));
   const setupPrincipalCents=setupAcceptedLines.reduce((sum,line)=>sum+line.amountCents,0),setupTaxCents=setupAcceptedLines.reduce((sum,line)=>sum+line.taxCents,0);
   const configuredDepositPercent=Math.max(0,Math.min(100,Number(settings?.rental_deposit_percent??25)));
-  const depositBasis=configuredDepositPercent>=100?calculated.totalCents:Math.max(0,calculated.totalCents-setupPrincipalCents-((tax.settings.displayMode==="inclusive")?0:setupTaxCents));
+  const depositBasis=configuredDepositPercent>=100?calculated.totalCents:Math.max(0,calculated.totalCents-calculated.taxCents-setupPrincipalCents+((tax.settings.displayMode==="inclusive")?setupTaxCents:0));
   const authoritativeDeposit=Math.round(depositBasis*configuredDepositPercent/100);
   const deposit=text(form,"overrideDeposit")==="true"?assistedMoneyCents(text(form,"deposit")):authoritativeDeposit;
   zeroTotal=calculated.totalCents===0;

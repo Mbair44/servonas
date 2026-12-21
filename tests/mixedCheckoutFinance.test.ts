@@ -50,8 +50,8 @@ test("mixed-tax package is charged once alongside direct rentals and one deliver
  assert.equal(quote.taxableSubtotalCents,27600);
  assert.equal(quote.taxCents,2760);
  assert.equal(quote.totalCents,35760);
- assert.equal(quote.depositCents,8940);
- assert.equal(quote.remainingBalanceCents,26820);
+ assert.equal(quote.depositCents,8250);
+ assert.equal(quote.remainingBalanceCents,27510);
 });
 
 test("coupon uses selected direct lines and excludes included parts, fees and add-ons",async()=>{
@@ -61,8 +61,8 @@ test("coupon uses selected direct lines and excludes included parts, fees and ad
  assert.equal(quote.subtotalCents,28251);
  assert.equal(quote.snapshot.lines.find(line=>line.id==="direct")?.discountCents,1000);
  assert.ok(quote.snapshot.lines.filter(line=>line.id!=="direct").every(line=>line.discountCents===0));
- assert.equal(quote.depositCents,quote.totalCents);
- assert.equal(quote.remainingBalanceCents,0);
+ assert.equal(quote.depositCents,quote.totalCents-quote.taxCents);
+ assert.equal(quote.remainingBalanceCents,quote.taxCents);
 });
 
 test("automatic tax receives discounted component allocations and preserves individual tax codes",async()=>{
@@ -169,8 +169,8 @@ test("server quote resolves tenant packages and eligible accessories and rejects
  assert.equal(quote.deliveryFeeCents,2500);
  assert.equal(quote.taxCents,2150);
  assert.equal(quote.totalCents,42650);
- assert.equal(quote.depositCents,10663);
- assert.equal(quote.paymentAllocation.expectedPaymentCents,10663);
+ assert.equal(quote.depositCents,10125);
+ assert.equal(quote.paymentAllocation.expectedPaymentCents,10125);
  await assert.rejects(exports.quoteMixedCheckout!(db,{...context,businessId:"other"},request),/package is unavailable/);
  await assert.rejects(exports.quoteMixedCheckout!(db,context,{...request,operators:[{}]}),/unavailable in mixed checkout/);
  await assert.rejects(exports.quoteMixedCheckout!(db,context,{...request,acceptedTotalCents:1}),/unsupported fields/);

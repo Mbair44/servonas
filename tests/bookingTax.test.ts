@@ -14,7 +14,7 @@ test('production regression: automatic provider receives $135 rental and no taxa
  const result=await calculateBookingTax(fixture(),async lines=>{received=lines;return provider(lines);});
  assert.deepEqual(received,[{id:'rental',amountCents:13500,taxable:true,taxCode:'txcd_99999999',discountCents:5000}]);
  assert.equal(result.taxableSubtotalCents,13500);assert.equal(result.taxCents,1080);
- assert.equal(result.totalCents,24580);assert.equal(result.depositCents,12290);assert.equal(result.remainingBalanceCents,12290);
+ assert.equal(result.totalCents,24580);assert.equal(result.depositCents,11750);assert.equal(result.remainingBalanceCents,12830);
  assert.equal(result.snapshot.lines[1].taxCents,0);assert.equal(result.snapshot.calculationId,'taxcalc_test');
 });
 test('rental with no discount',async()=>{const input=fixture();input.discountCents=0;const r=await calculateBookingTax(input,provider);assert.equal(r.taxableSubtotalCents,18500);assert.equal(r.taxCents,1480);});
@@ -90,8 +90,8 @@ test('setup checkout zero-tax evidence accepts legitimate zero tax and rejects S
  assert.deepEqual(submitted.at(-1)?.map(line=>line.reference),['rental','rental_setup_service:product:rental']);
  assert.equal(quote.taxCents,830);
  assert.equal(quote.totalCents,17830);
- assert.equal(quote.depositCents,7915);
- assert.equal(quote.remainingBalanceCents,9915);
+ assert.equal(quote.depositCents,7500);
+ assert.equal(quote.remainingBalanceCents,10330);
  assert.equal(quote.depositCents+quote.remainingBalanceCents,quote.totalCents);
 });
 test('setup deposit excludes setup and includes delivery once',async()=>{
@@ -113,4 +113,26 @@ test('checkout persistence/payment wiring uses one final calculation before paym
 test('migration is additive and prohibits replacing a saved tax snapshot',()=>{
  const sql=readFileSync(new URL('../supabase/migrations/20260928000300_public_booking_tax_snapshots.sql',import.meta.url),'utf8');
  assert.doesNotMatch(sql,/update public\.(bookings|booking_items) set/i);assert.match(sql,/old.tax_snapshot is not null/);assert.match(sql,/from public, anon, authenticated/);
+});
+
+test('percentage deposits defer all tax to the remaining balance',async()=>{
+ const result=await calculateBookingTax(fixture(),provider);
+ assert.equal(result.depositCents,11750);
+ assert.equal(result.remainingBalanceCents,12830);
+});
+test('inclusive prices remove embedded tax from percentage deposits',async()=>{
+ const input=fixture();input.settings.calculationMethod='manual';input.settings.displayMode='inclusive';
+ const result=await calculateBookingTax(input,provider);
+ assert.equal(result.depositCents,Math.round((result.totalCents-result.taxCents)/2));
+});
+test('full payment still includes tax',async()=>{
+ const result=await calculateBookingTax({...fixture(),depositPercent:100},provider);
+ assert.equal(result.depositCents,result.totalCents);
+ assert.equal(result.remainingBalanceCents,0);
+});
+test('excluded setup and all tax remain in the balance',async()=>{
+ const input=fixture();
+ const result=await calculateBookingTax({...input,lines:[...input.lines,{id:'setup',amountCents:2400,taxable:true,taxCode:'txcd_99999999',discountEligible:false}],depositExcludedLineIds:new Set(['setup'])},provider);
+ assert.equal(result.depositCents,11750);
+ assert.equal(result.remainingBalanceCents,result.totalCents-11750);
 });

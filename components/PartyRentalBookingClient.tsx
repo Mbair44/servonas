@@ -358,7 +358,7 @@ const selectedCount=selected.reduce((count,item)=>count+(quantities[item.id]??0)
  // do not contain an authoritative deposit; final checkout must obtain the
  // server-derived financial quote before presenting or authorizing payment.
  const packageQuoteReady=Boolean(mixed.quote?.available)&&Number.isSafeInteger(packageSubtotal)&&Number.isSafeInteger(packageTotal)&&packageTotal>=0;
- const subtotal=packageCartActive?packageSubtotal:individualSubtotal,deliveryFee=deliveryQuote?.feeCents??0,deliveryTax=deliveryQuote?.taxCents??0,calculatedTotal=packageCartActive?(packageQuoteReady?packageTotal+packageSetupEstimate:NaN):(appliedPromo?.totalCents??(subtotal+deliveryFee))+deliveryTax+activeSetupFee,total=confirmedTotal??updatedQuote?.totalCents??calculatedTotal,deposit=updatedQuote?.depositCents??(packageCartActive?NaN:(Number.isSafeInteger(total)?safeDepositPercent===100?total:Math.round(Math.max(0,total-activeSetupFee)*safeDepositPercent/100):NaN)),remainingBalance=Number.isSafeInteger(total)&&Number.isSafeInteger(deposit)?Math.max(0,total-deposit):NaN,appliedPromoLabel=appliedPromo?[appliedPromo.automatic?appliedPromo.name:`${appliedPromo.name} (${appliedPromo.code})`,appliedPromo.snapshot?.tierLabel].filter(Boolean).join(" · "):"";
+ const subtotal=packageCartActive?packageSubtotal:individualSubtotal,deliveryFee=deliveryQuote?.feeCents??0,deliveryTax=deliveryQuote?.taxCents??0,calculatedTotal=packageCartActive?(packageQuoteReady?packageTotal+packageSetupEstimate:NaN):(appliedPromo?.totalCents??(subtotal+deliveryFee))+deliveryTax+activeSetupFee,total=confirmedTotal??updatedQuote?.totalCents??calculatedTotal,deposit=updatedQuote?.depositCents??(packageCartActive?NaN:(Number.isSafeInteger(total)?safeDepositPercent===100?total:Math.round(Math.max(0,total-activeSetupFee-deliveryTax)*safeDepositPercent/100):NaN)),remainingBalance=Number.isSafeInteger(total)&&Number.isSafeInteger(deposit)?Math.max(0,total-deposit):NaN,appliedPromoLabel=appliedPromo?[appliedPromo.automatic?appliedPromo.name:`${appliedPromo.name} (${appliedPromo.code})`,appliedPromo.snapshot?.tierLabel].filter(Boolean).join(" · "):"";
  useEffect(()=>{
    if(packageCartActive&&!mixed.quote){setSetupQuote({});return;}
    if(!setupService.enabled||setupRentalItems==="[]"){setSetupQuote({});return;}
@@ -440,7 +440,7 @@ const selectedCount=selected.reduce((count,item)=>count+(quantities[item.id]??0)
  const hasSelectedCustomerAddons=customerAddonEstimate>0,customerAddonQuoted=Boolean(updatedQuote?.customerAddonQuote);
  const estimates=checkoutEstimateAmounts({baseCents:!accessoryReady&&(Object.keys(customerAddonQuantities).length>0||Object.keys(themedBannerSelections).length>0)?NaN:total,addonCents:addonEstimate,bannerCents:themedBannerEstimate,
   packagePreview:packageCartActive,authoritative:Boolean(updatedQuote||confirmedTotal!=null),
-  depositPercent:safeDepositPercent,setupCents:packageCartActive?packageSetupEstimate:activeSetupFee});
+  depositPercent:safeDepositPercent,taxCents:updatedQuote?.taxCents??deliveryTax,setupCents:packageCartActive?packageSetupEstimate:activeSetupFee});
  const provisionalTotal=estimates.totalCents,provisionalDeposit=updatedQuote?displayedDeposit:estimates.depositCents;
  const provisionalRemaining=updatedQuote?displayedRemaining:Math.max(0,provisionalTotal-provisionalDeposit);
  const customerAddonSelectionKey=JSON.stringify([accessoryKey,customerAddonQuantities,staleAddonSelections,staleBannerSelections]);

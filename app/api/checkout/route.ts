@@ -479,9 +479,9 @@ export async function POST(request: Request) {
       const snapshot=attachSetupFinancialSnapshot({checkout:{totalCents:totalCents,depositCents,remainingBalanceCents,snapshot:taxCalculation.snapshot},setupRule,setupQuote,acceptedLines:taxCalculation.snapshot.lines});
       Object.assign(taxCalculation.snapshot,snapshot);
       if(setupServicePerProductSelectionEnabledForBusiness(business.id)&&setupSelected){
-        const setupTaxCents=Number(taxCalculation.snapshot.lines.find(line=>line.id===RENTAL_SETUP_SERVICE_ID)?.taxCents??0);
+        const setupTaxCents=taxCalculation.snapshot.lines.filter(line=>line.id.startsWith(RENTAL_SETUP_SERVICE_ID+":")).reduce((sum,line)=>sum+line.taxCents,0);
         const setupPrincipalCents=setupFee.feeCents;
-        const eligibleDepositBasis=Math.max(0,totalCents-setupPrincipalCents-setupTaxCents);
+        const eligibleDepositBasis=Math.max(0,totalCents-taxCents-setupPrincipalCents+(taxSettings.displayMode==="inclusive"?setupTaxCents:0));
         const configuredPercent=Math.max(0,Math.min(100,Number(publicBooking?.rental_deposit_percent??0)));
         const paymentMode=rentalPaymentModeFromDepositPercent(configuredPercent);
         depositCents=paymentMode.kind==="full_payment"?totalCents:paymentMode.kind==="invoice_later"?0:Math.min(totalCents,Math.round(eligibleDepositBasis*paymentMode.percent/100));
@@ -643,7 +643,7 @@ export async function POST(request: Request) {
     // The payment amount is the finalized deposit; tax is allocated only from
     // the finalized booking total and tax snapshot, never browser values.
     const checkoutPaymentKey=`public-rental-checkout:${booking.booking_id}`;
-    const allocatedTaxCents=totalCents>0?Math.floor((depositCents*taxCents+Math.floor(totalCents/2))/totalCents):0;
+    const allocatedTaxCents=depositCents===totalCents?taxCents:0;
     const allocationContract={version:1 as const,flow:"public_rental_checkout" as const,currency:"USD",expectedPaymentCents:depositCents,eligibleChargeCents:depositCents-allocatedTaxCents,eligibleTaxCents:allocatedTaxCents,taxSplitStatus:"available" as const,prohibitedTipsCents:0 as const,prohibitedRefundableSecurityDepositCents:0 as const,prohibitedOverpaymentCents:0 as const};
     const allocation=business?await persistPaymentAllocation(supabase,{businessId:business.id,paymentKey:checkoutPaymentKey,sourceReference:`booking:${booking.booking_id}`,allocation:allocationContract}):null;
     const fee=business?await preparePlatformFee(supabase,{businessId:business.id,idempotencyKey:checkoutPaymentKey,allocation:{eligibleAmountCents:depositCents,excludedAmountCents:0,reason:"allocation_v1"},expiresAt:new Date(Date.now()+30*60_000).toISOString()}):null;
