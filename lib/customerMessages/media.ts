@@ -1,6 +1,6 @@
-import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
-import {getSubaccountTwilioHttpClient} from "@/lib/twilio/twilioHttp";
-import {getSubaccountWebhookSecretResolver} from "@/lib/twilio/subaccountWebhookSecrets";
+import {getSupabaseAdmin} from "../supabaseAdmin.ts";
+import {getSubaccountTwilioHttpClient} from "../twilio/twilioHttp.ts";
+import {getSubaccountWebhookSecretResolver} from "../twilio/subaccountWebhookSecrets.ts";
 import {mkdtemp,readFile,rm,writeFile} from "node:fs/promises";
 import {spawn} from "node:child_process";
 import {tmpdir} from "node:os";
@@ -87,7 +87,8 @@ export async function signedOutboundMediaUrls(businessId:string,attachmentIds:st
  // capability private but valid for 24 hours rather than a fragile few minutes.
  const signed=await Promise.all(files.map(file=>db.storage.from(customerMessageMediaBucket).createSignedUrl(file.storage_path!,86_400)));
  if(signed.some(result=>result.error||!result.data?.signedUrl))throw new Error("Could not prepare MMS attachment delivery.");
- return signed.map(result=>result.data!.signedUrl);
+ const byId=new Map(files.map((file,index)=>[file.id,signed[index].data!.signedUrl]));
+ return attachmentIds.map(id=>byId.get(id)!);
 }
 
 /**

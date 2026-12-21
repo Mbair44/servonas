@@ -52,7 +52,7 @@ jobs:
       - name: TypeScript
         run: pnpm exec tsc --noEmit
       - name: Shared migration normalization fail-closed checks
-        run: node --test tests/ciMigrationNormalization.test.mjs tests/jira126PostgresHarness.test.mjs
+        run: node --test tests/ciMigrationNormalization.test.mjs tests/jira126PostgresHarness.test.mjs tests/ciPlatformAdminRehearsal.test.mjs
       - name: Focused payment and Phase 1D tests
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/automaticPaymentReconciliationPhase1B.test.ts tests/completedJobPaymentOperation.test.ts tests/customerBalancePaymentFulfillment.test.ts tests/paymentSurfaceConsistency.test.ts
       - name: PostgreSQL transaction harness and critical gate
@@ -214,6 +214,8 @@ jobs:
           test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -print | sort | head -1)" = "$legacy_baseline"
           ci_project_dir="$(mktemp -d)"
           cp -R supabase "$ci_project_dir/supabase"
+          # Reconstruct hosted legacy admin state in the disposable database only.
+          cp scripts/jira171_disposable_platform_admin_fixture.sql "$ci_project_dir/supabase/migrations/20261216183333_ci_jira171_platform_admin_fixture.sql"
           NORMALIZE_CI_MIGRATIONS_CLI=1 node scripts/normalize-ci-migrations.mjs "$ci_project_dir/supabase/migrations" "$ci_project_dir/normalized-migrations" "$ci_project_dir/jira126-migration-map.json"
           rm -rf "$ci_project_dir/supabase/migrations"
           mv "$ci_project_dir/normalized-migrations" "$ci_project_dir/supabase/migrations"

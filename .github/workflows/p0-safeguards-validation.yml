@@ -78,7 +78,7 @@ jobs:
           node-version: 24.22.3
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Compare seven existing financial failures with main
+      - name: Compare financial failures with main
         run: |
           git fetch origin main
           bash scripts/test-p0-financial-baseline.sh "$(git rev-parse origin/main)"
