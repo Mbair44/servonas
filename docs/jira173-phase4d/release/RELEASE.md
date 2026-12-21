@@ -100,3 +100,23 @@ psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f docs/jira173-phase4d/release/rollb
   custody guards, notifications and session recovery. Use approved test
   workflows without creating unauthorized production transactions.
 - Android acceptance remains separately tracked.
+
+## Phase 4F reconciliation correction
+
+The dashboard now follows the reporting function's booking-status eligibility.
+Job deletion, job cancellation and independently canceled delivery/pickup
+operations do not cancel a confirmed booking. Copper State Bounce has two
+confirmed zero-value bookings with soft-deleted jobs. The existing report
+counts 12 bookings; 10 was the earlier job-filtered count. The dashboard
+uses 12 to match the report. Booked value remains $1,550.68 in the
+December 20 read-only snapshot. Applied non-smart amendments on eligible
+bookings and malformed accepted smart amounts still make attribution
+unavailable. Canceled bookings with unrelated non-smart amendments do not
+invalidate the dashboard. The existing report can attribute a valid applied
+smart increment independently of booking status. Review this behavior with
+finance if such records arise. No such records were found for this tenant
+in the observed month.
+
+The two migration filenames and execution order remain unchanged. The
+financial migration is still unpublished. Use the revised exact file after
+approval. Recheck live reporting and the current SHA before release.

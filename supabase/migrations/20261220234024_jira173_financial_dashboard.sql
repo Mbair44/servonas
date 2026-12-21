@@ -193,7 +193,7 @@ returns jsonb language plpgsql stable security definer
 set search_path = pg_catalog, public, pg_temp as $$
 declare
  v_role text; v_tz text; v_today date; v_month date; v_summary jsonb;
- v_today_cash bigint; v_month_cash bigint; v_booked bigint; v_count bigint; v_incomplete bigint;
+ v_today_cash bigint; v_month_cash bigint; v_booked bigint; v_count bigint; v_incomplete boolean;
 begin
  v_role := public.booking_notification_workspace_role(p_business_id,auth.uid());
  if auth.uid() is null or (v_role in ('owner','admin')) is not true then
@@ -217,39 +217,41 @@ begin
  select coalesce(sum((d->>'cents')::bigint) filter(where (d->>'date')::date=v_today),0),
         coalesce(sum((d->>'cents')::bigint),0)
  into v_today_cash,v_month_cash from jsonb_array_elements(v_summary->'daily') d;
- select coalesce(sum(new_booked_cents+smart_upsell_cents),0),coalesce(sum(booking_count),0),
-        coalesce(sum(incomplete_booking_count),0)
- into v_booked,v_count,v_incomplete
+ select coalesce(sum(new_booked_cents+smart_upsell_cents),0),coalesce(sum(booking_count),0)
+ into v_booked,v_count
  from public.sales_performance_booked_attribution(p_business_id,v_month,v_today);
- -- Malformed accepted smart amendments are omitted by the legacy attribution
- -- function. Mark the dashboard value unavailable when that evidence is incomplete.
- if exists(select 1 from public.booking_amendments a
+ -- Match the reporting function's booking eligibility. Job soft deletion,
+ -- job status and delivery/pickup operations do not cancel a booking.
+ -- The legacy report also emits incomplete rows for canceled bookings;
+ -- only eligible bookings can make the dashboard's base attribution incomplete.
+ select exists(
+   select 1 from public.bookings b
+   join public.booking_amendments a on a.business_id=b.business_id and a.booking_id=b.id
+   where b.business_id=p_business_id and b.status in ('confirmed','paid','completed')
+     and b.created_at>=(v_month::timestamp at time zone v_tz)
+     and b.created_at<((v_today+1)::timestamp at time zone v_tz)
+     and a.status='applied' and not(a.pricing_snapshot?'smart_upsell_offer_id')
+ ) or exists(
+   -- Malformed accepted smart amounts are omitted by the reporting function.
+   -- They affect the base booking or the separately dated smart increment.
+   select 1 from public.booking_amendments a
    join public.smart_upsell_offers o on o.id::text=a.pricing_snapshot->>'smart_upsell_offer_id'
      and o.business_id=a.business_id and o.status='accepted'
-   where a.business_id=p_business_id and a.status='applied'
-     and a.applied_at>=(v_month::timestamp at time zone v_tz)
-     and a.applied_at<((v_today+1)::timestamp at time zone v_tz)
+   join public.bookings b on b.id=a.booking_id and b.business_id=a.business_id
+   where a.business_id=p_business_id and a.status='applied' and a.applied_at is not null
      and ((a.old_totals->>'total_cents') is null or (a.new_totals->>'total_cents') is null
-       or (a.old_totals->>'total_cents') !~ '^[0-9]+$' or (a.new_totals->>'total_cents') !~ '^[0-9]+$'))
- then v_incomplete := v_incomplete+1; end if;
- -- The legacy attribution report does not exclude canceled jobs from every
- -- branch. Do not present a total when those records affect this period.
- if exists(select 1 from public.bookings b join public.jobs j
-     on j.id=b.job_id and j.business_id=b.business_id
-   where b.business_id=p_business_id and (j.is_deleted or j.status='canceled')
-     and ((b.status in ('confirmed','paid','completed') and b.created_at>=(v_month::timestamp at time zone v_tz)
-       and b.created_at<((v_today+1)::timestamp at time zone v_tz))
-      or exists(select 1 from public.booking_amendments a join public.smart_upsell_offers o
-       on o.id::text=a.pricing_snapshot->>'smart_upsell_offer_id' and o.business_id=a.business_id and o.status='accepted'
-       where a.business_id=b.business_id and a.booking_id=b.id and a.status='applied'
-       and a.applied_at>=(v_month::timestamp at time zone v_tz)
-       and a.applied_at<((v_today+1)::timestamp at time zone v_tz))))
- then v_incomplete := v_incomplete+1; end if;
+       or (a.old_totals->>'total_cents') !~ '^[0-9]+$' or (a.new_totals->>'total_cents') !~ '^[0-9]+$')
+     and ((a.applied_at>=(v_month::timestamp at time zone v_tz)
+       and a.applied_at<((v_today+1)::timestamp at time zone v_tz))
+       or (b.status in ('confirmed','paid','completed')
+         and b.created_at>=(v_month::timestamp at time zone v_tz)
+         and b.created_at<((v_today+1)::timestamp at time zone v_tz)))
+ ) into v_incomplete;
  return jsonb_build_object('schemaVersion',1,'available',true,'timezone',v_tz,'asOfDate',v_today,'currency','USD',
   'collectedTodayCents',v_today_cash,'collectedMonthCents',v_month_cash,
   'outstandingCents',(v_summary->>'outstandingCents')::bigint,
-  'bookedMonthCents',case when v_incomplete=0 then v_booked else null end,
-  'confirmedMonthCount',case when v_incomplete=0 then v_count else null end,
+  'bookedMonthCents',case when not v_incomplete then v_booked else null end,
+  'confirmedMonthCount',case when not v_incomplete then v_count else null end,
   'upcoming30DayCents',null);
 end;
 $$;

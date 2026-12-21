@@ -83,7 +83,8 @@ reset role;
 delete from booking_amendments where id='70000000-0000-4000-8000-000000000002';
 update bookings set status='confirmed' where id='30000000-0000-4000-8000-000000000003';
 set role authenticated;
-select test_assert(mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'bookedMonthCents' is null,'canceled job attribution unavailable');
+select test_assert((mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'bookedMonthCents')::bigint=26000,'canceled job does not cancel confirmed booking');
+select test_assert((mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'confirmedMonthCount')::bigint=3,'confirmed booking with canceled job counted');
 reset role;
 update bookings set status='canceled' where id='30000000-0000-4000-8000-000000000003';
 do $$ begin
@@ -119,4 +120,38 @@ update invoices set status='ready' where id='40000000-0000-4000-8000-00000000000
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
 select test_assert((mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'outstandingCents')::bigint=11000,'ready invoices included');
+reset role;
+
+-- A soft-deleted job and independently canceled rental operations do not change booking eligibility.
+create table rental_operations(booking_id uuid,operation_type text,status text);
+insert into rental_operations values
+ ('30000000-0000-4000-8000-000000000001','delivery','canceled'),
+ ('30000000-0000-4000-8000-000000000002','pickup','canceled');
+update jobs set is_deleted=true where id='20000000-0000-4000-8000-000000000001';
+set role authenticated;
+select test_assert((mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'bookedMonthCents')::bigint=17000,'soft-deleted job and canceled operations retain valid booked value');
+select test_assert((mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'confirmedMonthCount')::bigint=2,'canceled operations do not cancel bookings');
+reset role;
+-- Canceled bookings with ambiguous amendments must not invalidate eligible bookings.
+insert into booking_amendments values ('70000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000001',
+ '30000000-0000-4000-8000-000000000003','applied',now(),'{}','{}','{}');
+update bookings set status='completed' where id='30000000-0000-4000-8000-000000000002';
+set role authenticated;
+select test_assert((mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'bookedMonthCents')::bigint=17000,'canceled booking ambiguity ignored');
+select test_assert((mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'confirmedMonthCount')::bigint=2,'completed booking counted');
+reset role;
+-- A malformed accepted smart amendment must remain unavailable even when applied outside the month.
+insert into booking_amendments values ('70000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000001',
+ '30000000-0000-4000-8000-000000000002','applied',now()-interval '2 months','{}','{}',
+ '{"smart_upsell_offer_id":"60000000-0000-4000-8000-000000000001"}');
+set role authenticated;
+select test_assert(mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'bookedMonthCents' is null,'malformed smart attribution unavailable');
+reset role;
+
+-- A genuinely ambiguous amendment on an eligible booking remains unavailable,
+-- even if its job was deleted.
+insert into booking_amendments values ('70000000-0000-4000-8000-000000000005','10000000-0000-4000-8000-000000000001',
+ '30000000-0000-4000-8000-000000000001','applied',now(),'{}','{}','{}');
+set role authenticated;
+select test_assert(mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'bookedMonthCents' is null,'eligible ambiguous booking unavailable');
 reset role;
