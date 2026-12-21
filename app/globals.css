@@ -2333,3 +2333,15 @@ label.recommended-addon-row{cursor:pointer}
 .launch-mobile-nav nav{position:absolute;top:100%;left:0;min-width:135px;background:white;border:1px solid #d7e2ef;border-radius:10px;padding:10px;box-shadow:0 8px 22px #172b4d20}
 .launch-mobile-nav nav a{display:block;padding:8px;color:#172b4d}
 @media(max-width:900px){.sv-header-authenticated .launch-mobile-nav{display:block}}
+
+/* Keep plan headings and calls to action aligned at all viewport widths. */
+.launch-plan{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+.launch-plan-recommended{border-width:1px;box-shadow:inset 0 0 0 1px #2563eb,0 8px 24px #2563eb20}
+.launch-plan-badge-slot{min-height:30px;display:flex;align-items:flex-start}
+.launch-plan-badge{margin-bottom:0}
+.pricing-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.launch-dashboard-link{white-space:nowrap;flex-shrink:0}
+@media(max-width:650px){
+ .launch-plan-badge-slot:empty{display:none}
+ .sv-header-authenticated .launch-dashboard-link{padding:8px 10px;font-size:.8rem}
+}

@@ -10,6 +10,7 @@ export function AuthenticatedMarketingNav(){
   <nav className="sv-navlinks launch-marketing-links" aria-label="Marketing navigation">
    <Link href="/features">Features</Link><Link href="/industries">Industries</Link><Link href="/pricing">Pricing</Link><Link href="/demo">Demo</Link><Link href="/blog">Blog</Link>
   </nav>
+  <Link className="sv-button launch-dashboard-link" href="/app">Dashboard</Link>
   <details className="launch-mobile-nav"><summary>Explore</summary><nav aria-label="Mobile marketing navigation">
    <Link href="/features">Features</Link><Link href="/industries">Industries</Link><Link href="/pricing">Pricing</Link><Link href="/demo">Demo</Link><Link href="/blog">Blog</Link>
   </nav></details></>;
