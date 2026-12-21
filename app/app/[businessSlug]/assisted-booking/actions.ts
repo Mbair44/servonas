@@ -14,7 +14,9 @@ import {claimManualBookingAllowance,finalizeManualBookingAllowance} from "@/lib/
 import {createHash} from "node:crypto";
 import {loadAutomaticTaxPreviewConfiguration} from "@/lib/automaticTaxPreview";
 import {calculateBookingTax} from "@/lib/bookingTax";
-import {resolveGoogleAddress} from "@/lib/googleAddress";
+import {resolveGoogleAddress,verifyGooglePlace} from "@/lib/googleAddress";
+import {quoteBusinessDelivery,deliveryQuoteMessage} from "@/lib/deliveryQuote";
+import {resolveAssistedDeliveryAmount} from "@/lib/assistedDeliveryAmount";
 import {resolveRentalStripeTaxCode,resolveStripeTaxClassification,resolveCatalogAddonTaxClassification} from "@/lib/stripeTaxCodes";
 import {resolveRentalDatePrice} from "@/lib/rentalDatePricing";
 import {quoteSetupServiceSelection,setupServiceSelectionSnapshot} from "@/lib/rentalSetupService";
@@ -22,6 +24,22 @@ import {loadPublicRentalPackages} from "@/lib/publicRentalPackages";
 import {allocateBundleRevenue} from "@/lib/rentalBundleResolver";
 
 const text=(f:FormData,k:string)=>String(f.get(k)??"").trim();
+export async function previewAssistedDelivery(slug:string,placeId:string,entered?:{address:string;city:string;zip:string}){
+ const {business,role}=await requireWorkspaceCapability(slug,"job_management");
+ if(!canManageCustomers(role)||business.industry_profile!=="party_rental")return {error:"Not authorized."};
+ const db=getSupabaseAdmin();if(!db)return {error:"Delivery calculation is unavailable."};
+ try{
+  if(!placeId&&entered?.address&&entered.city&&entered.zip){
+   const resolved=await resolveGoogleAddress({line1:entered.address,city:entered.city,region:"",postalCode:entered.zip,countryCode:"US"});
+   if(resolved.status==="verified")placeId=resolved.providerPlaceId??"";
+  }
+  const address=await verifyGooglePlace(placeId);
+  if(!address||!address.streetAddress||!address.city||!address.postalCode)return {error:"Choose a complete address from Google suggestions."};
+  const quote=await quoteBusinessDelivery(db,business.id,address);
+  if(quote&&!quote.eligible)return {error:quote.requiresQuote?"This address requires a custom delivery quote.":"This address is outside the delivery area."};
+  return {address,placeId,feeCents:quote?.feeCents??0,distanceMiles:quote?.distanceMiles,enabled:!!quote};
+ }catch(error){return {error:deliveryQuoteMessage(error)};}
+}
 export async function createEmergencyAssistedBooking(slug:string,form:FormData):Promise<{error?:string;url?:string;quote?:{fingerprint:string;subtotalCents:number;taxCents:number;totalCents:number;depositCents:number;remainingBalanceCents:number}}>{
  const {supabase,business,role,user}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role)||business.industry_profile!=="party_rental")return {error:"Not authorized."};
@@ -60,7 +78,17 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
    exempt=customer.tax_exempt===true;
    first=customer.first_name??"";last=customer.last_name??"";email=customer.email??"";phone=customer.phone??"";
   }
-  const address=text(form,"address"),city=text(form,"city"),zip=text(form,"zip");
+  let address=text(form,"address"),city=text(form,"city"),zip=text(form,"zip");
+  const placeId=text(form,"googlePlaceId");
+  const {data:deliveryConfig,error:deliveryConfigError}=await db.from("delivery_fee_settings").select("enabled").eq("business_id",business.id).maybeSingle();
+  if(deliveryConfigError)throw new Error("Delivery settings could not be verified.");
+  let deliveryQuote:Awaited<ReturnType<typeof quoteBusinessDelivery>>=null;
+  if(placeId||deliveryConfig?.enabled){
+   const verified=placeId?await verifyGooglePlace(placeId):null;
+   if(!verified||!verified.streetAddress||!verified.city||!verified.postalCode)throw new Error("Choose a complete delivery address from Google suggestions.");
+   address=[verified.streetAddress,verified.unit].filter(Boolean).join(", ");city=verified.city;zip=verified.postalCode;
+   deliveryQuote=await quoteBusinessDelivery(db,business.id,verified);
+  }
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(`${date}T12:00:00Z`))||new Date(`${date}T12:00:00Z`)<new Date(new Date().toDateString())||!first||!last||!phone||!address||!zip||!requestKey)throw new Error("Complete all required fields.");
   if(!customerId&&email){
    const {data,error}=await db.from("customers").select("tax_exempt").eq("business_id",business.id).eq("is_deleted",false).ilike("email",email.replace(/[\\%_]/g,c=>"\\"+c)).maybeSingle();
@@ -73,7 +101,7 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
    db.from("job_addon_catalog").select("id,name,default_unit_price_cents,is_taxable,tax_code").eq("business_id",business.id).eq("is_active",true).eq("visibility","admin_only"),
    db.from("rental_setup_service_settings").select("enabled,service_name,service_description,minimum_charge_cents,prices_by_category,product_overrides,taxable,tax_code").eq("business_id",business.id).maybeSingle(),
    loadAutomaticTaxPreviewConfiguration(db as any,business.id,async()=>{
-    const result=await resolveGoogleAddress({line1:address,city,region:"",postalCode:zip,countryCode:"US"});
+    const result=await resolveGoogleAddress({line1:address,city,region:"",postalCode:zip,countryCode:"US"},placeId||undefined);
     const value=result.status==="verified"?result.normalizedAddress:null;
     if(!value)throw new Error("Verify the delivery address before calculating automatic tax.");
     return {line1:value.line1??"",city:value.city??"",state:value.region??"",postal_code:value.postalCode??"",country:value.countryCode??""};
@@ -113,7 +141,7 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   const setupRule=setupSettings?.enabled?{enabled:true,name:String(setupSettings.service_name),description:setupSettings.service_description??null,minimumChargeCents:Number(setupSettings.minimum_charge_cents??0),pricesByCategory:setupSettings.prices_by_category??{},productOverrides:setupSettings.product_overrides??{}}:undefined;
   const setupQuote=quoteSetupServiceSelection(setupRule,{selectedProductIds:setupProductIds,equipment:pricedLines.map(line=>{const item=inventory!.find(row=>row.id===line.inventoryItemId)!;return {inventoryItemId:item.id,category:String(item.category??""),quantity:line.quantity};})});
   if(setupProductIds.length&&!setupQuote.selected)throw new Error("Setup and teardown is unavailable for the selected rentals.");
-  const discount=assistedMoneyCents(text(form,"discount")),delivery=assistedMoneyCents(text(form,"delivery"));
+  const discount=assistedMoneyCents(text(form,"discount")),delivery=resolveAssistedDeliveryAmount(deliveryQuote,()=>assistedMoneyCents(text(form,"delivery")));
   const setupClassification=setupQuote.selected?resolveStripeTaxClassification({component:"Setup and teardown",taxable:tax.setupClassification.taxable,defaultTaxable:tax.settings.defaultInvoiceItemTaxable,serviceTaxCode:tax.setupClassification.taxCode,serviceDefaultTaxCode:tax.defaultServiceTaxCode,automaticTax:tax.settings.taxEnabled&&tax.settings.calculationMethod==="automatic"&&!exempt,requireServiceCode:true}):null;
   const setupTaxLines=setupQuote.selected&&setupClassification?[...setupQuote.selectedProducts.map(product=>({id:`rental_setup_service:product:${product.inventoryItemId}`,amountCents:product.quantity*product.unitRateCents,taxable:setupClassification.taxable,taxCode:setupClassification.taxCode,discountEligible:true})),...(setupQuote.minimumChargeAdjustmentCents?[{id:"rental_setup_service:minimum",amountCents:setupQuote.minimumChargeAdjustmentCents,taxable:setupClassification.taxable,taxCode:setupClassification.taxCode,discountEligible:true}]:[])]:[];
   const deliveryClassification=resolveStripeTaxClassification({component:"Delivery",taxable:deliverySettings?.delivery_taxable??false,defaultTaxable:tax.settings.defaultInvoiceItemTaxable,deliveryDefaultTaxCode:tax.defaultDeliveryTaxCode,automaticTax:tax.settings.taxEnabled&&tax.settings.calculationMethod==="automatic"&&!exempt&&delivery>0});
