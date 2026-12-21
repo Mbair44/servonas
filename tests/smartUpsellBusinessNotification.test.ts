@@ -13,6 +13,6 @@ test("paid Smart Upsells notify the business without making email delivery part 
  assert.match(checkout,/if\(!staged\.checkoutUrl\)\{const notification=await sendSmartUpsellBusinessNotification/);
  assert.match(email,/Idempotency-Key/);
  assert.match(email,/`smart-upsell\/\$\{input\.offerId\}`/);
- assert.match(email,/businesses\(name,email,owner_user_id\)/);
+ assert.match(email,/businesses!bookings_business_id_fkey\(name,email,owner_user_id\)/);
  assert.match(email,/Smart Upsell added to reservation/);
 });

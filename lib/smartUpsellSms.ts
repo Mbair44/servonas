@@ -30,7 +30,7 @@ export async function scheduleSmartUpsellOffers(db:Db,input:{now?:Date;limitBusi
  for(const setting of settings??[]){
   await db.from("smart_upsell_offers").update({status:"expired",expired_at:now.toISOString()}).eq("business_id",setting.business_id).in("status",["pending","sent","viewed","checkout_pending"]).lt("expires_at",now.toISOString());
   try{const rows=await dryRunSmartUpsellCandidates(db,{businessId:setting.business_id,now,dailyWindowMinutes:24*60});for(const row of rows){if(!row.eligible||!row.selected)continue;try{
-   const {data:booking}=await db.from("bookings").select("id,business_id,customer_id,rental_starts_at,rental_ends_at,customers(first_name,phone_normalized,phone,sms_consent_status,is_deleted),businesses(name,timezone)").eq("id",row.bookingId).eq("business_id",setting.business_id).maybeSingle();
+   const {data:booking}=await db.from("bookings").select("id,business_id,customer_id,rental_starts_at,rental_ends_at,customers(first_name,phone_normalized,phone,sms_consent_status,is_deleted),businesses!bookings_business_id_fkey(name,timezone)").eq("id",row.bookingId).eq("business_id",setting.business_id).maybeSingle();
    const customer=Array.isArray(booking?.customers)?booking?.customers[0]:booking?.customers,business=Array.isArray(booking?.businesses)?booking?.businesses[0]:booking?.businesses;
    if(!booking||!customer||customer.is_deleted||customer.sms_consent_status!=="express"||!booking.rental_starts_at||!booking.rental_ends_at)continue;
    const phone=customer.phone_normalized||customer.phone;if(!phone)continue;
