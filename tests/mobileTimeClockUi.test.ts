@@ -23,7 +23,7 @@ test("time clock hides when disabled or ineligible and refreshes on foreground",
   assert.match(home,/!data\.enabled\|\|!data\.eligible/);
   assert.match(home,/AppState\.addEventListener\("change"/);
   assert.match(home,/state===\"active\"/);
-  assert.match(home,/timekeeping\.refetch\(\)/);
+  assert.match(home,/refetchClock\(\)/);
 });
 
 test("time clock uses one pending, idempotent mutation and persisted state refresh",()=>{

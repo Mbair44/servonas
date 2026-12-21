@@ -9,3 +9,12 @@ export function timeLabel(value:string|null,timeZone?:string){
 export function jobSubtitle(job:Pick<AssignedJobSummary,"customerDisplayName"|"serviceName"|"serviceAddress">){
   return [job.customerDisplayName,job.serviceName,job.serviceAddress].filter(Boolean).join(" · ")||"Details available in the job";
 }
+
+const bookingLabels:Record<string,string>={
+  pending_payment:"Awaiting payment",paid:"Paid",confirmed:"Confirmed",
+  cancelled:"Canceled",canceled:"Canceled",expired:"Expired",refunded:"Refunded",
+  partially_paid:"Partially paid",completed:"Completed"
+};
+export function bookingStatusLabel(status:string){
+  return bookingLabels[status]??status.replaceAll("_"," ").replace(/\b\w/g,letter=>letter.toUpperCase());
+}
