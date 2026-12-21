@@ -1,3 +1,4 @@
+import {verifiedRentalDeposit,rentalJobPaymentStatus} from "@/lib/rentalDepositFulfillment";
 import {deliverPaidBookingCommunications} from "@/lib/communications/paidBookingCommunications";
 import {processFeeIntentWebhook,isTerminalUnpaidCheckout} from "@/lib/pricing/feeIntentWebhook";
 import {scheduleBookingPush} from "@/lib/bookingPush/schedule";
@@ -388,30 +389,53 @@ export async function POST(request: Request) {
         const charge=typeof intent.latest_charge==="object"?intent.latest_charge as Stripe.Charge:null;
         const balanceTransaction=charge&&typeof charge.balance_transaction==='object'?charge.balance_transaction as Stripe.BalanceTransaction:null;
         const processingFeeCents=Number(balanceTransaction?.fee??0),platformFeeCents=Number(charge?.application_fee_amount??0),netAmountCents=amountPaidCents-processingFeeCents-platformFeeCents;
+        const depositRequest=session.metadata?.payment_kind==="rental_deposit_request";
+        let verifiedDeposit: {deposit_cents:number;amount_paid_cents:number;discount_cents:number;cumulativePaid:number}|null=null;
+        let replayFees:{processing:number;platform:number;net:number}|null=null;
+        if(depositRequest){
+          const accountId=typeof event.account==="string"?event.account:null;
+          const [bookingRead,accountRead,attemptRead,paymentRead]=await Promise.all([
+            supabase.from("bookings").select("business_id,customer_id,job_id,status,total_cents,deposit_cents,amount_paid_cents,discount_cents,stripe_checkout_session_id,agreement_accepted_at,payment_reconciliation_status").eq("id",bookingId).eq("business_id",businessId).maybeSingle(),
+            supabase.from("business_payment_accounts").select("provider_account_id").eq("business_id",businessId).eq("provider","stripe").maybeSingle(),
+            supabase.from("rental_deposit_checkout_attempts").select("amount_cents,account_id").eq("business_id",businessId).eq("booking_id",bookingId).eq("session_id",session.id).is("retired_at",null).maybeSingle(),
+            supabase.from("payments").select("business_id,booking_id,customer_id,job_id,invoice_id,provider_account_id,provider_payment_intent_id,provider_checkout_session_id,provider_charge_id,amount_cents,status,currency,payment_purpose,idempotency_key,processing_fee_cents,platform_fee_cents,net_amount_cents").eq("business_id",businessId).eq("provider","stripe").eq("provider_account_id",accountId??"").eq("provider_payment_intent_id",intent.id).maybeSingle(),
+          ]);
+          for(const read of [bookingRead,accountRead,attemptRead,paymentRead])requireDatabaseSuccess(read.error,"verify_deposit_payment","bookings");
+          const b=bookingRead.data,a=attemptRead.data,p=paymentRead.data;
+          const matches=!!p&&p.business_id===businessId&&p.booking_id===bookingId&&p.customer_id===b?.customer_id&&
+            p.job_id===b?.job_id&&p.invoice_id===null&&p.provider_checkout_session_id===session.id&&
+            p.provider_charge_id===(charge?.id??null)&&Number(p.amount_cents)===amountPaidCents&&p.status==="succeeded"&&
+            p.currency?.toUpperCase()===session.currency?.toUpperCase()&&p.payment_purpose==="deposit"&&p.idempotency_key===`rental:${accountId}:${intent.id}`;
+          if(!b||!accountId||(p&&!matches)||(matches&&b.job_id&&Number(b.amount_paid_cents??0)<Number(b.deposit_cents)))throw new PaidRentalWebhookError("The deposit payment requires reconciliation.","verify_deposit_payment","bookings",409,null);
+          let cumulativePaid:number;
+          try{cumulativePaid=verifiedRentalDeposit({booking:{status:b.status,total:Number(b.total_cents),deposit:Number(b.deposit_cents),paid:Number(b.amount_paid_cents??0),sessionId:b.stripe_checkout_session_id,agreementAccepted:!!b.agreement_accepted_at,reconciliationClear:b.payment_reconciliation_status==="clear"},
+            session:{id:session.id,total:finalTotalCents,amount:amountPaidCents,currency:session.currency,accountMatches:accountRead.data?.provider_account_id===accountId},
+            attempt:a?{amount:Number(a.amount_cents),accountMatches:a.account_id===accountId}:null,ledgerMatches:matches});}
+          catch{throw new PaidRentalWebhookError("The deposit payment requires reconciliation.","verify_deposit_payment","bookings",409,null);}
+          verifiedDeposit={deposit_cents:Number(b.deposit_cents),amount_paid_cents:Number(b.amount_paid_cents??0),discount_cents:Number(b.discount_cents??0),cumulativePaid};
+          // Ledger fee data is immutable on replay. The provider may populate its
+          // balance transaction after the first event; reconcile fees separately.
+          if(matches&&p){
+            replayFees={processing:Number(p.processing_fee_cents??0),platform:Number(p.platform_fee_cents??0),net:Number(p.net_amount_cents??0)};
+            if(balanceTransaction&&(replayFees.processing!==processingFeeCents||replayFees.platform!==platformFeeCents||replayFees.net!==netAmountCents))
+              console.warn("rental_payment_fee_reconciliation_required",{bookingId,paymentIntentId: intent.id});
+          } else if(!balanceTransaction) {
+            throw new PaidRentalWebhookError("Stripe balance transaction is not yet available.","verify_deposit_payment","payments",503,null);
+          }
+        }
         const ledgerPayment=await supabase.rpc("record_rental_stripe_payment",{
           p_business_id:businessId,p_booking_id:bookingId,p_customer_id:customerId,p_job_id:jobId,p_invoice_id:null,
           p_connected_account_id:typeof event.account==="string"?event.account:null,p_payment_intent_id:intent.id,
           p_checkout_session_id:session.id,p_charge_id:charge?.id??null,p_amount_cents:amountPaidCents,
-          p_processing_fee_cents:processingFeeCents,p_platform_fee_cents:platformFeeCents,p_net_amount_cents:netAmountCents,
+          p_processing_fee_cents:replayFees?.processing??processingFeeCents,p_platform_fee_cents:replayFees?.platform??platformFeeCents,p_net_amount_cents:replayFees?.net??netAmountCents,
           p_currency:session.currency,p_payment_method_type:paymentMethod?.type??"card",p_occurred_at:new Date(event.created*1000).toISOString(),
           p_payment_purpose:"deposit",p_idempotency_key:`rental:${typeof event.account==="string"?event.account:"unknown"}:${intent.id}`,
         });
         requireDatabaseSuccess(ledgerPayment.error,"persist_payment_ledger","payments");
         jobId=await fulfillPaidRentalBooking({
           confirmBooking:async()=>{
-            const depositRequest=session.metadata?.payment_kind==="rental_deposit_request";
-            let acceptedDeposit:{deposit_cents:number;amount_paid_cents:number;discount_cents:number}|null=null;
-            if(depositRequest){
-              const {data:accepted,error:lookup}=await supabase.from("bookings").select("business_id,status,total_cents,deposit_cents,amount_paid_cents,discount_cents,stripe_checkout_session_id").eq("id",bookingId).eq("business_id",businessId).maybeSingle();
-              requireDatabaseSuccess(lookup,"verify_deposit_booking","bookings");
-              const {data:connected,error:accountError}=await supabase.from("business_payment_accounts").select("provider_account_id").eq("business_id",businessId).eq("provider","stripe").maybeSingle();
-              requireDatabaseSuccess(accountError,"verify_deposit_connect_account","business_payment_accounts");
-              if(!accepted||!event.account||connected?.provider_account_id!==event.account||session.currency!=="usd"||accepted.stripe_checkout_session_id!==session.id||Number(accepted.total_cents)!==finalTotalCents||
-                (accepted.status==="pending_payment"?Number(accepted.deposit_cents)-Number(accepted.amount_paid_cents??0)!==amountPaidCents:!["confirmed","paid","completed"].includes(accepted.status)||Number(accepted.amount_paid_cents)<Number(accepted.deposit_cents)))
-                throw new PaidRentalWebhookError("The deposit payment requires reconciliation.","verify_deposit_payment","bookings",409,null);
-              acceptedDeposit=accepted;
-            }
-            const cumulativePaid=acceptedDeposit?Number(acceptedDeposit.amount_paid_cents??0)+amountPaidCents:amountPaidCents;
+            const acceptedDeposit=verifiedDeposit;
+            const cumulativePaid=acceptedDeposit?acceptedDeposit.cumulativePaid:amountPaidCents;
             const result=await supabase.rpc("confirm_legacy_rental_booking",{
               p_business:businessId,p_booking:bookingId,p_patch:{
               stripe_checkout_session_id:session.id,stripe_payment_intent_id:paymentIntentId,
@@ -430,7 +454,18 @@ export async function POST(request: Request) {
             businessId=confirmed.data.business_id??businessId;customerId=confirmed.data.customer_id??null;jobId=confirmed.data.job_id??null;
           },
           confirmItems:async()=>{const result=await supabase.from("booking_items").update({status:"confirmed"}).eq("booking_id",bookingId);requireDatabaseSuccess(result.error,"confirm_booking_items","booking_items");},
-          ensureJob:async()=>ensureRentalBookingJob(supabase,bookingId),
+          ensureJob:async()=>{
+            const id=await ensureRentalBookingJob(supabase,bookingId);
+            const read=await supabase.from("bookings").select("status,total_cents,amount_paid_cents,balance_due_cents").eq("id",bookingId).eq("business_id",businessId).maybeSingle();
+            requireDatabaseSuccess(read.error,"sync_job_payment_read","bookings");
+            const b=read.data;
+            if(!b||!["confirmed","paid","completed"].includes(b.status))throw new PaidRentalWebhookError("Booking confirmation is incomplete.","sync_job_payment","bookings",409,null);
+            const status=rentalJobPaymentStatus(Number(b.total_cents),Number(b.amount_paid_cents??0),Number(b.balance_due_cents??0));
+            if(!status)throw new PaidRentalWebhookError("Booking balance requires reconciliation.","sync_job_payment","bookings",409,null);
+            const update=await supabase.from("jobs").update({payment_status:status}).eq("id",id).eq("business_id",businessId).neq("payment_status",status);
+            requireDatabaseSuccess(update.error,"sync_job_payment","jobs");
+            return id;
+          },
           saveFinalPaymentAuthorization:async()=>{
             if(session.metadata?.final_payment_authorized!=="true")return;
             if(!providerCustomerId||!paymentMethod?.id)throw new PaidRentalWebhookError("Stripe did not return the authorized customer payment method.","save_final_payment_authorization","bookings",422,null);

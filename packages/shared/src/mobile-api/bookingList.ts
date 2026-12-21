@@ -10,6 +10,7 @@ export const bookingListFiltersSchema=z.object({
   status:z.enum(bookingListStatuses).optional(),payment:z.enum(bookingPaymentStatuses).optional(),
   employee:uuidSchema.optional(),unassigned:z.boolean().optional(),
   operation:z.enum(["delivery","pickup"]).optional(),operationStatus:z.enum(operationStatuses).optional(),
+  includeTest:z.boolean().optional(),includeInactive:z.boolean().optional(),
   calendarWindow:z.boolean().optional(),
   cursor:z.string().max(1000).optional(),limit:z.coerce.number().int().min(1).max(50).default(25),
 }).refine(v=>v.range!=="custom"||(!!v.from&&!!v.to&&v.from<=v.to),"Choose a valid date range.")
@@ -20,7 +21,7 @@ export const bookingListItemSchema=z.object({
   customer:z.string().nullable(),status:z.enum(bookingListStatuses),startsAt:isoDateTimeSchema,endsAt:isoDateTimeSchema.nullable(),
   product:z.string().nullable(),additionalProducts:z.number().int().nonnegative(),
   payment:z.enum(bookingPaymentStatuses).optional(),
-  operations:z.array(z.object({type:z.enum(["delivery","pickup"]),status:z.enum(operationStatuses),startsAt:isoDateTimeSchema.nullable(),endsAt:isoDateTimeSchema.nullable(),employees:z.array(z.string()),employeeIds:z.array(uuidSchema).optional()})),
+  operations:z.array(z.object({type:z.enum(["delivery","pickup"]),status:z.enum(operationStatuses),scheduleConfirmed:z.boolean().optional(),startsAt:isoDateTimeSchema.nullable(),endsAt:isoDateTimeSchema.nullable(),employees:z.array(z.string()),employeeIds:z.array(uuidSchema).optional()})),
 });
 export type BookingListItem=z.infer<typeof bookingListItemSchema>;
 export const bookingListResponseSchema=z.object({data:z.object({timezone:z.string(),items:z.array(bookingListItemSchema),nextCursor:z.string().nullable(),financialAccess:z.boolean()}),requestId:z.string()});

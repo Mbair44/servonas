@@ -107,7 +107,7 @@ function BookingWorkspace({businessId,userId,role,name,financial}:{businessId:st
   </View>;
   return <SafeAreaView style={s.safe} edges={["top","left","right"]}>
     {view==="calendar"&&calendar.selected?<BookingCalendar businessId={businessId} userId={userId} role={role} filters={filters} timezone={calendar.timezone} mode={mode} selected={calendar.selected} month={calendar.month} onChange={changeCalendar} onOpen={open} header={header}/>:<FlatList ref={list} data={unavailable||validating?[]:rows} keyExtractor={row=>row.key} keyboardShouldPersistTaps="handled"
-      contentContainerStyle={s.content} ListHeaderComponent={header}
+      contentContainerStyle={s.content} ListHeaderComponent={header} stickyHeaderIndices={[0]}
       renderItem={({item})=>item.kind==="heading"?<Text accessibilityRole="header" style={s.day}>{item.date}</Text>:<BookingListCard item={item.item} timezone={timezone} onPress={()=>open(item.item)}/>}
       onScroll={event=>{if(restore.current)return;offset.current=event.nativeEvent.contentOffset.y;saved.current={...saved.current,filters,query,offset:offset.current};saveBookingView(key,saved.current);}}
       scrollEventThrottle={100} onContentSizeChange={()=>{if(restore.current&&rows.length&&!unavailable&&!validating){restore.current=false;requestAnimationFrame(()=>list.current?.scrollToOffset({offset:offset.current,animated:false}));}}}
@@ -134,6 +134,9 @@ function FilterSheet({initial,calendar,financial,businessId,userId,onClose,onApp
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.sheetContent}>
       {calendar?<Text style={s.muted}>Calendar uses the selected month or day. List date filters are preserved.</Text>:choices("Date",["upcoming","today","past","custom","all"] as const,draft.range,v=>update({range:v??"upcoming"}))}
       {!calendar&&draft.range==="custom"?<View style={s.group}>{(["from","to"] as const).map(field=><TextInput key={field} accessibilityLabel={field+" date"} placeholder={field+" YYYY-MM-DD"} placeholderTextColor="#718096" style={s.field} value={draft[field]??""} onChangeText={v=>update({[field]:v})}/>)}</View>:null}
+      <View style={s.group}><Text style={s.heading}>Visibility</Text>
+        {([['includeInactive','Include historical bookings'],['includeTest','Include test bookings']] as const).map(([key,label])=><Pressable key={key} accessibilityRole="button" accessibilityState={{selected:!!draft[key]}} style={[s.chip,draft[key]&&s.chipActive]} onPress={()=>update({[key]:!draft[key]})}><Text style={s.text}>{draft[key]?"✓ ":""}{label}</Text></Pressable>)}
+      </View>
       {choices("Booking status",bookingListStatuses,draft.status,status=>update({status}),bookingStatusLabel)}
       {financial?choices("Payment status",bookingPaymentStatuses,draft.payment,payment=>update({payment})):null}
       {choices("Operation",["delivery","pickup"] as const,draft.operation,operation=>update({operation}))}
@@ -149,8 +152,8 @@ function FilterSheet({initial,calendar,financial,businessId,userId,onClose,onApp
   </View></View></Modal>;
 }
 const useStyles=createThemedStyles(c=>StyleSheet.create({
-  safe:{flex:1,backgroundColor:c.background},content:{padding:20,gap:12,paddingBottom:28},header:{gap:10},
-  title:{fontSize:30,fontWeight:"700",color:c.navy},heading:{fontSize:19,fontWeight:"700",color:c.navy},
+  safe:{flex:1,backgroundColor:c.background},content:{padding:20,gap:12,paddingBottom:28},header:{gap:6,backgroundColor:c.background,paddingBottom:4},
+  title:{fontSize:25,fontWeight:"700",color:c.navy},heading:{fontSize:19,fontWeight:"700",color:c.navy},
   text:{fontSize:15,color:c.navy},muted:{fontSize:14,color:c.muted},link:{fontSize:15,fontWeight:"700",color:c.blue},
   primary:{minHeight:48,backgroundColor:c.primarySurface,borderRadius:14,alignItems:"center",justifyContent:"center",flexDirection:"row",gap:8},
   primaryText:{fontSize:16,fontWeight:"700",color:c.onPrimarySurface},

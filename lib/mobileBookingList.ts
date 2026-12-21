@@ -15,12 +15,13 @@ export function parseBookingListFilters(params:URLSearchParams){
   return parseBookingListFiltersWithBooleans(values);
 }
 function parseBookingListFiltersWithBooleans(values:Record<string,string>){
-  const calendarWindow=values.calendarWindow===undefined?undefined:values.calendarWindow==="true";
-  if(values.unassigned!==undefined){
-    if(!["true","false"].includes(values.unassigned))throw invalid();
-    return parseFilters({...values,calendarWindow,unassigned:values.unassigned==="true"});
+  const parsed:Record<string,unknown>={...values};
+  for(const key of ["calendarWindow","unassigned","includeTest","includeInactive"]){
+    if(values[key]===undefined)continue;
+    if(!["true","false"].includes(values[key]))throw invalid();
+    parsed[key]=values[key]==="true";
   }
-  return parseFilters({...values,calendarWindow});
+  return parseFilters(parsed);
 }
 function parseFilters(values:unknown){
   const result=bookingListFiltersSchema.safeParse(values);
@@ -37,8 +38,8 @@ export function bookingRange(filters:BookingListFilters,timezone:string,now=new 
   return {start:null,end:null,ascending:true};
 }
 export function bookingCursorScope(filters:BookingListFilters,businessId:string,userId:string,financial:boolean,timezone:string){
-  const {range,from,to,q,status,payment,employee,unassigned,operation,operationStatus,calendarWindow}=filters;
-  const selection={range,from,to,q,status,payment,employee,unassigned,operation,operationStatus,calendarWindow};
+  const {range,from,to,q,status,payment,employee,unassigned,operation,operationStatus,calendarWindow,includeTest,includeInactive}=filters;
+  const selection={range,from,to,q,status,payment,employee,unassigned,operation,operationStatus,calendarWindow,includeTest,includeInactive};
   return createHash("sha256").update(JSON.stringify([businessId,userId,financial,timezone,selection])).digest("hex").slice(0,24);
 }
 export function encodeBookingCursor(startsAt:string,id:string,scope:string){
@@ -104,7 +105,7 @@ export function projectBookingListItem(row:any,financial:boolean,calendarWindow=
     status:row.status,startsAt:row.rental_starts_at,endsAt:row.rental_ends_at??null,
     product:products[0]??null,additionalProducts:Math.max(0,products.length-1),
     ...(payment?{payment}:{}),
-    operations:(row.operations??[]).map((op:any)=>({type:op.operation_type,status:op.status,startsAt:op.starts_at??null,endsAt:op.ends_at??null,
+    operations:(row.operations??[]).map((op:any)=>({type:op.operation_type,status:op.status,scheduleConfirmed:op.schedule_confirmed===true,startsAt:op.starts_at??null,endsAt:op.ends_at??null,
       employees:(op.assignments??[]).filter((a:any)=>a.is_active).map((a:any)=>relation(a.technician)?.display_name).filter(Boolean),
       ...(calendarWindow?{employeeIds:(op.assignments??[]).filter((a:any)=>a.is_active).map((a:any)=>a.technician_id).filter(Boolean)}:{})}))
       .sort((a:any,b:any)=>String(a.startsAt??"").localeCompare(String(b.startsAt??"")))};
@@ -123,7 +124,7 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
     "id,booking_number,status,rental_starts_at,rental_ends_at,job_id,event_start_time",
     "customer:customers!customer_id(first_name,last_name,company_name),job:jobs!job_id(job_number)",
     "items:booking_items!booking_id(id,created_at,rental_date,item_name_snapshot,inventory:inventory_items!inventory_item_id(name))",
-    `operations:rental_operations!rental_operations_booking_tenant_fk(operation_type,status,starts_at,ends_at,assignments:rental_operation_assignments!rental_operation_assignments_tenant_fk(is_active,${filters.calendarWindow?"technician_id,":""}technician:technician_profiles!rental_operation_assignments_technician_fk(display_name)))`,
+    `operations:rental_operations!rental_operations_booking_tenant_fk(operation_type,status,starts_at,ends_at,schedule_confirmed,assignments:rental_operation_assignments!rental_operation_assignments_tenant_fk(is_active,${filters.calendarWindow?"technician_id,":""}technician:technician_profiles!rental_operation_assignments_technician_fk(display_name)))`,
     ...(filters.calendarWindow?["window_ops:rental_operations!rental_operations_booking_tenant_fk()"]:[]),
     ...(financial?["amount_paid_cents,balance_due_cents"]:[]),
     ...(search?["customer_match:customers!customer_id()","job_match:jobs!job_id()","inventory_match:booking_items!booking_id(inventory:inventory_items!inventory_item_id!inner())"]:[]),
@@ -147,7 +148,9 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
     if(range.start)query=query.or("rental_ends_at.gt."+range.start+",and(rental_ends_at.is.null,rental_starts_at.gte."+range.start+")");
     if(range.end)query=query.lt("rental_starts_at",range.end);
   }
+  if(!filters.includeTest)query=query.or("is_test_booking.is.null,is_test_booking.eq.false");
   if(filters.status)query=query.eq("status",filters.status);
+  else if(!filters.includeInactive)query=query.not("status","in","(expired,cancelled,completed,refunded)");
   if(filters.payment){
     switch(filters.payment){
       case "refunded":query=query.eq("status","refunded");break;

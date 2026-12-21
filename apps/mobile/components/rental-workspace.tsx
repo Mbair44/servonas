@@ -1,9 +1,9 @@
 import {useState} from "react";
 import {Pressable,StyleSheet,Text,TextInput,View,useWindowDimensions} from "react-native";
-import type {JobDetailData,MobileRentalDetail} from "@servonas/shared";
+import {nextRentalAction,type JobDetailData,type MobileRentalDetail} from "@servonas/shared";
 import {rentalActionLabel} from "../lib/rental-action-labels";
 import {bookingStatusLabel} from "../lib/presentation";
-import {bookingListLabel,bookingWindowLabel} from "../lib/booking-list-state";
+import {bookingListLabel,bookingWindowLabel,rentalPeriodLabel} from "../lib/booking-list-state";
 import {BookingBadge,bookingTone} from "./booking-list-card";
 import {DashboardIcon} from "./dashboard-ui";
 import {RentalManifest} from "./rental-manifest";
@@ -16,13 +16,14 @@ export function RentalWorkspace({detail,assigned,manifest,instructions,onContact
   const s=useStyles(),{colors:c}=useAppTheme(),{width,fontScale}=useWindowDimensions(),[equipmentOpen,setEquipmentOpen]=useState(false),[checklist,setChecklist]=useState<string|null>(null);
   const compact=width/fontScale<340;
   const money=(cents:number|null)=>cents===null?"Unavailable":new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(cents/100);
-  const schedule=detail.startsAt?bookingWindowLabel(detail.startsAt,detail.endsAt,detail.timezone):detail.legacyDate??"Date unavailable";
+  const schedule=detail.startsAt?rentalPeriodLabel(detail.startsAt,detail.endsAt,detail.timezone):detail.legacyDate??"Date unavailable";
   const hours=detail.startsAt&&detail.endsAt?Math.round((Date.parse(detail.endsAt)-Date.parse(detail.startsAt))/3600000):null;
   return <>
-    <View style={s.hero}><View style={s.row}><Text style={s.eyebrow}>BOOKING #{detail.number}</Text><BookingBadge label={bookingStatusLabel(detail.status)} tone={bookingTone(detail.status)}/></View>
+    <View style={s.hero}><View style={s.row}><Text style={s.eyebrow}>BOOKING #{detail.number}</Text><BookingBadge label={detail.status==="pending_payment"&&detail.financial&&["partially_paid","paid"].includes(detail.financial.status??"")?"Confirmation pending":bookingStatusLabel(detail.status)} tone={bookingTone(detail.status)}/></View>
       <Text accessibilityRole="header" style={s.title}>{detail.customer.name}</Text><View style={s.row}><DashboardIcon name="calendar" color={c.blue}/><Text style={s.body}>{schedule}</Text></View>
       {hours!==null&&hours>0?<Text style={s.muted}>Duration · {hours>=24?`${Math.floor(hours/24)}d ${hours%24}h`:`${hours}h`}</Text>:null}
-      {assigned?<Text style={s.accent}>Assigned job</Text>:null}</View>
+      {assigned?<Text style={s.accent}>Assigned job</Text>:null}
+      {!assigned&&nextRentalAction(detail.status,detail.operations)?<Text style={s.accent}>Next · {nextRentalAction(detail.status,detail.operations)!.label}</Text>:null}</View>
     <View style={s.card}><Text style={s.heading}>Event location</Text>
       {detail.address?<Pressable accessibilityRole="link" onPress={()=>onMap(detail.address!)} style={s.action}><DashboardIcon name="pin" color={c.blue}/><Text style={[s.body,s.flex]}>{detail.address}</Text><Text style={s.accent}>Navigate</Text></Pressable>:<Text style={s.muted}>Address unavailable</Text>}
       <View style={s.row}>{detail.customer.phone?<Pressable accessibilityRole="link" style={s.button} onPress={()=>onContact(`tel:${detail.customer.phone}`)}><Text style={s.accent}>Call customer</Text></Pressable>:null}
@@ -33,7 +34,7 @@ export function RentalWorkspace({detail,assigned,manifest,instructions,onContact
     <Text accessibilityRole="header" style={s.heading}>{assigned?"Assigned operations":"Rental operations"}</Text>
     {detail.operations.length?detail.operations.map(op=><View key={op.type} style={s.card}>
       <View style={compact?s.compactHeader:s.row}><View style={s.row}><DashboardIcon name={op.type} color={op.type==="delivery"?c.blue:c.purple}/><Text style={s.heading}>{bookingListLabel(op.type)}</Text></View><Text style={s.accent}>{bookingListLabel(op.status)}</Text></View>
-      <Text style={s.body}>{bookingWindowLabel(op.startsAt,op.endsAt,detail.timezone)}</Text>
+      <Text style={s.body}>{op.scheduleConfirmed===false?"Suggested · ":""}{bookingWindowLabel(op.startsAt,op.endsAt,detail.timezone)}</Text>
       <Text style={[s.muted,!op.employees.length&&!["completed","canceled"].includes(op.status)&&{color:c.warning}]}>{op.employees.length?op.employees.join(", "): ["completed","canceled"].includes(op.status)?"No active assignment":"Unassigned"}</Text>
       {onOperation&&op.assignedAction&&op.assignedAction.operationId!==primaryOperationId?<Pressable accessibilityRole="button" style={s.button} onPress={()=>onOperation(op)}><Text style={s.accent}>{rentalActionLabel(op.assignedAction.nextStatus,op.type)}</Text></Pressable>:null}
       {onChecklist&&op.checklist&&op.assignedOperationId?<><Pressable accessibilityRole="button" style={s.button} onPress={()=>setChecklist(checklist===op.assignedOperationId?null:op.assignedOperationId!)}><Text style={s.accent}>{checklist===op.assignedOperationId?"Hide checklist":`Verify ${op.type} equipment`}</Text></Pressable>
@@ -66,7 +67,7 @@ export function RentalPrimaryAction({label,onPress,disabled=false}:{label:string
   const s=useStyles();return <View style={s.footer}><Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[s.primary,disabled&&{opacity:.55}]}><Text style={s.primaryText}>{label}</Text></Pressable></View>;
 }
 const useStyles=createThemedStyles(c=>StyleSheet.create({
-  hero:{backgroundColor:c.card,borderWidth:1,borderColor:c.border,borderRadius:20,padding:18,gap:9},card:{backgroundColor:c.card,borderWidth:1,borderColor:c.border,borderRadius:18,padding:16,gap:9},
+  hero:{backgroundColor:c.card,borderWidth:1,borderColor:c.border,borderRadius:20,padding:14,gap:6},card:{backgroundColor:c.card,borderWidth:1,borderColor:c.border,borderRadius:18,padding:13,gap:7},
   row:{flexDirection:"row",alignItems:"center",flexWrap:"wrap",gap:8},flex:{flex:1,minWidth:90},title:{fontSize:26,fontWeight:"800",color:c.navy},
   compactHeader:{gap:4,alignItems:"flex-start"},
   field:{borderWidth:1,borderColor:c.border,borderRadius:10,minHeight:44,paddingHorizontal:10,color:c.navy,backgroundColor:c.card},
