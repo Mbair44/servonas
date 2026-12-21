@@ -1,0 +1,27 @@
+name: Launch polish validation
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.head_ref == 'codex/launch-polish-20261221'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Focused launch tests
+        run: node --import tsx --test tests/publicOnboardingLaunchPolish.test.ts tests/phase3g8-launch.test.ts tests/pricingFoundation.test.ts tests/pricingPhaseDFinal.test.ts
+      - name: Changed-file ESLint
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: pnpm exec eslint app/demo/page.tsx app/layout.tsx app/page.tsx app/pricing/page.tsx app/signup/page.tsx components/AuthForm.tsx components/AuthenticatedMarketingNav.tsx components/HeaderSignupLink.tsx components/PublicOnboardingLink.tsx components/ServonasMarketingOverview.tsx lib/publicOnboarding.ts lib/onboardingSupport/help.ts tests/publicOnboardingLaunchPolish.test.ts
+      - name: TypeScript
+        run: pnpm exec tsc --noEmit --incremental false

@@ -26,7 +26,7 @@ on:
       - '.github/workflows/checkout-phase4.yml'
 jobs:
   checkout-summary:
-    if: github.head_ref != 'codex/website-builder-phase3f'
+    if: github.head_ref != 'codex/website-builder-phase3f' && github.head_ref != 'codex/launch-polish-20261221'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
