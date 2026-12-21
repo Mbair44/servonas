@@ -60,7 +60,7 @@ function WorkRow({job,timezone,onJob}:{job:Job;timezone:string;onJob:(id:string)
 export type OwnerDashboardProps={
  data:OwnerManagerDashboardData; upcoming:MobileUpcomingBookings["items"]; upcomingLoading:boolean; upcomingError:boolean; truncated:boolean;
  layout:Layout; onWorkspace:()=>void; onCreate:()=>void; onEdit:()=>void; onJob:(id:string)=>void;
- displayName?:string|null; financial?:MobileFinancialDashboard|null; onSchedule:(filter:"today"|"pending"|"unassigned")=>void; onRetry:()=>void; canCreate:boolean;
+ displayName?:string|null; financial?:MobileFinancialDashboard|null; techniciansClockedIn?:number|null; showTechniciansClockedIn?:boolean; onSchedule:(filter:"today"|"pending"|"unassigned")=>void; onRetry:()=>void; canCreate:boolean;
 };
 export function businessDate(date:string){
  try{return new Intl.DateTimeFormat("en-US",{weekday:"long",month:"long",day:"numeric",timeZone:"UTC"}).format(new Date(date+"T12:00:00Z"));}
@@ -72,14 +72,14 @@ export function dashboardGreeting(name:string|null|undefined,timezone:string,now
  try{hour=Number(new Intl.DateTimeFormat("en-US",{hour:"numeric",hourCycle:"h23",timeZone:timezone}).format(now));}catch{/* Use neutral midday greeting. */}
  return `Good ${hour<12?"morning":hour<18?"afternoon":"evening"}, ${name.trim().split(/\s+/)[0]}`;
 }
-export function OwnerDashboard({data,upcoming,upcomingLoading,upcomingError,truncated,layout,onWorkspace,onCreate,onEdit,onJob,onSchedule,onRetry,canCreate,displayName,financial}:OwnerDashboardProps){
+export function OwnerDashboard({data,upcoming,upcomingLoading,upcomingError,truncated,layout,onWorkspace,onCreate,onEdit,onJob,onSchedule,onRetry,canCreate,displayName,financial,techniciansClockedIn,showTechniciansClockedIn=false}:OwnerDashboardProps){
  const s=useStyles(),{colors:c}=useAppTheme(),{width,fontScale}=useWindowDimensions(),o=data.operational,eligible=eligibleWidgets(data.workspace);
  const visible=layout.filter(e=>e.visible&&eligible.includes(e.id)).map(e=>e.id);
  const greeting=dashboardGreeting(displayName,o.timezone);
- const metric=(value:number,label:string)=> <View style={[s.metric,dashboardSingleColumn(width,fontScale)&&s.metricWide]}><Text style={s.heroValue}>{value}</Text><Text style={s.heroLabel}>{label}</Text></View>;
+ const metric=(value:number|string,label:string)=> <View style={[s.metric,dashboardSingleColumn(width,fontScale)&&s.metricWide]}><Text style={s.heroValue}>{value}</Text><Text style={s.heroLabel}>{label}</Text></View>;
  const widget=(id:Widget)=>{
   if(id==="operations")return <View style={[s.hero,s.compactHero]}><Text style={s.heroEyebrow}>DAILY OVERVIEW</Text><Text style={s.heroTitle}>Today’s operations</Text>
-   <View style={[s.metrics,dashboardSingleColumn(width,fontScale)&&s.metricsWrap]}>{metric(o.jobsToday,"Jobs today")}{metric(o.inProgressJobs,"In progress")}{metric(o.techniciansWorking,"Techs working")}</View>
+   <View style={[s.metrics,dashboardSingleColumn(width,fontScale)&&s.metricsWrap]}>{metric(o.jobsToday,"Jobs today")}{metric(o.inProgressJobs,"In progress")}{showTechniciansClockedIn?metric(techniciansClockedIn??"—","Techs clocked in"):null}</View>
    <DashboardButton label="View today’s schedule" onPress={()=>onSchedule("today")}/></View>;
   if(id==="attention")return <Section title="Needs attention"><View style={s.card}>
    <Pressable accessibilityRole="button" onPress={()=>onSchedule("unassigned")} style={s.lineRow}><DashboardIcon name="alert" color={o.unassignedJobs>0?c.warning:c.muted}/><View style={s.grow}><Text style={s.cardTitle}>Unassigned jobs</Text><Text style={s.muted}>Today’s active work</Text></View><Text style={[s.count,{color:o.unassignedJobs>0?c.warning:c.muted}]}>{o.unassignedJobs}</Text></Pressable>
@@ -89,7 +89,7 @@ export function OwnerDashboard({data,upcoming,upcomingLoading,upcomingError,trun
    {upcomingLoading?<Text style={s.muted}>Loading upcoming bookings…</Text>:upcomingError?<DashboardNotice title="Upcoming bookings unavailable" detail="Check your connection and try again." onRetry={onRetry}/>:upcoming.length?upcoming.slice(0,4).map(b=><View key={b.id} style={s.workRow}><View style={s.grow}><Text style={s.small}>{timeLabel(b.startsAt,o.timezone)} · Booking #{b.number}</Text><Text style={s.cardTitle}>{b.customer??"Customer not provided"}</Text><Text style={s.muted}>{bookingStatusLabel(b.status)}</Text></View>{b.jobId?<DashboardButton label="View job" onPress={()=>onJob(b.jobId!)}/>:null}</View>):<Text style={s.muted}>No upcoming bookings found.</Text>}
    {truncated?<Text style={s.small}>Schedule limited to the first 100 jobs.</Text>:null}
   </View></Section>;
-  if(id==="workforce")return <Section title="Workforce"><View style={s.card}><Text style={s.cardTitle}>{o.techniciansWorking} technicians working</Text><Text style={s.muted}>Assigned, en route or on site.</Text></View></Section>;
+  if(id==="workforce")return <Section title="Workforce"><View style={s.card}><Text style={s.cardTitle}>{o.techniciansWorking} technicians on assignment</Text><Text style={s.muted}>Assigned, en route or on site.</Text></View></Section>;
   if(id==="financial"){
    return <Section title="Financial overview"><FinancialMetricCards financial={financial}/></Section>;
   }

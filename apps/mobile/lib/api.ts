@@ -1,3 +1,4 @@
+import {dashboardTechniciansResponseSchema} from "@servonas/shared";
 import {mobileDashboardContextResponseSchema,mobileUpcomingBookingsResponseSchema,type MobileUpcomingBookings} from "@servonas/shared";
 import {
   addJobNoteResponseSchema,
@@ -166,4 +167,8 @@ export async function saveDashboardPreferences(businessId:string,layout:Dashboar
 import {mobileFinancialDashboardResponseSchema,type MobileFinancialDashboard} from "@servonas/shared";
 export async function mobileDashboardFinancials(businessId:string,userId:string,signal?:AbortSignal):Promise<MobileFinancialDashboard>{
  return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/dashboard-financials`,mobileFinancialDashboardResponseSchema,signal,userId);
+}
+
+export async function mobileDashboardTechnicians(businessId:string,signal?:AbortSignal){
+ return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/dashboard-technicians`,dashboardTechniciansResponseSchema,signal);
 }
