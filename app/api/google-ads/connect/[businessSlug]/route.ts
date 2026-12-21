@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { canManageBusiness } from "@/lib/access";
 import { googleAdsOauthUrl, createGoogleAdsOauthState, recordGoogleAdsBetaEvent } from "@/lib/googleAdsManagement";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireWorkspaceCapability } from "@/lib/workspace";
 
 const safeReturnTo=(slug:string,value:string|null)=>value?.startsWith(`/app/${encodeURIComponent(slug)}/`)&&!value.startsWith("//")?value:null;
 const target = (slug: string, message: string, returnTo?:string|null) => {
@@ -13,7 +13,7 @@ const target = (slug: string, message: string, returnTo?:string|null) => {
 export async function GET(request: Request, { params }: { params: Promise<{ businessSlug: string }> }) {
  const { businessSlug } = await params;
  const requestUrl=new URL(request.url),popup=requestUrl.searchParams.get("popup") === "1",returnTo=safeReturnTo(businessSlug,requestUrl.searchParams.get("returnTo"));
- const { business, role, user } = await requireWorkspace(businessSlug);
+ const { business, role, user } = await requireWorkspaceCapability(businessSlug,"marketing_integrations");
  if (!canManageBusiness(role)) return NextResponse.redirect(target(businessSlug, "Only owners and administrators can connect Google Ads.",returnTo));
  try {
   await recordGoogleAdsBetaEvent({ businessId: business.id, actorUserId: user.id, eventName: "google_ads_oauth_started", metadata: { business_slug: business.slug, timestamp: new Date().toISOString() } });

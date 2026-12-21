@@ -14,12 +14,14 @@ files=(tests/criticalBookingReleaseGate.test.ts tests/assistedRentalItems.test.t
 run_gate() {
   local dir="$1" output="$2" status=0
   (cd "$dir" && node --import tsx --test --test-reporter=tap "${files[@]}") > "$output" 2>&1 || status=$?
-  [[ "$status" == 1 ]] || { echo "Unexpected test exit $status"; cat "$output"; return 1; }
-  grep '^not ok' "$output" | sed -E 's/^not ok [0-9]+ - //' | sort > "$output.failures"
-  [[ "$(wc -l < "$output.failures" | tr -d ' ')" == 7 ]] || { cat "$output.failures"; return 1; }
+  [[ "$status" == 0 || "$status" == 1 ]] || { echo "Unexpected test exit $status"; cat "$output"; return 1; }
+  grep '^not ok' "$output" | sed -E 's/^not ok [0-9]+ - //' | sort > "$output.failures" || true
+  if [[ "$status" == 1 && ! -s "$output.failures" ]]; then
+    echo "Test runner failed without reporting a test failure"; cat "$output"; return 1
+  fi
 }
 run_gate "$tmp/base" "$tmp/base.tap"
 run_gate "$PWD" "$tmp/candidate.tap"
 diff -u "$tmp/base.tap.failures" "$tmp/candidate.tap.failures"
-echo 'PASS: the same seven financial gate failures occur on main and candidate'
+echo 'PASS: financial gate failure names match main and candidate'
 cat "$tmp/candidate.tap.failures"

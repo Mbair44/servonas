@@ -1,6 +1,6 @@
 import {NextResponse} from "next/server";
 import {requireWorkspace} from "@/lib/workspace";
-import {assistantDisabledMessage,isBusinessAssistantEnabled} from "@/lib/assistant/access";
+import {assistantDisabledMessage,isBusinessAssistantEnabled,reserveAssistantRequest} from "@/lib/assistant/access";
 import {getSpeechToTextProvider,isSupportedAudioMimeType,normalizedAudioMimeType,SpeechToTextError,VOICE_MAX_DURATION_MS,VOICE_MAX_UPLOAD_BYTES,VOICE_MIN_DURATION_MS} from "@/lib/assistant/speechToText";
 import {consumeVoiceTranscriptionLimit} from "@/lib/assistant/voiceRateLimit";
 
@@ -11,7 +11,7 @@ const extensionFor=(mime:string)=>mime.includes("webm")?"webm":mime.includes("mp
 
 export async function POST(request:Request,{params}:{params:Promise<{businessSlug:string}>}){
  const {businessSlug}=await params,{business,user}=await requireWorkspace(businessSlug);
- if(!await isBusinessAssistantEnabled(business.id))return NextResponse.json({error:assistantDisabledMessage},{status:403});
+ if(!await isBusinessAssistantEnabled(business.id)||!await reserveAssistantRequest(business.id))return NextResponse.json({error:assistantDisabledMessage},{status:403});
  if(!consumeVoiceTranscriptionLimit(`${business.id}:${user.id}`))return NextResponse.json({error:"Too many voice requests. Wait a moment and try again."},{status:429});
  let form:FormData;try{form=await request.formData();}catch{return NextResponse.json({error:"That recording could not be read."},{status:400});}
  const audio=form.get("audio"),durationMs=Number(form.get("durationMs"));

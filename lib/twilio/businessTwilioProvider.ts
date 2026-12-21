@@ -1,3 +1,4 @@
+import {requireBusinessTwilioEnabled} from "./access";
 import { getSupabaseAdmin } from "../supabaseAdmin.ts";
 import { getSubaccountWebhookSecretResolver, type SubaccountWebhookSecretResolver } from "./subaccountWebhookSecrets.ts";
 
@@ -334,11 +335,13 @@ export async function getBusinessTwilioContext(businessId: string) {
   return row ? toContext(row) : null;
 }
 
-export function createBusinessTwilioSubaccount(businessId: string) {
+export async function createBusinessTwilioSubaccount(businessId: string) {
+  await requireBusinessTwilioEnabled(businessId);
   return createBusinessTwilioProvider({ repository: supabaseRepository(), parentClient: getParentTwilioClient(),secretStore:getSubaccountWebhookSecretResolver() }).createBusinessTwilioSubaccount(businessId);
 }
 
 export async function getOrCreateBusinessTwilioSubaccount(businessId: string) {
+  await requireBusinessTwilioEnabled(businessId);
   const existing = await getBusinessTwilioContext(businessId);
   if (existing?.subaccountSid) return existing;
   return createBusinessTwilioProvider({ repository: supabaseRepository(), parentClient: getParentTwilioClient(),secretStore:getSubaccountWebhookSecretResolver() }).getOrCreateBusinessTwilioSubaccount(businessId);

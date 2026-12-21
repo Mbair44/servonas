@@ -8,7 +8,7 @@ import {
  removeGoogleAdsCampaignLocation,
  writeGoogleAdsAuditLog,
 } from "@/lib/googleAdsManagement";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireWorkspaceCapability } from "@/lib/workspace";
 
 const logStage = (message: string, payload: Record<string, unknown>) => {
  console.info(message, payload);
@@ -41,7 +41,7 @@ function resolvedMutationAccess(
 }
 
 async function loadCampaignContext(businessSlug: string, campaignId: string) {
- const { supabase, business, user, role } = await requireWorkspace(businessSlug);
+ const { supabase, business, user, role } = await requireWorkspaceCapability(businessSlug,"marketing_integrations");
  if (!canManageBusiness(role)) return { error: NextResponse.json({ error: "Only owners and administrators can manage Google Ads." }, { status: 403 }) };
  const connection = await loadTenantGoogleAdsAccess(business.id);
  if (!connection?.customerId) return { error: NextResponse.json({ error: "Reconnect Google Ads before changing locations." }, { status: 409 }) };

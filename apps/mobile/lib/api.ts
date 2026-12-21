@@ -1,3 +1,4 @@
+import {mobileMessagingAccessResponseSchema} from "@servonas/shared";
 import {dashboardTechniciansResponseSchema} from "@servonas/shared";
 import {mobileDashboardContextResponseSchema,mobileUpcomingBookingsResponseSchema,type MobileUpcomingBookings} from "@servonas/shared";
 import {
@@ -92,7 +93,7 @@ export async function mobileEndBreak(businessId:string,requestId:string):Promise
 export async function jobDetail(businessId:string,jobId:string,signal?:AbortSignal,assigned=false):Promise<JobDetailData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs/${encodeURIComponent(jobId)}?electrical=1&manifest=1&completionCharge=1&detailView=1${assigned?"&scope=assigned":""}`,jobDetailResponseSchema,signal);}
 export async function conversations(businessId:string,cursor?:string,signal?:AbortSignal):Promise<MobileConversationListData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/conversations?limit=25${cursor?`&cursor=${encodeURIComponent(cursor)}`:""}`,mobileConversationListResponseSchema,signal);}
 export async function conversationMessages(businessId:string,key:string,cursor?:string,signal?:AbortSignal):Promise<MobileConversationMessagesData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/conversations/${encodeURIComponent(key)}/messages?limit=50${cursor?`&cursor=${encodeURIComponent(cursor)}`:""}`,mobileConversationMessagesResponseSchema,signal);}
-export async function sendConversationMessage(businessId:string,key:string,input:SendConversationMessageRequest){if(!baseUrl)throw new MobileApiError(0,"Mobile API URL is not configured.");const {data:{session}}=await supabase.auth.getSession();if(!session)throw new MobileApiError(401,"Your session has expired.");let response:Response;try{response=await fetch(`${baseUrl}/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/conversations/${encodeURIComponent(key)}/messages`,{method:"POST",headers:{Authorization:`Bearer ${session.access_token}`,"content-type":"application/json"},body:JSON.stringify(input)});}catch{throw new MobileApiError(0,"Network unavailable. Your message was not submitted; retry uses the same request ID.");}const body:unknown=await response.json().catch(()=>null);if(!response.ok)throw new MobileApiError(response.status,(body as any)?.error?.message||"Message could not be submitted.");return sendConversationMessageResponseSchema.parse(body).data;}
+export async function sendConversationMessage(businessId:string,key:string,input:SendConversationMessageRequest){if(!baseUrl)throw new MobileApiError(0,"Mobile API URL is not configured.");const {data:{session}}=await supabase.auth.getSession();if(!session)throw new MobileApiError(401,"Your session has expired.");let response:Response;try{response=await fetch(`${baseUrl}/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/conversations/${encodeURIComponent(key)}/messages`,{method:"POST",headers:{Authorization:`Bearer ${session.access_token}`,"content-type":"application/json"},body:JSON.stringify(input)});}catch{throw new MobileApiError(0,"Send confirmation was interrupted. Retry uses the same request ID; check the conversation before sending another message.");}const body:unknown=await response.json().catch(()=>null);if(!response.ok)throw new MobileApiError(response.status,(body as any)?.error?.message||"Message could not be submitted.");return sendConversationMessageResponseSchema.parse(body).data;}
 async function mobilePost<T>(path:string,input:unknown,schema:{parse:(value:unknown)=>{data:T}}):Promise<T>{if(!baseUrl)throw new MobileApiError(0,"Mobile API URL is not configured.");const {data:{session}}=await supabase.auth.getSession();if(!session)throw new MobileApiError(401,"Your session has expired.");let response:Response;try{response=await fetch(`${baseUrl}${path}`,{method:"POST",headers:{Authorization:`Bearer ${session.access_token}`,"content-type":"application/json"},body:JSON.stringify(input)});}catch{throw new MobileApiError(0,"Network unavailable. Please try again.");}const body:unknown=await response.json().catch(()=>null);if(!response.ok)throw new MobileApiError(response.status,(body as any)?.error?.message||"The request could not be completed.",(body as any)?.error?.details);try{return schema.parse(body).data;}catch{throw new MobileApiError(0,"Servonas returned an invalid mobile response. Please try again.");}}
 export async function prepareConversationAttachment(businessId:string,input:PrepareConversationAttachmentRequest):Promise<{attachmentId:string;bucket:"customer-message-media";path:string;uploadToken:string}>{return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/conversation-attachments`,input,prepareConversationAttachmentResponseSchema);}
 export async function markMobileConversationRead(businessId:string,key:string){return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/conversations/${encodeURIComponent(key)}/read`,{},markConversationReadResponseSchema);}
@@ -200,4 +201,18 @@ export function mobileAssignedOperation(businessId:string,id:string,signal?:Abor
 }
 export function mobileRecordOperationReturn(businessId:string,id:string,input:RentalCompletionRequest){
  return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/rental-operations/${encodeURIComponent(id)}/return`,input,assignedRentalOperationSavedSchema);
+}
+
+export async function mobileSubscriptionStatus(businessId:string,signal?:AbortSignal){
+ const schema={parse:(body:unknown)=>{
+  const value=body as {data?:{plan?:unknown;status?:unknown}};
+  if(!value.data||(value.data.plan!==null&&typeof value.data.plan!=="string")||
+   (value.data.status!==null&&typeof value.data.status!=="string"))throw Error("Invalid subscription status.");
+  return {data:{plan:value.data.plan as string|null,status:value.data.status as string|null}};
+ }};
+ return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/subscription`,schema,signal);
+}
+
+export async function mobileMessagingAccess(businessId:string,signal?:AbortSignal){
+ return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/messaging-access`,mobileMessagingAccessResponseSchema,signal);
 }

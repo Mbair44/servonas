@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { canManageBusiness } from "@/lib/access";
 import { getAccessibleMetaAdAccounts, selectMetaAdsAccount } from "@/lib/metaAdsManagement";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireWorkspaceCapability } from "@/lib/workspace";
 
 const destination = (slug: string, kind: "success" | "error", message: string) =>
   new URL(`/app/${encodeURIComponent(slug)}/marketing/meta-ads?${kind}=${encodeURIComponent(message)}`, process.env.NEXT_PUBLIC_APP_URL || "https://servonas.com");
 
 export async function POST(request: Request, { params }: { params: Promise<{ businessSlug: string }> }) {
   const { businessSlug } = await params;
-  const { business, role, user } = await requireWorkspace(businessSlug);
+  const { business, role, user } = await requireWorkspaceCapability(businessSlug,"marketing_integrations");
   if (!canManageBusiness(role)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const contentType = request.headers.get("content-type") || "";
   const jsonRequest = contentType.includes("application/json");

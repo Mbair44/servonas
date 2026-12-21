@@ -1,3 +1,5 @@
+import {getCapabilityAccess} from "@/lib/entitlements/service";
+import {capabilityUpgrade} from "@servonas/shared";
 import {canReplyToMobileConversation} from "@/lib/mobileConversationAccess";
 import {mobileConversationKeySchema,mobileConversationMessagesDataSchema,mobileConversationListQuerySchema,sendConversationMessageRequestSchema,sendConversationMessageDataSchema} from "@servonas/shared";
 import {createMobileAuthorizationContext,MobileApiError,newMobileRequestId,requireMobileMessagingWorkspace} from "@/lib/mobileApi";
@@ -17,6 +19,8 @@ export async function POST(request:Request,{params}:{params:Promise<{businessId:
   if(!key.success||!input.success)throw new MobileApiError("VALIDATION_FAILED","Invalid conversation or message.",400);
   const context=await createMobileAuthorizationContext(request);
   const workspace=requireMobileMessagingWorkspace(context,businessId);
+  const access=await getCapabilityAccess(context.supabase,businessId,"sms_messaging");
+  if(!access.allowed)throw new MobileApiError("FORBIDDEN",capabilityUpgrade("sms_messaging")!.message,403);
   const db=getSupabaseAdmin();
   if(!db)throw new MobileApiError("SERVICE_UNAVAILABLE","Messaging is temporarily unavailable.",503,true);
   const allowed=await canReplyToMobileConversation(workspace.membershipRole,context.techniciansByBusinessId.get(businessId)?.id,key.data,async(technicianId,customerId)=>{
@@ -25,6 +29,7 @@ export async function POST(request:Request,{params}:{params:Promise<{businessId:
   });
   if(!allowed)throw new MobileApiError("FORBIDDEN","You may message customers assigned to your jobs only.",403);
   const result=await replyToConversation(db,businessId,{key:key.data,body:input.data.body,attachmentIds:input.data.attachmentIds,requestId:input.data.idempotencyKey,attachmentOwnerId:context.user.id},sendTenantTwilioMessage);
+  if(result.persistenceWarning)throw new MobileApiError("PRECONDITION_FAILED",result.persistenceWarning,409);
   return mobileSuccess(sendConversationMessageDataSchema.parse({messageId:result.id,status:result.status,submitted:true,uncertain:false}),requestId);
  } catch(error) {
   if(error instanceof TenantSmsError&&error.messageSid)

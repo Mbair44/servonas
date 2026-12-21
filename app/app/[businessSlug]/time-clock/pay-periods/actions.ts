@@ -5,7 +5,7 @@ import {canManageBusiness} from "@/lib/access";
 import {generatePayPeriods} from "@/lib/payPeriodGenerationService";
 import {validatePayPeriodDraft} from "@/lib/payPeriodSchedule";
 import {tenantLocalDate} from "@/lib/timecardCalculations";
-import {requireWorkspace} from "@/lib/workspace";
+import {requireWorkspaceCapability} from "@/lib/workspace";
 
 const destination=(slug:string,key:"success"|"error",message:string,extra="")=>`/app/${slug}/time-clock/pay-periods?${key}=${encodeURIComponent(message)}${extra}`;
 async function generateCurrentPeriods(supabase:any,businessId:string,timeZone:string){
@@ -17,7 +17,7 @@ async function generateCurrentPeriods(supabase:any,businessId:string,timeZone:st
  return {generated:true,futureStart:null};
 }
 export async function savePayPeriodSchedule(slug:string,form:FormData){
- const {supabase,business,role}=await requireWorkspace(slug);
+ const {supabase,business,role}=await requireWorkspaceCapability(slug,"timekeeping");
  if(!canManageBusiness(role))redirect(destination(slug,"error","Only owners and administrators can save pay periods."));
  const draft={cadence:String(form.get("cadence")??""),anchorDate:String(form.get("anchorDate")??""),effectiveStartDate:String(form.get("effectiveStartDate")??""),paydayOffsetDays:Number(form.get("paydayOffsetDays"))},errors=validatePayPeriodDraft(draft);
  if(errors.length)redirect(destination(slug,"error",errors[0]));
@@ -30,7 +30,7 @@ export async function savePayPeriodSchedule(slug:string,form:FormData){
  revalidatePath(`/app/${slug}/time-clock/pay-periods`);revalidatePath(`/app/${slug}/timecards`);redirect(destination(slug,"success",result.generated?"Pay schedule saved and current plus upcoming pay periods generated.":`Pay schedule saved. It becomes active on ${result.futureStart}; periods will be generated when it takes effect.`));
 }
 export async function retryPayPeriodGeneration(slug:string){
- const {supabase,business,role}=await requireWorkspace(slug);
+ const {supabase,business,role}=await requireWorkspaceCapability(slug,"timekeeping");
  if(!canManageBusiness(role))redirect(destination(slug,"error","Only owners and administrators can generate pay periods."));
  const {data:settings}=await supabase.from("business_timekeeping_settings").select("time_zone").eq("business_id",business.id).maybeSingle();
  let result:{generated:boolean;futureStart:string|null};

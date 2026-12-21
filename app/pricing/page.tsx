@@ -13,15 +13,16 @@ export const metadata:Metadata={
 const plans=["starter","growth","scale"] as const;
 const features:readonly [string,CapabilityCode][]=[
  ["Inventory and manual bookings","inventory"],["Website builder","website_builder"],
+ ["Basic employee management","team_management"],["Employee invitations","employee_invitations"],["Basic permissions","team_management"],["Mobile app","mobile_app"],["CSV customer imports","csv_customer_import"],
+ ["Timekeeping","timekeeping"],["AI assistant (when enabled)","ai_assistant"],["Marketing integrations","marketing_integrations"],["Advanced marketing analytics","advanced_marketing_analytics"],
  ["Online booking","online_booking"],["Email notifications","email_notifications"],
  ["SMS messaging","sms_messaging"],["Fleet routing","fleet_route_management"],
- ["Smart Upsells","smart_upsells"],["Multiple locations","multi_location"],
- ["Advanced reporting","advanced_reporting"],["Advanced team permissions","advanced_team_permissions"],
+ ["Smart Upsells","smart_upsells"],["Advanced reporting","advanced_reporting"],
 ];
 const benefits={
  starter:"Start managing rentals and customers with the essentials.",
  growth:"Add communications, Smart Upsells and fleet tools as your business grows.",
- scale:"Manage multiple locations with advanced reporting and team permissions.",
+ scale:"Add advanced reporting to your rental operations.",
 };
 const price=(cents:number|null)=>cents===null?"Unavailable":`$${cents/100}`;
 export default async function Pricing(){

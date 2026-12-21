@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { canManageBusiness } from "@/lib/access";
 import { loadTenantGoogleAdsAccess, searchGoogleAdsGeoTargets } from "@/lib/googleAdsManagement";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireWorkspaceCapability } from "@/lib/workspace";
 
 const logStage = (message: string, payload: Record<string, unknown>) => {
  console.info(message, payload);
@@ -10,7 +10,7 @@ const logStage = (message: string, payload: Record<string, unknown>) => {
 export async function GET(request: Request, { params }: { params: Promise<{ businessSlug: string; campaignId: string }> }) {
  const startedAt = Date.now();
  const { businessSlug, campaignId } = await params;
- const { business, role } = await requireWorkspace(businessSlug);
+ const { business, role } = await requireWorkspaceCapability(businessSlug,"marketing_integrations");
  if (!canManageBusiness(role)) return NextResponse.json({ error: "Only owners and administrators can manage Google Ads." }, { status: 403 });
  const connection = await loadTenantGoogleAdsAccess(business.id);
  if (!connection?.customerId) return NextResponse.json({ error: "Connect Google Ads first." }, { status: 409 });

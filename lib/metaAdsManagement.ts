@@ -1,3 +1,5 @@
+import {canAccess} from "@/lib/entitlements/service";
+import {getSupabaseAdmin as featureAdmin} from "@/lib/supabaseAdmin";
 import { randomBytes } from "crypto";
 import { getSupabaseAdmin } from "./supabaseAdmin";
 import { adSpendSyncRange } from "./adSpendSyncRange";
@@ -352,6 +354,7 @@ function metricValue(actions: unknown, actionType: string) {
 }
 
 export async function syncMetaAdsPerformance(input: { businessId: string; businessSlug: string; actorUserId?: string | null; forceFull?: boolean; dateFrom?: string; dateThrough?: string; }) {
+ const featureDb=featureAdmin();if(!featureDb||!await canAccess(featureDb,input.businessId,"marketing_integrations"))throw new Error("Marketing integrations require Growth or Scale.");
   const admin = getSupabaseAdmin();
   if (!admin) throw new MetaAdsSyncError("database_error", "Meta Ads sync is temporarily unavailable.", 500, "supabase_admin_initialization");
   const connectionResult = await admin

@@ -1,3 +1,5 @@
+import {canAccess} from "@/lib/entitlements/service";
+import {getSupabaseAdmin as featureAdmin} from "@/lib/supabaseAdmin";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { canManageBusiness } from "@/lib/access";
@@ -76,7 +78,9 @@ export async function GET(request: Request) {
     isOwner: business.owner_user_id === user.id,
   });
   try {
-    const result = await completeMetaAdsOauth(code, { businessId: saved.businessId, businessSlug: saved.businessSlug });
+    const entitlementDb=featureAdmin();
+  if(!entitlementDb || !await canAccess(entitlementDb,saved.businessId,"marketing_integrations")) return NextResponse.redirect(new URL("/app/"+encodeURIComponent(saved.businessSlug)+"/marketing/meta-ads?error=Marketing%20integrations%20require%20Growth%20or%20Scale",request.url));
+  const result = await completeMetaAdsOauth(code, { businessId: saved.businessId, businessSlug: saved.businessSlug });
     const accounts = await getAccessibleMetaAdAccounts({ accessToken: result.accessToken, businessId: saved.businessId, businessSlug: saved.businessSlug });
     const selected = accounts.length === 1 ? accounts[0] : null;
     await persistMetaAdsConnection({

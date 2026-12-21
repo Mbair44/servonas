@@ -1,8 +1,11 @@
+import {canAccess} from "@/lib/entitlements/service";
+import {getSupabaseAdmin as featureAdmin} from "@/lib/supabaseAdmin";
 import {getSupabaseAdmin} from "./supabaseAdmin";
 import {fetchGoogleAdsDailyCampaignMetrics,loadTenantGoogleAdsAccess} from "./googleAdsManagement";
 import {adSpendSyncRange} from "./adSpendSyncRange";
 
 export async function syncGoogleAdsSpend(input:{businessId:string;forceFull?:boolean;dateFrom?:string;dateThrough?:string}){
+ const featureDb=featureAdmin();if(!featureDb||!await canAccess(featureDb,input.businessId,"marketing_integrations"))throw new Error("Marketing integrations require Growth or Scale.");
  const db=getSupabaseAdmin();if(!db)throw new Error("Google Ads spend sync is unavailable.");
  const {data:connection,error}=await db.from("business_google_ads_connections").select("google_ads_customer_id,login_customer_id,last_spend_sync_at,status").eq("business_id",input.businessId).maybeSingle();
  if(error)throw new Error("Google Ads connection could not be loaded.");

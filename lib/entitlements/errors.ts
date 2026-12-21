@@ -1,3 +1,4 @@
+import {capabilityUpgrade} from "../../packages/shared/src/capability-upgrade.ts";
 import type { CapabilityAccessResult } from "./evaluate";
 
 const messages: Record<CapabilityAccessResult["reason"], string> = {
@@ -17,7 +18,7 @@ export class EntitlementAccessError extends Error {
   readonly access: CapabilityAccessResult;
 
   constructor(access: CapabilityAccessResult) {
-    super(messages[access.reason]);
+    super(entitlementAccessMessage(access));
     this.name = "EntitlementAccessError";
     this.access = access;
   }
@@ -34,5 +35,5 @@ export class EntitlementEvaluationError extends Error {
 }
 
 export function entitlementAccessMessage(result: CapabilityAccessResult) {
-  return messages[result.reason];
+  return result.reason==="capability_not_included" ? capabilityUpgrade(result.capability)?.message ?? messages[result.reason] : messages[result.reason];
 }

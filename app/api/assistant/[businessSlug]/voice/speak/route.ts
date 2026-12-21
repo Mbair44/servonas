@@ -1,6 +1,6 @@
 import {NextResponse} from "next/server";
 import {requireWorkspace} from "@/lib/workspace";
-import {assistantDisabledMessage,isBusinessAssistantEnabled} from "@/lib/assistant/access";
+import {assistantDisabledMessage,isBusinessAssistantEnabled,reserveAssistantRequest} from "@/lib/assistant/access";
 import {getSpeechGenerationProvider,SpeechGenerationError,TTS_MAX_TEXT_LENGTH} from "@/lib/assistant/speechGeneration";
 import {consumeVoiceTranscriptionLimit} from "@/lib/assistant/voiceRateLimit";
 
@@ -11,7 +11,7 @@ const safeHeader=(value:string)=>value.replace(/[^a-zA-Z0-9._-]/g,"_").slice(0,1
 
 export async function POST(request:Request,{params}:{params:Promise<{businessSlug:string}>}){
  const {businessSlug}=await params,{business,user}=await requireWorkspace(businessSlug);
- if(!await isBusinessAssistantEnabled(business.id))return NextResponse.json({error:assistantDisabledMessage},{status:403});
+ if(!await isBusinessAssistantEnabled(business.id)||!await reserveAssistantRequest(business.id))return NextResponse.json({error:assistantDisabledMessage},{status:403});
  if(!consumeVoiceTranscriptionLimit(`tts:${business.id}:${user.id}`))return NextResponse.json({error:"Too many voice requests. Wait a moment and try again."},{status:429});
  let body:unknown;try{body=await request.json();}catch{return NextResponse.json({error:"A valid JSON request body is required."},{status:400});}
  const record=typeof body==="object"&&body!==null?body as Record<string,unknown>:{};
