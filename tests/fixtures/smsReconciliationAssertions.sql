@@ -70,3 +70,25 @@ begin
  exception when foreign_key_violation then null;
  end;
 end $$;
+-- Text-only, single-attachment and multi-attachment messages use the same
+-- transaction. Upload ordinals are independent of final message ordinals.
+insert into customer_message_attachments values
+ ('00000000-0000-0000-0000-000000000006','00000000-0000-0000-0000-000000000001',null,gen_random_uuid(),7,'outbound','uploaded',now());
+select persist_tenant_sms_history('00000000-0000-0000-0000-000000000001','SM00000000000000000000000000000003',
+ '00000000-0000-0000-0000-000000000003','+16025550123','text only','sent','manual_reply',now(),'{}');
+select persist_tenant_sms_history('00000000-0000-0000-0000-000000000001','MM00000000000000000000000000000004',
+ '00000000-0000-0000-0000-000000000003','+16025550123','one attachment','sent','manual_reply',now(),
+ array['00000000-0000-0000-0000-000000000006']::uuid[]);
+select persist_tenant_sms_history('00000000-0000-0000-0000-000000000001','MM00000000000000000000000000000004',
+ '00000000-0000-0000-0000-000000000003','+16025550123','one attachment','sent','manual_reply',now(),
+ array['00000000-0000-0000-0000-000000000006']::uuid[]);
+do $$
+begin
+ if (select count(*) from customer_messages)<>3 then raise exception 'retry duplicated history'; end if;
+ if exists(select 1 from customer_message_attachments a join customer_messages m on m.id=a.message_id
+  where m.provider_message_id='MM00000000000000000000000000000004' and a.ordinal<>0) then
+  raise exception 'single attachment ordinal is not zero';
+ end if;
+ if (select count(*) from customer_message_attachments a join customer_messages m on m.id=a.message_id
+  where m.provider_message_id='SM00000000000000000000000000000003')<>0 then raise exception 'text-only message has attachments'; end if;
+end $$;

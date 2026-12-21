@@ -1,0 +1,60 @@
+name: SMS persistence validation
+
+on:
+  pull_request:
+    paths:
+      - 'lib/twilio/**'
+      - 'lib/customerMessages/**'
+      - 'lib/entitlements/**'
+      - 'lib/communications/exactChannelConsent.ts'
+      - 'app/api/twilio/**'
+      - 'app/api/admin/twilio/**'
+      - 'app/api/v1/mobile/**/conversations/**'
+      - 'app/app/**/customers/messages/**'
+      - 'supabase/migrations/*sms_persistence_reconciliation.sql'
+      - 'tests/sms*.test.ts'
+      - 'tests/fixtures/smsReconciliation*.sql'
+      - '.github/workflows/sms-persistence-validation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  sms-regression:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run isolated messaging regressions
+        run: >-
+          node --import tsx --test tests/sms*.test.ts
+          tests/customerMessages.test.ts tests/customerMessageMms.test.ts
+          tests/twilioPilotCallbacks.test.ts tests/twilioUsageBilling.test.ts
+          tests/mobileMessageSend.test.ts
+      - name: Rehearse additive migration on PostgreSQL
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: test
+          PGDATABASE: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -f tests/fixtures/smsReconciliationSchema.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261221220504_sms_persistence_reconciliation.sql
+          psql -v ON_ERROR_STOP=1 -f tests/fixtures/smsReconciliationAssertions.sql

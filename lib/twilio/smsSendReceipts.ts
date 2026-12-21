@@ -40,8 +40,9 @@ export async function bindSmsReceipt(receipt:SmsReceipt,sid:string){
 export async function markSmsReceipt(receipt:SmsReceipt,state:"pending"|"rejected"|"reconciled",stage:string){
  const db=getSupabaseAdmin();if(!db)throw new Error("SMS storage is unavailable.");
  let query=db.from("tenant_sms_send_receipts").update({state,failure_stage:state==="reconciled"?null:stage,updated_at:new Date().toISOString()}).eq("id",receipt.id).eq("business_id",receipt.business_id).eq("account_sid",receipt.account_sid);
- if(state!=="reconciled")query=query.is("message_sid",null);
- else query=query.eq("message_sid",receipt.message_sid??"");
+ if(state==="pending")query=query.neq("state","reconciled");
+ if(receipt.message_sid)query=query.eq("message_sid",receipt.message_sid);
+ else query=query.is("message_sid",null);
  const {error}=await query;if(error)throw new Error("Could not update SMS receipt.");
 }
 

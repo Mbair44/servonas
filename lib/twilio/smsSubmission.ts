@@ -5,13 +5,23 @@ export class TenantSmsError extends Error {
  constructor(message:string,code:string|null=null,messageSid:string|null=null){super(message);this.name="TenantSmsError";this.code=code;this.messageSid=messageSid;}
 }
 
+export type SmsPersistenceStage="receipt"|"usage"|"history"|"receipt_status"|"unknown";
+export class SmsPersistenceError extends Error {
+ stage:SmsPersistenceStage;
+ constructor(stage:SmsPersistenceStage){super(smsPersistenceWarning(stage));this.stage=stage;}
+}
+export function smsPersistenceWarning(stage:SmsPersistenceStage){
+ const detail={receipt:"the acceptance confirmation",usage:"the usage record",history:"the message history or attachments",receipt_status:"the accounting confirmation",unknown:"the internal records"}[stage];
+ return `Twilio accepted this message, but ${detail} could not be saved. Do not resend. Contact your administrator for reconciliation.`;
+}
+
 type ProviderResult={sid?:string;message?:string;code?:number};
 type SubmissionDependencies<T extends ProviderResult>={
  submit:()=>Promise<{status:number;ok:boolean;message:T}>;
  bind:(receipt:SmsReceipt,sid:string)=>Promise<void>;
  persist:(receipt:SmsReceipt,message:T)=>Promise<void>;
  mark:(receipt:SmsReceipt,state:"pending"|"rejected",stage:string)=>Promise<void>;
- report:(receipt:SmsReceipt,sid:string)=>void;
+ report:(receipt:SmsReceipt,sid:string,stage:SmsPersistenceStage)=>void;
 };
 
 /** Only the winning reservation may call this function. A provider response with
@@ -37,9 +47,15 @@ export async function executeSmsSubmission<T extends ProviderResult>(
   await mark(rejected?"rejected":"pending",rejected?"provider_rejected":"provider_unknown");
   throw new TenantSmsError(rejected?(message.message||"Twilio rejected the message.").slice(0,500):"The Twilio send outcome is uncertain. Check Twilio before sending another message.",rejected?String(message.code??response.status):"SEND_UNCERTAIN");
  }
+ let stage:SmsPersistenceStage="receipt";
  try{
   await deps.bind(receipt,message.sid);
+  stage="unknown";
   await deps.persist({...receipt,message_sid:message.sid},message);
- }catch{deps.report(receipt,message.sid);}
+ }catch(error){
+  if(error instanceof SmsPersistenceError)stage=error.stage;
+  deps.report(receipt,message.sid,stage);
+  return {sid:message.sid,persistenceWarning:smsPersistenceWarning(stage)};
+ }
  return {sid:message.sid};
 }
