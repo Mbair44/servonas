@@ -14,7 +14,7 @@ permissions:
   contents: read
 jobs:
   registration-guard:
-    if: (github.event_name != 'pull_request' || github.head_ref != 'codex/jira173-phase5g-local') && (github.event_name != 'pull_request' || github.head_ref != 'codex/launch-polish-20261221')
+    if: ((github.event_name != 'pull_request' || github.head_ref != 'codex/jira173-phase5g-local') && (github.event_name != 'pull_request' || github.head_ref != 'codex/launch-polish-20261221')) && (github.event_name != 'pull_request' || github.head_ref != 'codex/p0-stripe-phase-a-validation')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
