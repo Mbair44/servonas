@@ -1,7 +1,7 @@
 import {requireSmsMessagingEntitlement} from "./smsEntitlement.ts";
 import {getCurrentEntitlement} from "../entitlements/service.ts";
 import {getPricingProfile} from "../pricing/profile.ts";
-import {executeSmsSubmission,TenantSmsError} from "./smsSubmission.ts";
+import {executeSmsSubmission,TenantSmsError,SmsPersistenceError} from "./smsSubmission.ts";
 export {TenantSmsError} from "./smsSubmission.ts";
 import {reserveSmsReceipt,bindSmsReceipt,markSmsReceipt,persistSmsHistory,getSmsReceipt,validMessageSid,type SmsReceipt} from "./smsSendReceipts.ts";
 import {tenantWebhookUrls} from "./liveReadiness.ts";
@@ -86,8 +86,8 @@ async function persistAcceptedSms(receipt:SmsReceipt,message:Partial<TwilioMessa
   receipt.customer_facing?persistSmsHistory({businessId:receipt.business_id,sid,customerId:receipt.customer_id,to:receipt.recipient,body:receipt.body,status:message.status??"accepted",sourceType:receipt.source_type,sentAt:occurred,attachmentIds:receipt.attachment_ids}):Promise.resolve()
  ]);
  const failed=results.findIndex(result=>result.status==="rejected");
- if(failed>=0){await markSmsReceipt(receipt,"pending",failed===0?"usage":"history").catch(()=>{});throw new Error("Accepted SMS accounting or history is pending.");}
- await markSmsReceipt(receipt,"reconciled","");
+ if(failed>=0){const stage=failed===0?"usage":"history";await markSmsReceipt(receipt,"pending",stage).catch(()=>{});throw new SmsPersistenceError(stage);}
+ try{await markSmsReceipt(receipt,"reconciled","");}catch{throw new SmsPersistenceError("receipt_status");}
 }
 
 export async function reconcileSmsReceipt(businessId:string,accountSid:string,id:string,verifiedSid?:string){
@@ -126,7 +126,7 @@ export async function sendTenantTwilioMessage(input:SendInput){
    return {status:response.status,ok:response.ok,message:await response.json().catch(()=>({})) as Partial<TwilioMessage>&{message?:string;code?:number}};
   },
   bind:bindSmsReceipt,persist:persistAcceptedSms,mark:markSmsReceipt,
-  report:(receipt,sid)=>console.error("Accepted Twilio SMS requires reconciliation",{businessId:input.businessId,messageSid:sid,receiptId:receipt.id})
+  report:(receipt,sid,stage)=>console.error("Accepted Twilio SMS requires reconciliation",{businessId:input.businessId,messageSid:sid,receiptId:receipt.id,stage})
  });
 }
 
@@ -137,7 +137,7 @@ export async function reconcileTenantMessageUsage(limit=100){
  return{processed,finalized,failed};
 }
 
-async function planForBusiness(businessId:string){
+export async function getMessagingPlanForBusiness(businessId:string){
  const db=getSupabaseAdmin();if(!db)throw new Error("Messaging billing storage is unavailable.");
  const {data:subscription,error}=await db.from("business_platform_subscriptions").select("stripe_price_id").eq("business_id",businessId).maybeSingle();
  if(error)throw new Error("Messaging subscription could not be read.");
@@ -145,6 +145,7 @@ async function planForBusiness(businessId:string){
   const {data:plan,error:planError}=await db.from("messaging_usage_plan_configs").select("plan_key,included_outbound_sms_segments").eq("stripe_price_id",subscription.stripe_price_id).eq("active",true).maybeSingle();
   if(planError)throw new Error("Messaging plan configuration could not be read.");
   if(plan)return plan;
+  throw new Error("Messaging allowance is not configured for this subscription price.");
  }
  const entitlement=await getCurrentEntitlement(db,businessId);
  const profile=await getPricingProfile(db,businessId);
@@ -160,6 +161,6 @@ async function planForBusiness(businessId:string){
  }
  throw new Error("Messaging allowance is not configured for this subscription.");
 }
-export async function getMessagingPeriodReport(businessId:string,periodStart:string){const db=getSupabaseAdmin();if(!db)throw new Error("Messaging billing storage is unavailable.");const {data:business}=await db.from("businesses").select("id,name").eq("id",businessId).eq("is_deleted",false).maybeSingle();if(!business)throw new Error("Business not found.");const plan=await planForBusiness(businessId),periodEnd=nextMonth(periodStart),[{data:rows,error},{data:billingPeriod}]=await Promise.all([db.from("twilio_message_usage").select("direction,channel,num_segments,usage_finalized_at,twilio_price,twilio_price_unit,message_status,twilio_message_sid,num_media,sent_at,delivered_at,received_at,provider_error_code,messaging_service_sid,phone_number_sid").eq("business_id",businessId).eq("billing_period_start",periodStart).order("created_at"),db.from("business_messaging_billing_periods").select("*").eq("business_id",businessId).eq("period_start",periodStart).maybeSingle()]);if(error)throw new Error("Messaging usage report is unavailable.");const totals=calculateMessagingPeriod((rows??[]) as BillableUsage[],Number(plan.included_outbound_sms_segments));return{business:{id:business.id,name:business.name},periodStart,periodEnd,planKey:plan.plan_key,...totals,billingPeriod:billingPeriod??null,messages:rows??[]};}
+export async function getMessagingPeriodReport(businessId:string,periodStart:string){const db=getSupabaseAdmin();if(!db)throw new Error("Messaging billing storage is unavailable.");const {data:business}=await db.from("businesses").select("id,name").eq("id",businessId).eq("is_deleted",false).maybeSingle();if(!business)throw new Error("Business not found.");const plan=await getMessagingPlanForBusiness(businessId),periodEnd=nextMonth(periodStart),[{data:rows,error},{data:billingPeriod}]=await Promise.all([db.from("twilio_message_usage").select("direction,channel,num_segments,usage_finalized_at,twilio_price,twilio_price_unit,message_status,twilio_message_sid,num_media,sent_at,delivered_at,received_at,provider_error_code,messaging_service_sid,phone_number_sid").eq("business_id",businessId).eq("billing_period_start",periodStart).order("created_at"),db.from("business_messaging_billing_periods").select("*").eq("business_id",businessId).eq("period_start",periodStart).maybeSingle()]);if(error)throw new Error("Messaging usage report is unavailable.");const totals=calculateMessagingPeriod((rows??[]) as BillableUsage[],Number(plan.included_outbound_sms_segments));return{business:{id:business.id,name:business.name},periodStart,periodEnd,planKey:plan.plan_key,...totals,billingPeriod:billingPeriod??null,messages:rows??[]};}
 export async function calculateMessagingBillingPeriod(businessId:string,periodStart:string,finalize=false){const db=getSupabaseAdmin();if(!db)throw new Error("Messaging billing storage is unavailable.");const {data:existing}=await db.from("business_messaging_billing_periods").select("*").eq("business_id",businessId).eq("period_start",periodStart).maybeSingle();if(existing?.status==="finalized")return existing;const report=await getMessagingPeriodReport(businessId,periodStart),closed=report.periodEnd<=new Date().toISOString().slice(0,10),canFinalize=finalize&&closed&&report.unfinalizedMessageCount===0,now=new Date().toISOString(),values={business_id:businessId,period_start:periodStart,period_end:report.periodEnd,plan_key:report.planKey,included_units:report.includedUnits,billable_units:report.billableUnits,overage_units:report.overageUnits,provider_cost:report.providerCost,provider_cost_currency:report.providerCostCurrency,unfinalized_message_count:report.unfinalizedMessageCount,status:canFinalize?"finalized":"calculated",calculated_at:now,finalized_at:canFinalize?now:null,updated_at:now};if(existing){const {data,error}=await db.from("business_messaging_billing_periods").update(values).eq("id",existing.id).neq("status","finalized").select("*").maybeSingle();if(error)throw new Error("Messaging billing period could not be calculated.");if(data)return data;const {data:finalized}=await db.from("business_messaging_billing_periods").select("*").eq("id",existing.id).single();return finalized;}const {data,error}=await db.from("business_messaging_billing_periods").insert(values).select("*").single();if(error?.code==="23505")return calculateMessagingBillingPeriod(businessId,periodStart,finalize);if(error)throw new Error("Messaging billing period could not be calculated.");return data;}
 export async function calculateClosedMessagingPeriods(){const db=getSupabaseAdmin();if(!db)return{processed:0,finalized:0};const current=utcBillingPeriod(new Date()),previousDate=new Date(`${current}T00:00:00Z`);previousDate.setUTCMonth(previousDate.getUTCMonth()-1);const period=previousDate.toISOString().slice(0,10),{data:accounts}=await db.from("business_twilio_accounts").select("business_id").eq("provisioning_status","active");let processed=0,finalized=0;for(const account of accounts??[]){const result=await calculateMessagingBillingPeriod(account.business_id,period,true);processed++;if(result.status==="finalized")finalized++;}return{processed,finalized};}
