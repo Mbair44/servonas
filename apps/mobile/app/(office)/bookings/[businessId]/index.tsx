@@ -76,12 +76,16 @@ function BookingWorkspace({businessId,userId,role,name,financial}:{businessId:st
     for(const page of result.data?.pages??[])for(const item of page.items){
       if(seen.has(item.id))continue;seen.add(item.id);
       const date=bookingLocalDate(item.startsAt,timezone);
-      if(date!==previous){out.push({kind:"heading",key:"day-"+date,date:bookingDateLabel(item.startsAt,timezone)});previous=date;}
+      if(!filters.custodyOnly&&date!==previous){out.push({kind:"heading",key:"day-"+date,date:bookingDateLabel(item.startsAt,timezone)});previous=date;}
       out.push({kind:"booking",key:item.id,item});
     }
     return out;
-  },[result.data,timezone]);
+  },[result.data,timezone,filters.custodyOnly]);
   const clear=()=>{const next={...defaultBookingFilters(),q:query.trim()};setFilters(next);save(next,query);setSheet(false);};
+  const openCustody=()=>{
+    const next:BookingListFilters={range:"all",q:"",limit:25,includeTest:true,includeInactive:true,custodyOnly:true};
+    setQuery("");setFilters(next);save(next,"");
+  };
   const apply=(next:BookingListFilters)=>{next={...next,q:query.trim(),cursor:undefined};setFilters(next);save(next,query);setSheet(false);};
   const open=(item:BookingListItem)=>{
     Keyboard.dismiss();
@@ -94,6 +98,7 @@ function BookingWorkspace({businessId,userId,role,name,financial}:{businessId:st
     <Pressable accessibilityRole="button" style={s.primary} onPress={()=>{Keyboard.dismiss();router.push({pathname:"/(office)/bookings/[businessId]/new",params:{businessId,returnTo:"bookings"}} as never);}}>
       <DashboardIcon name="plus" color={c.onPrimarySurface} size={20}/><Text style={s.primaryText}>New Booking</Text>
     </Pressable>
+    {filters.custodyOnly?<Pressable accessibilityRole="button" style={s.clear} onPress={()=>{const next=defaultBookingFilters();setQuery("");setFilters(next);save(next,"");}}><Text style={s.link}>‹ Back to operational bookings</Text></Pressable>:<>
     <View style={s.segment}>{(["list","calendar"] as const).map(v=><Pressable key={v} accessibilityRole="button" accessibilityState={{selected:view===v}} onPress={()=>switchView(v)} style={view===v?s.selectedSegment:s.segmentItem}>
       <DashboardIcon name={v==="list"?"bookings":"calendar"} color={view===v?c.blue:c.muted} size={19}/><Text style={view===v?s.link:s.muted}>{v==="list"?"List":"Calendar"}</Text>
     </Pressable>)}</View>
@@ -102,7 +107,9 @@ function BookingWorkspace({businessId,userId,role,name,financial}:{businessId:st
       <Pressable accessibilityRole="button" accessibilityLabel={"Filters"+(count?", "+count+" active":"")} onPress={()=>{Keyboard.dismiss();setSheet(true);}} style={s.filterButton}>
         <Text style={s.link}>Filters{count?" · "+count:""}</Text>
       </Pressable></View>
-    {count>0?<Pressable accessibilityRole="button" onPress={clear} style={s.clear}><Text style={s.link}>Clear filters</Text></Pressable>:null}
+    {view==="list"&&result.data?.pages[0]?.hasOutstandingCustody===true?<Pressable accessibilityRole="button" style={s.clear} onPress={openCustody}><Text style={{...s.link,color:c.warning}}>Outstanding custody · Review</Text></Pressable>:
+      view==="list"&&result.data?.pages[0]&&result.data.pages[0].hasOutstandingCustody===undefined?<Pressable accessibilityRole="button" style={s.clear} onPress={()=>void result.refetch()}><Text style={s.muted}>Custody status unavailable · Retry</Text></Pressable>:null}
+    {count>0?<Pressable accessibilityRole="button" onPress={clear} style={s.clear}><Text style={s.link}>Clear filters</Text></Pressable>:null}</>}
     {result.isFetching&&!result.isLoading&&!result.isFetchingNextPage?<Text style={s.muted}>Refreshing bookings…</Text>:null}
   </View>;
   return <SafeAreaView style={s.safe} edges={["top","left","right"]}>

@@ -22,6 +22,7 @@ export function BookingListCard({item,timezone,onPress}:{item:BookingListItem;ti
   const s=useStyles(),{colors:c}=useAppTheme(),next=nextBookingAction(item);
   return <Pressable accessibilityRole="button" accessibilityLabel={"Open booking "+item.number+" for "+(item.customer??"customer")} onPress={onPress} style={({pressed})=>[s.card,pressed&&{opacity:.75}]}>
     <View style={s.row}><View style={s.grow}><Text style={s.name}>{item.customer??"Customer unavailable"}</Text><Text style={s.muted}>#{item.number}</Text></View><BookingBadge label={item.status==="pending_payment"&&["partially_paid","paid"].includes(item.payment??"")?"Confirmation pending":bookingStatusLabel(item.status)} tone={bookingTone(item.status)}/></View>
+    {item.custodyException?<Text style={[s.muted,{color:c.warning}]}>Outstanding custody · {bookingWindowLabel(item.startsAt,item.endsAt,timezone)}</Text>:null}
     {item.product?<Text style={s.product}>{item.product}{item.additionalProducts?" · +"+item.additionalProducts+" more":""}</Text>:null}
     {item.endsAt&&bookingLocalDate(item.startsAt,timezone)!==bookingLocalDate(item.endsAt,timezone)?<Text style={s.muted}>Multi-day rental · {bookingWindowLabel(item.startsAt,item.endsAt,timezone)}</Text>:null}
     {item.payment?<View style={s.badgeRow}><BookingBadge label={bookingListLabel(item.payment)} tone={bookingTone(item.payment)}/></View>:null}

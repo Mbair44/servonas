@@ -37,3 +37,11 @@ test('all-day periods use business timezone',()=>{
  assert.match(rentalPeriodLabel('2026-12-25T07:00:00Z','2026-12-26T06:59:00Z','America/Phoenix'),/Dec 25 · All day/);
  assert.doesNotMatch(rentalPeriodLabel('2026-12-25T16:00:00Z','2026-12-25T20:00:00Z','America/Phoenix'),/All day/);
 });
+test("custody view is isolated from calendar and financial filters",()=>{
+ const parse=(q:string)=>parseBookingListFilters(new URLSearchParams(q));
+ assert.equal(parse("range=all&custodyOnly=true&includeTest=true&includeInactive=true").custodyOnly,true);
+ assert.throws(()=>parse("range=upcoming&custodyOnly=true"));
+ assert.throws(()=>parse("range=all&custodyOnly=true&calendarWindow=true&from=2026-12-01&to=2026-12-02"));
+ assert.notEqual(bookingCursorScope(parse("range=all&custodyOnly=true"),"b","u",true,"UTC"),
+  bookingCursorScope(parse("range=all"),"b","u",true,"UTC"));
+});
