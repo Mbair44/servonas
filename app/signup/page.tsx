@@ -31,7 +31,7 @@ export default async function Page({
     <Link href="/" className="auth-logo"><img src="/servonas-logo.svg" alt="Servonas"/></Link>
     <h1>Registration is temporarily unavailable</h1>
     <p>New workspaces are currently paused. Existing customers can still sign in.</p>
-    <Link className="sv-button" href="/login">Log in</Link> <Link className="sv-button sv-secondary" href="/pricing">View pricing</Link>
+    <div className="sv-actions"><Link className="sv-button" href="/early-access">Join Early Access</Link><Link className="sv-button sv-secondary" href="/login">Log in</Link></div><p>Joining the waitlist does not create an account.</p>
   </section></main>;
   return (
     <><AuthForm

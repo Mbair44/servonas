@@ -1,3 +1,5 @@
+import {isSecureFoundationPaused} from "@/lib/secureFoundationRollout";
+import {PublicOnboardingLink} from "@/components/PublicOnboardingLink";
 import {AuthenticatedMarketingNav} from "@/components/AuthenticatedMarketingNav";
 import "./globals.css";
 import "./public-estimate.css";
@@ -54,6 +56,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       console.warn("Root layout auth lookup skipped",{message:error instanceof Error?error.message:String(error)});
     }
   }
+  const publicPaused=!barePublicShell&&!onboardingShell?await isSecureFoundationPaused():true;
   const accountName=employee?.preferred_name?.trim()||profile?.full_name?.trim()||String(user?.user_metadata?.full_name??"").trim()||user?.email?.split("@")[0]||"Account";
   const accountEmail=profile?.email||user?.email||"";
   // Comma-separated, company-owned profile URLs. Do not add personal or unverified profiles.
@@ -66,14 +69,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       {user
         ? <><AuthenticatedMarketingNav/><div className="authenticated-ribbon-actions"><AssistantPopover/><NotificationBell/><AuthenticatedAccountMenu name={accountName} email={accountEmail}/></div></>
         : <><Link className="sv-brand" href="/" aria-label="Servonas home"><img src="/servonas-logo.svg" alt="Servonas" /></Link>
-          <nav className="sv-navlinks"><Link href="/features">Features</Link><Link href="/industries">Industries</Link><Link href="/pricing">Pricing</Link><Link href="/demo">Demo</Link><Link href="/blog">Blog</Link><Link href="/contact">Contact</Link><Link className="sv-mobile-login" href="/login">Log in</Link><HeaderSignupLink/></nav></>}
+          <nav className="sv-navlinks"><Link href="/features">Features</Link><Link href="/industries">Industries</Link><Link href="/pricing">Pricing</Link><Link href="/demo">Demo</Link><Link href="/blog">Blog</Link><Link href="/contact">Contact</Link><Link className="sv-mobile-login" href="/login">Log in</Link><HeaderSignupLink paused={publicPaused}/></nav></>}
     </div></header>}
     {children}
     {!barePublicShell&&!onboardingShell&&<footer className="sv-footer"><div className="sv-container sv-footer-grid">
       <div><img className="sv-footer-logo" src="/servonas-logo-light.svg" alt="Servonas"/><p>One system for customers, work orders, routes, and payments.</p></div>
       <div><h3>Product</h3><Link href="/features">Features</Link><Link href="/pricing">Pricing</Link><Link href="/vs/jobber">Compare with Jobber</Link><Link href="/demo">Demo</Link></div>
       <div><h3>Solutions</h3><Link href="/industries">Rentals</Link><Link href="/industries">Appointments</Link><Link href="/industries">Field services</Link></div>
-      <div><h3>Company</h3><Link href="/about">About</Link><Link href="/blog">Blog</Link><Link href="/contact">Contact</Link><Link href="/onboarding">Create your business</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></div>
+      <div><h3>Company</h3><Link href="/about">About</Link><Link href="/blog">Blog</Link><Link href="/contact">Contact</Link><PublicOnboardingLink/><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></div>
     </div><div className="sv-container sv-footer-bottom">© {new Date().getFullYear()} Servonas. Built for businesses that keep the world moving.</div></footer>}
   </body></html>;
 }

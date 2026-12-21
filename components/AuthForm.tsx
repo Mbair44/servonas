@@ -170,6 +170,7 @@ export default function AuthForm({
           {mode === "login" && (
             <>
               <Link href="/forgot-password">Forgot password?</Link>
+              {!registrationAvailable&&<span>New to Servonas? <Link href="/early-access">Join Early Access</Link></span>}
               {registrationAvailable&&<span>New to Servonas? <Link href={`/signup${queryString ? `?${queryString}` : ""}`}>Create an account</Link></span>}
             </>
           )}

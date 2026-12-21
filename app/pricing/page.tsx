@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {servonasTrialDays} from "@/lib/platformBilling";
 import type {Metadata} from "next";
 import {entitlementCatalog,type CapabilityCode} from "@/lib/entitlements/catalog";
 import {pricingPlanCatalog,PLATFORM_FEE_BASIS_POINTS,PLATFORM_FEE_MONTHLY_CAP_CENTS} from "@/lib/pricing/catalog";
@@ -31,11 +32,12 @@ export default async function Pricing(){
     <p>Start free with 10 manual bookings per billing cycle. Choose more tools as your business grows.</p>
    <p className="pricing-availability">{paused?"Public registration is temporarily paused. Existing customers can still log in.":"Registration is available. Choose a plan to get started."}</p>
    <p className="pricing-fee-summary">Eligible online payments carry a {PLATFORM_FEE_BASIS_POINTS/100}% Servonas platform fee, capped at {price(PLATFORM_FEE_MONTHLY_CAP_CENTS)} per billing cycle. Stripe processing fees are separate.</p>
-   <div className="sv-actions"><Link className="sv-button" href={paused?"/login":"/signup"}>{paused?"Customer login":"Get started for free"}</Link></div>
+   <p>Eligible paid-plan customers may receive a {servonasTrialDays()}-day trial. A payment method is required at subscription checkout. A billing customer with prior platform subscription history does not receive another trial.</p>
+   <div className="sv-actions pricing-actions"><Link className="sv-button" href={paused?"/early-access":"/signup"}>{paused?"Join Early Access":"Get started for free"}</Link><Link className="sv-button sv-secondary" href="/login">Customer login</Link></div>
   </div></section>
   <section className="sv-section"><div className="sv-container">
    <div className="launch-plan-grid">{plans.map(plan=><article key={plan} className={`launch-plan${plan==="growth"?" launch-plan-recommended":""}`}>
-    {plan==="growth"&&<span className="launch-plan-badge">Recommended</span>}
+    <div className="launch-plan-badge-slot">{plan==="growth"&&<span className="launch-plan-badge">Recommended</span>}</div>
     <span className="sv-kicker">{entitlementCatalog[plan].name}</span>
     <h2>{plan==="starter"&&pricingPlanCatalog[plan].monthlyPriceCents===0?"Free":price(pricingPlanCatalog[plan].monthlyPriceCents)}<small> / month</small></h2>
     <p>{benefits[plan]}</p>
