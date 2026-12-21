@@ -46,12 +46,12 @@ test("search normalizes reserved punctuation without losing email or phone digit
   assert.equal(bookingSearchTerm("a_b@example.com"),"a_b@example.com");
   assert.equal(bookingSearchTerm("x),or(status.eq.paid)"),"x or status.eq.paid");
 });
-function fakeContext(role:"owner"|"admin"|"manager"|"staff",rows:any[]=[row]){
+function fakeContext(role:"owner"|"admin"|"manager"|"staff",rows:any[]=[row],legacyRows:any[]=[]){
   const calls:{table:string;method:string;args:any[]}[]=[];
   const supabase={from(table:string){
     let legacy=false;
     const proxy:any=new Proxy({}, {get(_target,key:string){
-      if(key==="then")return (resolve:any)=>resolve({data:legacy?[]:rows,error:null});
+      if(key==="then")return (resolve:any)=>resolve({data:legacy?legacyRows:rows,error:null});
       return (...args:any[])=>{if(key==="is"&&args[0]==="rental_starts_at")legacy=true;calls.push({table,method:key,args});return key==="maybeSingle"?Promise.resolve({data:{id,name:"Example",timezone:"UTC"},error:null}):proxy;};
     }});return proxy;
   }};
@@ -90,4 +90,38 @@ test("revoked and cross-tenant users cannot resolve a workspace",()=>{
   const context={workspaces:projected.workspaces} as any;
   assert.throws(()=>requireMobileWorkspace(context,id),(e:any)=>e instanceof MobileApiError&&e.status===403);
   assert.throws(()=>requireMobileWorkspace({workspaces:[workspace("owner")]} as any,other),(e:any)=>e.status===403);
+});
+
+test("production booking projections use item dates and customer names",async()=>{
+  const f=fakeContext("owner",[]);
+  await readMobileBookingList(f.context,f.workspace,filters("range=all&q=123"));
+  const selects=f.calls.filter(c=>c.table==="bookings"&&c.method==="select");
+  assert.ok(selects.length>=2);
+  for(const call of selects){
+    const projection=String(call.args[0]);
+    assert.equal(projection.split(",").slice(0,7).some(c=>["rental_date","first_name","last_name"].includes(c)),false);
+    assert.match(projection,/items:booking_items!booking_id\(id,created_at,rental_date,/);
+  }
+  assert.equal(f.calls.some(c=>["order","is","not","gte","lt"].includes(c.method)&&c.args[0]==="rental_date"),false);
+});
+test("legacy dates, calendar operations and cursors use authoritative item dates",async()=>{
+  const legacy=[
+    {...row,id,rental_starts_at:null,event_start_time:"09:30:00",items:[{rental_date:"2026-03-08"},{rental_date:"2026-03-10"}]},
+    {...row,id:other,rental_starts_at:null,event_start_time:"10:00:00",items:[{rental_date:"2026-03-09"}]},
+    {...row,id:"00000000-0000-4000-8000-000000000003",rental_starts_at:null,items:[{rental_date:"2026-02-01"}],
+      operations:[{operation_type:"pickup",status:"scheduled",starts_at:"2026-03-09T12:00:00Z",ends_at:null,assignments:[]}]}
+  ];
+  const f=fakeContext("owner",[],legacy);
+  const base=filters("range=custom&from=2026-03-08&to=2026-03-09&calendarWindow=true&limit=1");
+  const first=await readMobileBookingList(f.context,f.workspace,base);
+  assert.equal(first.items[0].number,123);
+  assert.ok(first.nextCursor);
+  const second=await readMobileBookingList(f.context,f.workspace,{...base,cursor:first.nextCursor!});
+  const third=await readMobileBookingList(f.context,f.workspace,{...base,cursor:second.nextCursor!});
+  assert.deepEqual([first.items[0].id,second.items[0].id,third.items[0].id],["00000000-0000-4000-8000-000000000003",id,other]);
+  assert.equal(third.nextCursor,null);
+});
+test("oversized legacy reads fail explicitly instead of returning incomplete results",async()=>{
+  const f=fakeContext("owner",[],Array.from({length:501},()=>row));
+  await assert.rejects(()=>readMobileBookingList(f.context,f.workspace,filters("range=all")),(e:any)=>e.status===503);
 });

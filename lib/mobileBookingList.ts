@@ -72,6 +72,10 @@ export function decodeBookingPageCursor(cursor:string,scope:string):PagePosition
     return {modern:value.modern??null,legacy:value.legacy??null};
   }catch{throw invalid();}
 }
+function compareBookingStarts(a:string,b:string){
+  const micros=(value:string)=>Number((value.match(/\.(\d+)/)?.[1]??"").padEnd(6,"0").slice(3,6));
+  return Date.parse(a)-Date.parse(b)||micros(a)-micros(b);
+}
 function legacyStart(date:string,time:string|null,timezone:string){
   const clock=time??"00:00:00";
   const base=zonedDateTimeToUtc(date,clock.slice(0,5),timezone).getTime();
@@ -96,7 +100,7 @@ export function projectBookingListItem(row:any,financial:boolean,calendarWindow=
   const products=items.map(i=>i.item_name_snapshot||relation(i.inventory)?.name).filter(Boolean);
   const payment=financial?bookingPayment(row):null;
   return {id:row.id,number:Number(row.booking_number),jobId:job?row.job_id??null:null,jobNumber:job?Number(job.job_number):null,
-    customer:(customer?.company_name||[customer?.first_name??row.first_name,customer?.last_name??row.last_name].filter(Boolean).join(" ")||null),
+    customer:(customer?.company_name||[customer?.first_name,customer?.last_name].filter(Boolean).join(" ")||null),
     status:row.status,startsAt:row.rental_starts_at,endsAt:row.rental_ends_at??null,
     product:products[0]??null,additionalProducts:Math.max(0,products.length-1),
     ...(payment?{payment}:{}),
@@ -116,9 +120,9 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
   if(filters.q&&!search)throw invalid();
   const operationFilter=!!(filters.operation||filters.operationStatus||filters.employee||filters.unassigned);
   const columns=[
-    "id,booking_number,status,rental_starts_at,rental_ends_at,job_id,rental_date,event_start_time,first_name,last_name",
+    "id,booking_number,status,rental_starts_at,rental_ends_at,job_id,event_start_time",
     "customer:customers!customer_id(first_name,last_name,company_name),job:jobs!job_id(job_number)",
-    "items:booking_items!booking_id(id,created_at,item_name_snapshot,inventory:inventory_items!inventory_item_id(name))",
+    "items:booking_items!booking_id(id,created_at,rental_date,item_name_snapshot,inventory:inventory_items!inventory_item_id(name))",
     `operations:rental_operations!rental_operations_booking_tenant_fk(operation_type,status,starts_at,ends_at,assignments:rental_operation_assignments!rental_operation_assignments_tenant_fk(is_active,${filters.calendarWindow?"technician_id,":""}technician:technician_profiles!rental_operation_assignments_technician_fk(display_name)))`,
     ...(filters.calendarWindow?["window_ops:rental_operations!rental_operations_booking_tenant_fk()"]:[]),
     ...(financial?["amount_paid_cents,balance_due_cents"]:[]),
@@ -131,23 +135,15 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
     .eq("customer.business_id",businessId).eq("job.business_id",businessId).eq("items.inventory.business_id",businessId)
     .eq("operations.business_id",businessId).eq("operations.assignments.business_id",businessId)
     .eq("operations.assignments.is_active",true);
-  query=legacy?query.is("rental_starts_at",null).not("rental_date","is",null):query.not("rental_starts_at","is",null);
-  // Include rentals already in progress at the start of a selected day.
-  // Legacy records without an end use their start as the point in time.
-  if(filters.calendarWindow){
+  query=legacy?query.is("rental_starts_at",null):query.not("rental_starts_at","is",null);
+  // Legacy rental dates live on booking_items. Keep the complete item
+  // projection so the earliest date can be determined for multi-day rentals.
+  if(!legacy&&filters.calendarWindow){
     query=query.eq("window_ops.business_id",businessId).gte("window_ops.starts_at",range.start).lt("window_ops.starts_at",range.end);
-    if(legacy){
-      const start=dateInTimeZone(new Date(range.start!),business.timezone),end=dateInTimeZone(new Date(range.end!),business.timezone);
-      query=query.or(`and(rental_date.gte.${start},rental_date.lt.${end}),window_ops.not.is.null`);
-    }else{
-      query=query.or(`and(rental_starts_at.lt.${range.end},or(rental_ends_at.gt.${range.start},and(rental_ends_at.is.null,rental_starts_at.gte.${range.start}))),window_ops.not.is.null`);
-    }
-  }else if(legacy){
-    if(range.start)query=query.gte("rental_date",dateInTimeZone(new Date(range.start),business.timezone));
-    if(range.end)query=query.lt("rental_date",dateInTimeZone(new Date(range.end),business.timezone));
-  }else if(filters.range==="past"){
+    query=query.or(`and(rental_starts_at.lt.${range.end},or(rental_ends_at.gt.${range.start},and(rental_ends_at.is.null,rental_starts_at.gte.${range.start}))),window_ops.not.is.null`);
+  }else if(!legacy&&filters.range==="past"){
     query=query.or("rental_ends_at.lte."+range.end+",and(rental_ends_at.is.null,rental_starts_at.lt."+range.end+")");
-  }else{
+  }else if(!legacy){
     if(range.start)query=query.or("rental_ends_at.gt."+range.start+",and(rental_ends_at.is.null,rental_starts_at.gte."+range.start+")");
     if(range.end)query=query.lt("rental_starts_at",range.end);
   }
@@ -176,31 +172,23 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
     const terms=search.split(" ");
     const namePair=terms.length===2?",and(first_name.ilike."+quote("%"+terms[0].replaceAll("_","\\_")+"%")+",last_name.ilike."+quote("%"+terms[1].replaceAll("_","\\_")+"%")+")":"";
     const digits=search.replace(/\D/g,"");
-    const legacyTerms=legacy?",first_name.ilike."+quoted+",last_name.ilike."+quoted+",email.ilike."+quoted+namePair+
-      (digits.length>=4?",phone.ilike."+quote("%"+digits.split("").join("%")+"%"):""):"";
     const customerTerms=`first_name.ilike.${quoted},last_name.ilike.${quoted},company_name.ilike.${quoted},email.ilike.${quoted}${namePair}${digits.length>=4?`,phone_normalized.ilike.%${digits}%`:""}`;
     query=query.eq("customer_match.business_id",businessId).or(customerTerms,{referencedTable:"customer_match"})
       .eq("job_match.business_id",businessId).eq("inventory_match.inventory.business_id",businessId)
       .ilike("inventory_match.inventory.name",pattern);
     if(/^\d{1,15}$/.test(search))query=query.eq("job_match.job_number",search)
-      .or(`booking_number.eq.${search},customer_match.not.is.null,job_match.not.is.null,inventory_match.not.is.null`+legacyTerms);
-    else query=query.or("customer_match.not.is.null,inventory_match.not.is.null"+legacyTerms);
-  }
-  if(legacy&&cursor.legacy){
-    const {date,time,id}=cursor.legacy,op=range.ascending?"gt":"lt";
-    const sameDate=time
-      ?"and(rental_date.eq."+date+",event_start_time."+op+"."+time+"),and(rental_date.eq."+date+",event_start_time.eq."+time+",id."+op+"."+id+")"
-      :"and(rental_date.eq."+date+",event_start_time.is.null,id."+op+"."+id+")"+(range.ascending?",and(rental_date.eq."+date+",event_start_time.not.is.null)":"");
-    const nullAfter=time&&!range.ascending?",and(rental_date.eq."+date+",event_start_time.is.null)":"";
-    query=query.or("rental_date."+op+"."+date+","+sameDate+nullAfter);
+      .or(`booking_number.eq.${search},customer_match.not.is.null,job_match.not.is.null,inventory_match.not.is.null`);
+    else query=query.or("customer_match.not.is.null,inventory_match.not.is.null");
   }
   if(!legacy&&cursor.modern){
     const op=range.ascending?"gt":"lt";
     query=query.or(`rental_starts_at.${op}.${cursor.modern.startsAt},and(rental_starts_at.eq.${cursor.modern.startsAt},id.${op}.${cursor.modern.id})`);
   }
   const ascending=range.ascending;
-  return (legacy?query.order("rental_date",{ascending}).order("event_start_time",{ascending,nullsFirst:ascending}):query.order("rental_starts_at",{ascending}))
-    .order("id",{ascending}).limit(filters.limit+1);
+  // Legacy rows have no booking-level date for PostgREST ordering.
+  // Bound the read and fail explicitly if the legacy population exceeds it.
+  if(legacy)return query.order("id",{ascending:true}).limit(501);
+  return query.order("rental_starts_at",{ascending}).order("id",{ascending}).limit(filters.limit+1);
   }
   const [modernResult,legacyResult]=await Promise.all([buildQuery(false),buildQuery(true)]);
   if(modernResult.error||legacyResult.error){
@@ -208,16 +196,32 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
     throw new MobileApiError("SERVICE_UNAVAILABLE","Bookings are temporarily unavailable.",503,true);
   }
   const modern=(modernResult.data??[]).map((row:any)=>({row,kind:"modern" as const,startsAt:row.rental_starts_at as string}));
-  const legacy=(legacyResult.data??[]).map((row:any)=>({row,kind:"legacy" as const,startsAt:legacyStart(row.rental_date,row.event_start_time,business.timezone)}));
+  if((legacyResult.data??[]).length>500)throw new MobileApiError("SERVICE_UNAVAILABLE","Legacy bookings are temporarily unavailable.",503,true);
+  const startDate=range.start?dateInTimeZone(new Date(range.start),business.timezone):null;
+  const endDate=range.end?dateInTimeZone(new Date(range.end),business.timezone):null;
+  const legacy=(legacyResult.data??[]).flatMap((row:any)=>{
+    const date=(row.items??[]).map((i:any)=>i.rental_date).filter((d:any)=>typeof d==="string"&&/^\d{4}-\d\d-\d\d$/.test(d)).sort()[0] as string|undefined;
+    if(!date)return [];
+    const time=row.event_start_time??null,startsAt=legacyStart(date,time,business.timezone);
+    const inDateRange=(!startDate||date>=startDate)&&(!endDate||date<endDate);
+    const inOperationWindow=!!filters.calendarWindow&&!!range.start&&!!range.end&&
+      (row.operations??[]).some((o:any)=>o.starts_at&&Date.parse(o.starts_at)>=Date.parse(range.start!)&&Date.parse(o.starts_at)<Date.parse(range.end!));
+    if(!inDateRange&&!inOperationWindow)return [];
+    if(cursor.legacy){
+      const previous=legacyStart(cursor.legacy.date,cursor.legacy.time,business.timezone);
+      const diff=compareBookingStarts(startsAt,previous)||String(row.id).localeCompare(cursor.legacy.id);
+      if(range.ascending?diff<=0:diff>=0)return [];
+    }
+    return [{row,kind:"legacy" as const,startsAt,legacyDate:date}];
+  });
   const ordered=[...modern,...legacy].sort((a,b)=>{
-    const micros=(value:string)=>Number((value.match(/\.(\d+)/)?.[1]??"").padEnd(6,"0").slice(3,6));
-    const diff=Date.parse(a.startsAt)-Date.parse(b.startsAt)||micros(a.startsAt)-micros(b.startsAt);
+    const diff=compareBookingStarts(a.startsAt,b.startsAt);
     return (range.ascending?1:-1)*(diff||String(a.row.id).localeCompare(String(b.row.id)));
   });
   const page=ordered.slice(0,filters.limit),position:PagePosition={...cursor};
   for(const entry of page){
     if(entry.kind==="modern")position.modern={startsAt:entry.startsAt,id:entry.row.id};
-    else position.legacy={date:entry.row.rental_date,time:entry.row.event_start_time??null,id:entry.row.id};
+    else position.legacy={date:entry.legacyDate,time:entry.row.event_start_time??null,id:entry.row.id};
   }
   return bookingListResponseSchema.shape.data.parse({timezone:business.timezone,financialAccess:financial,
     items:page.map(({row,startsAt})=>projectBookingListItem({...row,rental_starts_at:startsAt},financial,!!filters.calendarWindow)),
