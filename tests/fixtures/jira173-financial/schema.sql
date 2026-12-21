@@ -25,3 +25,20 @@ language sql stable security invoker set search_path=public as $$
  select d.amount_cents,d.refunded_amount_cents,d.collected_at from public.financial_collected_payment_details(p_business_id) d;
 $$;
 reset check_function_bodies;
+
+-- Match the existing reporting membership helper. The canonical workspace
+-- helper separately recognizes business ownership and active membership.
+create function public.has_business_role(p_business_id uuid,p_roles text[])
+returns boolean language sql stable security definer set search_path=public as $$
+ select exists(select 1 from public.business_members where business_id=p_business_id and user_id=auth.uid() and role=any(p_roles))
+$$;
+
+create table public.estimates(business_id uuid,is_deleted boolean,status text,grand_total_cents bigint);
+alter policy "members view revenue events" on public.revenue_events
+ using (public.has_business_role(business_id,array['owner','admin','manager']));
+alter policy "members view revenue attribution issues" on public.revenue_event_attribution_issues
+ using (public.has_business_role(business_id,array['owner','admin','manager']));
+grant select on public.businesses,public.bookings,public.payments,public.invoices,public.estimates,
+ public.booking_amendments,public.smart_upsell_offers to authenticated;
+
+grant select on public.jobs to authenticated;

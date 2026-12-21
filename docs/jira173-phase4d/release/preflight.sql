@@ -15,7 +15,7 @@ where n.nspname='public' and p.proname in (
  'financial_dashboard_summary','sales_performance_booked_attribution',
  'jira173_dashboard_role','jira173_dashboard_layout_valid','jira173_dashboard_effective',
  'get_mobile_dashboard_preferences','save_mobile_dashboard_preferences',
- 'jira173_can_read_financials','mobile_dashboard_financials')
+ 'has_business_role','mobile_dashboard_financials')
 order by p.proname,arguments;
 select table_name,column_name,data_type,udt_name,is_nullable
 from information_schema.columns where table_schema='public' and table_name in

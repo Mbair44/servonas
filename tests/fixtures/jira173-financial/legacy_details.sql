@@ -22,5 +22,5 @@ select test_assert(exists(select 1 from jsonb_array_elements(
  ) r cross join lateral jsonb_array_elements(r->'itemWeights') w where w->>'item'='Folding chair'),
  'legacy item drilldown preserved');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000004',false);
-select test_denied($q$select sales_performance_details('10000000-0000-4000-8000-000000000001',current_date,current_date)$q$);
+select test_assert(sales_performance_details('10000000-0000-4000-8000-000000000001',(now() at time zone 'America/Phoenix')::date,(now() at time zone 'America/Phoenix')::date) is not null,'legacy manager drilldown preserved');
 reset role;

@@ -6,7 +6,7 @@ returns jsonb language plpgsql stable security definer
 set search_path = pg_catalog, public, pg_temp as $$
 declare v_tz text; v_today date; v_start timestamptz; v_end timestamptz; v_value bigint; v_missing bigint;
 begin
- if not public.jira173_can_read_financials(p_business_id) then
+ if (auth.uid() is not null and public.booking_notification_workspace_role(p_business_id,auth.uid()) in ('owner','admin')) is not true then
   raise exception 'Financial dashboard denied' using errcode='42501';
  end if;
  select coalesce(timezone,'UTC') into v_tz from public.businesses where id=p_business_id and not is_deleted;

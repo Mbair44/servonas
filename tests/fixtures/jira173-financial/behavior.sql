@@ -9,6 +9,7 @@ insert into businesses values
  ('10000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001',false,'America/Phoenix'),
  ('10000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000002',false,'UTC');
 insert into business_members values
+ ('10000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','owner'),
  ('10000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000003','admin'),
  ('10000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000004','manager'),
  ('10000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000005','staff');
@@ -19,6 +20,22 @@ begin
  begin execute statement; exception when insufficient_privilege then return; end;
  raise exception 'Unexpected success: %',statement;
 end; $$;
+-- The mobile migration must leave all existing report definitions, ACLs and
+-- revenue policies unchanged.
+select test_assert(not exists(
+ select 1 from jira173_test_reporting_before b
+ left join pg_proc p on p.oid=to_regprocedure(b.signature)
+ where p.oid is null or md5(pg_get_functiondef(p.oid))<>b.definition_hash or p.proacl::text is distinct from b.acl
+),'legacy reporting definitions and grants unchanged');
+select test_assert(not exists(
+ (select tablename,policyname,permissive,roles,cmd,qual,with_check from pg_policies where schemaname='public'
+  and tablename in ('revenue_events','revenue_event_attribution_issues')
+  except select * from jira173_test_policies_before)
+ union all
+ (select * from jira173_test_policies_before except
+  select tablename,policyname,permissive,roles,cmd,qual,with_check from pg_policies where schemaname='public'
+  and tablename in ('revenue_events','revenue_event_attribution_issues'))
+),'legacy financial policies unchanged');
 -- One invoiced booking, one non-invoiced booking, one canceled booking.
 insert into jobs values
  ('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',false,'scheduled'),
@@ -65,11 +82,11 @@ select test_assert(mobile_dashboard_financials('10000000-0000-4000-8000-00000000
 select test_assert((select count(*) from revenue_events)=1,'admin direct attribution read');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000004',false);
 select test_denied($q$select mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')$q$);
-select test_denied($q$select sales_performance_summary('10000000-0000-4000-8000-000000000001',current_date,current_date)$q$);
-select test_denied($q$select financial_dashboard_summary('10000000-0000-4000-8000-000000000001',current_date)$q$);
-select test_denied($q$select sales_performance_booked_attribution('10000000-0000-4000-8000-000000000001',current_date,current_date)$q$);
-select test_denied($q$select financial_collected_payment_details('10000000-0000-4000-8000-000000000001')$q$);
-select test_assert((select count(*) from revenue_events)=0,'manager direct attribution denied');
+select test_assert(sales_performance_summary('10000000-0000-4000-8000-000000000001',(now() at time zone 'America/Phoenix')::date,(now() at time zone 'America/Phoenix')::date) is not null,'legacy manager reporting preserved');
+select test_assert(financial_dashboard_summary('10000000-0000-4000-8000-000000000001',current_date) is not null,'legacy manager dashboard preserved');
+select test_assert((select count(*) from sales_performance_booked_attribution('10000000-0000-4000-8000-000000000001',(now() at time zone 'America/Phoenix')::date,(now() at time zone 'America/Phoenix')::date))>=0,'legacy manager attribution preserved');
+select test_assert((select count(*) from financial_collected_payment_details('10000000-0000-4000-8000-000000000001'))>=0,'legacy manager receipts preserved');
+select test_assert((select count(*) from revenue_events)=1,'legacy manager revenue policy preserved');
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000005',false);
 select test_denied($q$select mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')$q$);
 reset role;
@@ -114,12 +131,12 @@ select test_assert(not has_function_privilege('anon','public.mobile_dashboard_fi
 select test_assert(not has_table_privilege('authenticated','public.mobile_dashboard_preferences','insert,update,delete'),'no direct preference writes');
 select test_assert((select pg_get_userbyid(proowner)='postgres' from pg_proc where oid='public.mobile_dashboard_financials(uuid)'::regprocedure),'financial RPC owner');
 select test_assert((select pg_get_userbyid(proowner)='postgres' from pg_proc where oid='public.save_mobile_dashboard_preferences(uuid,jsonb,bigint)'::regprocedure),'preference RPC owner');
--- Ready invoices must remain receivable, matching the current sales report.
+-- Preserve the live report's existing treatment of ready invoices.
 update payments set currency='USD';
 update invoices set status='ready' where id='40000000-0000-4000-8000-000000000001';
 set role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
-select test_assert((mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'outstandingCents')::bigint=11000,'ready invoices included');
+select test_assert((mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'outstandingCents')::bigint=4000,'ready invoice follows live report');
 reset role;
 
 -- A soft-deleted job and independently canceled rental operations do not change booking eligibility.
@@ -155,3 +172,13 @@ insert into booking_amendments values ('70000000-0000-4000-8000-000000000005','1
 set role authenticated;
 select test_assert(mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'bookedMonthCents' is null,'eligible ambiguous booking unavailable');
 reset role;
+
+-- Ownership without reporting membership must not bypass the legacy report.
+delete from business_members where business_id='10000000-0000-4000-8000-000000000001'
+ and user_id='00000000-0000-4000-8000-000000000001';
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+select test_assert(mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'available'='false','owner without reporting membership unavailable');
+reset role;
+insert into business_members values
+ ('10000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','owner');

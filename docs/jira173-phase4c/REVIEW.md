@@ -1,3 +1,5 @@
+> Historical review. The current financial migration preserves existing reporting functions, grants and policies. See [release guidance](../jira173-phase4d/release/RELEASE.md) for the current contract.
+
 # Jira 173 Phase 4C — local review
 
 ## Baseline and scope
