@@ -1,0 +1,34 @@
+name: JIRA 152 completion regression
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/app/\[businessSlug\]/jobs/actions.ts'
+      - 'lib/jobScheduling.ts'
+      - 'lib/jobs/**'
+      - 'tests/jira152EditSchedule.test.ts'
+      - '.github/workflows/jira152-completion.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  completion:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Completion and scheduling regressions
+        run: |
+          node --import tsx --test tests/jira152EditSchedule.test.ts tests/webEditCompletion.test.ts tests/jobWorkflowPolicy.test.ts tests/p0MobileRentalCompletion.test.ts tests/completedJobCardCharge.test.ts tests/completedJobPaymentOperation.test.ts tests/completedJobPaymentReconciliation.test.ts tests/mobileJobStatusWorkflow.test.ts tests/staffJobMinimumNoticeSetting.test.ts tests/rentalEquipmentManifest.test.ts tests/scheduledPayments.test.ts tests/effectivePaymentCollection.test.ts
+          node --test tests/webCompletionCustody.test.mjs tests/p0CompletionPayment.test.mjs
+      - name: Web and mobile typechecks
+        run: |
+          pnpm exec tsc --noEmit --incremental false
+          pnpm --filter @servonas/mobile typecheck

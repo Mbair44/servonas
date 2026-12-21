@@ -231,3 +231,19 @@ export async function validateTechnicianAssignmentConflict({
   const conflicts = conflictingJobNumbers(new Date(candidate.starts_at), new Date(candidate.ends_at), jobs ?? []);
   return conflicts.length ? `Technician conflict with job #${conflicts[0]}.` : null;
 }
+
+/** Edit forms must only consult current availability for a changed schedule
+ * or assignment. An unassigned fixed booking still needs business checks. */
+export async function checkChangedJobSchedule(
+  args: Omit<Parameters<typeof checkJobSchedule>[0], "technicianId"> & {
+    needsAvailabilityCheck: boolean;
+    scheduleCommitment: string;
+    technicianIds: string[];
+  },
+): Promise<ScheduleCheck | null> {
+  const {needsAvailabilityCheck, scheduleCommitment, technicianIds, ...schedule} = args;
+  if (!needsAvailabilityCheck || scheduleCommitment !== "fixed") return null;
+  const checks = await Promise.all((technicianIds.length ? technicianIds : [null])
+    .map(technicianId => checkJobSchedule({...schedule, technicianId})));
+  return checks.find(result => !result.available) ?? null;
+}
