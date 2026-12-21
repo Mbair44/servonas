@@ -4,11 +4,11 @@ A Twilio SID means the provider accepted the message. A database error after acc
 
 ## Recovery
 
-Platform administrators can inspect `GET /api/admin/twilio/reconciliation/{businessId}`. The response lists unresolved reservations and unconfirmed legacy replies. The endpoint requires platform administrator access.
+Platform administrators can inspect `GET /api/admin/twilio/reconciliation/{businessId}`. The response lists unresolved reservations. The endpoint requires platform administrator access.
 
 After verifying the tenant and the provider message, use `POST` to the same endpoint with `{"kind":"receipt","id":"…","accountSid":"…"}`. For an unknown SID, include `messageSid` after checking Twilio. The server performs a read-only provider lookup and checks account, destination, body and direction before binding it.
 
-For an older web reply with an existing matching usage and history record, use `{"kind":"legacy_reply","id":"REQUEST_UUID"}`. The server verifies the provider message and tenant history, links attachments in request order, and saves the request confirmation. Ambiguous records require manual investigation. These operations write internal records and require authorization before use. They never call the Twilio send endpoint.
+These operations write internal records and require authorization before use. They never call the Twilio send endpoint. The mechanism applies to new send receipts only.
 
 ## Release
 

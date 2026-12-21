@@ -19,8 +19,10 @@ export async function POST(request:Request){
  try{
   if(receiptId){const receipt=await getSmsReceipt(account.business_id,accountSid,receiptId);await bindSmsReceipt(receipt,messageSid);}
   await recordTenantStatusCallback({businessId:account.business_id,accountSid,messageSid,status:messageStatus||"accepted",errorCode:params.get("ErrorCode"),errorMessage:params.get("ErrorMessage")?.slice(0,500)});
-  if(receiptId)await reconcileSmsReceipt(account.business_id,accountSid,receiptId);
-  await syncSmsHistoryStatus(account.business_id,accountSid,messageSid);
+  if(receiptId){
+   await reconcileSmsReceipt(account.business_id,accountSid,receiptId);
+   await syncSmsHistoryStatus(account.business_id,accountSid,messageSid);
+  }
  }catch{return NextResponse.json({error:"Callback persistence failed"},{status:503});}
  // This optional bookkeeping must never interrupt established tenant message status callbacks.
  // Migration 003 is still required before code deployment; a missing queue is logged for rollback safety.
