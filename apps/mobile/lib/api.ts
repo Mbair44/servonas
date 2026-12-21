@@ -201,3 +201,10 @@ export function mobileAssignedOperation(businessId:string,id:string,signal?:Abor
 export function mobileRecordOperationReturn(businessId:string,id:string,input:RentalCompletionRequest){
  return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/rental-operations/${encodeURIComponent(id)}/return`,input,assignedRentalOperationSavedSchema);
 }
+
+import {assignmentContextResponse,assignmentAvailabilityResponse,assignmentResultResponse,type AssignmentRequest,type AssignmentTarget} from "@servonas/shared";
+const assignmentPath=(businessId:string,jobId:string)=>`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs/${encodeURIComponent(jobId)}/technician-assignment`;
+export const mobileAssignmentContext=(businessId:string,jobId:string,signal?:AbortSignal)=>mobileGet(assignmentPath(businessId,jobId),assignmentContextResponse,signal);
+export const mobileAssignmentAvailability=(businessId:string,jobId:string,target:AssignmentTarget,technicianId:string,signal?:AbortSignal)=>
+  mobileGet(assignmentPath(businessId,jobId)+`?target=${target}&technicianId=${encodeURIComponent(technicianId)}`,assignmentAvailabilityResponse,signal);
+export const mobileSaveAssignment=(businessId:string,jobId:string,input:AssignmentRequest)=>mobilePost(assignmentPath(businessId,jobId),input,assignmentResultResponse);

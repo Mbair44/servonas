@@ -61,7 +61,7 @@ function WorkRow({job,timezone,onJob}:{job:Job;timezone:string;onJob:(id:string)
 }
 export type OwnerDashboardProps={
  data:OwnerManagerDashboardData; upcoming:MobileUpcomingBookings["items"]; upcomingLoading:boolean; upcomingError:boolean; truncated:boolean;
- layout:Layout; onWorkspace:()=>void; onCreate:()=>void; onEdit:()=>void; onJob:(id:string)=>void;
+ onAssign?:(id:string)=>void; layout:Layout; onWorkspace:()=>void; onCreate:()=>void; onEdit:()=>void; onJob:(id:string)=>void;
  displayName?:string|null; financial?:MobileFinancialDashboard|null; techniciansClockedIn?:number|null; showTechniciansClockedIn?:boolean; onSchedule:(filter:"today"|"pending"|"unassigned")=>void; onRetry:()=>void; canCreate:boolean;
 };
 export function businessDate(date:string){
@@ -74,7 +74,7 @@ export function dashboardGreeting(name:string|null|undefined,timezone:string,now
  try{hour=Number(new Intl.DateTimeFormat("en-US",{hour:"numeric",hourCycle:"h23",timeZone:timezone}).format(now));}catch{/* Use neutral midday greeting. */}
  return `Good ${hour<12?"morning":hour<18?"afternoon":"evening"}, ${name.trim().split(/\s+/)[0]}`;
 }
-export function OwnerDashboard({data,upcoming,upcomingLoading,upcomingError,truncated,layout,onWorkspace,onCreate,onEdit,onJob,onSchedule,onRetry,canCreate,displayName,financial,techniciansClockedIn,showTechniciansClockedIn=false}:OwnerDashboardProps){
+export function OwnerDashboard({onAssign,data,upcoming,upcomingLoading,upcomingError,truncated,layout,onWorkspace,onCreate,onEdit,onJob,onSchedule,onRetry,canCreate,displayName,financial,techniciansClockedIn,showTechniciansClockedIn=false}:OwnerDashboardProps){
  const s=useStyles(),{colors:c}=useAppTheme(),{width,fontScale}=useWindowDimensions(),o=data.operational,eligible=eligibleWidgets(data.workspace);
  const visible=layout.filter(e=>e.visible&&eligible.includes(e.id)).map(e=>e.id);
  const greeting=dashboardGreeting(displayName,o.timezone);
@@ -88,7 +88,7 @@ export function OwnerDashboard({data,upcoming,upcomingLoading,upcomingError,trun
    <View style={s.divider}/><Pressable accessibilityRole="button" onPress={()=>onSchedule("pending")} style={s.lineRow}><DashboardIcon name="calendar" color={o.pendingBookings>0?c.warning:c.muted}/><View style={s.grow}><Text style={s.cardTitle}>Pending bookings</Text><Text style={s.muted}>Website bookings today</Text></View><Text style={[s.count,{color:o.pendingBookings>0?c.warning:c.muted}]}>{o.pendingBookings}</Text></Pressable>
   </View></Section>;
   if(id==="upcoming")return <Section title="Upcoming bookings"><View style={s.card}>
-   {upcomingLoading?<Text style={s.muted}>Loading upcoming bookings…</Text>:upcomingError?<DashboardNotice title="Upcoming bookings unavailable" detail="Check your connection and try again." onRetry={onRetry}/>:upcoming.length?upcoming.slice(0,4).map(b=><View key={b.id} style={s.workRow}><View style={s.grow}><Text style={s.small}>{timeLabel(b.startsAt,o.timezone)} · Booking #{b.number}</Text><Text style={s.cardTitle}>{b.customer??"Customer not provided"}</Text><Text style={s.muted}>{bookingStatusLabel(b.status)}</Text></View>{b.jobId?<DashboardButton label="View job" onPress={()=>onJob(b.jobId!)}/>:null}</View>):<Text style={s.muted}>No upcoming bookings found.</Text>}
+   {upcomingLoading?<Text style={s.muted}>Loading upcoming bookings…</Text>:upcomingError?<DashboardNotice title="Upcoming bookings unavailable" detail="Check your connection and try again." onRetry={onRetry}/>:upcoming.length?upcoming.slice(0,4).map(b=><View key={b.id} style={s.workRow}><View style={s.grow}><Text style={s.small}>{timeLabel(b.startsAt,o.timezone)} · Booking #{b.number}</Text><Text style={s.cardTitle}>{b.customer??"Customer not provided"}</Text><Text style={s.muted}>{bookingStatusLabel(b.status)}</Text></View>{b.jobId&&onAssign?<DashboardButton label="Assign technician" onPress={()=>onAssign(b.jobId!)}/>:null}{b.jobId?<DashboardButton label="View job" onPress={()=>onJob(b.jobId!)}/>:null}</View>):<Text style={s.muted}>No upcoming bookings found.</Text>}
    {truncated?<Text style={s.small}>Schedule limited to the first 100 jobs.</Text>:null}
   </View></Section>;
   if(id==="workforce")return <Section title="Workforce"><View style={s.card}><Text style={s.cardTitle}>{o.techniciansWorking} technicians on assignment</Text><Text style={s.muted}>Assigned, en route or on site.</Text></View></Section>;

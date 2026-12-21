@@ -9,9 +9,9 @@ import {addCalendarDays,calendarDateLabel,calendarDays,calendarMonth,monthGrid,m
 import {DashboardIcon} from "./dashboard-ui";
 import {createThemedStyles,useAppTheme} from "./theme-provider";
 
-export function BookingCalendar({businessId,userId,role,filters,timezone,mode,selected,month,onChange,onOpen,header}:{
+export function BookingCalendar({businessId,userId,role,filters,timezone,mode,selected,month,onChange,onOpen,onAssign,header}:{
   businessId:string;userId:string;role:string;filters:BookingListFilters;timezone:string;mode:"month"|"day";selected:string;month:string;
-  onChange:(date:string,month:string,mode:"month"|"day",timezone?:string)=>void;onOpen:(item:BookingListItem)=>void;header:React.ReactNode;
+  onChange:(date:string,month:string,mode:"month"|"day",timezone?:string)=>void;onOpen:(item:BookingListItem)=>void;onAssign?:(jobId:string,type:"delivery"|"pickup")=>void;header:React.ReactNode;
 }){
   const s=useStyles(),{colors:c}=useAppTheme();
   const window=mode==="month"?monthWindow(month):{from:selected,to:selected};
@@ -62,7 +62,8 @@ export function BookingCalendar({businessId,userId,role,filters,timezone,mode,se
         {entry.operation?<><View style={s.operation}><DashboardIcon name={entry.operation.type} color={entry.operation.type==="delivery"?c.blue:c.purple}/><Text style={[s.link,{color:entry.operation.type==="delivery"?c.blue:c.purple}]}>{bookingListLabel(entry.operation.type)} · {bookingListLabel(entry.operation.status)}</Text></View>
           <Text style={s.muted}>{entry.operation.scheduleConfirmed===false?"Suggested · ":""}{bookingWindowLabel(entry.operation.startsAt,entry.operation.endsAt,actualZone)}</Text>
           <Text style={[s.muted,!entry.operation.employees.length&&!["completed","canceled"].includes(entry.operation.status)&&{color:c.warning}]}>{entry.operation.employees.join(", ")||(["completed","canceled"].includes(entry.operation.status)?"No active assignment":"Unassigned")}</Text></>:<Text style={s.muted}>Rental period · {entry.booking.product??"Equipment unavailable"}</Text>}
-        {nextRentalAction(entry.booking.status,entry.booking.operations)?.label?<Text style={s.link}>Next · {nextRentalAction(entry.booking.status,entry.booking.operations)!.label}</Text>:null}
+        {onAssign&&entry.booking.jobId&&entry.operation&&!(["completed","canceled"] as string[]).includes(entry.operation.status)?<Pressable accessibilityRole="button" style={s.todayButton} onPress={e=>{e.stopPropagation();onAssign(entry.booking.jobId!,entry.operation!.type);}}><Text style={s.link}>{entry.operation.employees.length?"Change":"Assign"} technician</Text></Pressable>:null}
+        {nextRentalAction(entry.booking.status,entry.booking.operations)?.label?<Pressable accessibilityRole="button" style={s.todayButton} onPress={e=>{e.stopPropagation();const action=nextRentalAction(entry.booking.status,entry.booking.operations)!;if(onAssign&&entry.booking.jobId&&action.label.startsWith("Review"))onAssign(entry.booking.jobId,action.type);else onOpen(entry.booking);}}><Text style={s.link}>Next · {nextRentalAction(entry.booking.status,entry.booking.operations)!.label}</Text></Pressable>:null}
       </Pressable>)}
   </ScrollView>;
 }

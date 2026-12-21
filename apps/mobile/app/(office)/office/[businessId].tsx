@@ -7,6 +7,7 @@ import {mobileJobs,mobileMe,ownerManagerHome,mobileDashboardBookings,mobileDashb
 import {mobileMeQueryKey,tenantQueryKey} from "../../../lib/queryState";
 import {AppHeader,EmptyState,ErrorState,JobCard,LoadingState,Screen} from "../../../components/mobile-ui";
 import {DashboardButton,DashboardEditor,DashboardNotice,OwnerDashboard} from "../../../components/dashboard-ui";
+import {TechnicianAssignmentSheet,type AssignmentEntry} from "../../../components/technician-assignment-sheet";
 import {DashboardWorkspaceSelector} from "../../../components/dashboard-workspace-selector";
 import {defaultLayout,eligibleWidgets,readLayout,type Layout} from "../../../lib/dashboard-layout";
 import {useNavigation} from "../../../components/navigation-provider";
@@ -19,6 +20,7 @@ export default function OfficeHome(){
  const me=useQuery({queryKey:mobileMeQueryKey(),queryFn:({signal})=>mobileMe(signal),retry:1});
  const workspace=me.data?.workspaces.find(w=>w.id===businessId),eligible=!!workspace?.availableCapabilities.includes("operational_dashboard"),userId=me.data?.user.id;
  const [range,setRange]=useState<"today"|"upcoming"|"past">("today"),[scope,setScope]=useState<"all"|"assigned">("all");
+ const [assignment,setAssignment]=useState<AssignmentEntry|null>(null);
  const validFilter=filter==="unassigned"||filter==="pending-bookings"?filter:undefined;
  const home=useQuery({queryKey:tenantQueryKey(userId??"pending",businessId,"owner-home"),queryFn:({signal})=>ownerManagerHome(businessId,signal),enabled:!!userId&&eligible,retry:(n,e:any)=>![401,403,404].includes(e?.status)&&n<1});
  const upcoming=useQuery({queryKey:tenantQueryKey(userId??"pending",businessId,"dashboard-bookings"),queryFn:({signal})=>mobileDashboardBookings(businessId,signal),enabled:!!userId&&eligible,retry:1});
@@ -36,15 +38,17 @@ export default function OfficeHome(){
  <Pressable accessibilityRole="button" onPress={()=>router.replace({pathname:"/office/[businessId]",params:{businessId}})}><Text style={s.link}>Back to dashboard</Text></Pressable>
  {!validFilter?<><View style={s.tabs}>{(["today","upcoming","past"] as const).map(r=><Pressable key={r} accessibilityRole="button" onPress={()=>setRange(r)} style={[s.tab,range===r&&s.selected]}><Text style={range===r?s.selectedText:s.linkText}>{r[0].toUpperCase()+r.slice(1)}</Text></Pressable>)}</View>
  {workspace?.technicianEligible?<View style={s.tabs}>{(["all","assigned"] as const).map(v=><Pressable key={v} accessibilityRole="button" onPress={()=>setScope(v)} style={[s.tab,scope===v&&s.selected]}><Text style={scope===v?s.selectedText:s.linkText}>{v==="all"?"All jobs":"Assigned to me"}</Text></Pressable>)}</View>:null}</>:null}
- {schedule.isLoading?<LoadingState/>:schedule.isError?<ErrorState message="Unable to load this schedule." onRetry={()=>void schedule.refetch()}/>:schedule.data?.items.length?schedule.data.items.map(j=><JobCard key={j.id} job={j} timezone={schedule.data!.timezone} onPress={()=>job(j.id)}/>):<EmptyState title="No matching jobs" detail="There are no matching jobs for this business day."/>}
+ {schedule.isLoading?<LoadingState/>:schedule.isError?<ErrorState message="Unable to load this schedule." onRetry={()=>void schedule.refetch()}/>:schedule.data?.items.length?schedule.data.items.map(j=><View key={j.id}><JobCard job={j} timezone={schedule.data!.timezone} onPress={()=>job(j.id)}/>{["owner","admin","manager"].includes(workspace?.membershipRole??"")?<Pressable accessibilityRole="button" onPress={()=>setAssignment({jobId:j.id,target:"job"})}><Text style={s.link}>Assign technician</Text></Pressable>:null}</View>):<EmptyState title="No matching jobs" detail="There are no matching jobs for this business day."/>}
+ <TechnicianAssignmentSheet entry={assignment} businessId={businessId} userId={userId} onClose={()=>setAssignment(null)}/>
  {schedule.data?.truncated?<Text style={s.link}>Showing the first 100 matching jobs.</Text>:null}</Screen></SafeAreaView>;
  return <SafeAreaView style={s.safe}><Screen refreshing={home.isFetching||upcoming.isFetching} onRefresh={()=>{void home.refetch();void upcoming.refetch();}}>
- <OwnerContent key={`${userId}:${businessId}`} userId={userId} displayName={me.data?.user.displayName} data={home.data} upcoming={upcoming.data} upcomingLoading={upcoming.isLoading} upcomingError={upcoming.isError} onRetry={()=>void upcoming.refetch()} onJob={job}
+ <TechnicianAssignmentSheet entry={assignment} businessId={businessId} userId={userId} onClose={()=>setAssignment(null)}/>
+ <OwnerContent onAssign={["owner","admin","manager"].includes(workspace?.membershipRole??"")?jobId=>setAssignment({jobId,target:"job"}):undefined} key={`${userId}:${businessId}`} userId={userId} displayName={me.data?.user.displayName} data={home.data} upcoming={upcoming.data} upcomingLoading={upcoming.isLoading} upcomingError={upcoming.isError} onRetry={()=>void upcoming.refetch()} onJob={job}
  onCreate={()=>router.push({pathname:"/(office)/bookings/[businessId]/new",params:{businessId}} as never)}
  onSchedule={f=>router.push({pathname:"/office/[businessId]",params:{businessId,view:"schedule",...(f==="today"?{}:{filter:f==="pending"?"pending-bookings":"unassigned"})}})}/>
  </Screen></SafeAreaView>;
 }
-function OwnerContent({userId,displayName,data,upcoming,upcomingLoading,upcomingError,onRetry,onJob,onCreate,onSchedule}:{userId:string;displayName?:string|null;data:NonNullable<ReturnType<typeof ownerManagerHome> extends Promise<infer T>?T:never>;upcoming?:Awaited<ReturnType<typeof mobileDashboardBookings>>;upcomingLoading:boolean;upcomingError:boolean;onRetry:()=>void;onJob:(id:string)=>void;onCreate:()=>void;onSchedule:(f:"today"|"pending"|"unassigned")=>void}){
+function OwnerContent({onAssign,userId,displayName,data,upcoming,upcomingLoading,upcomingError,onRetry,onJob,onCreate,onSchedule}:{onAssign?:(id:string)=>void;userId:string;displayName?:string|null;data:NonNullable<ReturnType<typeof ownerManagerHome> extends Promise<infer T>?T:never>;upcoming?:Awaited<ReturnType<typeof mobileDashboardBookings>>;upcomingLoading:boolean;upcomingError:boolean;onRetry:()=>void;onJob:(id:string)=>void;onCreate:()=>void;onSchedule:(f:"today"|"pending"|"unassigned")=>void}){
  const eligible=useMemo(()=>eligibleWidgets(data.workspace),[data.workspace]);
  const {state,controller}=useDashboardPreferences(userId,data.workspace.id,eligible);
  const {retry}=useNavigation();
@@ -91,7 +95,7 @@ function OwnerContent({userId,displayName,data,upcoming,upcomingLoading,upcoming
  {draft?<DashboardEditor layout={readLayout(JSON.stringify(draft),effective)} onChange={setDraft} onDefault={()=>setDraft(defaultLayout(effective))} onCancel={()=>setDraft(null)} onSave={()=>void save()} saving={state.busy} error={state.error} conflict={!!state.conflict} dirty={JSON.stringify(readLayout(JSON.stringify(draft),effective))!==JSON.stringify(readLayout(JSON.stringify(state.layout),effective))}/>:
  <>
  {state.error?<Text accessibilityLiveRegion="polite">{state.error}</Text>:state.pending?<Text>Changes waiting to sync.</Text>:null}
- <OwnerDashboard techniciansClockedIn={canReadTechnicians&&!technicians.isError?technicians.data?.techniciansClockedIn??null:null} showTechniciansClockedIn={canReadTechnicians} displayName={displayName} financial={financialData} data={data} upcoming={upcoming?.items??[]} upcomingLoading={upcomingLoading} upcomingError={upcomingError} truncated={!!upcoming?.truncated} layout={readLayout(JSON.stringify(state.layout),effective)} onWorkspace={()=>setSwitching(true)} onCreate={onCreate} canCreate={["owner","admin","manager"].includes(data.workspace.membershipRole)} onEdit={()=>{if(!state.loading&&!state.revoked&&!state.conflict)setDraft(readLayout(JSON.stringify(state.layout),effective));}} onJob={onJob} onSchedule={onSchedule} onRetry={onRetry}/>
+ <OwnerDashboard onAssign={onAssign} techniciansClockedIn={canReadTechnicians&&!technicians.isError?technicians.data?.techniciansClockedIn??null:null} showTechniciansClockedIn={canReadTechnicians} displayName={displayName} financial={financialData} data={data} upcoming={upcoming?.items??[]} upcomingLoading={upcomingLoading} upcomingError={upcomingError} truncated={!!upcoming?.truncated} layout={readLayout(JSON.stringify(state.layout),effective)} onWorkspace={()=>setSwitching(true)} onCreate={onCreate} canCreate={["owner","admin","manager"].includes(data.workspace.membershipRole)} onEdit={()=>{if(!state.loading&&!state.revoked&&!state.conflict)setDraft(readLayout(JSON.stringify(state.layout),effective));}} onJob={onJob} onSchedule={onSchedule} onRetry={onRetry}/>
  </>}
  <DashboardWorkspaceSelector visible={switching} onClose={()=>setSwitching(false)}/></>;
 }
