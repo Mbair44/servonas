@@ -1,0 +1,27 @@
+name: MMS photo upload validation
+on:
+  pull_request:
+    paths:
+      - 'lib/customerMessages/**'
+      - 'app/app/**/customers/messages/**'
+      - 'tests/mmsPhotoUpload.test.ts'
+      - 'tests/browser/mmsPhotoUpload.browser.test.mjs'
+      - '.github/workflows/mms-photo-upload-validation.yml'
+permissions:
+  contents: read
+jobs:
+  photo-upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright-core install --with-deps chrome webkit
+      - name: Validate photo preparation and draft uploads
+        env:
+          CHECKOUT_REQUIRE_BROWSERS: '1'
+        run: node --import tsx --test tests/mmsPhotoUpload.test.ts tests/browser/mmsPhotoUpload.browser.test.mjs
+      - run: pnpm exec tsc --noEmit
