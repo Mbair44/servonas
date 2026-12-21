@@ -5,7 +5,7 @@ export type EntitlementRecord={id:string;entitlement_key:string;status:string;st
 export type AccessReason="allowed"|"no_entitlement"|"scheduled"|"expired"|"suspended"|"canceled"|"superseded"|"capability_not_included"|"limit_reached"|"evaluation_failed";
 export type CapabilityAccessResult={allowed:boolean;capability:CapabilityCode;entitlementCode:EntitlementCode|null;entitlementStatus:EntitlementStatus|null;reason:AccessReason;limit:number|null;currentUsage:number|null};
 export function effectiveStatus(row:EntitlementRecord,at=new Date()):EntitlementStatus{
- if(["suspended","canceled","superseded"].includes(row.status))return row.status as EntitlementStatus;
+ if(["suspended","canceled","superseded","expired"].includes(row.status))return row.status as EntitlementStatus;
  const now=at.getTime(),start=new Date(row.starts_at).getTime(),end=row.ends_at?new Date(row.ends_at).getTime():null,grace=row.grace_period_ends_at?new Date(row.grace_period_ends_at).getTime():null;
  if(Number.isNaN(start)||now<start)return"scheduled";if(end!==null&&now>=end)return grace!==null&&now<grace?"grace_period":"expired";return row.status==="grace_period"?"grace_period":"active";
 }

@@ -1,0 +1,38 @@
+name: P0 Stripe Phase A native validation
+on:
+  push:
+    branches: [codex/p0-stripe-phase-a-validation]
+permissions:
+  contents: read
+concurrency:
+  group: p0-stripe-phase-a-validation
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Web and mobile TypeScript
+        run: |
+          pnpm exec tsc --noEmit --incremental false
+          pnpm --filter @servonas/mobile typecheck
+      - name: Focused subscription tests
+        run: |
+          node --import tsx --test tests/subscriptionIntegrityDatabase.test.ts tests/subscriptionReconciliation.test.ts tests/subscriptionBillingPrice.test.ts tests/servonasCheckout.test.ts tests/subscriptionEventOrdering.test.ts tests/subscriptionPlans.test.ts tests/entitlements.test.ts tests/entitlementService.test.ts tests/pricingFoundation.test.ts tests/pricingPhaseDFinal.test.ts
+      - name: Disposable Supabase migration rehearsal and native races
+        env:
+          CI: "true"
+          P0_STRIPE_VALIDATE: "true"
+          SUPABASE_TELEMETRY_DISABLED: "1"
+        run: bash scripts/test-secure-foundation-chain.sh

@@ -201,3 +201,13 @@ export function mobileAssignedOperation(businessId:string,id:string,signal?:Abor
 export function mobileRecordOperationReturn(businessId:string,id:string,input:RentalCompletionRequest){
  return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/rental-operations/${encodeURIComponent(id)}/return`,input,assignedRentalOperationSavedSchema);
 }
+
+export async function mobileSubscriptionStatus(businessId:string,signal?:AbortSignal){
+ const schema={parse:(body:unknown)=>{
+  const value=body as {data?:{plan?:unknown;status?:unknown}};
+  if(!value.data||(value.data.plan!==null&&typeof value.data.plan!=="string")||
+   (value.data.status!==null&&typeof value.data.status!=="string"))throw Error("Invalid subscription status.");
+  return {data:{plan:value.data.plan as string|null,status:value.data.status as string|null}};
+ }};
+ return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/subscription`,schema,signal);
+}
