@@ -32,7 +32,13 @@ export async function executeSmsSubmission<T extends ProviderResult>(
 ){
  const {receipt,claimed}=reservation;
  if(!claimed){
-  if(receipt.message_sid)return {sid:receipt.message_sid};
+  if(receipt.message_sid){
+   if(receipt.state!=="reconciled"){
+    const stage=receipt.failure_stage;
+    return {sid:receipt.message_sid,persistenceWarning:smsPersistenceWarning(stage==="usage"||stage==="history"||stage==="receipt_status"?stage:"unknown")};
+   }
+   return {sid:receipt.message_sid};
+  }
   throw new TenantSmsError("This SMS request is pending or its outcome is uncertain. Check Twilio before sending another message.","SEND_UNCERTAIN");
  }
  const mark=async(state:"pending"|"rejected",stage:string)=>{try{await deps.mark(receipt,state,stage);}catch{/* Reservation remains blocked. */}};

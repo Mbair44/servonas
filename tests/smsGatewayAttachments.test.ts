@@ -79,6 +79,7 @@ test("gateway submits zero, one and two attachments in requested order, includin
    assert.match(accepted.persistenceWarning??"",new RegExp(`${stage}.*Do not resend`));
    const replay=await sendTenantTwilioMessage(input);
    assert.equal(replay.sid,accepted.sid);
+   assert.match(replay.persistenceWarning??"",/Do not resend/);
    assert.equal(receipts.get(input.sourceId)?.state,"pending");
   }
   assert.equal(sentForms.length,5,"retries must not submit again after acceptance");

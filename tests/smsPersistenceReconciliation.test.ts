@@ -29,7 +29,8 @@ test("a failed post-acceptance write remains accepted and never submits twice",a
   assert.equal(result.sid,"SM123");assert.match(result.persistenceWarning??"",/Twilio accepted.*Do not resend/);
   assert.match(result.persistenceWarning??"",stage==="bind"?/acceptance confirmation/:/internal records/);
   assert.ok(calls.includes("report"));
-  assert.deepEqual(await executeSmsSubmission({receipt:{...receipt,message_sid:"SM123"},claimed:false},deps),{sid:"SM123"});
+  const replay=await executeSmsSubmission({receipt:{...receipt,message_sid:"SM123",state:"pending"},claimed:false},deps);
+  assert.equal(replay.sid,"SM123");assert.match(replay.persistenceWarning??"",/Do not resend/);
   assert.equal(calls.filter(c=>c==="submit").length,1);
  }
 });
