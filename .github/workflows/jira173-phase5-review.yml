@@ -1,0 +1,50 @@
+name: Jira 173 Phase 5 focused review
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  focused:
+    if: github.head_ref == 'codex/jira173-phase5g-local'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Booking, calendar, detail, authorization and operations
+        run: >-
+          node --import tsx --test
+          tests/mobileBookingList.test.ts tests/mobileBookingListView.test.ts
+          tests/mobileBookingCalendar.test.ts tests/mobileBookingDetailsFoundation.test.ts
+          tests/mobileRentalDetail.test.ts tests/mobileRentalActionLabels.test.ts
+          tests/mobileRentalAssignmentRepair.test.ts tests/mobileAssignedRentalOperation.test.ts
+          tests/mobileApiAuth.test.ts tests/jira126RentalOperations.test.ts
+          tests/jira126AssignmentAtomicity.test.ts tests/jira127RentalOperationCollection.test.ts
+          tests/rentalEquipmentManifest.test.ts tests/p0RentalReturn.test.mjs
+          tests/p0MobileRentalCompletion.test.ts
+      - name: TypeScript
+        run: |
+          pnpm exec tsc --noEmit --incremental false
+          pnpm --dir apps/mobile exec tsc --noEmit --incremental false
+      - name: Focused lint
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: |
+          pnpm exec eslint lib/mobileAssignedRentalOperation.ts tests/mobileAssignedRentalOperation.test.ts \
+            'app/api/v1/mobile/businesses/[businessId]/rental-operations/route.ts' \
+            'app/api/v1/mobile/businesses/[businessId]/rental-operations/[operationId]/route.ts' \
+            'app/api/v1/mobile/businesses/[businessId]/rental-operations/[operationId]/return/route.ts' \
+            'apps/mobile/app/(protected)/rental-operations/[businessId]/[operationId].tsx'
+      - name: Native PostgreSQL migration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-16
+          PG_BIN=/usr/lib/postgresql/16/bin bash scripts/test-jira173-phase5g-postgres.sh

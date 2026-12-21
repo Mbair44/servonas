@@ -1,11 +1,12 @@
-import {StyleSheet,View,Text,Pressable} from "react-native";
+import {StyleSheet,View,Text,Pressable,useWindowDimensions} from "react-native";
 import type {Destination,TabId} from "../lib/destinations";
 import {DashboardIcon} from "./dashboard-ui";
 import {createThemedStyles,useAppTheme} from "./theme-provider";
 export function MobileTabBar({tabs,active,onSelect}:{tabs:Destination[];active:TabId|null;onSelect:(id:TabId)=>void}){
- const s=useStyles(),{colors}=useAppTheme();
+ const s=useStyles(),{colors}=useAppTheme(),{width,fontScale}=useWindowDimensions();
+ const compact=width/fontScale<340;
  return <View style={s.bar} accessibilityRole="tablist">{tabs.map(tab=><Pressable key={tab.id} accessibilityRole="tab" accessibilityLabel={tab.label} accessibilityState={{selected:active===tab.id,disabled:!tab.available}} disabled={!tab.available} onPress={()=>onSelect(tab.id)} style={[s.tab,!tab.available&&s.disabled]}>
- <View style={[s.icon,active===tab.id&&s.selected]}><DashboardIcon name={tab.id} color={active===tab.id?colors.blue:colors.tabInactive} size={23}/></View><Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} style={[s.label,active===tab.id&&s.active]}>{tab.label}</Text>
+ <View style={[s.icon,active===tab.id&&s.selected]}><DashboardIcon name={tab.id} color={active===tab.id?colors.blue:colors.tabInactive} size={23}/></View>{(!compact||active===tab.id)&&<Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[s.label,active===tab.id&&s.active]}>{tab.label}</Text>}
  </Pressable>)}</View>;
 }
 const useStyles=createThemedStyles(c=>StyleSheet.create({

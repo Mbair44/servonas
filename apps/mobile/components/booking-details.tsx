@@ -80,6 +80,7 @@ export function BookingDetails({
   setDraft,
   onExit,
   onConfirmed,
+  confirmationReturnLabel,
   onViewJob,
   timeZone,
   scheduling,
@@ -91,6 +92,7 @@ export function BookingDetails({
   setDraft: (update: Partial<BookingDraft>) => void;
   onExit: () => void;
   onConfirmed: () => void;
+  confirmationReturnLabel?:string;
   onViewJob: (jobId: string) => void;
   timeZone: string;
   scheduling: MobileBookingConfigData["scheduling"];
@@ -518,9 +520,9 @@ export function BookingDetails({
           jobId: result.jobId,
         });
       }
-      await queryClient.invalidateQueries({
-        queryKey: ["tenant", userId, businessId, "jobs"],
-      });
+      await Promise.all(["jobs","booking-list","booking-calendar"].map(resource=>queryClient.invalidateQueries({
+        queryKey: ["tenant", userId, businessId, resource],
+      })));
       setStage("confirmation");
     } catch (e) {
       const api = e as MobileApiError;
@@ -1087,7 +1089,7 @@ export function BookingDetails({
           title="View job"
           onPress={() => confirmation && onViewJob(confirmation.jobId)}
         />
-        <Primary title="Return to dashboard" onPress={onConfirmed} />
+        <Primary title={confirmationReturnLabel??"Return to dashboard"} onPress={onConfirmed} />
       </View>
     );
   return (

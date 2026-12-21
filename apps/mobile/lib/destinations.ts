@@ -17,7 +17,7 @@ export function destinations(workspace: Workspace, experience: Experience): Dest
   const more: Destination = {id:"more",label:"More",symbol:"•••",available:true};
   return experience === "office" ? [
     {id:"home",label:"Home",symbol:"⌂",available:true},
-    {id:"bookings",label:"Bookings",symbol:"▦",available:false},
+    {id:"bookings",label:"Bookings",symbol:"▦",available:true},
     messages, {id:"team",label:"Team",symbol:"♙",available:false}, more,
   ] : [
     {id:"my-day",label:"My Day",symbol:"⌂",available:true},
@@ -29,6 +29,7 @@ export function destinations(workspace: Workspace, experience: Experience): Dest
 export function destinationRoute(id: TabId, businessId: string): {pathname:string;params:Record<string,string>} | null {
   switch(id) {
     case "home": return {pathname:"/office/[businessId]",params:{businessId}};
+    case "bookings": return {pathname:"/bookings/[businessId]",params:{businessId}};
     case "my-day": return {pathname:"/technician/[businessId]",params:{businessId}};
     case "jobs": return {pathname:"/technician/[businessId]",params:{businessId,view:"jobs"}};
     case "messages": return {pathname:"/messages/[businessId]",params:{businessId}};
@@ -40,6 +41,7 @@ export function destinationRoute(id: TabId, businessId: string): {pathname:strin
 export function activeDestination(path: string, section?: string, view?: string): TabId | null {
   if (path === "/" && section === "more") return "more";
   if (/^\/office\/[^/]+$/.test(path)) return "home";
+  if (/^\/bookings\/[^/]+$/.test(path)) return "bookings";
   if (/^\/technician\/[^/]+$/.test(path)) return view === "jobs" ? "jobs" : "my-day";
   if (/^\/messages\/[^/]+$/.test(path)) return "messages";
   if (/^\/timecards\/[^/]+$/.test(path)) return "timecards";
@@ -51,7 +53,7 @@ export function resolveTabAccess(workspaces:Workspace[],path:string,active:TabId
  const pathId=path==="/"?null:path.split("/")[2];
  const workspace=pathId?workspaces.find(w=>w.id===pathId):workspaces.find(w=>w.id===savedWorkspace)??workspaces[0];
  if(!workspace)return null;
- const experience:Experience|null=path.startsWith("/office/")?"office":
+ const experience:Experience|null=path.startsWith("/office/")||path.startsWith("/bookings/")?"office":
   path.startsWith("/technician/")||path.startsWith("/timecards/")?"technician":
   savedExperience==="office"||savedExperience==="technician"?savedExperience:
   canUseExperience(workspace,"office")?"office":canUseExperience(workspace,"technician")?"technician":null;

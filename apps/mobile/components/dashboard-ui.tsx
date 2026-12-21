@@ -5,7 +5,7 @@ import {dashboardMoney,dashboardSingleColumn,metricValueSize} from "../lib/dashb
 import {timeLabel,statusLabel,bookingStatusLabel} from "../lib/presentation";
 import {eligibleWidgets,widgetLabels,moveWidget,nextAssignedJob,type Layout,type Widget} from "../lib/dashboard-layout";
 
-export type IconName="home"|"bookings"|"messages"|"team"|"more"|"my-day"|"jobs"|"timecards"|"chevron"|"plus"|"edit"|"alert"|"calendar"|"wallet"|"clock"|"pin"|"up"|"down"|"receipt"|"check";
+export type IconName="home"|"bookings"|"messages"|"team"|"more"|"my-day"|"jobs"|"timecards"|"chevron"|"plus"|"edit"|"alert"|"calendar"|"wallet"|"clock"|"pin"|"up"|"down"|"receipt"|"check"|"delivery"|"pickup";
 type Segment=[number,number,number,number];
 const lines:Record<IconName,Segment[]>={
  home:[[3,11,12,3],[12,3,21,11],[5,10,5,21],[5,21,19,21],[19,21,19,10],[10,21,10,15],[10,15,14,15],[14,15,14,21]],
@@ -26,6 +26,8 @@ const lines:Record<IconName,Segment[]>={
  receipt:[[5,3,19,3],[5,3,5,21],[19,3,19,21],[5,21,9,18],[9,18,13,21],[13,21,19,18],[8,8,16,8],[8,12,16,12]],
  check:[[3,12,8,20],[8,20,21,5]],
  up:[[5,15,12,8],[12,8,19,15]],down:[[5,9,12,16],[12,16,19,9]]
+ ,delivery:[[2,6,14,6],[14,6,14,17],[2,6,2,17],[2,17,6,17],[10,17,17,17],[14,10,18,10],[18,10,22,14],[22,14,22,17],[21,17,22,17],[6,17,8,15],[8,15,10,17],[10,17,8,19],[8,19,6,17],[17,17,19,15],[19,15,21,17],[21,17,19,19],[19,19,17,17]],
+ pickup:[[4,12,4,20],[4,20,20,20],[20,20,20,12],[4,12,9,12],[15,12,20,12],[12,3,12,15],[7,8,12,3],[12,3,17,8],[7,15,12,15],[12,15,17,15]]
 };
 export function DashboardIcon({name,color,size=24}:{name:IconName;color:string;size?:number}){
  const scale=size/24;

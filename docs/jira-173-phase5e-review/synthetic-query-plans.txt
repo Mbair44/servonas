@@ -1,0 +1,68 @@
+
+cursor
+Limit  (cost=1.34..26.18 rows=26 width=12) (actual time=0.264..0.288 rows=26.00 loops=1)
+  Buffers: shared hit=9 dirtied=1 written=1
+  ->  Incremental Sort  (cost=1.34..1426.21 rows=1491 width=12) (actual time=0.261..0.273 rows=26.00 loops=1)
+        Sort Key: rental_starts_at, id
+        Presorted Key: rental_starts_at
+        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 26kB  Peak Memory: 26kB
+        Buffers: shared hit=9 dirtied=1 written=1
+        ->  Index Scan using bookings_business_rental_interval_idx on bookings  (cost=0.41..1359.11 rows=1491 width=12) (actual time=0.121..0.154 rows=27.00 loops=1)
+              Index Cond: ((business_id = 2) AND (rental_starts_at >= '2028-01-01 00:00:00+00'::timestamp with time zone))
+              Filter: (ROW(rental_starts_at, id) > ROW('2028-01-01 00:00:00+00'::timestamp with time zone, 10000))
+              Index Searches: 1
+              Buffers: shared hit=9 dirtied=1 written=1
+Planning:
+  Buffers: shared hit=93
+Planning Time: 0.432 ms
+Execution Time: 0.365 ms
+
+overlap
+Limit  (cost=1236.53..1236.59 rows=26 width=12) (actual time=4.052..4.061 rows=26.00 loops=1)
+  Buffers: shared hit=635
+  ->  Sort  (cost=1236.53..1240.26 rows=1492 width=12) (actual time=4.051..4.054 rows=26.00 loops=1)
+        Sort Key: rental_starts_at, id
+        Sort Method: top-N heapsort  Memory: 26kB
+        Buffers: shared hit=635
+        ->  Seq Scan on bookings  (cost=0.00..1194.00 rows=1492 width=12) (actual time=2.397..3.591 rows=1494.00 loops=1)
+              Filter: ((rental_starts_at IS NOT NULL) AND (business_id = 2) AND ((rental_ends_at > '2028-01-01 00:00:00+00'::timestamp with time zone) OR ((rental_ends_at IS NULL) AND (rental_starts_at >= '2028-01-01 00:00:00+00'::timestamp with time zone))))
+              Rows Removed by Filter: 48506
+              Buffers: shared hit=635
+Planning Time: 0.199 ms
+Execution Time: 4.077 ms
+
+equipment
+Limit  (cost=2419.29..2419.36 rows=26 width=12) (actual time=4.274..4.282 rows=26.00 loops=1)
+  Buffers: shared hit=635 dirtied=1
+  ->  Sort  (cost=2419.29..2421.16 rows=746 width=12) (actual time=4.273..4.277 rows=26.00 loops=1)
+        Sort Key: b.rental_starts_at, b.id
+        Sort Method: quicksort  Memory: 27kB
+        Buffers: shared hit=635 dirtied=1
+        ->  Hash Right Semi Join  (cost=1092.83..2398.03 rows=746 width=12) (actual time=3.462..4.263 rows=52.00 loops=1)
+              Hash Cond: (i.booking_id = b.id)
+              Buffers: shared hit=635 dirtied=1
+              ->  Nested Loop  (cost=86.42..1359.47 rows=7500 width=4) (actual time=0.070..0.840 rows=156.00 loops=1)
+                    Buffers: shared hit=316 dirtied=1
+                    ->  Seq Scan on inventory_items v  (cost=0.00..1.30 rows=1 width=4) (actual time=0.007..0.020 rows=1.00 loops=1)
+                          Filter: ((name ~~* '%Water Slide%'::text) AND (business_id = 2))
+                          Rows Removed by Filter: 19
+                          Buffers: shared hit=1
+                    ->  Bitmap Heap Scan on booking_items i  (cost=86.42..1283.17 rows=7500 width=8) (actual time=0.054..0.782 rows=156.00 loops=1)
+                          Recheck Cond: (inventory_item_id = v.id)
+                          Heap Blocks: exact=156
+                          Buffers: shared hit=315 dirtied=1
+                          ->  Bitmap Index Scan on booking_items_inventory_date_idx  (cost=0.00..84.55 rows=7500 width=0) (actual time=0.012..0.012 rows=156.00 loops=1)
+                                Index Cond: (inventory_item_id = v.id)
+                                Index Searches: 1
+                                Buffers: shared hit=2
+              ->  Hash  (cost=944.00..944.00 rows=4993 width=12) (actual time=3.388..3.389 rows=5000.00 loops=1)
+                    Buckets: 8192  Batches: 1  Memory Usage: 228kB
+                    Buffers: shared hit=319
+                    ->  Seq Scan on bookings b  (cost=0.00..944.00 rows=4993 width=12) (actual time=0.003..2.467 rows=5000.00 loops=1)
+                          Filter: ((rental_starts_at IS NOT NULL) AND (business_id = 2))
+                          Rows Removed by Filter: 45000
+                          Buffers: shared hit=319
+Planning:
+  Buffers: shared hit=112 written=1
+Planning Time: 0.741 ms
+Execution Time: 4.310 ms

@@ -1,0 +1,9 @@
+{
+  "id": "01a29704-bda9-7ee0-96db-42ce59aa1595",
+  "group": "30218163-0750-48e0-bf82-7cff5a16f6b4",
+  "platform": "ios",
+  "runtime": "4554768ed8197fe4ca26bbd52975a321e85a274d",
+  "buildNumber": "11",
+  "localFingerprint": "4554768ed8197fe4ca26bbd52975a321e85a274d",
+  "source": "read-only eas channel:view production and local fingerprint:generate"
+}

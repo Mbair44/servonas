@@ -1,0 +1,1 @@
+export function useNavigation(){return {state:{phase:"ready",userId:"preview-user"},workspace:{id:"preview-business",displayName:"Copper State Bounce · Illustrative",membershipRole:"owner",availableCapabilities:["operational_dashboard","financial_dashboard"]}};}

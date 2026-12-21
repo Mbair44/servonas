@@ -5,3 +5,5 @@ export * from "./rental-schedule.ts";
 export * from "./phone.ts";
 export * from "./bookingNotification.ts";
 export * from "./mobile-api/rentalReturn.ts";
+export * from "./mobile-api/bookingList.ts";
+export * from "./mobile-api/rentalDetail.ts";

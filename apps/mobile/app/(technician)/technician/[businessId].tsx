@@ -4,7 +4,7 @@ import {useLocalSearchParams,useRouter} from "expo-router";
 import {useMutation,useQuery} from "@tanstack/react-query";
 import * as Crypto from "expo-crypto";
 import {useEffect,useRef,useState} from "react";
-import {mobileDashboardContext,mobileClockIn,mobileClockOut,mobileEndBreak,mobileJobs,mobileMe,mobileStartBreak,mobileTimekeeping,technicianHome} from "../../../lib/api";
+import {mobileAssignedOperations,mobileDashboardContext,mobileClockIn,mobileClockOut,mobileEndBreak,mobileJobs,mobileMe,mobileStartBreak,mobileTimekeeping,technicianHome} from "../../../lib/api";
 import {mobileMeQueryKey,tenantQueryKey} from "../../../lib/queryState";
 import {AppHeader,EmptyState,ErrorState,JobCard,LoadingState,Screen} from "../../../components/mobile-ui";
 import {TechnicianDashboard,DashboardClockPanel,DashboardClockReadout} from "../../../components/dashboard-ui";
@@ -19,6 +19,7 @@ export default function TechnicianHome(){
  const eligible=!!me.data?.workspaces.find(w=>w.id===businessId)?.technicianEligible,userId=me.data?.user.id;
  const home=useQuery({queryKey:tenantQueryKey(userId??"pending",businessId,"technician-home"),queryFn:({signal})=>technicianHome(businessId,signal),enabled:!!userId&&eligible,retry:(n,e:any)=>![401,403,404].includes(e?.status)&&n<1});
  const jobs=useQuery({queryKey:tenantQueryKey(userId??"pending",businessId,"jobs",range),queryFn:({signal})=>mobileJobs(businessId,range,signal,"assigned"),enabled:!!userId&&eligible&&view==="jobs",retry:1});
+ const extraOperations=useQuery({queryKey:tenantQueryKey(userId??"pending",businessId,"assigned-operations",range),queryFn:({signal})=>mobileAssignedOperations(businessId,range,signal),enabled:!!userId&&eligible&&view==="jobs",retry:false});
  const clock=useQuery({queryKey:tenantQueryKey(userId??"pending",businessId,"timekeeping"),queryFn:({signal})=>mobileTimekeeping(businessId,signal),enabled:!!userId&&eligible&&view!=="jobs",retry:1});
  const refetchClock=clock.refetch;
  useEffect(()=>{const sub=AppState.addEventListener("change",state=>{if(state==="active"&&eligible&&view!=="jobs")void refetchClock();});return()=>sub.remove();},[eligible,view,refetchClock]);
@@ -27,12 +28,19 @@ export default function TechnicianHome(){
  const go=(jobId:string)=>router.push({pathname:"/jobs/[businessId]/[jobId]",params:{businessId,jobId}});
  if(me.isLoading||home.isLoading&&eligible)return <SafeAreaView style={s.safe}><LoadingState/></SafeAreaView>;
  if(me.isError||home.isError||!eligible||!home.data)return <SafeAreaView style={s.safe}><Screen><AppHeader title="My day" onSettings={()=>router.replace("/")}/><ErrorState message={!eligible?"Technician access is unavailable.":"Unable to load your dashboard."} onRetry={()=>{void me.refetch();void home.refetch();}}/></Screen></SafeAreaView>;
- return <SafeAreaView style={s.safe}><Screen refreshing={home.isFetching||jobs.isFetching||clock.isFetching} onRefresh={()=>{void home.refetch();if(view==="jobs")void jobs.refetch();else void clock.refetch();}}>
+ return <SafeAreaView style={s.safe}><Screen refreshing={home.isFetching||jobs.isFetching||clock.isFetching} onRefresh={()=>{void home.refetch();if(view==="jobs"){void jobs.refetch();void extraOperations.refetch();}else void clock.refetch();}}>
  {view==="jobs"?<>
  <AppHeader title="Jobs" subtitle={home.data.workspace.displayName} onSettings={()=>setSwitching(true)}/>
  <View style={s.tabs}>{(["today","upcoming","past"] as const).map(value=><Pressable key={value} accessibilityRole="button" onPress={()=>setRange(value)} style={[s.tab,range===value&&s.selectedTab]}><Text style={[s.tabText,range===value&&s.selectedTabText]}>{value[0].toUpperCase()+value.slice(1)}</Text></Pressable>)}</View>
  {jobs.isLoading?<LoadingState/>:jobs.isError?<ErrorState message="Unable to load jobs." onRetry={()=>void jobs.refetch()}/>:jobs.data?.items.length?jobs.data.items.map(job=><JobCard key={job.id} job={job} timezone={jobs.data!.timezone} onPress={()=>go(job.id)}/>):<EmptyState title={`No ${range} jobs`} detail="There are no assigned jobs in this period."/>}
  {jobs.data?.truncated?<Text style={s.notice}>Showing the first 100 jobs.</Text>:null}
+ {extraOperations.isError?<ErrorState message="Assigned rental operations could not be loaded." onRetry={()=>void extraOperations.refetch()}/>:null}
+ {extraOperations.data?.items.map(op=><Pressable key={op.id} accessibilityRole="button" style={s.notice}
+  onPress={()=>router.push({pathname:"/(protected)/rental-operations/[businessId]/[operationId]",params:{businessId,operationId:op.id}} as never)}>
+  <Text style={s.sectionTitle}>{op.type==="delivery"?"Delivery":"Pickup"} · Booking #{op.number}</Text>
+  <Text style={s.notice}>{op.customer} · {op.status.replaceAll("_"," ")}{op.startsAt?" · "+new Intl.DateTimeFormat("en-US",{timeZone:extraOperations.data!.timezone,dateStyle:"medium",timeStyle:"short"}).format(new Date(op.startsAt)):""}</Text>
+ </Pressable>)}
+ {extraOperations.data?.truncated?<Text style={s.notice}>More operations may be available. Contact the office.</Text>:null}
  </>:<TechnicianDashboard operationTypes={operation.data?.operationTypes} equipmentSummaries={operation.data?.equipmentSummaries} data={home.data} onWorkspace={()=>setSwitching(true)} onJob={go} clock={<TimeClockCard businessId={businessId} userId={userId!} router={router} data={clock.data} loading={clock.isLoading} error={clock.isError?(clock.error as Error).message:null} onRefresh={()=>clock.refetch()}/>}/>}
  <DashboardWorkspaceSelector visible={switching} onClose={()=>setSwitching(false)}/>
  </Screen></SafeAreaView>;

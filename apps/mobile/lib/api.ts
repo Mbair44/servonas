@@ -31,8 +31,26 @@ import {
   mobileServiceJobCreateResponseSchema,mobileServiceJobPreviewResponseSchema,type MobileServiceJobCreateRequest,type MobileServiceJobCreateData,type MobileServiceJobPreviewRequest,type MobileServiceJobPreviewData,
 } from "@servonas/shared";
 import { supabase } from "./supabase";
+import {bookingListResponseSchema,type BookingListFilters,type BookingListPage} from "@servonas/shared";
+import {mobileRentalDetailResponseSchema,type MobileRentalDetail} from "@servonas/shared";
+export function mobileRentalDetail(businessId:string,kind:"booking"|"job",id:string,assigned:boolean,signal?:AbortSignal):Promise<MobileRentalDetail|null>{
+  return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/rental-details/${kind}/${encodeURIComponent(id)}${assigned?"?scope=assigned":""}`,mobileRentalDetailResponseSchema,signal);
+}
+export function mobileTransitionRentalOperation(businessId:string,jobId:string,operationId:string,input:{status:string;requestId:string}){
+  const schema={parse:(body:unknown)=>{const value=body as {data?:{status:string;attention:boolean}};if(!value.data||typeof value.data.attention!=="boolean")throw Error("Invalid operation response");return {data:value.data};}};
+  return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs/${encodeURIComponent(jobId)}/operations/${encodeURIComponent(operationId)}`,input,schema);
+}
+export function mobileSaveRentalChecklist(businessId:string,jobId:string,operationId:string,input:{key:string;quantity:number;damaged:number;notes:string}){
+  const schema={parse:(body:unknown)=>{const value=body as {data?:{saved:boolean}};if(!value.data?.saved)throw Error("Invalid checklist response");return {data:value.data};}};
+  return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs/${encodeURIComponent(jobId)}/operations/${encodeURIComponent(operationId)}/checklist`,input,schema);
+}
 export class MobileApiError extends Error{constructor(public status:number,message:string,public details?:unknown){super(message)}}
 const baseUrl=process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/$/,"");
+export async function mobileBookingList(businessId:string,filters:BookingListFilters,signal?:AbortSignal):Promise<BookingListPage>{
+  const params=new URLSearchParams();
+  for(const [key,value] of Object.entries(filters))if(value!==undefined&&value!==null&&value!=="")params.set(key,String(value));
+  return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/booking-list?${params}`,bookingListResponseSchema,signal);
+}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /**
@@ -71,7 +89,7 @@ export async function mobileClockIn(businessId:string,requestId:string):Promise<
 export async function mobileClockOut(businessId:string,requestId:string):Promise<MobileClockOutData>{return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/timekeeping/clock-out`,{requestId},mobileClockOutResponseSchema);}
 export async function mobileStartBreak(businessId:string,requestId:string,paid:boolean):Promise<MobileStartBreakData>{return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/timekeeping/start-break`,{requestId,paid},mobileStartBreakResponseSchema);}
 export async function mobileEndBreak(businessId:string,requestId:string):Promise<MobileEndBreakData>{return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/timekeeping/end-break`,{requestId},mobileEndBreakResponseSchema);}
-export async function jobDetail(businessId:string,jobId:string,signal?:AbortSignal):Promise<JobDetailData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs/${encodeURIComponent(jobId)}?electrical=1&manifest=1&completionCharge=1`,jobDetailResponseSchema,signal);}
+export async function jobDetail(businessId:string,jobId:string,signal?:AbortSignal,assigned=false):Promise<JobDetailData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs/${encodeURIComponent(jobId)}?electrical=1&manifest=1&completionCharge=1&detailView=1${assigned?"&scope=assigned":""}`,jobDetailResponseSchema,signal);}
 export async function conversations(businessId:string,cursor?:string,signal?:AbortSignal):Promise<MobileConversationListData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/conversations?limit=25${cursor?`&cursor=${encodeURIComponent(cursor)}`:""}`,mobileConversationListResponseSchema,signal);}
 export async function conversationMessages(businessId:string,key:string,cursor?:string,signal?:AbortSignal):Promise<MobileConversationMessagesData>{return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/conversations/${encodeURIComponent(key)}/messages?limit=50${cursor?`&cursor=${encodeURIComponent(cursor)}`:""}`,mobileConversationMessagesResponseSchema,signal);}
 export async function sendConversationMessage(businessId:string,key:string,input:SendConversationMessageRequest){if(!baseUrl)throw new MobileApiError(0,"Mobile API URL is not configured.");const {data:{session}}=await supabase.auth.getSession();if(!session)throw new MobileApiError(401,"Your session has expired.");let response:Response;try{response=await fetch(`${baseUrl}/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/conversations/${encodeURIComponent(key)}/messages`,{method:"POST",headers:{Authorization:`Bearer ${session.access_token}`,"content-type":"application/json"},body:JSON.stringify(input)});}catch{throw new MobileApiError(0,"Network unavailable. Your message was not submitted; retry uses the same request ID.");}const body:unknown=await response.json().catch(()=>null);if(!response.ok)throw new MobileApiError(response.status,(body as any)?.error?.message||"Message could not be submitted.");return sendConversationMessageResponseSchema.parse(body).data;}
@@ -171,4 +189,15 @@ export async function mobileDashboardFinancials(businessId:string,userId:string,
 
 export async function mobileDashboardTechnicians(businessId:string,signal?:AbortSignal){
  return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/dashboard-technicians`,dashboardTechniciansResponseSchema,signal);
+}
+
+import {assignedRentalOperationResponseSchema,assignedRentalOperationListResponseSchema,assignedRentalOperationSavedSchema} from "@servonas/shared";
+export function mobileAssignedOperations(businessId:string,range:"today"|"upcoming"|"past",signal?:AbortSignal){
+ return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/rental-operations?range=${range}`,assignedRentalOperationListResponseSchema,signal);
+}
+export function mobileAssignedOperation(businessId:string,id:string,signal?:AbortSignal){
+ return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/rental-operations/${encodeURIComponent(id)}`,assignedRentalOperationResponseSchema,signal);
+}
+export function mobileRecordOperationReturn(businessId:string,id:string,input:RentalCompletionRequest){
+ return mobilePost(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/rental-operations/${encodeURIComponent(id)}/return`,input,assignedRentalOperationSavedSchema);
 }

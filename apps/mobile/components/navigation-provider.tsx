@@ -6,6 +6,7 @@ import {clearDashboardPreferences} from "../lib/dashboard-preference-storage";
 import {preferences} from "../lib/preferences";
 import {NavigationState} from "../lib/navigation-state";
 import {clearBookingDraftForWorkspace} from "../lib/bookingDraft";
+import {clearBookingViews} from "../lib/booking-list-state";
 import {deactivateIncomingMessageNotifications} from "../lib/deviceNotifications";
 
 const Context=createContext<NavigationState|null>(null);
@@ -27,6 +28,7 @@ export function NavigationProvider({children}:{children:React.ReactNode}){
    else await preferences.clearExperience();
   },
   reset:(previous,next)=>{
+   clearBookingViews();
    // Removing queries also cancels their retryers, including transports that ignore abort.
    void client.cancelQueries({queryKey:["tenant"]});
    client.removeQueries({queryKey:["tenant"]});
@@ -42,6 +44,7 @@ export function NavigationProvider({children}:{children:React.ReactNode}){
    if(previousUser.current===id)return;
    const previous=previousUser.current;
    previousUser.current=id;
+   clearBookingViews();
    if(previous&&previous!==id)void clearDashboardPreferences(previous,navigation.getSnapshot().workspaces.map(w=>w.id)).catch(()=>undefined);
    client.clear();
    void navigation.session(id);
