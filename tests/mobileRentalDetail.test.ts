@@ -24,6 +24,8 @@ test("office roles receive independent operations and only authorized financial 
   assert.equal(d?.operations[0].status,"completed");assert.equal(d?.operations[1].status,"scheduled");
   assert.equal(d?.financial?.balanceCents,role==="manager"?undefined:7500);
   assert.equal(f.calls.find(c=>c.table==="bookings")?.columns.includes("total_cents"),role!=="manager");
+  const fields=f.calls.find(c=>c.table==="bookings")!.columns.split(",");
+  for(const absent of ["rental_date","first_name","last_name","email","phone"])assert.equal(fields.includes(absent),false);
   assert.equal(rentalDetailFinancial(f.workspace,false),role!=="manager");
  }
 });
