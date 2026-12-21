@@ -19,7 +19,7 @@ test("uses tenant Stripe Tax with discounted taxable lines and preserves integer
   const fixture = db(automatic); let requested: unknown;
   const result = await previewBookingTax(fixture.client, input(), { createProvider: (account, taxAddress, mode) => async lines => { requested = { account, taxAddress, mode, lines }; return { calculationId: "tax_calc", lines: [{ id: "rental", taxCents: 72 }, { id: "delivery", taxCents: 14 }] }; } });
   assert.deepEqual(requested, { account: "acct_tenant", taxAddress: address, mode: "exclusive", lines: [{ id: "rental", amountCents: 918, taxable: true, taxCode:"txcd_99999999",discountCents: 83 }, { id: "delivery", amountCents: 182, taxable: true,taxCode:"txcd_10000000", discountCents: 17 }] });
-  assert.deepEqual({ tax: result.taxCents, total: result.totalCents, deposit: result.depositCents }, { tax: 86, total: 1686, deposit: 422 });
+  assert.deepEqual({ tax: result.taxCents, total: result.totalCents, deposit: result.depositCents }, { tax: 86, total: 1686, deposit: 400 });
   assert.equal(result.snapshot.calculationId, "tax_calc");
   assert.deepEqual(fixture.calls, [{ table: "business_billing_settings", filters: [["business_id", businessId]] },{table:"rental_setup_service_settings",filters:[["business_id",businessId]]}, { table: "business_payment_accounts", filters: [["business_id", businessId], ["provider", "stripe"]] }]);
 });

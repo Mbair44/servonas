@@ -56,6 +56,6 @@ export async function quoteRental(input: {
   if(setupQuote.selected)Object.assign(tax.snapshot,{setupService:setupServiceSelectionSnapshot(input.setup!.rule!,setupQuote)});
   const setupAcceptedLines=tax.snapshot.lines.filter(line=>line.id.startsWith("rental_setup_service:"));
   const setupPrincipalCents=setupAcceptedLines.reduce((sum,line)=>sum+line.amountCents,0),setupTaxCents=setupAcceptedLines.reduce((sum,line)=>sum+line.taxCents,0);
-  const depositCents=input.depositPercent>=100?tax.totalCents:Math.round(Math.max(0,tax.totalCents-setupPrincipalCents-(input.tax.displayMode==="inclusive"?0:setupTaxCents))*Math.max(0,Math.min(100,input.depositPercent))/100);
+  const depositCents=input.depositPercent>=100?tax.totalCents:Math.round(Math.max(0,tax.totalCents-tax.taxCents-setupPrincipalCents+(input.tax.displayMode==="inclusive"?setupTaxCents:0))*Math.max(0,Math.min(100,input.depositPercent))/100);
   return { lines: itemLines, addons: addonLines, setupService:setupQuote, subtotalCents: tax.subtotalCents, discountCents, deliveryFeeCents: tax.deliveryFeeCents, taxCents: tax.taxCents, taxableSubtotalCents: tax.taxableSubtotalCents, totalCents: tax.totalCents, depositCents, balanceDueCents: tax.totalCents-depositCents, discount: discountResult?.ok ? discountResult.snapshot : null, taxSnapshot: tax.snapshot };
 }

@@ -62,11 +62,11 @@ export function checkoutPowerAnswer(generatorSelected:boolean, savedAnswer:Check
 /** Once unresolved, a selection stays excluded until explicitly removed or chosen again. */
 export function checkoutEstimateAmounts(input:{
  baseCents:number; addonCents:number; bannerCents:number; packagePreview:boolean;
- authoritative:boolean; depositPercent:number; setupCents:number;
+ authoritative:boolean; depositPercent:number; setupCents:number; taxCents?:number;
 }) {
- const {baseCents,addonCents,bannerCents,packagePreview,authoritative,depositPercent,setupCents}=input;
+ const {baseCents,addonCents,bannerCents,packagePreview,authoritative,depositPercent,setupCents,taxCents=0}=input;
  const totalCents=authoritative?baseCents:baseCents+(packagePreview?0:addonCents)+bannerCents;
  const depositCents=!Number.isSafeInteger(totalCents)?NaN:
-  depositPercent===100?totalCents:Math.round(Math.max(0,totalCents-setupCents)*depositPercent/100);
+  depositPercent===100?totalCents:Math.round(Math.max(0,totalCents-setupCents-taxCents)*depositPercent/100);
  return {totalCents,depositCents};
 }
