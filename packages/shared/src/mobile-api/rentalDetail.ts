@@ -7,7 +7,7 @@ export const mobileRentalDetailSchema=z.object({
   startsAt:isoDateTimeSchema.nullable(),endsAt:isoDateTimeSchema.nullable(),legacyDate:isoDateSchema.nullable(),
   customer:z.object({name:z.string(),phone:z.string().nullable(),email:z.string().nullable().optional()}),
   address:z.string().nullable(),notes:z.string().nullable().optional(),equipment:z.array(line),accessories:z.array(line),packages:z.array(z.string()),
-  operations:z.array(z.object({type:z.enum(["delivery","pickup"]),status:z.enum(operationStatuses),startsAt:isoDateTimeSchema.nullable(),endsAt:isoDateTimeSchema.nullable(),employees:z.array(z.string()),
+  operations:z.array(z.object({type:z.enum(["delivery","pickup"]),status:z.enum(operationStatuses),scheduleConfirmed:z.boolean().optional(),startsAt:isoDateTimeSchema.nullable(),endsAt:isoDateTimeSchema.nullable(),employees:z.array(z.string()),
     assignedAction:z.object({operationId:uuidSchema,nextStatus:z.enum(["dispatched","en_route","arrived","in_progress","completed"])}).optional(),
     assignedOperationId:uuidSchema.optional(),
     checklist:z.array(z.object({key:z.string(),name:z.string(),quantity:z.number().int().positive(),verified:z.number().int().nonnegative().nullable(),damaged:z.number().int().nonnegative(),notes:z.string()})).optional()})),

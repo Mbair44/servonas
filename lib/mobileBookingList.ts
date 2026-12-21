@@ -3,6 +3,7 @@ import {bookingListFiltersSchema,bookingListResponseSchema,type BookingListFilte
 import {addDays,dateInTimeZone,zonedDateTimeToUtc} from "@/lib/bookingTime";
 import {MobileApiError,type MobileAuthorizationContext} from "@/lib/mobileApi";
 import {mobileBusiness,requireOffice} from "@/lib/mobileReadModels";
+import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import type {Workspace} from "@servonas/shared";
 
 const invalid=()=>new MobileApiError("VALIDATION_FAILED","Invalid booking filters or cursor.",400);
@@ -15,12 +16,13 @@ export function parseBookingListFilters(params:URLSearchParams){
   return parseBookingListFiltersWithBooleans(values);
 }
 function parseBookingListFiltersWithBooleans(values:Record<string,string>){
-  const calendarWindow=values.calendarWindow===undefined?undefined:values.calendarWindow==="true";
-  if(values.unassigned!==undefined){
-    if(!["true","false"].includes(values.unassigned))throw invalid();
-    return parseFilters({...values,calendarWindow,unassigned:values.unassigned==="true"});
+  const parsed:Record<string,unknown>={...values};
+  for(const key of ["calendarWindow","unassigned","includeTest","includeInactive","custodyOnly"]){
+    if(values[key]===undefined)continue;
+    if(!["true","false"].includes(values[key]))throw invalid();
+    parsed[key]=values[key]==="true";
   }
-  return parseFilters({...values,calendarWindow});
+  return parseFilters(parsed);
 }
 function parseFilters(values:unknown){
   const result=bookingListFiltersSchema.safeParse(values);
@@ -37,8 +39,8 @@ export function bookingRange(filters:BookingListFilters,timezone:string,now=new 
   return {start:null,end:null,ascending:true};
 }
 export function bookingCursorScope(filters:BookingListFilters,businessId:string,userId:string,financial:boolean,timezone:string){
-  const {range,from,to,q,status,payment,employee,unassigned,operation,operationStatus,calendarWindow}=filters;
-  const selection={range,from,to,q,status,payment,employee,unassigned,operation,operationStatus,calendarWindow};
+  const {range,from,to,q,status,payment,employee,unassigned,operation,operationStatus,calendarWindow,includeTest,includeInactive,custodyOnly}=filters;
+  const selection={range,from,to,q,status,payment,employee,unassigned,operation,operationStatus,calendarWindow,includeTest,includeInactive,custodyOnly};
   return createHash("sha256").update(JSON.stringify([businessId,userId,financial,timezone,selection])).digest("hex").slice(0,24);
 }
 export function encodeBookingCursor(startsAt:string,id:string,scope:string){
@@ -104,7 +106,7 @@ export function projectBookingListItem(row:any,financial:boolean,calendarWindow=
     status:row.status,startsAt:row.rental_starts_at,endsAt:row.rental_ends_at??null,
     product:products[0]??null,additionalProducts:Math.max(0,products.length-1),
     ...(payment?{payment}:{}),
-    operations:(row.operations??[]).map((op:any)=>({type:op.operation_type,status:op.status,startsAt:op.starts_at??null,endsAt:op.ends_at??null,
+    operations:(row.operations??[]).map((op:any)=>({type:op.operation_type,status:op.status,scheduleConfirmed:op.schedule_confirmed===true,startsAt:op.starts_at??null,endsAt:op.ends_at??null,
       employees:(op.assignments??[]).filter((a:any)=>a.is_active).map((a:any)=>relation(a.technician)?.display_name).filter(Boolean),
       ...(calendarWindow?{employeeIds:(op.assignments??[]).filter((a:any)=>a.is_active).map((a:any)=>a.technician_id).filter(Boolean)}:{})}))
       .sort((a:any,b:any)=>String(a.startsAt??"").localeCompare(String(b.startsAt??"")))};
@@ -115,7 +117,7 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
   if(filters.payment&&!financial)throw new MobileApiError("FORBIDDEN","Financial access is required.",403);
   const business=await mobileBusiness(context,businessId),range=bookingRange(filters,business.timezone);
   const scope=bookingCursorScope(filters,businessId,context.user.id,financial,business.timezone);
-  const cursor=filters.cursor?decodeBookingPageCursor(filters.cursor,scope):{modern:null,legacy:null};
+  const cursor=filters.cursor&&!filters.custodyOnly?decodeBookingPageCursor(filters.cursor,scope):{modern:null,legacy:null};
   const search=bookingSearchTerm(filters.q);
   if(filters.q&&!search)throw invalid();
   const operationFilter=!!(filters.operation||filters.operationStatus||filters.employee||filters.unassigned);
@@ -123,12 +125,51 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
     "id,booking_number,status,rental_starts_at,rental_ends_at,job_id,event_start_time",
     "customer:customers!customer_id(first_name,last_name,company_name),job:jobs!job_id(job_number)",
     "items:booking_items!booking_id(id,created_at,rental_date,item_name_snapshot,inventory:inventory_items!inventory_item_id(name))",
-    `operations:rental_operations!rental_operations_booking_tenant_fk(operation_type,status,starts_at,ends_at,assignments:rental_operation_assignments!rental_operation_assignments_tenant_fk(is_active,${filters.calendarWindow?"technician_id,":""}technician:technician_profiles!rental_operation_assignments_technician_fk(display_name)))`,
+    `operations:rental_operations!rental_operations_booking_tenant_fk(operation_type,status,starts_at,ends_at,schedule_confirmed,assignments:rental_operation_assignments!rental_operation_assignments_tenant_fk(is_active,${filters.calendarWindow?"technician_id,":""}technician:technician_profiles!rental_operation_assignments_technician_fk(display_name)))`,
     ...(filters.calendarWindow?["window_ops:rental_operations!rental_operations_booking_tenant_fk()"]:[]),
     ...(financial?["amount_paid_cents,balance_due_cents"]:[]),
     ...(search?["customer_match:customers!customer_id()","job_match:jobs!job_id()","inventory_match:booking_items!booking_id(inventory:inventory_items!inventory_item_id!inner())"]:[]),
     ...(operationFilter?["op_filter:rental_operations!rental_operations_booking_tenant_fk!inner(operation_type,status,assignments:rental_operation_assignments!rental_operation_assignments_tenant_fk())"]:[]),
   ].join(",");
+  const custodyQuery=()=>{
+    const db=getSupabaseAdmin();
+    return db?.from("bookings").select("id,open_hold:rental_return_holds!rental_return_holds_booking_id_fkey!inner(booking_id),returned:rental_return_receipts!rental_return_receipts_booking_id_fkey(booking_id)")
+      .eq("business_id",businessId).eq("open_hold.business_id",businessId).eq("returned.business_id",businessId)
+      .eq("returned.outcome","returned").is("returned",null);
+  };
+  let hasOutstandingCustody:boolean|undefined;
+  if(filters.range==="upcoming"&&!filters.calendarWindow&&!filters.cursor){
+    const check=await custodyQuery()?.limit(1);
+    if(check&&!check.error)hasOutstandingCustody=!!check.data?.length;
+    else console.error("mobile_custody_summary_unavailable",{businessId,code:check?.error?.code});
+  }
+  if(filters.custodyOnly){
+    // Return holds and receipts have no authenticated SELECT grant. Read only
+    // their booking IDs after office authorization; details still use the
+    // caller's RLS-bound client and the same explicit projection as the list.
+    const position=filters.cursor?decodeBookingCursor(filters.cursor,scope):null;
+    let holds=custodyQuery()?.order("id",{ascending:true}).limit(filters.limit+1);
+    if(!holds)throw new MobileApiError("SERVICE_UNAVAILABLE","Custody review is unavailable.",503,true);
+    if(position)holds=holds.gt("id",position.id);
+    const found=await holds;
+    if(found.error)throw new MobileApiError("SERVICE_UNAVAILABLE","Custody review is unavailable.",503,true);
+    const ids=(found.data??[]).map((r:any)=>r.id as string),pageIds=ids.slice(0,filters.limit);
+    if(!pageIds.length)return {timezone:business.timezone,financialAccess:financial,items:[],nextCursor:null};
+    const details=await context.supabase.from("bookings").select(columns).eq("business_id",businessId).in("id",pageIds)
+      .eq("customer.business_id",businessId).eq("job.business_id",businessId).eq("items.inventory.business_id",businessId)
+      .eq("operations.business_id",businessId).eq("operations.assignments.business_id",businessId).eq("operations.assignments.is_active",true);
+    if(details.error||(details.data??[]).length!==pageIds.length)throw new MobileApiError("SERVICE_UNAVAILABLE","Custody review is unavailable.",503,true);
+    const rows=new Map((details.data??[]).map((r:any)=>[r.id,r]));
+    const items=pageIds.map((id:string)=>{
+      const r:any=rows.get(id);
+      const date=(r.items??[]).map((v:any)=>v.rental_date).filter(Boolean).sort()[0];
+      const startsAt=r.rental_starts_at??(date?legacyStart(date,r.event_start_time??null,business.timezone):null);
+      if(!startsAt)throw new MobileApiError("SERVICE_UNAVAILABLE","Custody booking date is unavailable.",503,true);
+      return {...projectBookingListItem({...r,rental_starts_at:startsAt},financial),custodyException:true};
+    });
+    return bookingListResponseSchema.shape.data.parse({timezone:business.timezone,financialAccess:financial,items,
+      nextCursor:ids.length>filters.limit?encodeBookingCursor("2000-01-01T00:00:00Z",pageIds[pageIds.length-1],scope):null});
+  }
   // Embedded relations are filtered by tenant as well as by their parent FK.
   function buildQuery(legacy:boolean){
   let query:any=context.supabase.from("bookings").select(columns).eq("business_id",businessId)
@@ -147,7 +188,9 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
     if(range.start)query=query.or("rental_ends_at.gt."+range.start+",and(rental_ends_at.is.null,rental_starts_at.gte."+range.start+")");
     if(range.end)query=query.lt("rental_starts_at",range.end);
   }
+  if(!filters.includeTest)query=query.or("is_test_booking.is.null,is_test_booking.eq.false");
   if(filters.status)query=query.eq("status",filters.status);
+  else if(!filters.includeInactive)query=query.not("status","in","(expired,cancelled,completed,refunded)");
   if(filters.payment){
     switch(filters.payment){
       case "refunded":query=query.eq("status","refunded");break;
@@ -241,7 +284,7 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
     if(entry.kind==="modern")position.modern={startsAt:entry.startsAt,id:entry.row.id};
     else position.legacy={date:entry.legacyDate,time:entry.row.event_start_time??null,id:entry.row.id};
   }
-  return bookingListResponseSchema.shape.data.parse({timezone:business.timezone,financialAccess:financial,
+  return bookingListResponseSchema.shape.data.parse({timezone:business.timezone,financialAccess:financial,hasOutstandingCustody,
     items:page.map(({row,startsAt})=>projectBookingListItem({...row,rental_starts_at:startsAt},financial,!!filters.calendarWindow)),
     nextCursor:ordered.length>filters.limit?encodeBookingPageCursor(position,scope):null});
 }

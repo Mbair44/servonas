@@ -1,0 +1,50 @@
+name: Jira 173 final remediation
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  targeted:
+    if: github.head_ref == 'codex/jira173-final-remediation-local'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Focused booking, payment and authorization tests
+        run: >-
+          node --import tsx --test
+          tests/jira173FinalAcceptance.test.ts tests/jira173PaymentEvidence.test.ts
+          tests/jira173DepositSql.test.ts tests/jira173FinancialAccess.test.ts
+          tests/mobileBookingList.test.ts tests/mobileBookingListView.test.ts
+          tests/mobileBookingCalendar.test.ts tests/mobileBookingDetailsFoundation.test.ts
+          tests/mobileRentalDetail.test.ts tests/mobileRentalAssignmentRepair.test.ts
+          tests/mobileAssignedRentalOperation.test.ts tests/mobileApiAuth.test.ts
+          tests/jira126RentalOperations.test.ts tests/jira126AssignmentAtomicity.test.ts
+          tests/jira127RentalOperationCollection.test.ts tests/rentalEquipmentManifest.test.ts
+          tests/rentalPaymentWebhookRecovery.test.ts tests/p0MobileRentalCompletion.test.ts
+          tests/p0RentalReturn.test.mjs
+      - name: TypeScript
+        run: |
+          pnpm exec tsc --noEmit --incremental false
+          pnpm --dir apps/mobile exec tsc --noEmit --incremental false
+      - name: Focused lint
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: |
+          pnpm exec eslint app/api/stripe/webhook/route.ts lib/rentalPaymentEvidence.ts lib/mobileBookingList.ts packages/shared/src/mobile-api/bookingList.ts 'apps/mobile/app/(office)/bookings/[businessId]/index.tsx' apps/mobile/components/booking-list-card.tsx tests/jira173FinalAcceptance.test.ts tests/jira173PaymentEvidence.test.ts
+      - name: Standard native PostgreSQL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-16
+          PG_BIN=/usr/lib/postgresql/16/bin bash scripts/test-jira173-native-postgres.sh
+          PG_BIN=/usr/lib/postgresql/16/bin bash scripts/test-jira173-phase5g-postgres.sh

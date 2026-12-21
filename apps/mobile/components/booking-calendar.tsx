@@ -1,7 +1,7 @@
 import {useEffect,useMemo} from "react";
 import {ActivityIndicator,Pressable,RefreshControl,ScrollView,StyleSheet,Text,View} from "react-native";
 import {useInfiniteQuery} from "@tanstack/react-query";
-import type {BookingListFilters,BookingListItem} from "@servonas/shared";
+import {nextRentalAction,type BookingListFilters,type BookingListItem} from "@servonas/shared";
 import {mobileBookingList} from "../lib/api";
 import {tenantQueryKey} from "../lib/queryState";
 import {bookingLocalDate,bookingWindowLabel,bookingListLabel} from "../lib/booking-list-state";
@@ -31,7 +31,7 @@ export function BookingCalendar({businessId,userId,role,filters,timezone,mode,se
   const move=(n:number)=>{if(mode==="day"){const d=addCalendarDays(selected,n);onChange(d,calendarMonth(d),mode);}else{
     const m=shiftCalendarMonth(month,n);onChange(m,m,mode);}};
   const changeMode=(m:"month"|"day")=>onChange(selected,calendarMonth(selected),m);
-  return <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={result.isRefetching&&!result.isFetchingNextPage} onRefresh={()=>void result.refetch()} tintColor={c.blue} colors={[c.blue]}/> }>
+  return <ScrollView stickyHeaderIndices={[0]} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={result.isRefetching&&!result.isFetchingNextPage} onRefresh={()=>void result.refetch()} tintColor={c.blue} colors={[c.blue]}/> }>
     {header}
     <View style={s.card}>
       <View style={s.controls}><View style={[s.segment,{flex:1}]}>{(["month","day"] as const).map(m=><Pressable key={m} accessibilityRole="button" accessibilityState={{selected:mode===m}} onPress={()=>changeMode(m)} style={[s.segmentItem,mode===m&&s.selected]}><Text style={mode===m?s.link:s.muted}>{m==="month"?"Month":"Day"}</Text></Pressable>)}</View>
@@ -60,13 +60,14 @@ export function BookingCalendar({businessId,userId,role,filters,timezone,mode,se
         {entry.booking.endsAt&&bookingLocalDate(entry.booking.startsAt,actualZone)!==bookingLocalDate(new Date(Math.max(Date.parse(entry.booking.startsAt),Date.parse(entry.booking.endsAt)-1)).toISOString(),actualZone)?
           <Text style={s.muted}>Multi-day rental · {bookingWindowLabel(entry.booking.startsAt,entry.booking.endsAt,actualZone)}</Text>:null}
         {entry.operation?<><View style={s.operation}><DashboardIcon name={entry.operation.type} color={entry.operation.type==="delivery"?c.blue:c.purple}/><Text style={[s.link,{color:entry.operation.type==="delivery"?c.blue:c.purple}]}>{bookingListLabel(entry.operation.type)} · {bookingListLabel(entry.operation.status)}</Text></View>
-          <Text style={s.muted}>{bookingWindowLabel(entry.operation.startsAt,entry.operation.endsAt,actualZone)}</Text>
-          <Text style={[s.muted,!entry.operation.employees.length&&!["completed","canceled"].includes(entry.operation.status)&&{color:c.warning}]}>{entry.operation.employees.join(", ")||(["completed","canceled"].includes(entry.operation.status)?"No active assignment":"Unassigned")}</Text></>:<Text style={s.muted}>Rental in progress · {entry.booking.product??"Equipment unavailable"}</Text>}
+          <Text style={s.muted}>{entry.operation.scheduleConfirmed===false?"Suggested · ":""}{bookingWindowLabel(entry.operation.startsAt,entry.operation.endsAt,actualZone)}</Text>
+          <Text style={[s.muted,!entry.operation.employees.length&&!["completed","canceled"].includes(entry.operation.status)&&{color:c.warning}]}>{entry.operation.employees.join(", ")||(["completed","canceled"].includes(entry.operation.status)?"No active assignment":"Unassigned")}</Text></>:<Text style={s.muted}>Rental period · {entry.booking.product??"Equipment unavailable"}</Text>}
+        {nextRentalAction(entry.booking.status,entry.booking.operations)?.label?<Text style={s.link}>Next · {nextRentalAction(entry.booking.status,entry.booking.operations)!.label}</Text>:null}
       </Pressable>)}
   </ScrollView>;
 }
 const useStyles=createThemedStyles(c=>StyleSheet.create({
-  content:{padding:20,gap:10,paddingBottom:28},card:{backgroundColor:c.card,borderWidth:1,borderColor:c.border,borderRadius:20,padding:14,gap:6},
+  content:{padding:16,gap:6,paddingBottom:28},card:{backgroundColor:c.card,borderWidth:1,borderColor:c.border,borderRadius:20,padding:14,gap:6},
   controls:{flexDirection:"row",alignItems:"center",gap:6},
   row:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:6},grow:{flex:1,minWidth:0},
   heading:{fontSize:18,fontWeight:"700",color:c.navy,flexShrink:1,textAlign:"center"},text:{fontSize:15,color:c.navy},muted:{fontSize:13,color:c.muted},link:{fontSize:15,fontWeight:"700",color:c.blue},
