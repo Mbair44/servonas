@@ -98,8 +98,8 @@ test("verified Stripe evidence binds account, amount, currency, session and acce
 
 test("the persisted allocation splits the accepted deposit and tax in integer cents",()=>{
  const allocation=attempt.accepted_quote.paymentAllocation!;
- assert.equal(allocation.eligibleTaxCents,763);
- assert.equal(allocation.eligibleChargeCents,7625);
+ assert.equal(allocation.eligibleTaxCents,0);
+ assert.equal(allocation.eligibleChargeCents,8388);
  assert.equal(allocation.expectedPaymentCents,8388);
  const full=mixedCheckoutPaymentAllocation({depositCents:33550,taxCents:3050,totalCents:33550});
  assert.equal(full?.eligibleTaxCents,3050);

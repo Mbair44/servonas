@@ -34,7 +34,7 @@ export function mixedCheckoutPaymentAllocation(quote:{depositCents:number;taxCen
  const {depositCents,taxCents,totalCents}=quote;
  if(depositCents===0)return null;
  if(taxCents>totalCents||depositCents>totalCents)throw Error("Checkout payment exceeds the accepted total.");
- const tax=Number((BigInt(depositCents)*BigInt(taxCents)+BigInt(Math.floor(totalCents/2)))/BigInt(totalCents));
+ const tax=depositCents===totalCents?taxCents:0;
  return validateEligiblePaymentAllocation({version:1,flow:"public_rental_checkout",currency:"USD",
   expectedPaymentCents:depositCents,eligibleChargeCents:depositCents-tax,eligibleTaxCents:tax,
   taxSplitStatus:"available",prohibitedTipsCents:0,prohibitedRefundableSecurityDepositCents:0,prohibitedOverpaymentCents:0});

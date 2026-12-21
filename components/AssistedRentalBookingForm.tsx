@@ -129,7 +129,7 @@ export function AssistedRentalBookingForm({googleMapsApiKey,slug,items,packages=
   <label>Delivery<input required name="delivery" type="number" min="0" step="0.01" readOnly={autoDelivery} value={delivery} onChange={e=>setDelivery(e.target.value)}/><small>{autoDelivery?"Calculated from delivery settings.":"Enter a fee if automatic delivery pricing is disabled."}</small></label>
   <label>Tax<input readOnly value={quote?money(quote.taxCents):''}/></label>
   <label>Total<input readOnly value={quote?money(quote.totalCents):''}/></label>
-  <label>Deposit due<input required={depositOverride} name="deposit" type="number" min="0" step="0.01" readOnly={!depositOverride} value={depositValue} onChange={e=>setDeposit(e.target.value)}/><small>{`${depositPercent}% of the full booking total unless overridden.`}</small></label>
+  <label>Deposit due<input required={depositOverride} name="deposit" type="number" min="0" step="0.01" readOnly={!depositOverride} value={depositValue} onChange={e=>setDeposit(e.target.value)}/><small>{`${depositPercent}% before tax unless overridden. Tax is due with the final balance.`}</small></label>
   <label className="toggle-row"><input name="overrideDeposit" value="true" type="checkbox" checked={depositOverride} onChange={e=>{setDeposit(depositValue||'0');setDepositOverride(e.target.checked);}}/>Override deposit</label>
   {quote&&<p className="wide">Quoted subtotal {money(quote.subtotalCents)} · Remaining balance {money(quote.remainingBalanceCents)}</p>}
   {error&&<p className="workspace-notice error wide" role="alert">{error}</p>}

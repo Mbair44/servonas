@@ -6,15 +6,15 @@ import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
 
 type AdminDb=any;
 
-export function incrementalDepositCents(input:{newTotalCents:number;amountPaidCents:number;depositPercent:number}){
- const required=Math.round(Math.max(0,input.newTotalCents)*Math.min(100,Math.max(0,input.depositPercent))/100);
+export function incrementalDepositCents(input:{newTotalCents:number;taxCents:number;amountPaidCents:number;depositPercent:number}){
+ const required=Math.round(Math.max(0,input.newTotalCents-(input.depositPercent>=100?0:input.taxCents))*Math.min(100,Math.max(0,input.depositPercent))/100);
  return Math.max(0,required-Math.max(0,input.amountPaidCents));
 }
 
 /** Server-only staging entrypoint. `pricingSnapshot` and `newTotals` must be produced
  * by the authoritative booking pricing service, never from browser values. */
 export async function stageBookingItemAmendment(db:AdminDb,input:{businessId:string;bookingId:string;items:RentalItemAddition[];pricingSnapshot:Record<string,unknown>;oldTotals:Record<string,unknown>;newTotals:Record<string,unknown>;depositPercent:number;amountPaidCents:number;idempotencyKey:string;expiresAt:Date;successUrl:string;cancelUrl:string;requiredPaymentCents?:number;stripeMetadata?:Record<string,string>;restrictedTestStripeAccountId?:string}){
- const requiredPaymentCents=input.requiredPaymentCents??incrementalDepositCents({newTotalCents:Number(input.newTotals.total_cents??0),amountPaidCents:input.amountPaidCents,depositPercent:input.depositPercent});
+ const requiredPaymentCents=input.requiredPaymentCents??incrementalDepositCents({newTotalCents:Number(input.newTotals.total_cents??0),taxCents:Number(input.newTotals.tax_cents??0),amountPaidCents:input.amountPaidCents,depositPercent:input.depositPercent});
  if(!Number.isSafeInteger(requiredPaymentCents)||requiredPaymentCents<0)throw new Error("The required payment is invalid.");
  const {data:amendmentId,error:holdError}=await db.rpc("create_booking_item_amendment_hold",{p_business_id:input.businessId,p_booking_id:input.bookingId,p_requested_items:input.items,p_pricing_snapshot:input.pricingSnapshot,p_old_totals:input.oldTotals,p_new_totals:input.newTotals,p_required_payment_cents:requiredPaymentCents,p_idempotency_key:input.idempotencyKey,p_expires_at:input.expiresAt.toISOString()});
  if(holdError||!amendmentId)throw new Error(holdError?.message||"The requested rentals could not be held.");
