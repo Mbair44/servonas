@@ -1,12 +1,13 @@
 import {requestHostname} from "@/lib/requestHost";
 import {resolveVerifiedWebsiteDomain} from "@/lib/businessWebsite";
 import {loadPublicVisual,visualSitemap,publicRendererEnabled} from "@/lib/website-builder/public-server";
+import {blogArticles,articlePath} from "@/lib/educationalBlog";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {publicSitemapXml,sitemapResponse} from "@/lib/locationSitemap";
 import {publicRentalSlug} from "@/lib/publicRental";
 import {indexableCategoryPages} from "@/lib/publicCategoryPages";
 
-const marketingPages=["features","pricing","industries","industries/event-party-rentals","party-rental-software","bounce-house-rental-software","bounce-house-profit-calculator","inflatable-rental-software","event-party-rentals-website","demo","contact","about","vs/jobber","vs/housecall-pro","vs/spreadsheets"].map(slug=>({slug,updated_at:null}));
+const marketingPages=["blog",...blogArticles.map(article=>articlePath(article)), "features","pricing","industries","industries/event-party-rentals","party-rental-software","bounce-house-rental-software","bounce-house-profit-calculator","inflatable-rental-software","event-party-rentals-website","demo","contact","about","vs/jobber","vs/housecall-pro","vs/spreadsheets"].map(slug=>({slug,updated_at:null}));
 
 export async function GET(request:Request){const host=requestHostname(request.headers,new URL(request.url).hostname),platformHost=new URL(process.env.NEXT_PUBLIC_APP_URL||"https://servonas.com").hostname.toLowerCase(),db=getSupabaseAdmin();if(db&&publicRendererEnabled()&&host!==platformHost&&host!==`www.${platformHost}`){
  const binding=await resolveVerifiedWebsiteDomain(db,host);

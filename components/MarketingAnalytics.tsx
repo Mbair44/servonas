@@ -48,9 +48,9 @@ export function MarketingAnalytics(){
   if(!analyticsEnabled||consent!=="granted"||!platform())return;
   const search=location.search.slice(1),params=new URLSearchParams(search);
   for(const key of ["utm_source","utm_medium","utm_campaign","utm_content","utm_term","gclid","gbraid","wbraid"]){const value=params.get(key);if(value)localStorage.setItem(`servonas.${key}`,value);}
-  trackMarketingEvent("page_view",{path:`${pathname}${search?`?${search}`:""}`});
+  trackMarketingEvent("page_view",{path:`${pathname}${search?`?${search}`:""}`,label:pathname.startsWith("/blog/")?"blog_article_view":undefined});
   const content=params.get("utm_content");if(content&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(content))void fetch("/api/marketing/content-lead",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({content}),keepalive:true});
-  const click=(event:MouseEvent)=>{const element=(event.target as Element)?.closest("a,button") as HTMLElement|null;if(element&&!element.hasAttribute("data-marketing-video-control"))trackMarketingEvent("click",{label:(element.innerText||element.getAttribute("aria-label")||"").trim(),elementType:element.tagName.toLowerCase(),href:element instanceof HTMLAnchorElement?element.href:"",path:`${pathname}${search?`?${search}`:""}`});};
+  const click=(event:MouseEvent)=>{const element=(event.target as Element)?.closest("a,button") as HTMLElement|null;if(element&&!element.hasAttribute("data-marketing-video-control"))trackMarketingEvent("click",{label:(element.getAttribute("data-marketing-label")||element.innerText||element.getAttribute("aria-label")||"").trim(),elementType:element.tagName.toLowerCase(),href:element instanceof HTMLAnchorElement?element.href:"",path:`${pathname}${search?`?${search}`:""}`});};
   document.addEventListener("click",click,true);return()=>document.removeEventListener("click",click,true);
  },[consent,pathname]);
  if(!ready||!analyticsEnabled||typeof window==="undefined"||!consentSurface()||consent)return null;
