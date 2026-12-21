@@ -8,6 +8,7 @@ import {mobileDashboardContext,mobileClockIn,mobileClockOut,mobileEndBreak,mobil
 import {mobileMeQueryKey,tenantQueryKey} from "../../../lib/queryState";
 import {AppHeader,EmptyState,ErrorState,JobCard,LoadingState,Screen} from "../../../components/mobile-ui";
 import {TechnicianDashboard,DashboardClockPanel,DashboardClockReadout} from "../../../components/dashboard-ui";
+import {payableHoursLabel} from "../../../lib/dashboard-presentation";
 import {nextAssignedJob} from "../../../lib/dashboard-layout";
 import {DashboardWorkspaceSelector} from "../../../components/dashboard-workspace-selector";
 
@@ -68,7 +69,7 @@ function TimeClockCard({businessId,userId,router,data,loading,error,onRefresh}:{
     <DashboardClockReadout duration={data!.currentShift?durationLabel(shiftSeconds):undefined}
       started={data!.currentShift?timeLabel(data!.currentShift.startedAt,data!.timeZone):undefined}
       breakDuration={data!.activeBreak?durationLabel(breakSeconds):undefined}
-      today={durationLabel(data!.todayPayableSeconds)} week={durationLabel(data!.workweek.regularSeconds+data!.workweek.overtimeSeconds)}>
+      today={payableHoursLabel(data!.todayPayableSeconds)} week={payableHoursLabel(data!.workweek.regularSeconds+data!.workweek.overtimeSeconds)}>
     {punch.isError&&punch.variables?.context===context?<Text accessibilityLiveRegion="polite" style={styles.clockError}>{punch.error instanceof Error?punch.error.message:"Your punch was not recorded. Try again."}</Text>:null}
     <View style={styles.clockControls}>{status==="Clocked Out"?<ClockButton label="Clock In" prominent pending={punch.isPending} onPress={()=>submit("clock-in")}/>:status==="On Break"?<ClockButton label="End Break" prominent pending={punch.isPending} onPress={()=>submit("end-break")}/>:<><ClockButton label="Clock Out" pending={punch.isPending} onPress={()=>submit("clock-out")}/><ClockButton label="Start Break" prominent pending={punch.isPending} onPress={chooseBreak}/></>}</View>
     </DashboardClockReadout>

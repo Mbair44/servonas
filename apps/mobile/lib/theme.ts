@@ -7,6 +7,7 @@ const light = {
   success: "#176346", successSurface: "#E1F4EA", warning: "#854B0B",
   warningSurface: "#FFF0D7", dangerSurface: "#FCE8E9", onPrimary: "#FFFFFF",
   primarySurface: "#174894", onPrimarySurface: "#FFFFFF",
+  purple: "#6637A5", purpleSurface: "#F1EAFE", tabInactive: "#40536D",
 };
 const dark: typeof light = {
   background: "#101722", card: "#192332", navy: "#F1F5FC", muted: "#A8B8CE",
@@ -14,6 +15,7 @@ const dark: typeof light = {
   success: "#86E0B4", successSurface: "#173D32", warning: "#FFD18A",
   warningSurface: "#42321C", dangerSurface: "#49282E", onPrimary: "#10213C",
   primarySurface: "#203E6A", onPrimarySurface: "#FFFFFF",
+  purple: "#C9ACFF", purpleSurface: "#34264D", tabInactive: "#C4D1E4",
 };
 export const palettes = { light, dark };
 export type MobileColors = typeof light;
