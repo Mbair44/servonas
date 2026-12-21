@@ -1,0 +1,28 @@
+.blog-page{background:#fff;color:#17243b;padding:36px 0 80px;min-height:65vh}
+.blog-container{max-width:1080px}
+.blog-crumb{display:flex;align-items:center;flex-wrap:wrap;gap:10px;color:#52617a;font-size:.9rem}
+.blog-page a:not(.sv-button){color:#174bb3;text-decoration:underline;text-underline-offset:3px}
+.blog-page a:focus-visible{outline:3px solid #2563eb;outline-offset:4px}
+.blog-heading{max-width:850px;padding:42px 0 30px}
+.blog-heading h1{font-size:clamp(2.15rem,5.2vw,4.4rem);line-height:1.08;letter-spacing:-.045em;margin:0 0 18px;color:#11203a}
+.blog-heading>p:not(.blog-meta){font-size:1.18rem;line-height:1.65;color:#475569}
+.blog-meta{color:#52617a;font-size:.95rem;line-height:1.5}
+.blog-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.blog-card,.blog-toc,.blog-author,.blog-cta{border:1px solid #d9e3f1;border-radius:16px;padding:24px;background:#f7faff}
+.blog-card h3{font-size:1.5rem;line-height:1.3;margin:12px 0}
+.blog-card p,.blog-author p,.blog-cta p{line-height:1.65}
+.blog-reading{max-width:760px}
+.blog-toc ol{padding-left:24px;line-height:1.9;margin-bottom:0}
+.blog-toc h2,.blog-author h2,.blog-cta h2{margin:0 0 10px}
+.blog-section{scroll-margin-top:100px;margin:38px 0}
+.blog-section h2,.blog-related h2{font-size:clamp(1.55rem,3vw,2.1rem);letter-spacing:-.025em}
+.blog-section p{font-size:1.12rem;line-height:1.8;margin:14px 0;color:#28374e}
+.blog-author,.blog-cta{margin:24px 0}
+.blog-related{margin-top:48px}
+@media(max-width:680px){.blog-page{padding:22px 0 48px}.blog-heading{padding:28px 0 18px}.blog-cards{grid-template-columns:1fr}.blog-card,.blog-toc,.blog-author,.blog-cta{padding:18px}.blog-section p{font-size:1.04rem;line-height:1.75}}
+.blog-toc h2,.blog-author h2,.blog-cta h2{font-size:clamp(1.4rem,2.5vw,1.85rem);letter-spacing:-.025em}
+.blog-sales{border-collapse:collapse;width:100%;font-size:1rem;margin:20px 0;text-align:left}
+.blog-sales caption{text-align:left;font-weight:700;padding:0 0 10px}
+.blog-sales th,.blog-sales td{padding:12px;border-bottom:1px solid #d9e3f1}
+.blog-sales td,.blog-sales th:last-child{text-align:right}
+.blog-sales thead,.blog-sales tfoot{background:#f0f5fc}
