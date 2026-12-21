@@ -1,8 +1,9 @@
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { getTwilioCredentials } from "@/lib/communications/twilioCredentials";
+import {sendTenantTwilioMessage} from "@/lib/twilio/messageUsage";
 
 type BookingSmsData = {
   id: string;
+  business_id: string;
   booking_number: number;
   delivery_address: string;
   delivery_city: string;
@@ -39,7 +40,7 @@ export async function loadBookingSmsData(bookingId: string): Promise<BookingSmsD
   const supabase = getSupabaseAdmin();
   if (!supabase) return null;
   const { data, error } = await supabase.from("bookings")
-    .select("id,booking_number,delivery_address,delivery_city,delivery_state,delivery_zip,deposit_cents,balance_due_cents,receipt_token,stripe_receipt_url,customers(first_name,last_name,phone,sms_consent_status),booking_items(rental_date,inventory_items(name))")
+    .select("id,business_id,booking_number,delivery_address,delivery_city,delivery_state,delivery_zip,deposit_cents,balance_due_cents,receipt_token,stripe_receipt_url,customers(first_name,last_name,phone,sms_consent_status),booking_items(rental_date,inventory_items(name))")
     .eq("id", bookingId).single();
   if (error) { console.error("SMS booking lookup failed", error); return null; }
   return data as BookingSmsData;
@@ -105,19 +106,9 @@ export async function sendBookingSms(bookingId: string, templateKey: SmsTemplate
   }
 
   const { data: log } = await supabase.from("sms_messages").insert({ booking_id: bookingId, template_key: templateKey, to_phone: phone, body, status: "queued" }).select("id").single();
-  const twilio = getTwilioCredentials();
-  if (!twilio.configured) {
-    if (log?.id) await supabase.from("sms_messages").update({ status: "failed", error_message: "Live SMS mode is enabled, but Twilio environment variables are missing." }).eq("id", log.id);
-    return { ok: false, error: "Live SMS mode is enabled, but Twilio is not configured." };
-  }
+  if(!log?.id)return {ok:false,error:"SMS event could not be recorded."};
   try {
-    const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${twilio.accountSid}/Messages.json`, {
-      method: "POST",
-      headers: { Authorization: `Basic ${Buffer.from(`${twilio.username}:${twilio.password}`).toString("base64")}`, "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ To: phone, From: twilio.from!, Body: body }),
-    });
-    const result = await response.json() as { sid?: string; message?: string };
-    if (!response.ok) throw new Error(result.message || "Twilio rejected the message.");
+    const result=await sendTenantTwilioMessage({businessId:booking.business_id,to:phone,body,sourceType:"booking_"+templateKey,sourceId:log.id});
     if (log?.id) await supabase.from("sms_messages").update({ status: "sent", twilio_message_sid: result.sid, sent_at: new Date().toISOString() }).eq("id", log.id);
     const sentColumn = templateKey === "confirmation" ? "confirmation_sms_sent_at" : templateKey === "reminder" ? "reminder_sms_sent_at" : "review_sms_sent_at";
     await supabase.from("bookings").update({ [sentColumn]: new Date().toISOString() }).eq("id", bookingId);

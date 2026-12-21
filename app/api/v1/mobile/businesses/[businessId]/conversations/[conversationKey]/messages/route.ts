@@ -1,3 +1,5 @@
+import {getCapabilityAccess} from "@/lib/entitlements/service";
+import {capabilityUpgrade} from "@servonas/shared";
 import {canReplyToMobileConversation} from "@/lib/mobileConversationAccess";
 import {mobileConversationKeySchema,mobileConversationMessagesDataSchema,mobileConversationListQuerySchema,sendConversationMessageRequestSchema,sendConversationMessageDataSchema} from "@servonas/shared";
 import {createMobileAuthorizationContext,MobileApiError,newMobileRequestId,requireMobileMessagingWorkspace} from "@/lib/mobileApi";
@@ -17,6 +19,8 @@ export async function POST(request:Request,{params}:{params:Promise<{businessId:
   if(!key.success||!input.success)throw new MobileApiError("VALIDATION_FAILED","Invalid conversation or message.",400);
   const context=await createMobileAuthorizationContext(request);
   const workspace=requireMobileMessagingWorkspace(context,businessId);
+  const access=await getCapabilityAccess(context.supabase,businessId,"sms_messaging");
+  if(!access.allowed)throw new MobileApiError("FORBIDDEN",capabilityUpgrade("sms_messaging")!.message,403);
   const db=getSupabaseAdmin();
   if(!db)throw new MobileApiError("SERVICE_UNAVAILABLE","Messaging is temporarily unavailable.",503,true);
   const allowed=await canReplyToMobileConversation(workspace.membershipRole,context.techniciansByBusinessId.get(businessId)?.id,key.data,async(technicianId,customerId)=>{

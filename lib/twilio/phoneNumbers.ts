@@ -1,3 +1,4 @@
+import {requireBusinessTwilioEnabled} from "./access";
 import { getSupabaseAdmin } from "../supabaseAdmin.ts";
 import { getBusinessTwilioContext } from "./businessTwilioProvider.ts";
 import { getBusinessComplianceStatus } from "./compliance.ts";
@@ -43,5 +44,5 @@ export function createPhoneNumberService(deps:{repository:PhoneNumberRepository;
  };
 }
 const service=()=>createPhoneNumberService({repository:repository(),provider:getTwilioPhoneNumberProvider(),getAccount:getBusinessTwilioContext,getCompliance:getBusinessComplianceStatus,secretStore:getSubaccountWebhookSecretResolver()});
-export const searchBusinessPhoneNumbers=(businessId:string,options:{areaCode:string;fallbackAreaCodes?:string[];mms?:boolean;voice?:boolean})=>service().searchBusinessPhoneNumbers(businessId,options);
-export const purchaseBusinessPhoneNumber=(businessId:string,phone:string,metadata?:Partial<AvailablePhoneNumber>)=>service().purchaseBusinessPhoneNumber(businessId,phone,metadata);
+export const searchBusinessPhoneNumbers=async(businessId:string,options:{areaCode:string;fallbackAreaCodes?:string[];mms?:boolean;voice?:boolean})=>{await requireBusinessTwilioEnabled(businessId);return service().searchBusinessPhoneNumbers(businessId,options);};
+export const purchaseBusinessPhoneNumber=async(businessId:string,phone:string,metadata?:Partial<AvailablePhoneNumber>)=>{await requireBusinessTwilioEnabled(businessId);return service().purchaseBusinessPhoneNumber(businessId,phone,metadata);};

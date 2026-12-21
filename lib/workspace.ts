@@ -2,9 +2,8 @@ import { notFound, redirect } from "next/navigation";
 import { getSupabaseAdmin } from "./supabaseAdmin";
 import { createSupabaseServerClient } from "./supabaseServer";
 import { isServonasPlatformAdmin, platformAdminRole } from "./platformAccess";
-import { assertCanAccess, getEntitlementSummary } from "./entitlements/service";
+import { assertCanAccess, getCapabilityAccess, getEntitlementSummary } from "./entitlements/service";
 import type { CapabilityCode } from "./entitlements/catalog";
-import { evaluateCapability } from "./entitlements/evaluate";
 import { EntitlementAccessError, entitlementAccessMessage } from "./entitlements/errors";
 import { cache } from "react";
 export const requireWorkspace = cache(async function requireWorkspace(slug: string, options: { suppressPlatformAdminAudit?: boolean } = {}) {
@@ -85,8 +84,9 @@ export async function requireWorkspaceCapability(slug: string, capability: Capab
 export async function requireWorkspaceWebsiteAccess(slug: string) {
   const context = await requireWorkspace(slug);
   if (context.isPlatformAdmin) return context;
-  const entitlement = context.entitlementSummary.entitlement;
-  if (evaluateCapability(entitlement, "website_builder").allowed ||
-      evaluateCapability(entitlement, "business_onboarding").allowed) return context;
+  const website=await getCapabilityAccess(context.supabase,context.business.id,"website_builder");
+  if (website.allowed) return context;
+  const onboarding=await getCapabilityAccess(context.supabase,context.business.id,"business_onboarding");
+  if (onboarding.allowed) return context;
   return requireWorkspaceCapability(slug, "website_builder");
 }

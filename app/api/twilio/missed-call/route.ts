@@ -1,6 +1,6 @@
 import {NextResponse} from "next/server";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
-import {sendTwilioMessage} from "@/lib/communications/twilioMessage";
+import {sendTenantTwilioMessage} from "@/lib/twilio/messageUsage";
 import {twilioWebhookUrl,validTwilioSignature} from "@/lib/twilioWebhook";
 import {isBusinessTwilioEnabled} from "@/lib/twilio/access";
 
@@ -24,7 +24,7 @@ export async function POST(request:Request){
  if(error){if(error.code==="23505")return new Response("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response/>",{headers:{"Content-Type":"text/xml"}});console.error("Missed-call lead creation failed",{code:error.code,callId});return NextResponse.json({error:"Lead creation failed"},{status:500});}
  if(customer.sms_consent_status==="opted_out"){await db.from("missed_call_recovery_leads").update({conversation_status:"opted_out",lead_status:"lost"}).eq("id",lead.id);return new Response("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response/>",{headers:{"Content-Type":"text/xml"}});}
  const message=await db.from("missed_call_recovery_messages").insert({business_id:settings.business_id,lead_id:lead.id,customer_id:customer.id,direction:"outbound",body:settings.initial_sms_body,delivery_status:"pending"}).select("id").single();
- try{const sent=await sendTwilioMessage({to:from,from:to,body:settings.initial_sms_body});await db.from("missed_call_recovery_messages").update({provider_message_id:sent.sid,delivery_status:"sent"}).eq("id",message.data?.id);await db.from("missed_call_recovery_leads").update({lead_status:"contacted"}).eq("id",lead.id);}catch(error){const detail=error instanceof Error?error.message:"Delivery failed";await db.from("missed_call_recovery_messages").update({delivery_status:"failed",error_message:detail.slice(0,1000)}).eq("id",message.data?.id);console.error("Missed-call recovery SMS failed",{leadId:lead.id,message:detail});}
+ try{const sent=await sendTenantTwilioMessage({businessId:settings.business_id,to:from,body:settings.initial_sms_body,sourceType:"missed_call_initial",sourceId:message.data!.id});await db.from("missed_call_recovery_messages").update({provider_message_id:sent.sid,delivery_status:"sent"}).eq("id",message.data?.id);await db.from("missed_call_recovery_leads").update({lead_status:"contacted"}).eq("id",lead.id);}catch(error){const detail=error instanceof Error?error.message:"Delivery failed";await db.from("missed_call_recovery_messages").update({delivery_status:"failed",error_message:detail.slice(0,1000)}).eq("id",message.data?.id);console.error("Missed-call recovery SMS failed",{leadId:lead.id,message:detail});}
  await db.from("business_activity").insert({business_id:settings.business_id,action:"missed_call_recovery_started",entity_type:"customer",entity_id:customer.id,summary:"Missed call recovery text conversation started"});
  return new Response("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response/>",{headers:{"Content-Type":"text/xml"}});
 }

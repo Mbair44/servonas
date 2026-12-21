@@ -1,3 +1,4 @@
+import {canAccess} from "./entitlements/service.ts";
 import {hashSmartUpsellToken,smartUpsellTokenIsUsable,validateSmartUpsellSettings} from "./smartUpsells.ts";
 import {createSmartUpsellOfferFromCandidate,dryRunSmartUpsellCandidates,isWithinSmsSendWindow} from "./smartUpsellCandidates.ts";
 import {smartUpsellCheckoutPreparationEnabled} from "./smartUpsellCheckout.ts";
@@ -28,6 +29,7 @@ export async function scheduleSmartUpsellOffers(db:Db,input:{now?:Date;limitBusi
  const now=input.now??new Date(),{data:settings,error}=await db.from("business_smart_upsell_settings").select("*").eq("enabled",true).limit(Math.min(Math.max(input.limitBusinesses??100,1),500));
  if(error)throw new Error("Smart Upsell settings could not be loaded.");let offersCreated=0,queued=0,failures=0;
  for(const setting of settings??[]){
+  if(!(await canAccess(db,setting.business_id,"smart_upsells").catch(()=>false)))continue;
   await db.from("smart_upsell_offers").update({status:"expired",expired_at:now.toISOString()}).eq("business_id",setting.business_id).in("status",["pending","sent","viewed","checkout_pending"]).lt("expires_at",now.toISOString());
   try{const rows=await dryRunSmartUpsellCandidates(db,{businessId:setting.business_id,now,dailyWindowMinutes:24*60});for(const row of rows){if(!row.eligible||!row.selected)continue;try{
    const {data:booking}=await db.from("bookings").select("id,business_id,customer_id,rental_starts_at,rental_ends_at,customers(first_name,phone_normalized,phone,sms_consent_status,is_deleted),businesses!bookings_business_id_fkey(name,timezone)").eq("id",row.bookingId).eq("business_id",setting.business_id).maybeSingle();
@@ -55,6 +57,7 @@ export async function dispatchSmartUpsellSmsQueue(db:Db,input:{now?:Date;limit?:
  if(!smartUpsellAutomationReady())return{disabled:true,reason:"checkout_unavailable",processed:0,sent:0,skipped:0,failed:0};const now=input.now??new Date();
  const {data:queue,error}=await db.from("smart_upsell_sms_deliveries").select("*").in("status",["queued","failed"]).lte("next_attempt_at",now.toISOString()).order("queued_at").limit(Math.min(Math.max(input.limit??100,1),500));if(error)throw new Error("Smart Upsell SMS queue is unavailable.");let processed=0,sent=0,skipped=0,failed=0;
  for(const row of queue??[]){processed++;
+  if(!(await canAccess(db,row.business_id,"smart_upsells").catch(()=>false))){skipped++;continue;}
   // Recheck immediately before each dispatch so a gate change cannot send a stale queued offer.
   if(!smartUpsellAutomationReady()){await db.from("smart_upsell_sms_deliveries").update({status:"skipped",skipped_at:now.toISOString(),last_error:"Checkout validation gate is unavailable; SMS was not sent.",updated_at:now.toISOString()}).eq("id",row.id).in("status",["queued","failed"]);skipped++;continue;}
   const {data:claimed}=await db.from("smart_upsell_sms_deliveries").update({status:"sending",attempt_count:Number(row.attempt_count??0)+1,updated_at:now.toISOString()}).eq("id",row.id).eq("status",row.status).select("id").maybeSingle();if(!claimed)continue;

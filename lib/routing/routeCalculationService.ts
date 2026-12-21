@@ -1,3 +1,4 @@
+import {assertCanAccess} from "../entitlements/service";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, zonedDateTimeToUtc } from "@/lib/bookingTime";
@@ -87,6 +88,7 @@ export async function calculateDailyRoutes({
   actorUserId: string;
   onlyTechnicianId?: string;
 }): Promise<RouteCalculationSummary> {
+  await assertCanAccess(admin,businessId,"fleet_route_management");
   const operationStartedAt = Date.now();
   const provider = providerFromEnvironment();
   const start = zonedDateTimeToUtc(serviceDate, "00:00", businessTimeZone);

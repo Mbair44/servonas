@@ -105,8 +105,8 @@ export async function reconcileSmsReceipt(businessId:string,accountSid:string,id
 }
 
 export async function sendTenantTwilioMessage(input:SendInput){
- await requireBusinessTwilioEnabled(input.businessId);
  await requireSmsMessagingEntitlement(input.businessId);
+ await requireBusinessTwilioEnabled(input.businessId);
  const sender=await resolveTenantOutboundSender(input.businessId);if(!sender.configured||sender.mode!=="messaging_service"||!sender.accountSid||!sender.username||!sender.password||!sender.messagingServiceSid)throw new Error("Tenant Twilio sender is not active.");
  const db=getSupabaseAdmin();if(!db)throw new Error("Tenant message storage is unavailable.");
  if(!(await canSendExactChannel(db,{businessId:input.businessId,channel:"phone",value:input.to,purpose:input.purpose??"transactional"})))throw new TenantSmsError(input.purpose==="marketing"?"This recipient has not provided explicit marketing SMS consent.":"This recipient has opted out.","21610");

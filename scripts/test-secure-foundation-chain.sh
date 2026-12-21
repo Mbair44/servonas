@@ -190,9 +190,11 @@ else
   pnpm dlx supabase@3.5.0 db start
 fi
 pnpm dlx supabase@3.5.0 db reset
-if [[ "${P0_STRIPE_VALIDATE:-false}" != "true" ]]; then pnpm dlx supabase@3.5.0 db lint; fi
+if [[ "${P0_STRIPE_VALIDATE:-false}" != "true" && "${P0_FEATURE_VALIDATE:-false}" != "true" ]]; then pnpm dlx supabase@3.5.0 db lint; fi
 # All connections below target the disposable local Supabase stack.
-if [[ "${P0_STRIPE_VALIDATE:-false}" == "true" ]]; then
+if [[ "${P0_FEATURE_VALIDATE:-false}" == "true" ]]; then
+  env -u PGHOSTADDR -u PGSERVICE -u PGSERVICEFILE -u PGOPTIONS CI=true PGPASSWORD=postgres bash "$OLDPWD/scripts/test-p0-feature-tier-native.sh"
+elif [[ "${P0_STRIPE_VALIDATE:-false}" == "true" ]]; then
   env -u PGHOSTADDR -u PGSERVICE -u PGSERVICEFILE -u PGOPTIONS CI=true PGPASSWORD=postgres bash "$OLDPWD/scripts/test-stripe-integrity-native.sh"
 elif [[ "${PHASE3G7_VALIDATE:-false}" == "true" ]]; then
   env -u PGHOSTADDR -u PGSERVICE -u PGSERVICEFILE -u PGOPTIONS CI=true PHASE3G7_DISPOSABLE=true bash "$OLDPWD/scripts/test-phase3g7-native.sh"

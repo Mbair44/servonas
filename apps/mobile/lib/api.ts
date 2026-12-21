@@ -1,3 +1,4 @@
+import {mobileMessagingAccessResponseSchema} from "@servonas/shared";
 import {dashboardTechniciansResponseSchema} from "@servonas/shared";
 import {mobileDashboardContextResponseSchema,mobileUpcomingBookingsResponseSchema,type MobileUpcomingBookings} from "@servonas/shared";
 import {
@@ -210,4 +211,8 @@ export async function mobileSubscriptionStatus(businessId:string,signal?:AbortSi
   return {data:{plan:value.data.plan as string|null,status:value.data.status as string|null}};
  }};
  return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/subscription`,schema,signal);
+}
+
+export async function mobileMessagingAccess(businessId:string,signal?:AbortSignal){
+ return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/messaging-access`,mobileMessagingAccessResponseSchema,signal);
 }

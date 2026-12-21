@@ -1,3 +1,4 @@
+import {assertCanAccess} from "./entitlements/service.ts";
 import {hashSmartUpsellToken,prepareSmartUpsellPricing,smartUpsellTokenIsUsable,type SmartUpsellStatus} from "./smartUpsells.ts";
 import {isRestrictedSmartUpsellTestOffer,restrictedSmartUpsellTestConfig} from "./smartUpsellRestrictedTest.ts";
 import {listSmartUpsellAlternatives} from "./smartUpsellAlternatives.ts";
@@ -23,6 +24,7 @@ export async function prepareSmartUpsellCheckout(db:AdminDb,input:{token:string;
  const {data:loadedOffer,error:offerError}=await db.from("smart_upsell_offers").select("*").eq("token_hash",tokenHash).maybeSingle(); let offer=loadedOffer;
  const resuming=offer?.status==="checkout_pending";
  if(offerError||!offer||!smartUpsellTokenIsUsable(offer,now)||(!resuming&&!smartUpsellOfferCanBeginCheckout(offer,now)))throw new Error("This special offer is no longer available.");
+ await assertCanAccess(db,offer.business_id,"smart_upsells");
  const featuredInventoryItemId=String(offer.offer_metadata?.featured_inventory_item_id??offer.inventory_item_id),selectedInventoryItemId=input.inventoryItemId??offer.inventory_item_id,selectedAlternative=selectedInventoryItemId!==offer.inventory_item_id;
  if(resuming&&selectedInventoryItemId!==offer.inventory_item_id)throw new Error("This offer is already being prepared with a different inflatable.");
  if(selectedAlternative){

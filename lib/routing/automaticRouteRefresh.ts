@@ -1,3 +1,4 @@
+import {getCapabilityAccess} from "../entitlements/service";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {dateInTimeZone} from "@/lib/bookingTime";
 import {calculateDailyRoutes} from "./routeCalculationService";
@@ -207,6 +208,7 @@ export async function refreshAffectedTechnicianRoutes({
  jobs:ScheduledJob[];
 }):Promise<AutomaticRouteRefreshResult>{
  const result:AutomaticRouteRefreshResult={refreshedDays:0,optimizedDays:0,skippedDays:0,failures:0};
+ try { if(!(await getCapabilityAccess(admin,businessId,"fleet_route_management")).allowed)return {...result,skippedDays:jobs.length?1:0}; } catch { return {...result,skippedDays:jobs.length?1:0}; }
  if(!process.env.GOOGLE_ROUTES_API_KEY)return {...result,skippedDays:jobs.length?1:0};
 
  const affected=[...new Map(jobs.flatMap(job=>{
