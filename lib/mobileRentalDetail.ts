@@ -36,7 +36,7 @@ export async function readMobileRentalDetail(context:MobileAuthorizationContext,
   if(!db)throw unavailable();
   // Privileged reads occur only after the active workspace and, for field staff,
   // the active job assignment have been verified. Every root read is tenant scoped.
-  const fields="id,booking_number,status,job_id,customer_id,first_name,last_name,rental_starts_at,rental_ends_at,delivery_address,delivery_city,delivery_state,delivery_zip"+
+  const fields="id,booking_number,status,job_id,customer_id,rental_starts_at,rental_ends_at,delivery_address,delivery_city,delivery_state,delivery_zip"+
     (!assigned?",notes":"")+(financial?",total_cents,amount_paid_cents,balance_due_cents":"");
   const result=await db.from("bookings").select(fields).eq("business_id",businessId).eq(kind==="booking"?"id":"job_id",id).maybeSingle();
   if(result.error)throw unavailable();
@@ -72,7 +72,7 @@ export async function readMobileRentalDetail(context:MobileAuthorizationContext,
   });
   return mobileRentalDetailSchema.parse({id:booking.id,jobId:booking.job_id??null,number:Number(booking.booking_number),status:booking.status,timezone:base.timezone,
     startsAt:booking.rental_starts_at??null,endsAt:booking.rental_ends_at??null,legacyDate:(items.data??[]).map((i:any)=>i.rental_date).filter(Boolean).sort()[0]??null,
-    customer:{name:c?base.customerName:[booking.first_name,booking.last_name].filter(Boolean).join(" ")||"Customer",phone:text(c?.phone),...(!assigned?{email:text(c?.email)}:{})},address:base.deliveryAddress,
+    customer:{name:c?base.customerName:"Customer",phone:text(c?.phone),...(!assigned?{email:text(c?.email)}:{})},address:base.deliveryAddress,
     ...(!assigned?{notes:text(booking.notes)}:{}),equipment:base.items,packages:base.packages,accessories:[...lines(addons.data??[]),...lines(banners.data??[])],operations:ops,
     ...(financial?{financial:{totalCents:cents(booking.total_cents),paidCents:cents(booking.amount_paid_cents),balanceCents:cents(booking.balance_due_cents),status:bookingPayment(booking)}}:{})});
 }
