@@ -37,3 +37,11 @@ test("active assignment wins, terminal jobs are excluded and upcoming is ordered
  assert.equal(nextAssignedJob(null,[job(1,"completed","2026-12-19T10:00:00Z"),late],[early]),early);
  assert.equal(nextAssignedJob(null,[],[]),null);
 });
+
+import {bookingStatusLabel} from "../apps/mobile/lib/presentation";
+test("booking status labels are readable and preserve unknown statuses",()=>{
+ assert.equal(bookingStatusLabel("pending_payment"),"Awaiting payment");
+ assert.equal(bookingStatusLabel("cancelled"),"Canceled");
+ assert.equal(bookingStatusLabel("partially_paid"),"Partially paid");
+ assert.equal(bookingStatusLabel("custom_state"),"Custom State");
+});

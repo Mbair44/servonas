@@ -113,3 +113,10 @@ select test_assert(not has_function_privilege('anon','public.mobile_dashboard_fi
 select test_assert(not has_table_privilege('authenticated','public.mobile_dashboard_preferences','insert,update,delete'),'no direct preference writes');
 select test_assert((select pg_get_userbyid(proowner)='postgres' from pg_proc where oid='public.mobile_dashboard_financials(uuid)'::regprocedure),'financial RPC owner');
 select test_assert((select pg_get_userbyid(proowner)='postgres' from pg_proc where oid='public.save_mobile_dashboard_preferences(uuid,jsonb,bigint)'::regprocedure),'preference RPC owner');
+-- Ready invoices must remain receivable, matching the current sales report.
+update payments set currency='USD';
+update invoices set status='ready' where id='40000000-0000-4000-8000-000000000001';
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+select test_assert((mobile_dashboard_financials('10000000-0000-4000-8000-000000000001')->>'outstandingCents')::bigint=11000,'ready invoices included');
+reset role;

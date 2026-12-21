@@ -1,7 +1,7 @@
 import {Pressable,StyleSheet,Text,View,Switch,Linking,Alert} from "react-native";
 import {createThemedStyles,useAppTheme} from "./theme-provider";
 import type {AssignedJobSummary,OwnerManagerDashboardData,TechnicianHomeData,MobileUpcomingBookings,MobileFinancialDashboard} from "@servonas/shared";
-import {timeLabel,statusLabel} from "../lib/presentation";
+import {timeLabel,statusLabel,bookingStatusLabel} from "../lib/presentation";
 import {eligibleWidgets,widgetLabels,moveWidget,nextAssignedJob,type Layout,type Widget} from "../lib/dashboard-layout";
 
 export type IconName="home"|"bookings"|"messages"|"team"|"more"|"my-day"|"jobs"|"timecards"|"chevron"|"plus"|"edit"|"alert"|"calendar"|"wallet"|"clock"|"pin"|"up"|"down";
@@ -83,7 +83,7 @@ export function OwnerDashboard({data,upcoming,upcomingLoading,upcomingError,trun
    <View style={s.divider}/><Pressable accessibilityRole="button" onPress={()=>onSchedule("pending")} style={s.lineRow}><DashboardIcon name="calendar" color={c.blue}/><View style={s.grow}><Text style={s.cardTitle}>Pending bookings</Text><Text style={s.muted}>Website bookings today</Text></View><Text style={s.count}>{o.pendingBookings}</Text></Pressable>
   </View></Section>;
   if(id==="upcoming")return <Section title="Upcoming bookings"><View style={s.card}>
-   {upcomingLoading?<Text style={s.muted}>Loading upcoming bookings…</Text>:upcomingError?<DashboardNotice title="Upcoming bookings unavailable" detail="Check your connection and try again." onRetry={onRetry}/>:upcoming.length?upcoming.slice(0,4).map(b=><View key={b.id} style={s.workRow}><View style={s.grow}><Text style={s.small}>{timeLabel(b.startsAt,o.timezone)} · Booking #{b.number}</Text><Text style={s.cardTitle}>{b.customer??"Customer not provided"}</Text><Text style={s.muted}>{b.status}</Text></View>{b.jobId?<DashboardButton label="View job" onPress={()=>onJob(b.jobId!)}/>:null}</View>):<Text style={s.muted}>No upcoming bookings found.</Text>}
+   {upcomingLoading?<Text style={s.muted}>Loading upcoming bookings…</Text>:upcomingError?<DashboardNotice title="Upcoming bookings unavailable" detail="Check your connection and try again." onRetry={onRetry}/>:upcoming.length?upcoming.slice(0,4).map(b=><View key={b.id} style={s.workRow}><View style={s.grow}><Text style={s.small}>{timeLabel(b.startsAt,o.timezone)} · Booking #{b.number}</Text><Text style={s.cardTitle}>{b.customer??"Customer not provided"}</Text><Text style={s.muted}>{bookingStatusLabel(b.status)}</Text></View>{b.jobId?<DashboardButton label="View job" onPress={()=>onJob(b.jobId!)}/>:null}</View>):<Text style={s.muted}>No upcoming bookings found.</Text>}
    {truncated?<Text style={s.small}>Schedule limited to the first 100 jobs.</Text>:null}
   </View></Section>;
   if(id==="workforce")return <Section title="Workforce"><View style={s.card}><Text style={s.cardTitle}>{o.techniciansWorking} technicians working</Text><Text style={s.muted}>Assigned, en route or on site.</Text></View></Section>;
@@ -92,8 +92,8 @@ export function OwnerDashboard({data,upcoming,upcomingLoading,upcomingError,trun
    const rows=[["Collected today",money(financial?.collectedTodayCents)],["Collected month to date",money(financial?.collectedMonthCents)],
     ["Outstanding balances",money(financial?.outstandingCents)],["Booked revenue month to date",money(financial?.bookedMonthCents)],
     ["Confirmed bookings month to date",financial?.confirmedMonthCount==null?"Unavailable":String(financial.confirmedMonthCount)],
-    ["Upcoming booking value · 30 days",money(financial?.upcoming30DayCents)]];
-   return <Section title="Financial overview"><View style={s.card}>{rows.map(([label,value])=><View key={label} style={s.lineRow}><Text style={[s.cardTitle,s.grow]}>{label}</Text><Text style={s.small}>{value}</Text></View>)}</View></Section>;
+   ];
+   return <Section title="Financial overview"><View style={s.card}>{rows.map(([label,value])=><View key={label} style={s.lineRow}><Text style={[s.cardTitle,s.grow]}>{label}</Text><Text accessibilityLabel={`${label}: ${value}`} style={s.financialValue}>{value}</Text></View>)}</View></Section>;
   }
  };
  return <><DashboardHeader workspace={data.workspace.displayName} subtitle={greeting} detail={businessDate(o.asOfDate)} onWorkspace={onWorkspace}/>
@@ -133,6 +133,7 @@ const useStyles=createThemedStyles(c=>StyleSheet.create({
  selector:{flexDirection:"row",alignItems:"center",gap:4,maxWidth:"48%",minHeight:48,paddingHorizontal:10,borderWidth:1,borderColor:c.border,borderRadius:13,backgroundColor:c.card},selectorText:{color:c.navy,fontWeight:"700",fontSize:13,flexShrink:1},
  intro:{gap:10,alignItems:"flex-start"},small:{color:c.muted,fontSize:12,fontWeight:"600"},pageTitle:{fontSize:23,fontWeight:"800",color:c.navy},sectionHeading:{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:8},
  clockDuration:{fontSize:20,fontWeight:"800",color:c.navy},clockBadge:{backgroundColor:c.successSurface,color:c.success,fontSize:13,fontWeight:"800",paddingHorizontal:10,paddingVertical:5,borderRadius:16},section:{gap:10},sectionTitle:{fontSize:20,fontWeight:"800",color:c.navy},card:{backgroundColor:c.card,borderColor:c.border,borderWidth:1,borderRadius:20,padding:14,gap:8},
+ financialValue:{fontSize:19,fontWeight:"800",color:c.navy,flexShrink:1,textAlign:"right"},
  cardTitle:{fontSize:16,fontWeight:"800",color:c.navy},muted:{fontSize:14,lineHeight:20,color:c.muted},
  button:{minHeight:48,borderWidth:1,borderColor:c.border,backgroundColor:c.card,borderRadius:13,paddingHorizontal:12,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:6},buttonText:{fontSize:14,fontWeight:"800",color:c.blue},primary:{backgroundColor:c.primarySurface,borderColor:c.primarySurface},primaryText:{color:c.onPrimarySurface},
  hero:{backgroundColor:c.primarySurface,borderRadius:22,padding:18,gap:12},heroEyebrow:{fontSize:11,fontWeight:"800",letterSpacing:1.3,color:c.onPrimarySurface},heroTitle:{fontSize:23,fontWeight:"800",color:c.onPrimarySurface},heroLabel:{fontSize:13,lineHeight:19,color:c.onPrimarySurface},

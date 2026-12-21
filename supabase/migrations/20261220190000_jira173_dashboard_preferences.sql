@@ -1,4 +1,5 @@
 -- Local proposal for review. Apply only through an approved migration release.
+begin;
 create table public.mobile_dashboard_preferences (
   user_id uuid not null references auth.users(id) on delete cascade,
   business_id uuid not null references public.businesses(id) on delete cascade,
@@ -8,6 +9,7 @@ create table public.mobile_dashboard_preferences (
   updated_at timestamptz not null default clock_timestamp(),
   primary key (user_id, business_id)
 );
+alter table public.mobile_dashboard_preferences owner to postgres;
 alter table public.mobile_dashboard_preferences enable row level security;
 -- No table privileges or policies for clients. All access goes through the RPCs.
 revoke all on public.mobile_dashboard_preferences from public, anon, authenticated;
@@ -135,6 +137,11 @@ grant execute on function public.save_mobile_dashboard_preferences(uuid,jsonb,bi
 
 -- Explicit ownership keeps SECURITY DEFINER execution under the migration owner.
 alter function public.jira173_dashboard_role(uuid) owner to postgres;
+alter function public.jira173_dashboard_layout_valid(jsonb,boolean) owner to postgres;
+alter function public.jira173_dashboard_effective(jsonb,boolean) owner to postgres;
 alter function public.get_mobile_dashboard_preferences(uuid) owner to postgres;
 alter function public.save_mobile_dashboard_preferences(uuid,jsonb,bigint) owner to postgres;
 revoke all on public.mobile_dashboard_preferences from service_role;
+
+notify pgrst,'reload schema';
+commit;
