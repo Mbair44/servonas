@@ -1,6 +1,6 @@
 import Link from "next/link";
 import {WorkspaceNav} from "../../WorkspaceNav";
-import {requireWorkspace} from "@/lib/workspace";
+import {requireWorkspaceCapability} from "@/lib/workspace";
 import {canManageBusiness} from "@/lib/access";
 import {acquisitionDateRange} from "@/lib/acquisitionReporting";
 import {loadMetaAttributionResources} from "@/lib/metaAttributionResources";
@@ -11,7 +11,7 @@ const sourceLabels:Record<string,string>={all:"All Traffic",meta_ads:"Meta Ads",
 const bookingSelect="id,status,total_cents,amount_paid_cents,paid_at,created_at,booking_attribution_snapshots(attribution_session_id,first_referrer,first_landing_url,first_landing_path,utm_source,utm_medium,utm_campaign,utm_content,utm_term,utm_id,gclid,gbraid,wbraid,fbclid)";
 
 export default async function TrafficTimingPage({params,searchParams}:{params:Promise<{businessSlug:string}>;searchParams:Promise<{range?:string;source?:string;view?:string}>}){
- const {businessSlug}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug);
+ const {businessSlug}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspaceCapability(businessSlug,"advanced_marketing_analytics");
  if(!canManageBusiness(role))return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile}/><section className="epic3-content marketing-page"><div className="workspace-notice error">Only owners and administrators can view marketing analytics.</div></section></main>;
  const view=q.view==="hour"?"hour":"day",range=acquisitionDateRange(q.range??"last_30_days",undefined,undefined,new Date(),business.timezone),source=q.source&&(["all",...marketingSources] as string[]).includes(q.source)?q.source:"all",meta=await loadMetaAttributionResources(supabase,business.id);
  const [sessionsResponse,eventsResponse,createdResponse,paidResponse]=await Promise.all([

@@ -43,6 +43,7 @@ begin
  if auth.role() is distinct from 'service_role' and public.is_business_member(p_business_id) is not true then
   raise exception 'Permission denied' using errcode='42501'; end if;
  if p_capability not in ('business_onboarding','team_management','employee_import','employee_invitations',
+ 'timekeeping','mobile_app','csv_inventory_import','csv_customer_import','ai_assisted_imports','ai_assistant','marketing_integrations','advanced_marketing_analytics',
  'customer_management','customer_migration','schedule_management','dispatch','job_management','territory_management',
  'estimates','invoices','online_booking','reporting','inventory','website_builder','email_notifications','manual_bookings',
  'sms_messaging','voice_calling','smart_upsells','fleet_route_management','multi_location','advanced_reporting',

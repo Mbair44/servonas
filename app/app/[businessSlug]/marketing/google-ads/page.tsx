@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { WorkspaceNav } from "../../WorkspaceNav";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireWorkspaceCapability } from "@/lib/workspace";
 import { canManageBusiness } from "@/lib/access";
 import {
  buildGoogleAdsCampaignHealth,
@@ -427,7 +427,7 @@ export default async function GoogleAdsPage({
 }) {
  const { businessSlug } = await params;
  const query = await searchParams;
- const { supabase, business, role } = await requireWorkspace(businessSlug);
+ const { supabase, business, role } = await requireWorkspaceCapability(businessSlug,"marketing_integrations");
  const canEdit = canManageBusiness(role);
  const today = new Date().toISOString().slice(0, 10);
  const to = validDate(query.to) ? query.to! : today;

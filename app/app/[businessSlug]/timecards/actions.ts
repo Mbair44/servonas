@@ -3,7 +3,7 @@
 import {canManageBusiness} from "@/lib/access";
 import {generatePayPeriods} from "@/lib/payPeriodGenerationService";
 import {tenantLocalDate} from "@/lib/timecardCalculations";
-import {requireWorkspace} from "@/lib/workspace";
+import {requireWorkspaceCapability} from "@/lib/workspace";
 
 export type TimecardsInitialization={ok:boolean;generated?:boolean;reason?:"disabled"|"missing_schedule"|"future_schedule"|"failed";message?:string;futureStart?:string};
 
@@ -12,7 +12,7 @@ export type TimecardsInitialization={ok:boolean;generated?:boolean;reason?:"disa
  * this action only invokes the locked PP2 generator for an owner/admin.
  */
 export async function ensureTimecardPayPeriods(slug:string):Promise<TimecardsInitialization>{
- const {supabase,business,role}=await requireWorkspace(slug);
+ const {supabase,business,role}=await requireWorkspaceCapability(slug,"timekeeping");
  if(!canManageBusiness(role))return {ok:false,reason:"failed",message:"Only owners and administrators can generate pay periods."};
  const {data:settings}=await supabase.from("business_timekeeping_settings").select("enabled,time_zone").eq("business_id",business.id).maybeSingle();
  if(!settings?.enabled)return {ok:false,reason:"disabled",message:"Timekeeping is disabled for this workspace."};

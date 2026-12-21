@@ -1,10 +1,10 @@
 import {WorkspaceNav} from "../WorkspaceNav";
-import {requireWorkspace} from "@/lib/workspace";
+import {requireWorkspaceCapability} from "@/lib/workspace";
 import {allocateShift,hours,payableSeconds,summarizeAllocations} from "@/lib/timekeeping";
 import {punch} from "./actions";
 type TimekeepingSettings={enabled:boolean;time_zone:string;workweek_start_day:number;workweek_start_time:string;weekly_overtime_threshold_minutes:number};
 export default async function TimeClock({params,searchParams}:{params:Promise<{businessSlug:string}>;searchParams:Promise<{success?:string;error?:string}>}){
- const {businessSlug}=await params,q=await searchParams,{supabase,business,user}=await requireWorkspace(businessSlug);
+ const {businessSlug}=await params,q=await searchParams,{supabase,business,user}=await requireWorkspaceCapability(businessSlug,"timekeeping");
  const {data:employee,error:employeeError}=await supabase.from("employees").select("id").eq("business_id",business.id).eq("auth_user_id",user.id).eq("is_active",true).maybeSingle();
  const [{data:settingsData,error:settingsError},{data:shifts,error:shiftsError}]=employee?await Promise.all([supabase.rpc("timekeeping_settings_for_employee",{p_business_id:business.id}).maybeSingle(),supabase.from("time_shifts").select("id,clock_in_at,clock_out_at,status,time_breaks(started_at,ended_at,paid,status)").eq("business_id",business.id).eq("employee_id",employee.id).order("clock_in_at",{ascending:false}).limit(100)]):[{data:null,error:null},{data:[],error:null}];
  const settings=settingsData as TimekeepingSettings|null;

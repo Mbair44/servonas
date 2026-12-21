@@ -55,9 +55,14 @@ Direct client writes to the SMS consent ledger are denied. Legacy parent
 send paths now require a configured tenant sender. Verify grandfathered
 sender readiness before rollout.
 
+## Approved assignments
+
+See `p0-approved-feature-matrix.md` for the current owner-approved matrix and
+remaining implementation boundaries.
+
 ## Unassigned capabilities
 
-Keep current assignments unchanged pending owner decisions. Recommend
+The approved assignments supersede the original recommendations below. For remaining decisions, recommend
 employee directory and invitations with core team management, timekeeping
 as a separately approved operational add-on or Growth, assisted imports with
 a defined paid migration entitlement, and AI usage only after an explicit

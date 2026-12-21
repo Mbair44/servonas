@@ -1,5 +1,7 @@
 name: P0 feature tier validation
 on:
+  push:
+    branches: [codex/p0-feature-tier-enforcement]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +22,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Focused tests and typechecks
         run: |
-          node --import tsx --test tests/p0FeatureTierEnforcement.test.ts tests/entitlements.test.ts tests/smsEntitlement.test.ts tests/smsPersistenceReconciliation.test.ts tests/smartUpsellSms.test.ts
+          node --import tsx --test tests/p0FeatureTierEnforcement.test.ts tests/p0ApprovedTierAssignments.test.ts tests/p0ApprovedTierSql.test.ts tests/entitlements.test.ts tests/smsEntitlement.test.ts tests/smsPersistenceReconciliation.test.ts tests/smartUpsellSms.test.ts
           pnpm exec tsc --noEmit --incremental false
           pnpm mobile:typecheck
       - name: Disposable Supabase migration and native tier checks
