@@ -3,7 +3,7 @@ import {useLocalSearchParams,useRouter} from "expo-router";
 import {useQuery} from "@tanstack/react-query";
 import {useEffect,useMemo,useState} from "react";
 
-import {mobileJobs,mobileMe,ownerManagerHome,mobileDashboardBookings,mobileDashboardFinancials} from "../../../lib/api";
+import {mobileJobs,mobileMe,ownerManagerHome,mobileDashboardBookings,mobileDashboardFinancials,mobileDashboardTechnicians} from "../../../lib/api";
 import {mobileMeQueryKey,tenantQueryKey} from "../../../lib/queryState";
 import {AppHeader,EmptyState,ErrorState,JobCard,LoadingState,Screen} from "../../../components/mobile-ui";
 import {DashboardButton,DashboardEditor,DashboardNotice,OwnerDashboard} from "../../../components/dashboard-ui";
@@ -51,6 +51,10 @@ function OwnerContent({userId,displayName,data,upcoming,upcomingLoading,upcoming
  const canReadFinancials=financialDashboardEnabled(data.workspace,state.layout,state.eligible);
  const financialScope=canReadFinancials?`${userId}:${data.workspace.id}:${data.workspace.membershipRole}`:null;
  const [verifiedScope,setVerifiedScope]=useState<string|null>(null);
+ const canReadTechnicians=["owner","admin"].includes(data.workspace.membershipRole);
+ const technicians=useQuery({queryKey:tenantQueryKey(userId,data.workspace.id,"dashboard-technicians",data.workspace.membershipRole),
+  queryFn:({signal})=>mobileDashboardTechnicians(data.workspace.id,signal),enabled:canReadTechnicians,
+  staleTime:0,gcTime:0,refetchOnMount:"always",refetchInterval:30000,retry:false});
  const financial=useQuery({queryKey:tenantQueryKey(userId,data.workspace.id,"dashboard-financials",data.workspace.membershipRole),
   queryFn:({signal})=>mobileDashboardFinancials(data.workspace.id,userId,signal),
   enabled:canReadFinancials,staleTime:0,gcTime:0,refetchOnMount:"always",refetchInterval:30000,retry:false});
@@ -87,7 +91,7 @@ function OwnerContent({userId,displayName,data,upcoming,upcomingLoading,upcoming
  {draft?<DashboardEditor layout={readLayout(JSON.stringify(draft),effective)} onChange={setDraft} onDefault={()=>setDraft(defaultLayout(effective))} onCancel={()=>setDraft(null)} onSave={()=>void save()} saving={state.busy} error={state.error} conflict={!!state.conflict} dirty={JSON.stringify(readLayout(JSON.stringify(draft),effective))!==JSON.stringify(readLayout(JSON.stringify(state.layout),effective))}/>:
  <>
  {state.error?<Text accessibilityLiveRegion="polite">{state.error}</Text>:state.pending?<Text>Changes waiting to sync.</Text>:null}
- <OwnerDashboard displayName={displayName} financial={financialData} data={data} upcoming={upcoming?.items??[]} upcomingLoading={upcomingLoading} upcomingError={upcomingError} truncated={!!upcoming?.truncated} layout={readLayout(JSON.stringify(state.layout),effective)} onWorkspace={()=>setSwitching(true)} onCreate={onCreate} canCreate={["owner","admin","manager"].includes(data.workspace.membershipRole)} onEdit={()=>{if(!state.loading&&!state.revoked&&!state.conflict)setDraft(readLayout(JSON.stringify(state.layout),effective));}} onJob={onJob} onSchedule={onSchedule} onRetry={onRetry}/>
+ <OwnerDashboard techniciansClockedIn={canReadTechnicians&&!technicians.isError?technicians.data?.techniciansClockedIn??null:null} showTechniciansClockedIn={canReadTechnicians} displayName={displayName} financial={financialData} data={data} upcoming={upcoming?.items??[]} upcomingLoading={upcomingLoading} upcomingError={upcomingError} truncated={!!upcoming?.truncated} layout={readLayout(JSON.stringify(state.layout),effective)} onWorkspace={()=>setSwitching(true)} onCreate={onCreate} canCreate={["owner","admin","manager"].includes(data.workspace.membershipRole)} onEdit={()=>{if(!state.loading&&!state.revoked&&!state.conflict)setDraft(readLayout(JSON.stringify(state.layout),effective));}} onJob={onJob} onSchedule={onSchedule} onRetry={onRetry}/>
  </>}
  <DashboardWorkspaceSelector visible={switching} onClose={()=>setSwitching(false)}/></>;
 }

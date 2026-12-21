@@ -433,3 +433,8 @@ export const mobileFinancialDashboardSchema=z.object({
 });
 export const mobileFinancialDashboardResponseSchema=mobileSuccessEnvelopeSchema(mobileFinancialDashboardSchema);
 export type MobileFinancialDashboard=z.infer<typeof mobileFinancialDashboardSchema>;
+
+export const dashboardTechniciansSchema=z.object({
+ techniciansClockedIn:z.number().int().safe().nonnegative()
+}).strict();
+export const dashboardTechniciansResponseSchema=mobileSuccessEnvelopeSchema(dashboardTechniciansSchema);
