@@ -5,6 +5,9 @@ export class TenantSmsError extends Error {
  constructor(message:string,code:string|null=null,messageSid:string|null=null){super(message);this.name="TenantSmsError";this.code=code;this.messageSid=messageSid;}
 }
 
+/** A local denial before any receipt or provider submission exists. */
+export class SmsPreflightError extends TenantSmsError {}
+
 export type SmsPersistenceStage="receipt"|"usage"|"history"|"receipt_status"|"unknown";
 export class SmsPersistenceError extends Error {
  stage:SmsPersistenceStage;

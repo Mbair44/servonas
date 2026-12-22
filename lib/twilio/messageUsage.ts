@@ -1,7 +1,7 @@
 import {requireSmsMessagingEntitlement} from "./smsEntitlement.ts";
 import {getCurrentEntitlement} from "../entitlements/service.ts";
 import {getPricingProfile} from "../pricing/profile.ts";
-import {executeSmsSubmission,TenantSmsError,SmsPersistenceError} from "./smsSubmission.ts";
+import {executeSmsSubmission,TenantSmsError,SmsPersistenceError,SmsPreflightError} from "./smsSubmission.ts";
 export {TenantSmsError} from "./smsSubmission.ts";
 import {reserveSmsReceipt,bindSmsReceipt,markSmsReceipt,persistSmsHistory,getSmsReceipt,validMessageSid,type SmsReceipt} from "./smsSendReceipts.ts";
 import {tenantWebhookUrls} from "./liveReadiness.ts";
@@ -12,7 +12,9 @@ import {resolveTenantOutboundSender} from "./tenantOutboundSender.ts";
 import {calculateMessagingPeriod,nextMonth,shouldAdvanceMessageStatus,usageCanFinalize,utcBillingPeriod,type BillableUsage} from "./usageMath.ts";
 import {signedOutboundMediaUrls} from "../customerMessages/media.ts";
 import {requireBusinessTwilioEnabled} from "./access.ts";
-import {canSendExactChannel,requireExpressCustomerMessageConsent} from "../communications/exactChannelConsent.ts";
+import {canSendExactChannel} from "../communications/exactChannelConsent.ts";
+import {resolveSmsConsent} from "../communications/smsConsentResolution.ts";
+import {normalizePhone} from "../customerMessages/model.ts";
 
 type UsageCapture={businessId:string;accountSid:string;messageSid:string;direction:string;status:string;from?:string|null;to?:string|null;numSegments?:number|null;numMedia?:number|null;price?:number|string|null;priceUnit?:string|null;errorCode?:string|null;errorMessage?:string|null;callbackAt?:string;messagingServiceSid?:string|null;phoneNumberSid?:string|null;occurredAt?:string;sourceType?:string|null;sourceId?:string|null;providerDateCreated?:string|null;providerDateSent?:string|null;providerDateUpdated?:string|null;providerSyncedAt?:string|null};
 type TwilioMessage={body?:string;sid:string;account_sid:string;direction:string;status:string;from:string|null;to:string|null;num_segments:string|null;num_media:string|null;price:string|null;price_unit:string|null;error_code:number|string|null;messaging_service_sid:string|null;date_created:string|null;date_sent:string|null;date_updated:string|null};
@@ -63,20 +65,6 @@ export async function syncSmsHistoryStatus(businessId:string,accountSid:string,s
 
 type SendInput={businessId:string;to:string;body:string;sourceType:string;sourceId:string;purpose?:"marketing"|"transactional";customerFacing?:boolean;customerId?:string;attachmentIds?:string[];attachmentOwnerId?:string};
 
-async function resolveSmsCustomer(db:NonNullable<ReturnType<typeof getSupabaseAdmin>>,input:SendInput){
- if(input.customerFacing===false)return null;
- if(input.customerId){
-  const {data:customer,error}=await db.from("customers").select("id,phone,secondary_phone,phone_normalized").eq("business_id",input.businessId).eq("id",input.customerId).eq("is_deleted",false).single();
-  const normalize=(value:string)=>{const digits=value.replace(/\D/g,"");return digits.length===10?`+1${digits}`:`+${digits}`;};
-  const phones=[customer?.phone,customer?.secondary_phone,customer?.phone_normalized].filter((v):v is string=>Boolean(v)).map(normalize);
-  if(error||!customer||!phones.includes(normalize(input.to)))throw new Error("The message recipient does not belong to this customer.");
-  return customer.id as string;
- }
- const {data:customer,error}=await db.from("customers").select("id").eq("business_id",input.businessId).eq("phone_normalized",input.to).eq("is_deleted",false).maybeSingle();
- if(error)throw new Error("The message recipient could not be verified.");
- return customer?.id as string|null??null;
-}
-
 /** Persist provider facts and history independently. Neither path contacts the send API. */
 async function persistAcceptedSms(receipt:SmsReceipt,message:Partial<TwilioMessage>){
  const sid=receipt.message_sid;if(!sid)throw new Error("SMS receipt has no accepted SID.");
@@ -109,21 +97,36 @@ export async function sendTenantTwilioMessage(input:SendInput){
  await requireSmsMessagingEntitlement(input.businessId);
  const sender=await resolveTenantOutboundSender(input.businessId);if(!sender.configured||sender.mode!=="messaging_service"||!sender.accountSid||!sender.username||!sender.password||!sender.messagingServiceSid)throw new Error("Tenant Twilio sender is not active.");
  const db=getSupabaseAdmin();if(!db)throw new Error("Tenant message storage is unavailable.");
- // Manual SMS/MMS must have explicit consent for the exact destination.
- if(input.sourceType==="manual_reply"){
-  try{await requireExpressCustomerMessageConsent(db,input.businessId,input.to);}
-  catch{throw new TenantSmsError("Explicit consent for this phone number is required before sending a customer message.","CONSENT_REQUIRED");}
+ // The pilot test has its own explicit recipient confirmation. Customer
+ // workflows share the exact-phone ledger and canonical profile checks.
+ const to=normalizePhone(input.to);
+ let customerId:string|null;
+ if(input.sourceType==="sms_test"){
+  if(!(await canSendExactChannel(db,{businessId:input.businessId,channel:"phone",value:to,purpose:"transactional"})))
+   throw new SmsPreflightError("This recipient has opted out.","SMS_OPTED_OUT");
+  const {data:ledger,error}=await db.from("customer_sms_consents").select("status").eq("business_id",input.businessId).eq("phone_e164",to).maybeSingle();
+  if(error)throw new SmsPreflightError("SMS consent could not be verified.","CONSENT_LOOKUP_FAILED");
+  if(ledger?.status==="opted_out")throw new SmsPreflightError("This recipient has opted out.","SMS_OPTED_OUT");
+  customerId=null;
+ }else{
+  let decision:Awaited<ReturnType<typeof resolveSmsConsent>>;
+  try{decision=await resolveSmsConsent(db,{businessId:input.businessId,phone:to,customerId:input.customerId,purpose:input.purpose});}
+  catch{throw new SmsPreflightError("SMS consent could not be verified. Please try again.","CONSENT_LOOKUP_FAILED");}
+  if(!decision.allowed){
+   const message=decision.reason==="opted_out"?"This recipient has opted out of SMS.":decision.reason==="marketing_consent_missing"?"This recipient has not provided explicit marketing SMS consent.":"Explicit consent for this phone number is required before sending a customer message.";
+   throw new SmsPreflightError(message,decision.reason==="opted_out"?"SMS_OPTED_OUT":"CONSENT_REQUIRED");
+  }
+  customerId=decision.customerId??null;
  }
- if(!(await canSendExactChannel(db,{businessId:input.businessId,channel:"phone",value:input.to,purpose:input.purpose??"transactional"})))throw new TenantSmsError(input.purpose==="marketing"?"This recipient has not provided explicit marketing SMS consent.":"This recipient has opted out.","21610");
  const attachmentIds=input.attachmentIds??[];
  if(new Set(attachmentIds).size!==attachmentIds.length||attachmentIds.length>10)throw new Error("Invalid attachments.");
  const mediaUrls=attachmentIds.length?await signedOutboundMediaUrls(input.businessId,attachmentIds,input.body,input.attachmentOwnerId):[];
  if((!input.body.trim()&&!mediaUrls.length)||input.body.length>1600)throw new TenantSmsError("Enter a message of up to 1600 characters or add an attachment.");
- const customerId=await resolveSmsCustomer(db,input);
+
  const {statusUrl}=tenantWebhookUrls();
- const reservation=await reserveSmsReceipt({businessId:input.businessId,accountSid:sender.accountSid,sourceType:input.sourceType,sourceId:input.sourceId,to:input.to,body:input.body,customerId,attachmentIds,customerFacing:input.customerFacing!==false});
+ const reservation=await reserveSmsReceipt({businessId:input.businessId,accountSid:sender.accountSid,sourceType:input.sourceType,sourceId:input.sourceId,to,body:input.body,customerId,attachmentIds,customerFacing:input.customerFacing!==false});
  const callback=new URL(statusUrl);callback.searchParams.set("receipt",reservation.receipt.id);
- const form=new URLSearchParams({To:input.to,MessagingServiceSid:sender.messagingServiceSid,...(sender.from?{From:sender.from}:{}),Body:input.body,StatusCallback:callback.toString()});for(const mediaUrl of mediaUrls)form.append("MediaUrl",mediaUrl);
+ const form=new URLSearchParams({To:to,MessagingServiceSid:sender.messagingServiceSid,...(sender.from?{From:sender.from}:{}),Body:input.body,StatusCallback:callback.toString()});for(const mediaUrl of mediaUrls)form.append("MediaUrl",mediaUrl);
  const accountSid=sender.accountSid,credentials=Buffer.from(`${sender.username}:${sender.password}`).toString("base64");
  return executeSmsSubmission(reservation,{
   submit:async()=>{

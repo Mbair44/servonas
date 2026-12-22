@@ -7,6 +7,7 @@ on:
       - 'lib/customerMessages/**'
       - 'lib/entitlements/**'
       - 'lib/communications/exactChannelConsent.ts'
+      - 'lib/communications/smsConsentResolution.ts'
       - 'app/api/twilio/**'
       - 'app/api/admin/twilio/**'
       - 'app/api/v1/mobile/**/conversations/**'
@@ -47,6 +48,8 @@ jobs:
           tests/customerMessages.test.ts tests/customerMessageMms.test.ts
           tests/twilioPilotCallbacks.test.ts tests/twilioUsageBilling.test.ts
           tests/mobileMessageSend.test.ts
+      - name: TypeScript check
+        run: pnpm exec tsc --noEmit --incremental false
       - name: Rehearse additive migration on PostgreSQL
         env:
           PGHOST: localhost

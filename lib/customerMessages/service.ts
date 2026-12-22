@@ -1,3 +1,4 @@
+import {SmsPreflightError} from "../twilio/smsSubmission.ts";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {conversations,normalizePhone,type CustomerMessage,type Contact,type CustomerMessageAttachment} from "./model.ts";
 const columns="id,business_id,customer_id,counterparty_phone_e164,direction,body,status,source_type,read_at,created_at,sent_at,received_at,provider_message_id";
@@ -45,7 +46,18 @@ export async function replyToConversation(db:SupabaseClient,businessId:string,in
   if(!existing.provider_message_id)throw new Error("This send is pending or its delivery is uncertain. Refresh before sending another message; this request will not be sent twice.");
   sid=existing.provider_message_id;
  }else{
-  const result=await send({businessId,to,body,sourceType:"manual_reply",sourceId:input.requestId,customerId:thread.customerId??undefined,attachmentIds,attachmentOwnerId:input.attachmentOwnerId});sid=result.sid;persistenceWarning=result.persistenceWarning;
+  let result:Awaited<ReturnType<Send>>;
+  try{result=await send({businessId,to,body,sourceType:"manual_reply",sourceId:input.requestId,customerId:thread.customerId??undefined,attachmentIds,attachmentOwnerId:input.attachmentOwnerId});}
+  catch(error){
+   // Only a proven local preflight denial can release the claim. Unknown
+   // outcomes and provider attempts retain it to prevent duplicate sends.
+   if(error instanceof SmsPreflightError){
+    const {error:releaseError}=await db.from("customer_message_send_requests").delete().eq("business_id",businessId).eq("request_id",input.requestId).is("provider_message_id",null);
+    if(releaseError)throw new Error("This request could not be released. Refresh before sending again.");
+   }
+   throw error;
+  }
+  sid=result.sid;persistenceWarning=result.persistenceWarning;
   const {error}=await db.from("customer_message_send_requests").update({provider_message_id:sid}).eq("business_id",businessId).eq("request_id",input.requestId);
   if(error)throw new Error("Message accepted, but confirmation could not be saved. Refresh the inbox; do not resend.");
  }
