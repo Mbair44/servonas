@@ -1,5 +1,5 @@
-import {useEffect,useRef,useState} from "react";
-import {Alert,Image,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
+import {useEffect,useRef,useState,type ComponentRef} from "react";
+import {Alert,Image,Keyboard,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
 import * as SecureStore from "expo-secure-store";
 import {useNavigation} from "./navigation-provider";
 import * as Crypto from "expo-crypto";
@@ -7,6 +7,7 @@ import * as ImagePicker from "expo-image-picker";
 import {supabase} from "../lib/supabase";
 import {prepareMessagePhoto} from "../lib/customer-messaging";
 import {createThemedStyles} from "./theme-provider";
+import {focusMessageInput} from "../lib/messageKeyboard";
 import type {SendConversationMessageRequest} from "@servonas/shared";
 
 type Photo={id:string;uri:string};
@@ -15,6 +16,7 @@ export function MessageComposer({businessId,jobId,scope,initialText="",onSend,on
  const s=useStyles(),[body,setBody]=useState(initialText),[photos,setPhotos]=useState<Photo[]>([]),
  [busy,setBusy]=useState(false),[error,setError]=useState(""),[uncertain,setUncertain]=useState(false);
  const requestId=useRef<string|undefined>(undefined);
+ const inputRef=useRef<ComponentRef<typeof TextInput>>(null);
  const {state}=useNavigation(),storageKey=`servonas.message.pending.${state.userId??"unknown"}.${businessId}.${scope}`;
  const [ready,setReady]=useState(false);
  useEffect(()=>{let live=true;setReady(false);
@@ -45,7 +47,7 @@ export function MessageComposer({businessId,jobId,scope,initialText="",onSend,on
   if(!ready||busy||uncertain||(!body.trim()&&!photos.length))return;
   setBusy(true);setError("");requestId.current??=Crypto.randomUUID();
   try{await SecureStore.setItemAsync(storageKey,requestId.current);await onSend({body:body.trim(),attachmentIds:photos.map(p=>p.id),idempotencyKey:requestId.current});
-   await SecureStore.deleteItemAsync(storageKey);setBody("");setPhotos([]);requestId.current=undefined;onSent();
+   await SecureStore.deleteItemAsync(storageKey);setBody("");setPhotos([]);requestId.current=undefined;Keyboard.dismiss();onSent();
   }catch(e){
    // A failed HTTP response can follow provider acceptance. Keep the draft locked.
    setUncertain(true);setError((e instanceof Error?e.message:"Submission could not be confirmed.")+" Refresh the conversation and verify delivery before composing another message.");
@@ -56,7 +58,9 @@ export function MessageComposer({businessId,jobId,scope,initialText="",onSend,on
  ]);}
  return <View style={s.box}>
   {photos.length>0?<ScrollView horizontal contentContainerStyle={s.photos}>{photos.map(p=><Pressable key={p.id} accessibilityLabel="Remove photo" disabled={busy||uncertain} onPress={()=>{setPhotos(v=>v.filter(x=>x.id!==p.id));requestId.current=undefined;}}><Image alt="Selected photo" accessibilityLabel="Selected photo" source={{uri:p.uri}} style={s.thumb}/><Text style={s.link}>Remove</Text></Pressable>)}</ScrollView>:null}
-  <TextInput accessibilityLabel="Message text" multiline maxLength={1600} value={body} editable={!busy&&!uncertain} placeholder="Type a message" placeholderTextColor={s.placeholder.color} style={s.input} onChangeText={v=>{setBody(v);requestId.current=undefined;}}/>
+  <TextInput ref={inputRef} accessibilityLabel="Message text" multiline submitBehavior="newline" showSoftInputOnFocus
+   onTouchStart={()=>focusMessageInput(inputRef.current,!busy&&!uncertain)}
+   maxLength={1600} value={body} editable={!busy&&!uncertain} placeholder="Type a message" placeholderTextColor={s.placeholder.color} style={s.input} onChangeText={v=>{setBody(v);requestId.current=undefined;}}/>
   <View style={s.actions}><Pressable style={s.action} disabled={busy||uncertain||photos.length>=10} onPress={()=>Alert.alert("Add a photo","Choose a source.",[{text:"Cancel",style:"cancel"},{text:"Photo library",onPress:()=>void pick("library")},{text:"Camera",onPress:()=>void pick("camera")}])}><Text style={s.link}>＋ Photo</Text></Pressable>
    <Pressable accessibilityRole="button" disabled={!ready||busy||uncertain||(!body.trim()&&!photos.length)} onPress={()=>void send()} style={[s.send,(busy||uncertain)&&s.disabled]}><Text style={s.sendText}>{busy?"Working…":"Send"}</Text></Pressable></View>
   {error?<Text accessibilityRole="alert" style={s.error}>{error}</Text>:null}
@@ -64,7 +68,7 @@ export function MessageComposer({businessId,jobId,scope,initialText="",onSend,on
  </View>;
 }
 const useStyles=createThemedStyles(c=>StyleSheet.create({
- box:{backgroundColor:c.card,borderTopWidth:1,borderColor:c.border,padding:12,gap:8},
+ box:{flexShrink:0,backgroundColor:c.card,borderTopWidth:1,borderColor:c.border,padding:12,gap:8},
  input:{color:c.navy,minHeight:52,maxHeight:130,borderWidth:1,borderColor:c.border,borderRadius:13,padding:10,textAlignVertical:"top"},
  placeholder:{color:c.muted},actions:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},
  action:{minHeight:48,justifyContent:"center",paddingHorizontal:8},link:{color:c.blue,fontWeight:"700"},

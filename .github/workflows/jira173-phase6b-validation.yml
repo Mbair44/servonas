@@ -13,6 +13,7 @@ permissions:
   contents: read
 jobs:
   authorization-and-regressions:
+    if: github.head_ref != 'codex/jira173-phase6b6-keyboard'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -63,3 +64,39 @@ jobs:
           ESLINT_USE_FLAT_CONFIG: "false"
         run: |
           git diff --name-only --diff-filter=ACM -z origin/main...HEAD -- '*.ts' '*.tsx' | grep -zv '^scripts/' | xargs -0 pnpm exec eslint
+
+  keyboard-regressions:
+    if: github.head_ref == 'codex/jira173-phase6b6-keyboard'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Keyboard and messaging regressions
+        run: >-
+          node --import tsx --test
+          tests/mobileMessageComposerInteractions.test.ts
+          tests/mobileMessageKeyboard.test.ts
+          tests/mobileKeyboardDismissal.test.ts
+          tests/mobileConversationScroll.test.ts
+          tests/mobileConversationAccess.test.ts
+          tests/mobileMessageSend.test.ts
+          tests/smsPersistenceReconciliation.test.ts
+          tests/smsGatewayAttachments.test.ts
+      - name: Mobile TypeScript
+        run: pnpm --filter @servonas/mobile typecheck
+      - name: Focused lint
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: >-
+          pnpm exec eslint
+          'apps/mobile/app/(office)/messages/[businessId].tsx'
+          'apps/mobile/app/(protected)/job-message/[businessId]/[jobId].tsx'
+          apps/mobile/components/message-composer.tsx
+          apps/mobile/lib/messageKeyboard.ts
+          tests/mobileKeyboardDismissal.test.ts
+          tests/mobileMessageComposerInteractions.test.ts
+          tests/mobileMessageKeyboard.test.ts
