@@ -22,10 +22,10 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Focused checks
         run: |
-          node --import tsx --test tests/p0CommercialLaunch.test.ts tests/p0SubscriptionLifecycle.test.ts tests/subscriptionReconciliation.test.ts tests/platformFeeEngine.test.ts tests/platformFeeReconciliationRoute.test.ts tests/rentalDepositFeeSafety.test.ts tests/mobileTechnicianAssignment.test.ts tests/chargeRefunds.test.ts tests/applicationFeeRefunds.test.ts
+          node --import tsx --test tests/p0CommercialLaunch.test.ts tests/p0SubscriptionLifecycle.test.ts tests/subscriptionReconciliation.test.ts tests/platformFeeEngine.test.ts tests/platformFeeReconciliationRoute.test.ts tests/rentalDepositFeeSafety.test.ts tests/mobileTechnicianAssignment.test.ts tests/chargeRefunds.test.ts tests/applicationFeeRefunds.test.ts tests/refundReconciliationWorker.test.ts
           pnpm exec tsc --noEmit --incremental false
           pnpm mobile:typecheck
-          ESLINT_USE_FLAT_CONFIG=false pnpm exec eslint app/api/stripe/subscription-webhook/route.ts app/api/billing/\[businessSlug\]/route.ts lib/pricing/billingNotifications.ts lib/pricing/subscriptionChanges.ts lib/pricing/platformFeeEngine.ts lib/pricing/feeIntentWebhook.ts app/api/stripe/webhook/route.ts lib/pricing/chargeRefunds.ts tests/chargeRefunds.test.ts
+          ESLINT_USE_FLAT_CONFIG=false pnpm exec eslint app/api/stripe/subscription-webhook/route.ts app/api/billing/\[businessSlug\]/route.ts lib/pricing/billingNotifications.ts lib/pricing/subscriptionChanges.ts lib/pricing/platformFeeEngine.ts lib/pricing/feeIntentWebhook.ts app/api/stripe/webhook/route.ts lib/pricing/chargeRefunds.ts tests/chargeRefunds.test.ts lib/pricing/reconciliationWorker.ts tests/refundReconciliationWorker.test.ts
       - name: Determine whether the native schema rehearsal changed
         id: scope
         env:
@@ -40,7 +40,7 @@ jobs:
           [ -n "$changed" ] || narrow=false
           while IFS= read -r file; do
             case "$file" in
-              app/api/stripe/webhook/route.ts|lib/pricing/chargeRefunds.ts|tests/chargeRefunds.test.ts|.github/workflows/p0-commercial-launch-validation.yml) ;;
+              app/api/stripe/webhook/route.ts|lib/pricing/chargeRefunds.ts|lib/pricing/reconciliationWorker.ts|tests/chargeRefunds.test.ts|tests/refundReconciliationWorker.test.ts|.github/workflows/p0-commercial-launch-validation.yml) ;;
               *) narrow=false ;;
             esac
           done <<< "$changed"
