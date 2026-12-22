@@ -77,7 +77,11 @@ export async function reconcileSubscription(db:SupabaseClient,businessId:string,
  const {data:result,error:syncError}=await db.rpc("reconcile_servonas_subscription",{
   p_business:businessId,p_expected_version:record.reconciliation_version,
   p_snapshot:{subscription:sub.id,customer,price,status:sub.status,session:record.stripe_checkout_session_id,
-   paidVerified,trialVerified,trialEnd:date(sub.trial_end),periodEnd:date(periodEnd),
+   paidVerified,trialVerified,paidInvoiceId:paidVerified&&invoice&&typeof invoice!=="string"?invoice.id:null,
+   paidAmountCents:paidVerified&&invoice&&typeof invoice!=="string"?invoice.amount_paid:null,
+   paidCurrency:paidVerified&&invoice&&typeof invoice!=="string"?invoice.currency:null,
+   paidAt:paidVerified&&invoice&&typeof invoice!=="string"?date(invoice.status_transitions?.paid_at):null,
+   trialEnd:date(sub.trial_end),periodEnd:date(periodEnd),
    cancelAtPeriodEnd:sub.cancel_at_period_end,eventCreatedAt:receipt?.createdAt??null},
   p_event_id:receipt?.id??null,p_token:receipt?.token??null,
  });

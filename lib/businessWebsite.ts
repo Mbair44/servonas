@@ -108,6 +108,8 @@ const normalizeQueryResult=<T,>(result:PromiseSettledResult<{data:T|null;error:u
 export async function loadBusinessWebsiteData(db:SupabaseClient,settings:WebsiteRow,options:LoadBusinessWebsiteDataOptions={}):Promise<BusinessSiteData|null>{
  const {includeExternalReviews=false,cacheExternalReviews=false}=options;
  const businessId=String(settings.business_id);
+ const {data:access,error:accessError}=await db.rpc("platform_access_snapshot",{p_business_id:businessId});
+ if(accessError||!access||access.suspended)return null;
  const [businessResult,servicesResult,rentalItemsResult,rentalCategoriesResult,hoursResult,territoriesResult,bookingResult,websiteOnboardingResult,promotionResult,locationPagesResult,categoryPagesResult]=await Promise.allSettled([
   db.from("businesses").select("id,name,slug,phone,email,primary_color,address_line1,city,state,postal_code,industry_profile,industry_other").eq("id",businessId).eq("is_deleted",false).maybeSingle(),
   db.from("services").select("id,name,description,price_amount,price_label").eq("business_id",businessId).eq("active",true).eq("is_deleted",false).order("sort_order").order("name"),

@@ -111,7 +111,7 @@ export default function FoundationScreen() {
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.title}>{workspace.displayName}</Text>
       {["owner","admin"].includes(workspace.membershipRole)&&<Text style={styles.body}>
-        {subscription.data?`Plan: ${subscription.data.plan??"Not assigned"} · ${subscription.data.status??"Unavailable"}`:subscription.isError?"Plan status unavailable.":"Loading plan status…"}
+        {subscription.data?`Plan: ${subscription.data.plan??"Not assigned"} · ${subscription.data.status??"Unavailable"} · Billing: ${subscription.data.billingStatus??"No paid subscription"}${subscription.data.complimentary?` · Complimentary${subscription.data.complimentaryEndsAt?` until ${new Date(subscription.data.complimentaryEndsAt).toLocaleDateString()}`:""}`:""}`:subscription.isError?"Plan status unavailable.":"Loading plan status…"}
       </Text>}
       <Text style={styles.sectionTitle}>Workspace</Text>
       {workspaces.length > 1 && <View style={styles.list}>{workspaces.map((item) => {

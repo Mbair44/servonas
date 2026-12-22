@@ -1,6 +1,6 @@
 import {getSupabaseAdmin} from "../supabaseAdmin.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { CapabilityCode } from "./catalog.ts";
+import { capabilityCodes, type CapabilityCode } from "./catalog.ts";
 import { entitlementCatalog, isEntitlementCode } from "./catalog.ts";
 import { effectiveStatus, evaluateCapability, type EntitlementRecord } from "./evaluate.ts";
 import { EntitlementAccessError, EntitlementEvaluationError } from "./errors.ts";
@@ -19,6 +19,9 @@ export type EntitlementSummary = {
   name: string | null;
   capabilities: readonly CapabilityCode[];
   limits: Readonly<Record<string, number | boolean | null>>;
+  suspended?: boolean;
+  complimentary?: boolean;
+  complimentaryEndsAt?: string | null;
 };
 
 const currentStates = new Set(["scheduled", "active", "grace_period"]);
@@ -50,6 +53,35 @@ export async function getCurrentEntitlement(
     rows.find((row) => currentStates.has(row.status)) ?? rows[0] ?? null;
 }
 
+export const overridableCapabilities = ["timekeeping","advanced_team_permissions","advanced_reporting","advanced_marketing_analytics"] as const;
+
+type AccessSnapshot = { plan: string | null; suspended: boolean; complimentary: boolean; grant_ends_at: string | null; overrides: Record<string, boolean> };
+
+export async function getEffectiveEntitlement(supabase: SupabaseClient, businessId: string) {
+  const {data, error} = await supabase.rpc("platform_access_snapshot", {p_business_id: businessId});
+  if (error || !data || typeof data !== "object") throw new EntitlementEvaluationError(error?.code);
+  const snapshot = data as AccessSnapshot;
+  const underlying = await getCurrentEntitlement(supabase, businessId);
+  const now = new Date().toISOString();
+  const synthetic = (key:string, status:string, ends:string|null):CurrentEntitlement => ({
+    id:businessId,business_id:businessId,entitlement_key:key,status,source:"platform_control",
+    starts_at:"1970-01-01T00:00:00Z",ends_at:ends,metadata:{},created_at:now,updated_at:now,
+  });
+  const entitlement = snapshot.suspended ? synthetic(underlying?.entitlement_key ?? "starter","suspended",null)
+    : snapshot.complimentary && snapshot.plan ? synthetic(snapshot.plan,"active",snapshot.grant_ends_at)
+    : snapshot.plan ? underlying : null;
+  return {entitlement, snapshot};
+}
+
+export function applyCapabilityOverrides(base: readonly CapabilityCode[], overrides: Record<string,boolean>) {
+  const result = new Set(base);
+  for (const key of overridableCapabilities) {
+    if (overrides[key] === true) result.add(key);
+    if (overrides[key] === false) result.delete(key);
+  }
+  return capabilityCodes.filter(key => result.has(key));
+}
+
 async function verifiedBillingGrant(supabase:SupabaseClient,businessId:string,entitlement:CurrentEntitlement|null,at:Date) {
   if (!entitlement || entitlement.source !== "billing_sync") return true;
   // Subscription rows are owner-readable. Use the server client for staff access
@@ -68,7 +100,7 @@ export async function getEntitlementSummary(
   businessId: string,
   at = new Date(),
 ): Promise<EntitlementSummary> {
-  const entitlement = await getCurrentEntitlement(supabase, businessId);
+  const {entitlement, snapshot} = await getEffectiveEntitlement(supabase, businessId);
   if (!entitlement) {
     return { entitlement: null, effectiveStatus: null, name: null, capabilities: [], limits: {} };
   }
@@ -80,7 +112,8 @@ export async function getEntitlementSummary(
     entitlement,
     effectiveStatus: effectiveStatus(entitlement, at),
     name: definition?.name ?? null,
-    capabilities: ["active","grace_period"].includes(effectiveStatus(entitlement,at)) ? definition?.capabilities ?? [] : [],
+    capabilities: ["active","grace_period"].includes(effectiveStatus(entitlement,at)) ? applyCapabilityOverrides(definition?.capabilities ?? [], snapshot.overrides ?? {}) : [],
+    suspended: snapshot.suspended, complimentary: snapshot.complimentary, complimentaryEndsAt: snapshot.grant_ends_at,
     limits: definition?.limits ?? {},
   };
 }
@@ -91,15 +124,20 @@ export async function getCapabilityAccess(
   capability: CapabilityCode,
   options: { at?: Date; currentUsage?: number | null } = {},
 ) {
-  const entitlement = await getCurrentEntitlement(supabase, businessId);
+  const {entitlement, snapshot} = await getEffectiveEntitlement(supabase, businessId);
   if (!(await verifiedBillingGrant(supabase,businessId,entitlement,options.at ?? new Date())))
     return {...evaluateCapability(null,capability,options.at),reason:"evaluation_failed" as const};
-  return evaluateCapability(
+  const result = evaluateCapability(
     entitlement,
     capability,
     options.at ?? new Date(),
     options.currentUsage ?? null,
   );
+  const override = (overridableCapabilities as readonly string[]).includes(capability) ? snapshot.overrides?.[capability] : undefined;
+  if (override === false && result.allowed) return {...result, allowed:false, reason:"capability_not_included" as const};
+  if (override === true && result.reason === "capability_not_included" && ["active","grace_period"].includes(result.entitlementStatus ?? ""))
+    return {...result, allowed:true, reason:"allowed" as const};
+  return result;
 }
 
 export async function canAccess(

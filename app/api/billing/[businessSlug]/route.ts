@@ -42,7 +42,7 @@ export async function GET(_:Request,{params}:{params:Promise<{businessSlug:strin
  }
  const eligible=cycle?await supabase.from("platform_fee_ledger").select("eligible_amount_cents").eq("business_id",business.id).eq("cycle_id",cycle.id):{data:[]};
  const eligiblePaymentVolumeCents=(eligible.data??[]).reduce((sum:any,row:any)=>sum+Number(row.eligible_amount_cents??0),0);
- return NextResponse.json(buildBillingSummary({planKey:profile?.plan_key,rolloutEnabled:profile?.rollout_enabled,selfServiceStarter:starter,subscription,cycle:displayCycle,eligiblePaymentVolumeCents,manualBookingUsed:used,activeCommunicationResources:activeNumbers??0}),{headers:{"Cache-Control":"no-store"}});
+ return NextResponse.json({...buildBillingSummary({planKey:profile?.plan_key,rolloutEnabled:profile?.rollout_enabled,selfServiceStarter:starter,subscription,cycle:displayCycle,eligiblePaymentVolumeCents,manualBookingUsed:used,activeCommunicationResources:activeNumbers??0}),effectivePlan:entitlement.entitlement?.entitlement_key??null,complimentary:entitlement.complimentary??false,complimentaryEndsAt:entitlement.complimentaryEndsAt??null},{headers:{"Cache-Control":"no-store"}});
 }
 
 export async function POST(request:Request,{params}:{params:Promise<{businessSlug:string}>}){

@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { businessAdminStatus, ownerAccessLabel, requirePlatformAdminSession } from "@/lib/adminBusinessSetup";
 import { sendOwnerInvitation, updateAdminBusinessDetails, ensureInternalTestAccess } from "../actions";
 import { INDUSTRY_PROFILES } from "@/lib/onboardingProfile";
+import {AccessDetail} from "@/components/platform-access/AccessDetail";
+import type {AccessRow,AccessHistory} from "@/components/platform-access/types";
 import {AdminPricingMigrationPanel} from "@/components/AdminPricingMigrationPanel";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +18,14 @@ export default async function AdminBusinessDetailPage({
 }) {
   const { businessId } = await params;
   const q = await searchParams;
-  const { admin } = await requirePlatformAdminSession();
+  const { admin, supabase } = await requirePlatformAdminSession();
+  const [accessResult,historyResult]=await Promise.all([
+    supabase.rpc("platform_admin_access_directory",{p_business:businessId,p_limit:1}),
+    supabase.rpc("platform_admin_access_history",{p_business_id:businessId})
+  ]);
+  if(accessResult.error||historyResult.error)throw new Error("Access management could not be loaded.");
+  const accessRow=accessResult.data?.[0] as AccessRow|undefined;
+  if(!accessRow)notFound();
   const { data: business } = await admin
     .from("businesses")
     .select(`
@@ -64,7 +73,8 @@ export default async function AdminBusinessDetailPage({
     {setup && setup.owner_status !== "activated" && <p>Existing owner accounts can sign in and open <Link href={`/activate?business=${encodeURIComponent(business.slug)}`}>the activation page</Link>.</p>}
     {q.error && <div className="workspace-notice error">{q.error}</div>}
     {q.success && <div className="workspace-notice success">{q.success}</div>}
-    {setup?.customer_type === "internal_test" && <form action={ensureInternalTestAccess}><input type="hidden" name="businessId" value={business.id}/><button className="sv-button sv-secondary">Ensure nonbilling Internal/Test access</button></form>}
+    {setup?.customer_type === "internal_test" && <form action={ensureInternalTestAccess}><input type="hidden" name="businessId" value={business.id}/><label>Reason<input name="reason" required minLength={5}/></label><label>Type CONFIRM<input name="confirmation" required pattern="CONFIRM"/></label><button className="sv-button sv-secondary">Ensure nonbilling Internal/Test access</button></form>}
+    <AccessDetail row={accessRow} history={historyResult.data as AccessHistory}/>
     <section className="platform-admin-summary">
       <article><span>Owner access</span><strong>{ownerAccessLabel(setup?.owner_status || "not_invited", setup?.owner_activated_at || setup?.owner_invited_at)}</strong><small>{setup?.owner_email || "No owner email"}</small></article>
       <article><span>Website</span><strong>{website?.status || "Not started"}</strong><small>{website?.custom_domain || "No custom domain"}</small></article>

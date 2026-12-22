@@ -1,5 +1,5 @@
 import {requireSmsMessagingEntitlement} from "./smsEntitlement.ts";
-import {getCurrentEntitlement} from "../entitlements/service.ts";
+import {getEffectiveEntitlement} from "../entitlements/service.ts";
 import {getPricingProfile} from "../pricing/profile.ts";
 import {executeSmsSubmission,TenantSmsError,SmsPersistenceError} from "./smsSubmission.ts";
 export {TenantSmsError} from "./smsSubmission.ts";
@@ -147,7 +147,7 @@ export async function getMessagingPlanForBusiness(businessId:string){
   if(plan)return plan;
   throw new Error("Messaging allowance is not configured for this subscription price.");
  }
- const entitlement=await getCurrentEntitlement(db,businessId);
+ const {entitlement}=await getEffectiveEntitlement(db,businessId);
  const profile=await getPricingProfile(db,businessId);
  const key=entitlement?.entitlement_key??(profile.planKey==="legacy"?"default":profile.planKey);
  const {data:plan,error:planError}=await db.from("messaging_usage_plan_configs").select("plan_key,included_outbound_sms_segments").eq("plan_key",key).eq("active",true).maybeSingle();

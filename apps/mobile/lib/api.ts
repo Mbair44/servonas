@@ -205,10 +205,10 @@ export function mobileRecordOperationReturn(businessId:string,id:string,input:Re
 
 export async function mobileSubscriptionStatus(businessId:string,signal?:AbortSignal){
  const schema={parse:(body:unknown)=>{
-  const value=body as {data?:{plan?:unknown;status?:unknown}};
+  const value=body as {data?:{plan?:unknown;status?:unknown;complimentary?:unknown;complimentaryEndsAt?:unknown;billingStatus?:unknown}};
   if(!value.data||(value.data.plan!==null&&typeof value.data.plan!=="string")||
    (value.data.status!==null&&typeof value.data.status!=="string"))throw Error("Invalid subscription status.");
-  return {data:{plan:value.data.plan as string|null,status:value.data.status as string|null}};
+  return {data:{plan:value.data.plan as string|null,status:value.data.status as string|null,billingStatus:typeof value.data.billingStatus==="string"?value.data.billingStatus:null,complimentary:value.data.complimentary===true,complimentaryEndsAt:typeof value.data.complimentaryEndsAt==="string"?value.data.complimentaryEndsAt:null}};
  }};
  return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/subscription`,schema,signal);
 }
