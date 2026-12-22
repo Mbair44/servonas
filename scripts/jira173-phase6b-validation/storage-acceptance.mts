@@ -6,7 +6,8 @@ import {randomUUID} from "node:crypto";
 
 const env=Object.fromEntries(readFileSync(process.env.LOCAL_SUPABASE_STATUS_FILE!,"utf8").split("\n").filter(x=>/^[A-Z_]+=/.test(x)).map(x=>{const i=x.indexOf("=");return [x.slice(0,i),x.slice(i+1).replace(/^"|"$/g,"")];}));
 const url=env.API_URL,anon=env.ANON_KEY,secret=env.SERVICE_ROLE_KEY;
-assert.ok(url&&anon&&secret&&/^http:\//(127\.0\.0\.1|localhost):54321$/.test(url),"Only local Supabase is permitted");
+const endpoint=new URL(url);
+assert.ok(anon&&secret&&endpoint.protocol==="http:"&&["127.0.0.1","localhost"].includes(endpoint.hostname)&&endpoint.port==="54321","Only local Supabase is permitted");
 Object.assign(process.env,{NEXT_PUBLIC_SUPABASE_URL:url,NEXT_PUBLIC_SUPABASE_ANON_KEY:anon,SUPABASE_SERVICE_ROLE_KEY:secret});
 const opts={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
 const admin=createClient(url,secret,opts),anonymous=createClient(url,anon,opts);
