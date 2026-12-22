@@ -42,12 +42,16 @@ export async function readMobileRentalDetail(context:MobileAuthorizationContext,
   if(result.error)throw unavailable();
   const booking=result.data as any;
   if(!booking){if(kind==="job")return null;throw missing();}
+  // booking_items has platform-admin-only RLS. Resolve it through the privileged
+  // client only after the workspace, assignment and tenant-scoped booking checks.
+  const itemDb=assigned?db:privilegedClient();
+  if(!itemDb)throw unavailable();
   const addonQuery=assigned?db.from("job_addons").select("name_snapshot,quantity,job_addon_catalog!inner(is_power_generator)")
     .eq("business_id",businessId).eq("booking_id",booking.id).eq("job_addon_catalog.business_id",businessId).eq("job_addon_catalog.is_power_generator",true):
     db.from("job_addons").select("name_snapshot,quantity").eq("business_id",businessId).eq("booking_id",booking.id);
   const [customer,items,bundle,operations,business,addons,banners]=await Promise.all([
     booking.customer_id?db.from("customers").select("first_name,last_name,company_name,phone"+(!assigned?",email":"")).eq("business_id",businessId).eq("id",booking.customer_id).maybeSingle():Promise.resolve({data:null,error:null}),
-    db.from("booking_items").select("quantity,rental_date,item_name_snapshot,inventory_items(name,business_id)").eq("booking_id",booking.id),
+    itemDb.from("booking_items").select("quantity,rental_date,item_name_snapshot,inventory_items(name,business_id)").eq("booking_id",booking.id),
     db.from("booking_bundle_selections").select("bundle_snapshot,selection_snapshot").eq("business_id",businessId).eq("booking_id",booking.id).maybeSingle(),
     db.from("rental_operations").select("id,operation_type,status,starts_at,ends_at,schedule_confirmed,assignments:rental_operation_assignments!rental_operation_assignments_tenant_fk(technician_id,is_active,technician:technician_profiles!rental_operation_assignments_technician_fk(display_name))").eq("business_id",businessId).eq("booking_id",booking.id).eq("assignments.business_id",businessId).eq("assignments.is_active",true),
     db.from("businesses").select("timezone").eq("id",businessId).maybeSingle(),
