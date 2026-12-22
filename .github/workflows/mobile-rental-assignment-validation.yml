@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   rental-assignment:
-    if: ((github.event_name != 'pull_request' || github.head_ref != 'codex/jira173-phase5g-local')) && (github.event_name != 'pull_request' || github.head_ref != 'codex/p0-stripe-phase-a-validation')
+    if: (github.event_name != 'pull_request' || github.head_ref != 'codex/jira173-phase51a-readiness') && (github.event_name != 'pull_request' || github.head_ref != 'codex/jira173-phase5g-local')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

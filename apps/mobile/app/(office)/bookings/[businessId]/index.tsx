@@ -7,6 +7,7 @@ import {bookingListStatuses,bookingPaymentStatuses,operationStatuses,isoDateSche
 import {useNavigation} from "../../../../components/navigation-provider";
 import {createThemedStyles,useAppTheme} from "../../../../components/theme-provider";
 import {DashboardIcon} from "../../../../components/dashboard-ui";
+import {TechnicianAssignmentSheet,type AssignmentEntry} from "../../../../components/technician-assignment-sheet";
 import {BookingListCard} from "../../../../components/booking-list-card";
 import {BookingCalendar} from "../../../../components/booking-calendar";
 import {calendarMonth} from "../../../../lib/booking-calendar";
@@ -30,6 +31,8 @@ function BookingWorkspace({businessId,userId,role,name,financial}:{businessId:st
   const [view,setView]=useState(initial.view??"list"),[mode,setMode]=useState(initial.calendarMode??"month");
   const [calendar,setCalendar]=useState(()=>({selected:initial.selectedDate??"",month:initial.month??"",timezone:initial.timezone??""}));
   const [filters,setFilters]=useState(initial.filters),[query,setQuery]=useState(initial.query),[sheet,setSheet]=useState(false);
+  const [assignment,setAssignment]=useState<AssignmentEntry|null>(null);
+  const assign=(jobId:string,target:AssignmentEntry["target"])=>setAssignment({jobId,target});
   const list=useRef<FlatList<Row>>(null),offset=useRef(initial.offset),restore=useRef(initial.offset>0);
   const save=(f:BookingListFilters,q:string,reset=true)=>{
     if(reset){offset.current=0;restore.current=false;list.current?.scrollToOffset({offset:0,animated:false});}
@@ -113,9 +116,9 @@ function BookingWorkspace({businessId,userId,role,name,financial}:{businessId:st
     {result.isFetching&&!result.isLoading&&!result.isFetchingNextPage?<Text style={s.muted}>Refreshing bookings…</Text>:null}
   </View>;
   return <SafeAreaView style={s.safe} edges={["top","left","right"]}>
-    {view==="calendar"&&calendar.selected?<BookingCalendar businessId={businessId} userId={userId} role={role} filters={filters} timezone={calendar.timezone} mode={mode} selected={calendar.selected} month={calendar.month} onChange={changeCalendar} onOpen={open} header={header}/>:<FlatList ref={list} data={unavailable||validating?[]:rows} keyExtractor={row=>row.key} keyboardShouldPersistTaps="handled"
+    {view==="calendar"&&calendar.selected?<BookingCalendar businessId={businessId} userId={userId} role={role} filters={filters} timezone={calendar.timezone} mode={mode} selected={calendar.selected} month={calendar.month} onChange={changeCalendar} onOpen={open} onAssign={assign} header={header}/>:<FlatList ref={list} data={unavailable||validating?[]:rows} keyExtractor={row=>row.key} keyboardShouldPersistTaps="handled"
       contentContainerStyle={s.content} ListHeaderComponent={header} stickyHeaderIndices={[0]}
-      renderItem={({item})=>item.kind==="heading"?<Text accessibilityRole="header" style={s.day}>{item.date}</Text>:<BookingListCard item={item.item} timezone={timezone} onPress={()=>open(item.item)}/>}
+      renderItem={({item})=>item.kind==="heading"?<Text accessibilityRole="header" style={s.day}>{item.date}</Text>:<BookingListCard item={item.item} timezone={timezone} onPress={()=>open(item.item)} onAssign={item.item.jobId?type=>assign(item.item.jobId!,type):undefined}/>}
       onScroll={event=>{if(restore.current)return;offset.current=event.nativeEvent.contentOffset.y;saved.current={...saved.current,filters,query,offset:offset.current};saveBookingView(key,saved.current);}}
       scrollEventThrottle={100} onContentSizeChange={()=>{if(restore.current&&rows.length&&!unavailable&&!validating){restore.current=false;requestAnimationFrame(()=>list.current?.scrollToOffset({offset:offset.current,animated:false}));}}}
       onEndReached={()=>{if(result.hasNextPage&&!result.isFetchingNextPage)void result.fetchNextPage();}} onEndReachedThreshold={.4}
@@ -126,7 +129,8 @@ function BookingWorkspace({businessId,userId,role,name,financial}:{businessId:st
       ListFooterComponent={result.isFetchingNextPage?<ActivityIndicator color={c.blue}/>:result.isFetchNextPageError?<Pressable style={s.clear} onPress={()=>void result.fetchNextPage()}><Text style={s.link}>Retry loading more</Text></Pressable>:undefined}
     />}
     {sheet?<FilterSheet initial={filters} calendar={view==="calendar"} financial={financial} businessId={businessId} userId={userId} onClose={()=>setSheet(false)} onApply={apply}/>:null}
-  </SafeAreaView>;
+  <TechnicianAssignmentSheet entry={assignment} businessId={businessId} userId={userId} onClose={()=>setAssignment(null)}/>
+    </SafeAreaView>;
 }
 function FilterSheet({initial,calendar,financial,businessId,userId,onClose,onApply}:{initial:BookingListFilters;calendar:boolean;financial:boolean;businessId:string;userId:string;onClose:()=>void;onApply:(f:BookingListFilters)=>void}){
   const s=useStyles(),[draft,setDraft]=useState(initial);

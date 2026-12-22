@@ -216,3 +216,10 @@ export async function mobileSubscriptionStatus(businessId:string,signal?:AbortSi
 export async function mobileMessagingAccess(businessId:string,signal?:AbortSignal){
  return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/messaging-access`,mobileMessagingAccessResponseSchema,signal);
 }
+
+import {assignmentContextResponse,assignmentAvailabilityResponse,assignmentResultResponse,type AssignmentRequest,type AssignmentTarget} from "@servonas/shared";
+const assignmentPath=(businessId:string,jobId:string)=>`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/jobs/${encodeURIComponent(jobId)}/technician-assignment`;
+export const mobileAssignmentContext=(businessId:string,jobId:string,signal?:AbortSignal)=>mobileGet(assignmentPath(businessId,jobId),assignmentContextResponse,signal);
+export const mobileAssignmentAvailability=(businessId:string,jobId:string,target:AssignmentTarget,technicianId:string,signal?:AbortSignal)=>
+  mobileGet(assignmentPath(businessId,jobId)+`?target=${target}&technicianId=${encodeURIComponent(technicianId)}`,assignmentAvailabilityResponse,signal);
+export const mobileSaveAssignment=(businessId:string,jobId:string,input:AssignmentRequest)=>mobilePost(assignmentPath(businessId,jobId),input,assignmentResultResponse);

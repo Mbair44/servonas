@@ -48,7 +48,9 @@
       "codex/self-service-launch-final": false,
       "codex/p0-feature-tier-enforcement": false,
       "codex/p0-platform-entitlement-management": false,
-      "codex/p0-subscription-lifecycle-consolidated": false
+      "codex/p0-subscription-lifecycle-consolidated": false,
+      "codex/jira173-phase51a-readiness": false,
+      "codex/p0-commercial-launch": false
     }
   },
   "crons": [

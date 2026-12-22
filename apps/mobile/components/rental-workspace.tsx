@@ -9,8 +9,9 @@ import {DashboardIcon} from "./dashboard-ui";
 import {RentalManifest} from "./rental-manifest";
 import {createThemedStyles,useAppTheme} from "./theme-provider";
 
-export function RentalWorkspace({detail,assigned,manifest,instructions,onContact,onMessage,onMap,onOperation,primaryOperationId,onChecklist}:{detail:MobileRentalDetail;assigned:boolean;
+export function RentalWorkspace({detail,assigned,manifest,instructions,onContact,onMessage,onMap,onOperation,primaryOperationId,onChecklist,onAssign}:{detail:MobileRentalDetail;assigned:boolean;
  manifest?:JobDetailData["rentalManifest"];instructions?:string|null;onContact:(url:string)=>void;onMessage?:()=>void;onMap:(address:string)=>void;
+ onAssign?:(type:"delivery"|"pickup")=>void;
  onOperation?:(op:MobileRentalDetail["operations"][number])=>void;primaryOperationId?:string;
  onChecklist?:(id:string,input:{key:string;quantity:number;damaged:number;notes:string})=>void}){
   const s=useStyles(),{colors:c}=useAppTheme(),{width,fontScale}=useWindowDimensions(),[equipmentOpen,setEquipmentOpen]=useState(false),[checklist,setChecklist]=useState<string|null>(null);
@@ -36,6 +37,7 @@ export function RentalWorkspace({detail,assigned,manifest,instructions,onContact
       <View style={compact?s.compactHeader:s.row}><View style={s.row}><DashboardIcon name={op.type} color={op.type==="delivery"?c.blue:c.purple}/><Text style={s.heading}>{bookingListLabel(op.type)}</Text></View><Text style={s.accent}>{bookingListLabel(op.status)}</Text></View>
       <Text style={s.body}>{op.scheduleConfirmed===false?"Suggested · ":""}{bookingWindowLabel(op.startsAt,op.endsAt,detail.timezone)}</Text>
       <Text style={[s.muted,!op.employees.length&&!["completed","canceled"].includes(op.status)&&{color:c.warning}]}>{op.employees.length?op.employees.join(", "): ["completed","canceled"].includes(op.status)?"No active assignment":"Unassigned"}</Text>
+      {onAssign&&!(["completed","canceled"] as string[]).includes(op.status)?<Pressable accessibilityRole="button" style={s.button} onPress={()=>onAssign(op.type)}><Text style={s.accent}>{op.employees.length?"Change":"Assign"} {op.type} technician</Text></Pressable>:null}
       {onOperation&&op.assignedAction&&op.assignedAction.operationId!==primaryOperationId?<Pressable accessibilityRole="button" style={s.button} onPress={()=>onOperation(op)}><Text style={s.accent}>{rentalActionLabel(op.assignedAction.nextStatus,op.type)}</Text></Pressable>:null}
       {onChecklist&&op.checklist&&op.assignedOperationId?<><Pressable accessibilityRole="button" style={s.button} onPress={()=>setChecklist(checklist===op.assignedOperationId?null:op.assignedOperationId!)}><Text style={s.accent}>{checklist===op.assignedOperationId?"Hide checklist":`Verify ${op.type} equipment`}</Text></Pressable>
         {checklist===op.assignedOperationId?op.checklist.map(item=><ChecklistLine key={item.key} item={item} pickup={op.type==="pickup"} onSave={input=>onChecklist(op.assignedOperationId!,input)}/>):null}</>:null}
