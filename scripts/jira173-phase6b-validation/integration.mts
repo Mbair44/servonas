@@ -53,7 +53,7 @@ try{
  ('${id(81)}','${id(20)}','${id(61)}','+16025550124','inbound','Second','received','inbound_sms','2026-12-21 10:00Z','2026-12-21 10:00Z'),
  ('${id(82)}','${id(21)}','${id(62)}','+16025550125','inbound','Other tenant','received','inbound_sms','2026-12-21 11:00Z','2026-12-21 11:00Z');
  insert into customer_message_attachments(business_id,message_id,storage_path,content_type,processing_status)
- values('${id(20)}','${id(80)}','${id(20)}/photo.jpg','image/jpeg','ready');
+ values('${id(20)}','${id(80)}','${id(20)}/photo.jpg','image/jpeg','ready'),('${id(21)}','${id(82)}','${id(21)}/photo.jpg','image/jpeg','ready');
  insert into storage.objects(bucket_id,name) values('customer-message-media','${id(20)}/photo.jpg'),
  ('customer-message-media','${id(21)}/photo.jpg'),('other-bucket','unrelated/file');
  insert into customer_contact_channels(business_id,customer_id,channel_type,normalized_value,is_active,consent_status) values('${id(20)}','${id(60)}','phone','+16025550123',true,'express'),
@@ -109,9 +109,9 @@ try{
  const {POST:jobUpload}=await import("../../app/api/v1/mobile/businesses/[businessId]/jobs/[jobId]/customer-message/attachments/route");
  const {GET:count}=await import("../../app/api/v1/mobile/businesses/[businessId]/conversations/unread-count/route");
  const {createMobileAuthorizationContext}=await import("../../lib/mobileApi.ts");
- const {requireAssignedJobCustomer,verifyCustomerMessagingPhone,requireConfirmedMessagePersistence}=await import("../../lib/mobileCustomerMessaging.ts");
+ const {requireAssignedJobCustomer,requireActiveCustomerMessagingPhone,requireConfirmedMessagePersistence}=await import("../../lib/mobileCustomerMessaging.ts");
  const {replyToConversation}=await import("../../lib/customerMessages/service.ts");
- const {canSendExactChannel}=await import("../../lib/communications/exactChannelConsent.ts");
+ const {canSendExactChannel,requireExpressCustomerMessageConsent}=await import("../../lib/communications/exactChannelConsent.ts");
  const tokens=new Map<string,string>();
  for(const [name] of accounts){
   const r=await fetch("http://127.0.0.1:18985/auth/v1/token",{method:"POST",headers:{"content-type":"application/json"},
@@ -149,7 +149,11 @@ try{
   const expected=name==="other"?1:allowed?1:0;
   check(!storage.error&&(storage.data?.length??0)===expected,"storage RLS "+name);
   const directWrite=await client.schema("storage").from("objects").insert({bucket_id:"customer-message-media",name:id(20)+"/test-"+name+".jpg"});
-  check(allowed?!directWrite.error:!!directWrite.error,"storage write authorization "+name);
+  check(!!directWrite.error,"storage write denied "+name);
+  const forged=await client.from("customer_messages").insert({business_id:id(20),body:"forged",direction:"outbound"});
+  check(!!forged.error,"direct message mutation denied "+name);
+  const forgedAttachment=await client.from("customer_message_attachments").insert({business_id:id(20),storage_path:id(20)+"/forged"});
+  check(!!forgedAttachment.error,"direct attachment mutation denied "+name);
   await db.exec(`delete from storage.objects where name='${id(20)}/test-${name}.jpg'`);
   const foreign=await client.from("customer_messages").select("id").eq("business_id",id(21));
   check(!foreign.error&&(foreign.data?.length??0)===(name==="other"?1:0),"cross tenant RLS "+name);
@@ -176,12 +180,15 @@ try{
  const admin=createClient("http://127.0.0.1:18985",jwt(id(99),"service_role"),{auth:{persistSession:false,autoRefreshToken:false}});
  assert.throws(()=>requireConfirmedMessagePersistence({id:"fixture",persistenceWarning:"unconfirmed"}));checks++;
  check(requireConfirmedMessagePersistence({id:"fixture"}).id==="fixture","confirmed persistence");
- await verifyCustomerMessagingPhone(admin,id(20),id(60),"+16025550123");checks++;
- await assert.rejects(()=>verifyCustomerMessagingPhone(admin,id(20),id(60),"+16025550124"));checks++;
- await assert.rejects(()=>verifyCustomerMessagingPhone(admin,id(21),id(60),"+16025550123"));checks++;
+ await requireExpressCustomerMessageConsent(admin,id(20),"+16025550123");checks++;
+ await assert.rejects(()=>requireExpressCustomerMessageConsent(admin,id(20),"+16025550124"));checks++;
+ await assert.rejects(()=>requireExpressCustomerMessageConsent(admin,id(20),"+16025550999"));checks++;
+ await requireActiveCustomerMessagingPhone(admin,id(20),id(60),"+16025550123");checks++;
+ await assert.rejects(()=>requireActiveCustomerMessagingPhone(admin,id(20),id(60),"+16025550124"));checks++;
+ await assert.rejects(()=>requireActiveCustomerMessagingPhone(admin,id(21),id(60),"+16025550123"));checks++;
  let providerCalls=0;
  const fakeSend=async(input:any)=>{
-  if(!await canSendExactChannel(admin,{businessId:input.businessId,channel:"phone",value:input.to,purpose:"transactional"}))throw Error("opted out");
+  await requireExpressCustomerMessageConsent(admin,input.businessId,input.to);
   providerCalls++;
   const sid="SMfixture"+providerCalls;
   const {error}=await admin.from("customer_messages").insert({id:id(100+providerCalls),business_id:input.businessId,

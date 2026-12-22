@@ -69,7 +69,7 @@ export default function Messages(){
  const rows=useMemo(()=>inbox.data?.pages.flatMap(p=>p.items)??[],[inbox.data]);
  const messages=useMemo(()=>history.data?.pages.flatMap(p=>p.items)??[],[history.data]);
  function back(){if(selected||newMode){setSelected(null);setRecipient(null);setRetryDraft(null);setNewMode(false);setSearch("");refresh();}else if(router.canGoBack())router.back();else router.replace("/");}
- if(!allowed)return <SafeAreaView style={s.safe}><ErrorState message="Office messaging access is required." onRetry={back}/></SafeAreaView>;
+ if(!allowed)return <SafeAreaView style={s.safe}><EmptyState title="Access restricted" detail="Your account does not have permission to view customer messages. Contact your workspace administrator."/></SafeAreaView>;
  if(selected)return <SafeAreaView style={s.safe}><KeyboardAvoidingView style={s.flex} behavior={Platform.OS==="ios"?"padding":"height"}>
   <View style={s.header}><Pressable style={s.touch} onPress={back}><Text style={s.link}>‹ Inbox</Text></Pressable><Text accessibilityRole="header" style={s.title}>{name}</Text></View>
   {!recipient&&bookings.data?.items.length?<ScrollView horizontal style={s.bookingStrip} contentContainerStyle={s.bookingRow}>{bookings.data.items.map(b=><Pressable key={b.id} style={s.chip} onPress={()=>router.push({pathname:"/(office)/bookings/[businessId]/[bookingId]" as never,params:{businessId,bookingId:b.id}} as never)}><Text style={s.link}>Booking #{b.number} ›</Text></Pressable>)}</ScrollView>:null}

@@ -45,3 +45,7 @@ create policy "managers upload customer message media" on storage.objects for in
  with check(bucket_id='customer-message-media' and has_business_role(((storage.foldername(name))[1])::uuid,array['owner','admin','manager']));
 create policy "managers delete customer message media" on storage.objects for delete to authenticated
  using(bucket_id='customer-message-media' and has_business_role(((storage.foldername(name))[1])::uuid,array['owner','admin','manager']));
+
+-- Production has an overly broad anonymous policy for another bucket.
+grant select,insert,update,delete on storage.objects to anon;
+create policy "fixture broad anonymous storage" on storage.objects for all to anon using(true) with check(true);

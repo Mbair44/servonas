@@ -3,7 +3,13 @@
 begin;
 drop policy if exists "customer messaging role guard" on public.customer_messages;
 drop policy if exists "customer attachment role guard" on public.customer_message_attachments;
+drop policy if exists "customer media anonymous guard" on storage.objects;
 drop policy if exists "customer media role guard" on storage.objects;
+drop policy if exists "customer media insert guard" on storage.objects;
+drop policy if exists "customer media update guard" on storage.objects;
+drop policy if exists "customer media delete guard" on storage.objects;
+-- Restore the observed baseline table grants for emergency rollback only.
+grant all on public.customer_messages,public.customer_message_attachments to anon,authenticated;
 drop policy if exists "members read customer messages" on public.customer_messages;
 create policy "members read customer messages" on public.customer_messages for select to authenticated
  using(public.is_business_member(business_id) or public.is_active_business_technician(business_id));

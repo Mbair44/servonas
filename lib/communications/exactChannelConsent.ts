@@ -14,3 +14,11 @@ export async function exactChannelConsent(db:Db,input:{businessId:string;channel
  return statuses.every(status=>status==="subscribed")?"subscribed":"unknown";
 }
 export async function canSendExactChannel(db:Db,input:{businessId:string;channel:"email"|"phone";value:string;purpose:"marketing"|"transactional"}){const status=await exactChannelConsent(db,input);return input.channel==="phone"?(input.purpose==="marketing"?status==="express":status!=="opted_out"):(input.purpose==="marketing"?status==="subscribed":status!=="unsubscribed");}
+
+/** Manual customer conversations require an affirmative phone-specific opt-in.
+ * Booking automation continues to apply its own booking and ledger checks.
+ */
+export async function requireExpressCustomerMessageConsent(db:Db,businessId:string,phone:string){
+ if(await exactChannelConsent(db,{businessId,channel:"phone",value:phone})!=="express")
+  throw new Error("Explicit consent for this phone number is required before sending a customer message.");
+}

@@ -4,7 +4,7 @@ create or replace function public.can_access_customer_messaging(p_business_id uu
 returns boolean language sql stable security definer set search_path=public as $$
  select auth.uid() is not null
  and exists(select 1 from public.businesses b where b.id=p_business_id and not b.is_deleted
-   and (b.owner_user_id=auth.uid() or public.has_business_role(p_business_id,array['owner','admin','manager'])))
+   and public.has_business_role(p_business_id,array['owner','admin','manager']))
  and not exists(select 1 from public.employees e where e.business_id=p_business_id
    and e.auth_user_id=auth.uid() and not e.is_active);
 $$;
@@ -15,31 +15,43 @@ drop policy if exists "members read customer messages" on public.customer_messag
 create policy "members read customer messages" on public.customer_messages for select to authenticated
  using(public.can_access_customer_messaging(business_id));
 drop policy if exists "managers manage customer messages" on public.customer_messages;
-create policy "managers manage customer messages" on public.customer_messages for all to authenticated
- using(public.can_access_customer_messaging(business_id)) with check(public.can_access_customer_messaging(business_id));
+-- All mutations go through the canonical server-side sender/read-state service.
+revoke all on public.customer_messages from anon,authenticated;
+grant select on public.customer_messages to authenticated;
 drop policy if exists "members read customer message attachments" on public.customer_message_attachments;
 create policy "members read customer message attachments" on public.customer_message_attachments for select to authenticated
  using(public.can_access_customer_messaging(business_id));
 drop policy if exists "managers manage customer message attachments" on public.customer_message_attachments;
-create policy "managers manage customer message attachments" on public.customer_message_attachments for all to authenticated
- using(public.can_access_customer_messaging(business_id)) with check(public.can_access_customer_messaging(business_id));
+revoke all on public.customer_message_attachments from anon,authenticated;
+grant select on public.customer_message_attachments to authenticated;
 
 -- Restrictive guards also constrain any other permissive policies on these objects.
-create policy "customer messaging role guard" on public.customer_messages as restrictive for all to authenticated
- using(public.can_access_customer_messaging(business_id)) with check(public.can_access_customer_messaging(business_id));
-create policy "customer attachment role guard" on public.customer_message_attachments as restrictive for all to authenticated
- using(public.can_access_customer_messaging(business_id)) with check(public.can_access_customer_messaging(business_id));
+create policy "customer messaging role guard" on public.customer_messages as restrictive for select to authenticated
+ using(public.can_access_customer_messaging(business_id));
+create policy "customer attachment role guard" on public.customer_message_attachments as restrictive for select to authenticated
+ using(public.can_access_customer_messaging(business_id));
 drop policy if exists "members read customer message media" on storage.objects;
 create policy "members read customer message media" on storage.objects for select to authenticated
  using(case when bucket_id='customer-message-media' and (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
  then public.can_access_customer_messaging(((storage.foldername(name))[1])::uuid) else false end);
-create policy "customer media role guard" on storage.objects as restrictive for all to authenticated
+-- Direct Storage writes cannot create or replace attachments. The server issues
+-- non-upsert, path-bound signed uploads after checking authorization.
+-- Existing anonymous policies may permit other buckets. Exclude this bucket explicitly.
+create policy "customer media anonymous guard" on storage.objects as restrictive for all to anon
+ using(bucket_id <> 'customer-message-media') with check(bucket_id <> 'customer-message-media');
+create policy "customer media role guard" on storage.objects as restrictive for select to authenticated
  using(case when bucket_id <> 'customer-message-media' then true
  when (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
- then public.can_access_customer_messaging(((storage.foldername(name))[1])::uuid) else false end)
- with check(case when bucket_id <> 'customer-message-media' then true
- when (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
- then public.can_access_customer_messaging(((storage.foldername(name))[1])::uuid) else false end);
+ then public.can_access_customer_messaging(((storage.foldername(name))[1])::uuid)
+  and exists(select 1 from public.customer_message_attachments a
+    where a.business_id=((storage.foldername(name))[1])::uuid and a.storage_path=name and a.processing_status='ready')
+ else false end);
+create policy "customer media insert guard" on storage.objects as restrictive for insert to authenticated
+ with check(bucket_id <> 'customer-message-media');
+create policy "customer media update guard" on storage.objects as restrictive for update to authenticated
+ using(bucket_id <> 'customer-message-media') with check(bucket_id <> 'customer-message-media');
+create policy "customer media delete guard" on storage.objects as restrictive for delete to authenticated
+ using(bucket_id <> 'customer-message-media');
 
 -- Match the canonical conversation model for inbound messages without a customer ID.
 create or replace function public.mobile_customer_message_groups(p_business_id uuid)

@@ -32,7 +32,7 @@ try{
   const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:3});
   page.on("pageerror",e=>console.error(e));
   await page.goto("http://127.0.0.1:"+server.address().port+"/?mode="+mode+"&screen="+screen);
-  if(screen==="restricted")await page.getByText("Office messaging access is required.").waitFor();
+  if(screen==="restricted")await page.getByText("Access restricted").waitFor();
   else if(screen==="job")await page.getByText("Message customer").waitFor();
   else {
    await page.getByText("Morgan Family").first().waitFor();
