@@ -1,7 +1,7 @@
-import {useEffect,useMemo,useState} from "react";
-import {Alert,FlatList,Image,KeyboardAvoidingView,Modal,Platform,Pressable,RefreshControl,ScrollView,StyleSheet,Text,TextInput,View} from "react-native";
+import {useCallback,useEffect,useMemo,useState} from "react";
+import {Alert,FlatList,Image,Keyboard,KeyboardAvoidingView,Modal,Platform,Pressable,RefreshControl,ScrollView,StyleSheet,Text,TextInput,TouchableWithoutFeedback,View} from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
-import {useLocalSearchParams,useRouter} from "expo-router";
+import {useFocusEffect,useLocalSearchParams,useRouter} from "expo-router";
 import {useInfiniteQuery,useQuery,useQueryClient} from "@tanstack/react-query";
 import {useNavigation} from "../../../components/navigation-provider";
 import {createThemedStyles} from "../../../components/theme-provider";
@@ -30,6 +30,7 @@ function Media({businessId,id,open}:{businessId:string;id:string;open:()=>void})
 export default function Messages(){
  const {businessId,conversationKey,customerId,customerPhone}=useLocalSearchParams<{businessId:string;conversationKey?:string;customerId?:string;customerPhone?:string}>();
  const router=useRouter(),{state,workspace}=useNavigation(),client=useQueryClient(),s=useStyles();
+ useFocusEffect(useCallback(()=>()=>Keyboard.dismiss(),[]));
  const [denied,setDenied]=useState(false);
  useEffect(()=>{setDenied(false);},[state.userId,businessId]);
  const allowed=!denied&&state.phase==="ready"&&workspace?.id===businessId&&canMessage(workspace);
@@ -68,11 +69,12 @@ export default function Messages(){
  useEffect(()=>{let live=true;setPreviewSource(undefined);if(preview&&allowed)void messageMediaSource(businessId,preview).then(v=>{if(live)setPreviewSource(v);}).catch(()=>undefined);return()=>{live=false;};},[preview,allowed,businessId]);
  const rows=useMemo(()=>inbox.data?.pages.flatMap(p=>p.items)??[],[inbox.data]);
  const messages=useMemo(()=>history.data?.pages.flatMap(p=>p.items)??[],[history.data]);
- function back(){if(selected||newMode){setSelected(null);setRecipient(null);setRetryDraft(null);setNewMode(false);setSearch("");refresh();}else if(router.canGoBack())router.back();else router.replace("/");}
+ function back(){Keyboard.dismiss();if(selected||newMode){setSelected(null);setRecipient(null);setRetryDraft(null);setNewMode(false);setSearch("");refresh();}else if(router.canGoBack())router.back();else router.replace("/");}
  if(!allowed)return <SafeAreaView style={s.safe}><EmptyState title="Access restricted" detail="Your account does not have permission to view customer messages. Contact your workspace administrator."/></SafeAreaView>;
  if(selected)return <SafeAreaView style={s.safe}><KeyboardAvoidingView style={s.flex} behavior={Platform.OS==="ios"?"padding":"height"}>
+  <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}><View style={s.flex}>
   <View style={s.header}><Pressable style={s.touch} onPress={back}><Text style={s.link}>‹ Inbox</Text></Pressable><Text accessibilityRole="header" style={s.title}>{name}</Text></View>
-  {!recipient&&bookings.data?.items.length?<ScrollView horizontal style={s.bookingStrip} contentContainerStyle={s.bookingRow}>{bookings.data.items.map(b=><Pressable key={b.id} style={s.chip} onPress={()=>router.push({pathname:"/(office)/bookings/[businessId]/[bookingId]" as never,params:{businessId,bookingId:b.id}} as never)}><Text style={s.link}>Booking #{b.number} ›</Text></Pressable>)}</ScrollView>:null}
+  {!recipient&&bookings.data?.items.length?<ScrollView horizontal style={s.bookingStrip} contentContainerStyle={s.bookingRow}>{bookings.data.items.map(b=><Pressable key={b.id} style={s.chip} onPress={()=>{Keyboard.dismiss();router.push({pathname:"/(office)/bookings/[businessId]/[bookingId]" as never,params:{businessId,bookingId:b.id}} as never);}}><Text style={s.link}>Booking #{b.number} ›</Text></Pressable>)}</ScrollView>:null}
   {history.isLoading&&!recipient?<LoadingState/>:history.isError&&!recipient?<ErrorState message={history.error.message} onRetry={()=>void history.refetch()}/>:
    <FlatList style={s.flex} inverted maintainVisibleContentPosition={{minIndexForVisible:0,autoscrollToTopThreshold:80}} data={recipient?[]:messages} keyExtractor={m=>m.id} keyboardShouldPersistTaps="handled"
     onEndReached={()=>{if(history.hasNextPage&&!history.isFetchingNextPage)void history.fetchNextPage();}}
@@ -84,6 +86,7 @@ export default function Messages(){
      {m.direction==="outbound"&&["failed","undelivered"].includes(m.status)&&!!m.body?<Pressable style={s.touch} onPress={()=>Alert.alert("Compose again?","Confirm the provider marked this message failed. This creates a new send.",[{text:"Cancel",style:"cancel"},{text:"Compose",onPress:()=>setRetryDraft({body:m.body,revision:Date.now()})}])}><Text style={s.link}>Compose again</Text></Pressable>:null}
     </View>}
     ListEmptyComponent={<Text style={s.muted}>{recipient?"New conversation · "+recipient.phone:"No messages yet."}</Text>}/>}
+  </View></TouchableWithoutFeedback>
   <MessageComposer key={selected+":"+(retryDraft?.revision??0)} initialText={retryDraft?.body} scope={selected} businessId={businessId} onSend={input=>recipient?sendNewMessage(businessId,recipient.id,recipient.phone,input):sendOfficeMessage(businessId,selected,input)}
    onSent={()=>{setRecipient(null);setRetryDraft(null);void history.refetch();refresh();}}/>
   <Modal visible={!!preview} transparent animationType="fade" onRequestClose={()=>setPreview(null)}><View style={s.overlay}>
@@ -99,15 +102,15 @@ export default function Messages(){
    {!newMode?<View style={s.line}>{[false,true].map(v=><Pressable key={String(v)} style={[s.chip,unread===v&&s.chosen]} onPress={()=>setUnread(v)}><Text style={s.link}>{v?"Unread":"All"}</Text></Pressable>)}</View>:null}
   </View>
   {newMode?<ScrollView contentContainerStyle={s.list} keyboardShouldPersistTaps="handled">
-   {q.length<2?<Text style={s.muted}>Enter at least two characters.</Text>:customers.isLoading?<LoadingState/>:customers.isError?<ErrorState message={customers.error.message} onRetry={()=>void customers.refetch()}/>:!customerItems.length?<EmptyState title="No customers found" detail="Try another search."/>:customerItems.map(c=><Pressable key={c.id} style={s.card} disabled={!c.phone} onPress={()=>{if(!c.phone)return;const p=phone(c.phone);setRecipient({id:c.id,name:c.displayName,phone:p});setSelected("customer:"+c.id);setName(c.displayName);setNewMode(false);}}><Text style={s.name}>{c.displayName}</Text><Text style={s.muted}>{c.phone??"No phone"}</Text></Pressable>)}
+   {q.length<2?<Text style={s.muted}>Enter at least two characters.</Text>:customers.isLoading?<LoadingState/>:customers.isError?<ErrorState message={customers.error.message} onRetry={()=>void customers.refetch()}/>:!customerItems.length?<EmptyState title="No customers found" detail="Try another search."/>:customerItems.map(c=><Pressable key={c.id} style={s.card} disabled={!c.phone} onPress={()=>{if(!c.phone)return;Keyboard.dismiss();const p=phone(c.phone);setRecipient({id:c.id,name:c.displayName,phone:p});setSelected("customer:"+c.id);setName(c.displayName);setNewMode(false);}}><Text style={s.name}>{c.displayName}</Text><Text style={s.muted}>{c.phone??"No phone"}</Text></Pressable>)}
    {customers.hasNextPage?<Pressable style={s.touch} onPress={()=>void customers.fetchNextPage()}><Text style={s.link}>More customers</Text></Pressable>:null}
   </ScrollView>:inbox.isLoading?<LoadingState/>:inbox.isError?<ErrorState message={inbox.error.message} onRetry={()=>void inbox.refetch()}/>:<FlatList
-   data={rows} keyExtractor={i=>i.key} contentContainerStyle={s.list}
+   data={rows} keyExtractor={i=>i.key} contentContainerStyle={s.list} keyboardShouldPersistTaps="handled"
    refreshControl={<RefreshControl refreshing={inbox.isRefetching} onRefresh={()=>{void inbox.refetch();refresh();}}/>}
    onEndReached={()=>{if(inbox.hasNextPage&&!inbox.isFetchingNextPage)void inbox.fetchNextPage();}}
    ListEmptyComponent={<EmptyState title={unread?"No unread conversations":"No conversations"} detail="Try another search or start a conversation."/>}
    ListFooterComponent={inbox.hasNextPage?<Pressable style={s.touch} onPress={()=>void inbox.fetchNextPage()}><Text style={s.link}>Load more</Text></Pressable>:undefined}
-   renderItem={({item:i})=><Pressable accessibilityRole="button" style={[s.card,s.line]} onPress={()=>{setSelected(i.key);setName(i.displayName);}}>
+   renderItem={({item:i})=><Pressable accessibilityRole="button" style={[s.card,s.line]} onPress={()=>{Keyboard.dismiss();setSelected(i.key);setName(i.displayName);}}>
     <View style={s.avatar}><Text style={s.link}>{i.displayName.split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase()}</Text></View>
     <View style={s.flex}><Text style={s.name}>{i.displayName}</Text><Text numberOfLines={2} style={s.muted}>{i.latestPreview||"Attachment"}</Text></View>
     <View><Text style={s.muted}>{relative(i.latestAt)}</Text>{i.unreadCount>0?<Text style={s.link}>●</Text>:null}</View>
