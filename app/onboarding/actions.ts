@@ -192,7 +192,10 @@ export async function manageServonasSubscription(slug:string){
  if(!["trialing","active","past_due","paused"].includes(subscription.status))redirect(`${returnPath}?error=${encodeURIComponent("Complete subscription setup before managing billing.")}#servonas-subscription`);
  let destination:string;
  try{
-  const session=await stripeClient().billingPortal.sessions.create({
+  const stripe=stripeClient();
+  const customer=await stripe.customers.retrieve(subscription.stripe_customer_id);
+  if(("deleted" in customer&&customer.deleted)||!("metadata" in customer)||customer.metadata.business_id!==business.id||customer.metadata.platform!=="servonas") throw new Error("Billing customer ownership could not be verified.");
+  const session=await stripe.billingPortal.sessions.create({
    customer:subscription.stripe_customer_id,
    return_url:`${stripeConnectBaseUrl()}${returnPath}#servonas-subscription`,
   });

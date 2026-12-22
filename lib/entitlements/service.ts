@@ -22,6 +22,7 @@ export type EntitlementSummary = {
   suspended?: boolean;
   complimentary?: boolean;
   complimentaryEndsAt?: string | null;
+  lifecycleFallback?: boolean;
 };
 
 const currentStates = new Set(["scheduled", "active", "grace_period"]);
@@ -67,10 +68,15 @@ export async function getEffectiveEntitlement(supabase: SupabaseClient, business
     id:businessId,business_id:businessId,entitlement_key:key,status,source:"platform_control",
     starts_at:"1970-01-01T00:00:00Z",ends_at:ends,metadata:{},created_at:now,updated_at:now,
   });
+  const lifecycleFallback = snapshot.plan==="starter" && !!underlying &&
+    ((underlying.entitlement_key==="pilot" && underlying.source==="pilot") ||
+     (underlying.entitlement_key!=="starter" && underlying.source==="billing_sync"));
   const entitlement = snapshot.suspended ? synthetic(underlying?.entitlement_key ?? "starter","suspended",null)
+    : lifecycleFallback && !snapshot.complimentary ? {...synthetic("starter","active",null),
+      source:"system",starts_at:underlying!.starts_at,metadata:{provisioned_by:"lifecycle_fallback"}}
     : snapshot.complimentary && snapshot.plan ? synthetic(snapshot.plan,"active",snapshot.grant_ends_at)
     : snapshot.plan ? underlying : null;
-  return {entitlement, snapshot};
+  return {entitlement, snapshot, lifecycleFallback: lifecycleFallback && !snapshot.complimentary};
 }
 
 export function applyCapabilityOverrides(base: readonly CapabilityCode[], overrides: Record<string,boolean>) {
@@ -100,7 +106,7 @@ export async function getEntitlementSummary(
   businessId: string,
   at = new Date(),
 ): Promise<EntitlementSummary> {
-  const {entitlement, snapshot} = await getEffectiveEntitlement(supabase, businessId);
+  const {entitlement, snapshot, lifecycleFallback} = await getEffectiveEntitlement(supabase, businessId);
   if (!entitlement) {
     return { entitlement: null, effectiveStatus: null, name: null, capabilities: [], limits: {} };
   }
@@ -113,7 +119,7 @@ export async function getEntitlementSummary(
     effectiveStatus: effectiveStatus(entitlement, at),
     name: definition?.name ?? null,
     capabilities: ["active","grace_period"].includes(effectiveStatus(entitlement,at)) ? applyCapabilityOverrides(definition?.capabilities ?? [], snapshot.overrides ?? {}) : [],
-    suspended: snapshot.suspended, complimentary: snapshot.complimentary, complimentaryEndsAt: snapshot.grant_ends_at,
+    lifecycleFallback, suspended: snapshot.suspended, complimentary: snapshot.complimentary, complimentaryEndsAt: snapshot.grant_ends_at,
     limits: definition?.limits ?? {},
   };
 }

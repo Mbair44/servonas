@@ -20,7 +20,7 @@ export async function GET(_:Request,{params}:{params:Promise<{businessSlug:strin
  const {supabase,business}=access.workspace;
  const [{data:profile,error:profileError},{data:subscription},{data:cycle},{data:usage,error:usageError},{count:activeNumbers}]=await Promise.all([
   supabase.from("business_pricing_profiles").select("plan_key,rollout_enabled,billing_anchor_at").eq("business_id",business.id).maybeSingle(),
-  supabase.from("business_platform_subscriptions").select("status,current_period_ends_at,cancel_at_period_end").eq("business_id",business.id).maybeSingle(),
+  supabase.from("business_platform_subscriptions").select("status,plan_key,current_period_ends_at,trial_ends_at,cancel_at_period_end").eq("business_id",business.id).maybeSingle(),
   supabase.from("platform_fee_cycles").select("id,cycle_starts_at,cycle_ends_at,captured_cents").eq("business_id",business.id).order("cycle_starts_at",{ascending:false}).limit(1).maybeSingle(),
   supabase.from("manual_booking_usage_ledger").select("id,cycle_starts_at").eq("business_id",business.id).in("state",["reserved","consumed"]),
   supabase.from("twilio_phone_numbers").select("id",{count:"exact",head:true}).eq("business_id",business.id).eq("status","active").eq("provisioning_status","active"),
@@ -28,12 +28,12 @@ export async function GET(_:Request,{params}:{params:Promise<{businessSlug:strin
  if(profileError||usageError)return NextResponse.json({error:"Billing details could not be loaded."},{status:503});
  const entitlement=access.workspace.entitlementSummary;
  const starter=entitlement.effectiveStatus==="active"&&entitlement.entitlement?.entitlement_key==="starter"
-  &&entitlement.entitlement.source==="system"&&entitlement.entitlement.metadata?.provisioned_by==="self_service";
+  &&entitlement.entitlement.source==="system"&&["self_service","lifecycle_fallback"].includes(String(entitlement.entitlement.metadata?.provisioned_by));
  let displayCycle=cycle;
  let used=usage?.length??0;
- if(starter&&!profile?.rollout_enabled&&!profile?.plan_key){
+ if(starter){
   const {data:bounds,error:boundsError}=await supabase.rpc("pricing_billing_cycle_bounds",{
-   p_anchor:entitlement.entitlement!.starts_at,p_at:new Date().toISOString()
+   p_anchor:profile?.rollout_enabled&&profile.billing_anchor_at?profile.billing_anchor_at:entitlement.entitlement!.starts_at,p_at:new Date().toISOString()
   });
   if(boundsError||!bounds?.[0]||!usage)return NextResponse.json({error:"Booking usage could not be loaded."},{status:503});
   const current=bounds[0];
@@ -42,7 +42,10 @@ export async function GET(_:Request,{params}:{params:Promise<{businessSlug:strin
  }
  const eligible=cycle?await supabase.from("platform_fee_ledger").select("eligible_amount_cents").eq("business_id",business.id).eq("cycle_id",cycle.id):{data:[]};
  const eligiblePaymentVolumeCents=(eligible.data??[]).reduce((sum:any,row:any)=>sum+Number(row.eligible_amount_cents??0),0);
- return NextResponse.json({...buildBillingSummary({planKey:profile?.plan_key,rolloutEnabled:profile?.rollout_enabled,selfServiceStarter:starter,subscription,cycle:displayCycle,eligiblePaymentVolumeCents,manualBookingUsed:used,activeCommunicationResources:activeNumbers??0}),effectivePlan:entitlement.entitlement?.entitlement_key??null,complimentary:entitlement.complimentary??false,complimentaryEndsAt:entitlement.complimentaryEndsAt??null},{headers:{"Cache-Control":"no-store"}});
+ return NextResponse.json({...buildBillingSummary({planKey:profile?.plan_key,rolloutEnabled:profile?.rollout_enabled,selfServiceStarter:starter,subscription,cycle:displayCycle,eligiblePaymentVolumeCents,manualBookingUsed:used,activeCommunicationResources:activeNumbers??0}),...(starter?{manualBookingUsed:used,manualBookingLimit:10}:{}),
+  subscriptionPlan:subscription?.plan_key??null,effectivePlan:entitlement.entitlement?.entitlement_key??null,lifecycleFallback:entitlement.lifecycleFallback??false,
+  renewalAt:subscription?.current_period_ends_at??null,trialEndsAt:subscription?.trial_ends_at??null,
+  graceEndsAt:entitlement.entitlement?.grace_period_ends_at??null,complimentary:entitlement.complimentary??false,complimentaryEndsAt:entitlement.complimentaryEndsAt??null},{headers:{"Cache-Control":"no-store"}});
 }
 
 export async function POST(request:Request,{params}:{params:Promise<{businessSlug:string}>}){
@@ -53,7 +56,10 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
  if(!record?.stripe_subscription_id)return NextResponse.json({error:"No completed subscription is available to manage."},{status:409});
  try{
   const stripe=stripeClient();let subscription=await stripe.subscriptions.retrieve(record.stripe_subscription_id);
-  if(subscription.metadata.business_id!==business.id||subscription.metadata.platform!=="servonas")return NextResponse.json({error:"Stripe subscription ownership could not be verified."},{status:409});
+  if(subscription.metadata.business_id!==business.id||subscription.metadata.platform!=="servonas"||(typeof subscription.customer==="string"?subscription.customer:subscription.customer.id)!==record.stripe_customer_id)return NextResponse.json({error:"Stripe subscription ownership could not be verified."},{status:409});
+  if(body.action==="change_plan"&&!["active","trialing"].includes(subscription.status))return NextResponse.json({error:"Resolve the current payment status before changing plans."},{status:409});
+  if(body.action==="reactivate"&&(!subscription.cancel_at_period_end||subscription.status==="canceled"))return NextResponse.json({error:"This cancellation cannot be reversed."},{status:409});
+  if(body.action==="cancel"&&!["active","trialing","past_due"].includes(subscription.status))return NextResponse.json({error:"This subscription cannot be canceled here."},{status:409});
   if(body.action==="change_plan"){
    if(!isPaidSubscriptionPlan(body.plan??""))return NextResponse.json({error:"Choose Growth or Scale."},{status:400});
    const priceId=configuredSubscriptionPriceId(body.plan as PaidSubscriptionPlan);if(!priceId)return NextResponse.json({error:"Subscription plan is not configured."},{status:503});
@@ -67,7 +73,7 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   if(!admin)throw new Error("Subscription synchronization is unavailable.");
   try{await reconcileSubscription(admin,business.id,subscription.id);}
   catch(error){
-   if(body.action==="change_plan")return NextResponse.json({ok:true,pending:true,status:subscription.status},{status:202});
+   if(["change_plan","cancel","reactivate"].includes(body.action??""))return NextResponse.json({ok:true,pending:true,status:subscription.status},{status:202});
    throw error;
   }
   return NextResponse.json({ok:true,status:subscription.status,cancelAtPeriodEnd:subscription.cancel_at_period_end});

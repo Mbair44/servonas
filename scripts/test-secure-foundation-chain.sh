@@ -194,6 +194,9 @@ if [[ "${P0_STRIPE_VALIDATE:-false}" != "true" && "${P0_FEATURE_VALIDATE:-false}
 # All connections below target the disposable local Supabase stack.
 if [[ "${P0_PLATFORM_ACCESS_VALIDATE:-false}" == "true" ]]; then
   env -u PGHOSTADDR -u PGSERVICE -u PGSERVICEFILE -u PGOPTIONS CI=true PGPASSWORD=postgres bash "$OLDPWD/scripts/test-p0-platform-access-native.sh"
+  if [[ "${P0_LIFECYCLE_VALIDATE:-false}" == "true" ]]; then
+    env -u PGHOSTADDR -u PGSERVICE -u PGSERVICEFILE -u PGOPTIONS CI=true PGPASSWORD=postgres bash "$OLDPWD/scripts/test-p0-subscription-lifecycle-native.sh"
+  fi
 elif [[ "${P0_FEATURE_VALIDATE:-false}" == "true" ]]; then
   env -u PGHOSTADDR -u PGSERVICE -u PGSERVICEFILE -u PGOPTIONS CI=true PGPASSWORD=postgres bash "$OLDPWD/scripts/test-p0-feature-tier-native.sh"
 elif [[ "${P0_STRIPE_VALIDATE:-false}" == "true" ]]; then

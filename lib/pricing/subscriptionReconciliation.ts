@@ -22,12 +22,12 @@ export async function verifyBillingPrice(stripe:Stripe,priceId:string,plan:"grow
 }
 
 type Receipt={id:string;token:string;createdAt:string};
-type RecordRow={stripe_customer_id:string|null;stripe_subscription_id:string|null;stripe_checkout_session_id:string|null;reconciliation_version:number};
+type RecordRow={stripe_customer_id:string|null;stripe_subscription_id:string|null;stripe_checkout_session_id:string|null;stripe_price_id:string|null;plan_key:string|null;status:string;reconciliation_version:number};
 
 // Read the version before retrieving Stripe state. The RPC rejects a stale snapshot.
 export async function reconcileSubscription(db:SupabaseClient,businessId:string,subscriptionId:string,receipt?:Receipt,provider?:Stripe){
  const {data:row,error}=await db.from("business_platform_subscriptions")
-  .select("stripe_customer_id,stripe_subscription_id,stripe_checkout_session_id,reconciliation_version")
+  .select("stripe_customer_id,stripe_subscription_id,stripe_checkout_session_id,stripe_price_id,plan_key,status,reconciliation_version")
   .eq("business_id",businessId).maybeSingle();
  if(error||!row)throw new SubscriptionReconciliationError("Subscription association is unavailable.");
  const record=row as RecordRow;
@@ -67,20 +67,39 @@ export async function reconcileSubscription(db:SupabaseClient,businessId:string,
    sub.trial_end>sub.trial_start&&sub.trial_end-sub.trial_start<=days*86400;
  }
  const invoice=sub.latest_invoice;
- const paidVerified=!!invoice&&typeof invoice!=="string"&&invoice.status==="paid"&&invoice.amount_paid>0&&
+ const invoicePaidForPrice=!!invoice&&typeof invoice!=="string"&&invoice.status==="paid"&&invoice.amount_paid>0&&
   (typeof invoice.customer==="string"?invoice.customer:invoice.customer?.id)===customer&&
   invoice.lines.data.some(line=>line.price?.id===price&&line.amount>0);
+ // A lower tier can use the previously paid current period. Never use this
+ // proof for an upgrade or an initial subscription.
+ const nowSeconds=Math.floor(Date.now()/1000);
+ const downgradeCovered=!!record.stripe_subscription_id&&record.status==="active"&&record.plan_key==="scale"&&
+  mapping.plan_key==="growth"&&sub.status==="active"&&!!record.stripe_price_id&&!!invoice&&typeof invoice!=="string"&&
+  invoice.status==="paid"&&invoice.amount_paid>0&&
+  (typeof invoice.customer==="string"?invoice.customer:invoice.customer?.id)===customer&&
+  invoice.lines.data.some(line=>line.price?.id===record.stripe_price_id&&line.amount>0&&line.period.end>nowSeconds);
+ let previouslyCollectedPeriod=false;
+ if(!invoicePaidForPrice&&!downgradeCovered&&record.stripe_subscription_id&&record.status==="active"&&
+    record.stripe_price_id===price&&sub.status==="active"&&invoice&&typeof invoice!=="string"&&
+    invoice.id&&invoice.status==="paid"&&invoice.amount_paid>0&&
+    (typeof invoice.customer==="string"?invoice.customer:invoice.customer?.id)===customer&&
+    invoice.lines.data.some(line=>line.amount>0&&line.period.end>nowSeconds)){
+  const {data:collection,error:collectionError}=await db.from("platform_subscription_collections")
+   .select("amount_cents").eq("business_id",businessId).eq("stripe_invoice_id",invoice.id).maybeSingle();
+  previouslyCollectedPeriod=!collectionError&&collection?.amount_cents===invoice.amount_paid;
+ }
+ const paidVerified=invoicePaidForPrice||downgradeCovered||previouslyCollectedPeriod;
  if(!record.stripe_subscription_id&&!(sub.status==="active"&&paidVerified||sub.status==="trialing"&&trialVerified))
   throw new SubscriptionReconciliationError("Initial payment or approved trial is not complete.");
- const periodEnd=(sub as Stripe.Subscription&{current_period_end?:number}).current_period_end;
+ const periodEnd=(sub as Stripe.Subscription&{current_period_end?:number}).current_period_end??(items[0] as typeof items[0]&{current_period_end?:number}).current_period_end;
  const date=(v:number|null|undefined)=>v?new Date(v*1000).toISOString():null;
  const {data:result,error:syncError}=await db.rpc("reconcile_servonas_subscription",{
   p_business:businessId,p_expected_version:record.reconciliation_version,
   p_snapshot:{subscription:sub.id,customer,price,status:sub.status,session:record.stripe_checkout_session_id,
-   paidVerified,trialVerified,paidInvoiceId:paidVerified&&invoice&&typeof invoice!=="string"?invoice.id:null,
-   paidAmountCents:paidVerified&&invoice&&typeof invoice!=="string"?invoice.amount_paid:null,
-   paidCurrency:paidVerified&&invoice&&typeof invoice!=="string"?invoice.currency:null,
-   paidAt:paidVerified&&invoice&&typeof invoice!=="string"?date(invoice.status_transitions?.paid_at):null,
+   paidVerified,trialVerified,paidInvoiceId:invoicePaidForPrice&&invoice&&typeof invoice!=="string"?invoice.id:null,
+   paidAmountCents:invoicePaidForPrice&&invoice&&typeof invoice!=="string"?invoice.amount_paid:null,
+   paidCurrency:invoicePaidForPrice&&invoice&&typeof invoice!=="string"?invoice.currency:null,
+   paidAt:invoicePaidForPrice&&invoice&&typeof invoice!=="string"?date(invoice.status_transitions?.paid_at):null,
    trialEnd:date(sub.trial_end),periodEnd:date(periodEnd),
    cancelAtPeriodEnd:sub.cancel_at_period_end,eventCreatedAt:receipt?.createdAt??null},
   p_event_id:receipt?.id??null,p_token:receipt?.token??null,
