@@ -22,3 +22,13 @@ export const clearForExperienceChange = clearForWorkspaceChange;
 export async function refreshAuthorizedWorkspaces(client: Pick<MobileQueryClient, "invalidateQueries">, userId: string) {
   await client.invalidateQueries({ queryKey: mobileMeQueryKey(userId) });
 }
+
+// Remove customer content immediately when the server rejects access.
+export function clearCustomerMessaging(client: Pick<import("@tanstack/react-query").QueryClient,"removeQueries">, userId:string, businessId:string) {
+  const resources=new Set(["conversations","conversation","message-bookings","message-customer-search"]);
+  client.removeQueries({predicate:q=>q.queryKey[0]==="tenant"&&q.queryKey[1]===userId&&q.queryKey[2]===businessId&&resources.has(String(q.queryKey[3]))});
+}
+export function isAccessDenied(error:unknown) {
+  const status=(error as {status?:number}|null)?.status;
+  return status===401||status===403;
+}

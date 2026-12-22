@@ -1,0 +1,43 @@
+name: Jira 173 Phase 6B.8 focused validation
+on:
+  push:
+    branches:
+      - 'codex/jira173-phase6b8-combined'
+permissions:
+  contents: read
+jobs:
+  regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Mobile and messaging regressions
+        run: >-
+          node --import tsx --test
+          tests/mobileNavigation.test.ts tests/mobileNavigationTransitions.test.ts
+          tests/mobileDashboardLaunch.test.ts tests/mobileMessageComposerInteractions.test.ts
+          tests/mobileMessagePhotoUpload.test.ts tests/mobileMessageKeyboard.test.ts
+          tests/mobileKeyboardDismissal.test.ts tests/mobileConversationAccess.test.ts
+          tests/mobileMessageSend.test.ts tests/mobileConversationScroll.test.ts
+          tests/smsGatewayAttachments.test.ts tests/smsPersistenceReconciliation.test.ts
+          tests/mobileTechnicianAssignment.test.ts tests/mobileNotificationPreferences.test.ts
+          tests/customerMediaContent.test.ts tests/customerMessageMms.test.ts tests/customerMessages.test.ts
+      - name: Mobile TypeScript
+        run: pnpm --filter @servonas/mobile typecheck
+      - name: Focused lint
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: |
+          git diff --name-only --diff-filter=ACM -z origin/main...HEAD -- 'apps/mobile/*.ts' 'apps/mobile/*.tsx' 'tests/*.ts' | xargs -0 pnpm exec eslint
+      - name: Verify Build 11 iOS runtime fingerprint
+        working-directory: apps/mobile
+        run: |
+          ./node_modules/.bin/fingerprint fingerprint:generate --platform ios > /tmp/ios-fingerprint.json
+          node -e 'const f=require("/tmp/ios-fingerprint.json"); if(f.hash!=="4554768ed8197fe4ca26bbd52975a321e85a274d") process.exit(1); console.log(f.hash)'

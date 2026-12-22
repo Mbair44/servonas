@@ -32,7 +32,7 @@ export default function OfficeHome(){
  },[eligible,refetchMe,refetchHome,refetchUpcoming]);
  const job=(jobId:string)=>router.push({pathname:"/jobs/[businessId]/[jobId]",params:{businessId,jobId}});
  if(me.isLoading||home.isLoading&&eligible)return <SafeAreaView style={s.safe}><LoadingState/></SafeAreaView>;
- if(me.isError||home.isError||!eligible||!home.data||!userId)return <SafeAreaView style={s.safe}><Screen><AppHeader title="Office dashboard" onSettings={()=>router.replace("/")}/><ErrorState message={!eligible?"Office access is unavailable for this workspace.":"Unable to load the dashboard."} onRetry={()=>{void me.refetch();void home.refetch();}}/></Screen></SafeAreaView>;
+ if(me.isError||home.isError||!eligible||!home.data||!userId)return <SafeAreaView style={s.safe}><Screen><AppHeader title="Office dashboard" onSettings={()=>router.replace({pathname:"/",params:{section:"more"}})}/><ErrorState message={!eligible?"Office access is unavailable for this workspace.":"Unable to load the dashboard."} onRetry={()=>{void me.refetch();void home.refetch();}}/></Screen></SafeAreaView>;
  if(view==="schedule")return <SafeAreaView style={s.safe}><Screen refreshing={schedule.isFetching} onRefresh={()=>void schedule.refetch()}>
  <AppHeader title={validFilter==="unassigned"?"Unassigned jobs":validFilter==="pending-bookings"?"Pending bookings":range==="today"?"Today’s schedule":range==="upcoming"?"Upcoming jobs":"Past jobs"} subtitle={workspace!.displayName}/>
  <Pressable accessibilityRole="button" onPress={()=>router.replace({pathname:"/office/[businessId]",params:{businessId}})}><Text style={s.link}>Back to dashboard</Text></Pressable>

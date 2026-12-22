@@ -1,3 +1,4 @@
+import {AppState} from "react-native";
 import {createContext,useCallback,useContext,useEffect,useMemo,useRef,useSyncExternalStore} from "react";
 import {useQueryClient} from "@tanstack/react-query";
 import {supabase} from "../lib/supabase";
@@ -53,6 +54,17 @@ export function NavigationProvider({children}:{children:React.ReactNode}){
   void supabase.auth.getSession().then(({data})=>{if(live&&previousUser.current===undefined)accept(data.session?.user.id??null);});
   return()=>{live=false;data.subscription.unsubscribe();};
  },[client,navigation]);
+ useEffect(()=>{
+  let backgrounded=AppState.currentState==="background";
+  const subscription=AppState.addEventListener("change",state=>{
+   if(state==="background"){backgrounded=true;return;}
+   if(state!=="active"||!backgrounded)return;
+   backgrounded=false;
+   const snapshot=navigation.getSnapshot();
+   if(snapshot.userId&&snapshot.phase==="ready")void navigation.revalidate();
+  });
+  return()=>subscription.remove();
+ },[navigation]);
  return <Context.Provider value={navigation}>{children}</Context.Provider>;
 }
 export function useNavigation(){
@@ -61,6 +73,9 @@ export function useNavigation(){
  const state=useSyncExternalStore(navigation.subscribe,navigation.getSnapshot,navigation.getSnapshot);
  const workspace=state.workspaces.find(w=>w.id===state.workspaceId)??null;
  const select=useCallback((id:string,experience?:import("../lib/preferences").Experience|null)=>navigation.select(id,experience),[navigation]);
- const retry=useCallback(()=>navigation.session(navigation.getSnapshot().userId),[navigation]);
+ const retry=useCallback(()=>{
+  const snapshot=navigation.getSnapshot();
+  return snapshot.phase==="error"&&snapshot.workspaceId?navigation.revalidate():navigation.session(snapshot.userId);
+ },[navigation]);
  return {state,workspace,getSnapshot:navigation.getSnapshot,select,retry};
 }

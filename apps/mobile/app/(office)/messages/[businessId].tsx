@@ -1,46 +1,133 @@
-import {StyleSheet} from "react-native";
-import {createThemedStyles,useAppTheme} from "../../../components/theme-provider";
-import {ActivityIndicator,Image,Keyboard,KeyboardAvoidingView,Platform,Pressable,SafeAreaView,ScrollView,Text,TextInput,View} from "react-native";
-import {useLocalSearchParams,useRouter} from "expo-router";
-import {useInfiniteQuery,useQuery} from "@tanstack/react-query";
-import {useEffect,useRef,useState} from "react";
-import * as Crypto from "expo-crypto";
-import * as ImagePicker from "expo-image-picker";
-import {mobileMessagingAccess,conversationMessages,conversations,markMobileConversationRead,mobileMe,prepareConversationAttachment,sendConversationMessage} from "../../../lib/api";
-import {supabase} from "../../../lib/supabase";
-import {mobileMeQueryKey,tenantQueryKey} from "../../../lib/queryState";
-import {EmptyState,ErrorState,LoadingState,Screen} from "../../../components/mobile-ui";
+import {useCallback,useEffect,useMemo,useState} from "react";
+import {Alert,FlatList,Image,Keyboard,KeyboardAvoidingView,Modal,Platform,Pressable,RefreshControl,ScrollView,StyleSheet,Text,TextInput,TouchableWithoutFeedback,View} from "react-native";
+import {SafeAreaView} from "react-native-safe-area-context";
+import {useFocusEffect,useLocalSearchParams,useRouter} from "expo-router";
+import {useInfiniteQuery,useQuery,useQueryClient} from "@tanstack/react-query";
+import {useNavigation} from "../../../components/navigation-provider";
+import {createThemedStyles} from "../../../components/theme-provider";
+import {MessageComposer} from "../../../components/message-composer";
+import {EmptyState,ErrorState,LoadingState} from "../../../components/mobile-ui";
+import {messageInbox,messageHistory,readConversation,sendOfficeMessage,sendNewMessage,messageMediaSource,relatedBookings} from "../../../lib/customer-messaging";
+import {mobileCustomers} from "../../../lib/api";
+import {tenantQueryKey,clearCustomerMessaging,isAccessDenied} from "../../../lib/queryState";
+import {canMessage} from "../../../lib/destinations";
 
-type DraftAttachment={id:string;uri:string;contentType:"image/jpeg"|"image/png"|"image/gif";fileSizeBytes:number;name:string};
-const fmt=(value:string)=>new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}).format(new Date(value));
-const attachmentType=(asset:ImagePicker.ImagePickerAsset):DraftAttachment["contentType"]=>asset.mimeType==="image/png"?"image/png":asset.mimeType==="image/gif"?"image/gif":"image/jpeg";
-
-export default function Messages(){
- const s=useStyles(); const {colors}=useAppTheme();
-
- const {businessId,conversationKey}=useLocalSearchParams<{businessId:string;conversationKey?:string}>(),router=useRouter();
- const [selected,setSelected]=useState<string|null>(null),[draft,setDraft]=useState(""),[attachments,setAttachments]=useState<DraftAttachment[]>([]),[sendError,setSendError]=useState<string>(),[sending,setSending]=useState(false),[uploading,setUploading]=useState(false),[requestId,setRequestId]=useState<string>(),[hasNewMessages,setHasNewMessages]=useState(false);
- const threadRef=useRef<any>(null),nearBottomRef=useRef(true),previousMessageCountRef=useRef(0),loadingOlderRef=useRef(false),historyRestoreAppliedRef=useRef(false),restoreOlderRef=useRef<{offset:number;contentHeight:number}>({offset:0,contentHeight:0});
- const me=useQuery({queryKey:mobileMeQueryKey(),queryFn:({signal})=>mobileMe(signal)}),userId=me.data?.user.id??"pending";
- const messagingAccess=useQuery({queryKey:tenantQueryKey(userId,businessId,"messaging-access"),enabled:!!me.data?.user.id&&!!businessId,queryFn:({signal})=>mobileMessagingAccess(businessId,signal)});
- const inbox=useInfiniteQuery({queryKey:tenantQueryKey(userId,businessId,"conversations"),enabled:!!me.data?.user.id&&!!businessId,initialPageParam:"",queryFn:({pageParam,signal})=>conversations(businessId,pageParam||undefined,signal),getNextPageParam:last=>last.nextCursor});
- const messages=useInfiniteQuery({queryKey:tenantQueryKey(userId,businessId,"conversation",selected??"none"),enabled:!!selected&&!!me.data?.user.id,initialPageParam:"",queryFn:({pageParam,signal})=>conversationMessages(businessId,selected!,pageParam||undefined,signal),getNextPageParam:last=>last.nextCursor,refetchInterval:selected?30_000:false});
- useEffect(()=>{if(typeof conversationKey==="string"&&/^(customer:[0-9a-fA-F-]{36})$/.test(conversationKey))setSelected(current=>current===conversationKey?current:conversationKey);},[conversationKey]);
- useEffect(()=>{if(selected&&businessId)void markMobileConversationRead(businessId,selected).then(()=>inbox.refetch()).catch(()=>undefined);},[businessId,selected]);
- useEffect(()=>{setDraft("");setAttachments([]);setRequestId(undefined);setSendError(undefined);setHasNewMessages(false);previousMessageCountRef.current=0;nearBottomRef.current=true;loadingOlderRef.current=false;},[businessId,selected,userId]);
- const rows:any[]=messages.data?.pages.flatMap(page=>page.items).reverse()??[];
- const scrollToLatest=(animated=false)=>{requestAnimationFrame(()=>threadRef.current?.scrollToEnd({animated}));};
- useEffect(()=>{if(!selected||!messages.data||messages.isFetchingNextPage)return;const previous=previousMessageCountRef.current;previousMessageCountRef.current=rows.length;if(!previous){scrollToLatest(false);return;}if(historyRestoreAppliedRef.current){historyRestoreAppliedRef.current=false;return;}if(rows.length>previous){if(nearBottomRef.current)scrollToLatest(true);else setHasNewMessages(true);}},[selected,messages.data,rows.length,messages.isFetchingNextPage]);
- useEffect(()=>{if(!selected)return;const show=Keyboard.addListener("keyboardDidShow",()=>{if(nearBottomRef.current)scrollToLatest(true);});const hide=Keyboard.addListener("keyboardDidHide",()=>{if(nearBottomRef.current)scrollToLatest(false);});return()=>{show.remove();hide.remove();};},[selected]);
- const uploadAsset=async(asset:ImagePicker.ImagePickerAsset)=>{const size=asset.fileSize;if(!size||size<=0)throw new Error("This photo could not be read.");const contentType=attachmentType(asset),target=await prepareConversationAttachment(businessId,{name:asset.fileName??"photo.jpg",contentType,fileSizeBytes:size,ordinal:attachments.length}),bytes=await fetch(asset.uri).then(response=>{if(!response.ok)throw new Error("Could not read the selected photo.");return response.blob();}),{error}=await supabase.storage.from(target.bucket).uploadToSignedUrl(target.path,target.uploadToken,bytes,{contentType});if(error)throw new Error("Attachment upload failed. Please try again.");setAttachments(current=>[...current,{id:target.attachmentId,uri:asset.uri,contentType,fileSizeBytes:size,name:asset.fileName??"Photo"}]);};
- const pick=async(camera:boolean)=>{if(uploading||sending||attachments.length>=10)return;setSendError(undefined);setUploading(true);try{const permission=camera?await ImagePicker.requestCameraPermissionsAsync():await ImagePicker.requestMediaLibraryPermissionsAsync();if(!permission.granted)throw new Error(camera?"Camera access is needed to take a photo.":"Photo-library access is needed to attach a photo.");const result=camera?await ImagePicker.launchCameraAsync({mediaTypes:["images"],quality:0.8}):await ImagePicker.launchImageLibraryAsync({mediaTypes:["images"],quality:0.8});if(!result.canceled&&result.assets[0])await uploadAsset(result.assets[0]);}catch(error){setSendError(error instanceof Error?error.message:"Attachment upload failed.");}finally{setUploading(false);}};
- const send=async()=>{if(!selected||sending||uploading||(!draft.trim()&&!attachments.length))return;setSending(true);setSendError(undefined);const id=requestId??Crypto.randomUUID();setRequestId(id);try{await sendConversationMessage(businessId,selected,{body:draft.trim(),idempotencyKey:id,attachmentIds:attachments.map(item=>item.id)});setDraft("");setAttachments([]);setRequestId(undefined);await Promise.all([messages.refetch(),inbox.refetch()]);scrollToLatest(true);}catch(error){setSendError(error instanceof Error?error.message:"Message could not be submitted.");}finally{setSending(false);}};
- const loadOlder=async()=>{if(!messages.hasNextPage||messages.isFetchingNextPage)return;loadingOlderRef.current=true;restoreOlderRef.current={offset:messageOffsetRef.current,contentHeight:messageContentHeightRef.current};try{await messages.fetchNextPage();}finally{if(!messages.isFetchingNextPage)loadingOlderRef.current=false;}};
- const messageOffsetRef=useRef(0),messageContentHeightRef=useRef(0);
- if(me.isLoading||inbox.isLoading)return <SafeAreaView style={s.safe}><LoadingState/></SafeAreaView>;
- if(me.isError||inbox.isError)return <SafeAreaView style={s.safe}><Screen><ErrorState message={(inbox.error??me.error as Error).message} onRetry={()=>inbox.refetch()}/></Screen></SafeAreaView>;
- const items=inbox.data?.pages.flatMap(page=>page.items)??[];
- if(selected){return <SafeAreaView style={s.safe}><KeyboardAvoidingView style={s.keyboard} behavior={Platform.OS==="ios"?"padding":"height"} keyboardVerticalOffset={0}><View style={s.body}><Pressable onPress={()=>setSelected(null)}><Text style={s.back}>‹ Inbox</Text></Pressable>{messages.isLoading?<LoadingState/>:messages.isError?<ErrorState message={(messages.error as Error).message} onRetry={()=>messages.refetch()}/>:<><Text style={s.title}>Conversation</Text>{messages.hasNextPage?<Pressable style={s.more} onPress={()=>void loadOlder()}><Text style={{color:colors.navy}}>Load earlier messages</Text></Pressable>:null}<View style={s.threadWrap}><ScrollView ref={threadRef} style={s.threadScroll} contentContainerStyle={s.thread} keyboardShouldPersistTaps="handled" onScroll={event=>{const {contentOffset,contentSize,layoutMeasurement}=event.nativeEvent;messageOffsetRef.current=contentOffset.y;messageContentHeightRef.current=contentSize.height;nearBottomRef.current=contentOffset.y+layoutMeasurement.height>=contentSize.height-80;if(nearBottomRef.current)setHasNewMessages(false);}} scrollEventThrottle={16} onContentSizeChange={(_,height)=>{if(loadingOlderRef.current&&height>restoreOlderRef.current.contentHeight){const delta=height-restoreOlderRef.current.contentHeight;threadRef.current?.scrollTo({y:restoreOlderRef.current.offset+delta,animated:false});messageContentHeightRef.current=height;historyRestoreAppliedRef.current=true;loadingOlderRef.current=false;}}}>{rows.map(m=><View key={m.id} style={[s.bubble,m.direction==="outbound"&&s.out]}><Text style={{color:colors.navy}}>{m.body||"Attachment"}</Text>{m.attachments.map((item:any)=><Text key={item.id} style={s.meta}>Attachment · {item.processingStatus}</Text>)}<Text style={s.meta}>{fmt(m.occurredAt)} · {m.status}</Text></View>)}</ScrollView>{hasNewMessages&&!nearBottomRef.current?<Pressable style={s.newMessages} onPress={()=>{setHasNewMessages(false);nearBottomRef.current=true;scrollToLatest(true);}}><Text style={s.newMessagesText}>New messages ↓</Text></Pressable>:null}</View><View style={s.composer}>{messagingAccess.isLoading?<LoadingState/>:messagingAccess.isError?<ErrorState message={messagingAccess.error.message} onRetry={()=>messagingAccess.refetch()}/>:messagingAccess.data?.smsAllowed===false?<View style={{borderWidth:1,borderColor:colors.border,borderRadius:12,padding:14}}><Text style={{fontWeight:"800",color:colors.navy}}>Plan access</Text><Text style={{color:colors.navy,lineHeight:22}}>{messagingAccess.data.upgradeMessage??"Messaging access is currently unavailable. Contact support for help."}</Text></View>:<>{attachments.length?<ScrollView horizontal contentContainerStyle={s.attachmentRow}>{attachments.map(item=><View key={item.id} style={s.attachment}><Image source={{uri:item.uri}} style={s.thumbnail}/><Pressable style={s.remove} onPress={()=>setAttachments(current=>current.filter(value=>value.id!==item.id))}><Text style={s.removeText}>×</Text></Pressable></View>)}</ScrollView>:null}<TextInput multiline value={draft} onChangeText={value=>{setDraft(value);setRequestId(undefined);}} maxLength={1600} placeholder="Type a message" style={s.input} editable={!sending&&!uploading}/><View style={s.composerActions}><Pressable disabled={uploading||sending||attachments.length>=10} onPress={()=>void pick(false)}><Text style={s.attach}>Photo</Text></Pressable><Pressable disabled={uploading||sending||attachments.length>=10} onPress={()=>void pick(true)}><Text style={s.attach}>Camera</Text></Pressable>{uploading?<ActivityIndicator color={colors.blue}/>:null}<Pressable disabled={(!draft.trim()&&!attachments.length)||sending||uploading} onPress={()=>void send()} style={s.send}><Text style={s.sendText}>{sending?"Sending…":sendError?"Retry send":"Send"}</Text></Pressable></View>{sendError?<Text style={s.error}>{sendError}</Text>:null}</>}</View></>}</View></KeyboardAvoidingView></SafeAreaView>;}
- return <SafeAreaView style={s.safe}><Screen refreshing={inbox.isFetching} onRefresh={()=>inbox.refetch()}><View style={s.header}><Text style={s.title}>Messages</Text><Pressable onPress={()=>router.back()}><Text style={s.back}>Back</Text></Pressable></View>{items.length?items.map(item=><Pressable key={item.key} style={s.row} onPress={()=>setSelected(item.key)}><View style={{flex:1}}><Text style={s.name}>{item.displayName}</Text><Text numberOfLines={1} style={s.preview}>{item.latestDirection==="inbound"?"Received: ":"Sent: "}{item.latestPreview||"Attachment"}</Text></View><View><Text style={s.meta}>{fmt(item.latestAt)}</Text>{item.unreadCount?<Text style={s.unread}>{item.unreadCount}</Text>:null}</View></Pressable>):<EmptyState title="No messages" detail="Customer conversations will appear here."/>}</Screen></SafeAreaView>;
+type Recipient={id:string;name:string;phone:string};
+const phone=(value:string)=>{const d=value.replace(/\D/g,"");return d.length===10?"+1"+d:"+"+d;};
+function relative(value:string){
+ const minutes=Math.max(0,Math.floor((Date.now()-Date.parse(value))/60000));
+ if(minutes<1)return "Now";if(minutes<60)return minutes+"m";
+ if(minutes<1440)return Math.floor(minutes/60)+"h";
+ if(minutes<2880)return "Yesterday";return new Date(value).toLocaleDateString();
 }
-const useStyles=createThemedStyles((colors)=>StyleSheet.create({safe:{flex:1,backgroundColor:colors.background},keyboard:{flex:1},body:{flex:1,padding:20,gap:16},header:{flexDirection:"row" as const,justifyContent:"space-between" as const,alignItems:"center" as const},title:{fontSize:26,fontWeight:"800" as const,color:colors.navy},back:{fontSize:16,fontWeight:"800" as const,color:colors.blue},row:{flexDirection:"row" as const,gap:12,padding:14,backgroundColor:colors.card,borderWidth:1,borderColor:colors.border,borderRadius:14},name:{fontWeight:"800" as const,fontSize:16,color:colors.navy},preview:{color:colors.muted,marginTop:4},meta:{fontSize:12,color:colors.muted,marginTop:5},unread:{alignSelf:"flex-end" as const,backgroundColor:colors.blue,color:colors.onPrimary,borderRadius:10,overflow:"hidden" as const,paddingHorizontal:7,paddingVertical:2,marginTop:5,fontWeight:"800" as const},more:{padding:12,alignItems:"center" as const},threadWrap:{flex:1,position:"relative" as const},threadScroll:{flex:1},thread:{gap:8,paddingBottom:10},bubble:{alignSelf:"flex-start" as const,maxWidth:"85%",backgroundColor:colors.card,borderRadius:14,padding:12,gap:5},out:{alignSelf:"flex-end" as const,backgroundColor:colors.softBlue},newMessages:{position:"absolute" as const,bottom:12,alignSelf:"center" as const,backgroundColor:colors.blue,borderRadius:16,paddingHorizontal:14,paddingVertical:8},newMessagesText:{color:colors.onPrimary,fontWeight:"800" as const},composer:{gap:8,paddingTop:12},input:{minHeight:76,borderWidth:1,borderColor:colors.border,borderRadius:12,padding:10,textAlignVertical:"top"},composerActions:{flexDirection:"row" as const,alignItems:"center" as const,gap:12},attach:{fontWeight:"800" as const,color:colors.blue},send:{marginLeft:"auto",backgroundColor:colors.blue,alignItems:"center" as const,paddingVertical:10,paddingHorizontal:18,borderRadius:10},sendText:{color:colors.onPrimary,fontWeight:"800" as const},error:{color:"#b42318"},attachmentRow:{gap:8},attachment:{position:"relative" as const},thumbnail:{width:58,height:58,borderRadius:8},remove:{position:"absolute" as const,right:-5,top:-5,width:20,height:20,borderRadius:10,backgroundColor:colors.navy,alignItems:"center" as const},removeText:{color:colors.background,fontWeight:"800" as const,lineHeight:19}}));
+function Media({businessId,id,open}:{businessId:string;id:string;open:()=>void}){
+ const s=useStyles(),[source,setSource]=useState<Awaited<ReturnType<typeof messageMediaSource>>>();
+ useEffect(()=>{let live=true;void messageMediaSource(businessId,id).then(v=>{if(live)setSource(v);}).catch(()=>undefined);return()=>{live=false;};},[businessId,id]);
+ return <Pressable accessibilityRole="button" accessibilityLabel="Preview attachment" onPress={open} style={s.media}>
+  {source?<Image alt="Message attachment" accessibilityLabel="Message attachment" source={source} resizeMode="cover" style={s.thumbnail}/>:<Text style={s.muted}>Attachment</Text>}
+ </Pressable>;
+}
+export default function Messages(){
+ const {businessId,conversationKey,customerId,customerPhone}=useLocalSearchParams<{businessId:string;conversationKey?:string;customerId?:string;customerPhone?:string}>();
+ const router=useRouter(),{state,workspace}=useNavigation(),client=useQueryClient(),s=useStyles();
+ useFocusEffect(useCallback(()=>()=>Keyboard.dismiss(),[]));
+ const [denied,setDenied]=useState(false);
+ useEffect(()=>{setDenied(false);},[state.userId,businessId]);
+ const allowed=!denied&&state.phase==="ready"&&workspace?.id===businessId&&canMessage(workspace);
+ const user=state.userId??"pending",key=(resource:string,id?:string)=>tenantQueryKey(user,businessId,resource,id);
+ const [search,setSearch]=useState(""),[q,setQ]=useState(""),[unread,setUnread]=useState(false),[newMode,setNewMode]=useState(false);
+ const [selected,setSelected]=useState<string|null>(null),[name,setName]=useState("Conversation"),[recipient,setRecipient]=useState<Recipient|null>(null);
+ const [retryDraft,setRetryDraft]=useState<{body:string;revision:number}|null>(null);
+ const [preview,setPreview]=useState<string|null>(null),[previewSource,setPreviewSource]=useState<Awaited<ReturnType<typeof messageMediaSource>>>();
+ useEffect(()=>{const t=setTimeout(()=>setQ(search.trim()),250);return()=>clearTimeout(t);},[search]);
+ useEffect(()=>{
+  if(!allowed){setSelected(null);setRecipient(null);setNewMode(false);return;}
+  if(customerId&&customerPhone){setRecipient({id:customerId,phone:customerPhone,name:"Customer"});setSelected("customer:"+customerId);setName("Customer");}
+  else if(conversationKey&&/^(customer:[0-9a-f-]{36}|phone:\+[1-9]\d{7,14})$/i.test(conversationKey)){setSelected(conversationKey);setName("Conversation");}
+ },[allowed,businessId,conversationKey,customerId,customerPhone]);
+ const inbox=useInfiniteQuery({queryKey:key("conversations",JSON.stringify([q,unread])),enabled:allowed&&!selected&&!newMode,
+  initialPageParam:"",queryFn:({pageParam,signal})=>messageInbox(businessId,q,unread,pageParam||undefined,signal),getNextPageParam:p=>p.nextCursor??undefined});
+ const history=useInfiniteQuery({queryKey:key("conversation",selected??"none"),enabled:allowed&&!!selected&&!recipient,
+  initialPageParam:"",queryFn:({pageParam,signal})=>messageHistory(businessId,selected!,pageParam||undefined,signal),getNextPageParam:p=>p.nextCursor??undefined,refetchInterval:selected?30_000:false});
+ const customers=useInfiniteQuery({queryKey:key("message-customer-search",q),enabled:allowed&&newMode&&q.length>=2,initialPageParam:0,
+  queryFn:({pageParam,signal})=>mobileCustomers(businessId,q,pageParam,signal),getNextPageParam:p=>p.nextOffset??undefined});
+ const bookings=useQuery({queryKey:key("message-bookings",selected??"none"),enabled:allowed&&!!selected?.startsWith("customer:")&&!recipient,
+  queryFn:({signal})=>relatedBookings(businessId,selected!.slice(9),signal)});
+ useEffect(()=>{
+  if([inbox.error,history.error,customers.error,bookings.error].some(isAccessDenied)){
+   setDenied(true);clearCustomerMessaging(client,user,businessId);
+   setSelected(null);setRecipient(null);setPreview(null);setNewMode(false);
+  }
+ },[inbox.error,history.error,customers.error,bookings.error,client,user,businessId]);
+ const refresh=()=>{void client.invalidateQueries({queryKey:key("conversations").slice(0,4)});void client.invalidateQueries({queryKey:key("message-unread-count")});};
+ useEffect(()=>{
+  if(!allowed||!selected||recipient)return;
+  void readConversation(businessId,selected).then(refresh).catch(()=>undefined);
+  // Read state is recorded once when a conversation opens.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[allowed,businessId,selected,recipient]);
+ useEffect(()=>{let live=true;setPreviewSource(undefined);if(preview&&allowed)void messageMediaSource(businessId,preview).then(v=>{if(live)setPreviewSource(v);}).catch(()=>undefined);return()=>{live=false;};},[preview,allowed,businessId]);
+ const rows=useMemo(()=>inbox.data?.pages.flatMap(p=>p.items)??[],[inbox.data]);
+ const messages=useMemo(()=>history.data?.pages.flatMap(p=>p.items)??[],[history.data]);
+ function back(){Keyboard.dismiss();if(selected||newMode){setSelected(null);setRecipient(null);setRetryDraft(null);setNewMode(false);setSearch("");refresh();}else if(router.canGoBack())router.back();else router.replace("/");}
+ if(!allowed)return <SafeAreaView style={s.safe}><EmptyState title="Access restricted" detail="Your account does not have permission to view customer messages. Contact your workspace administrator."/></SafeAreaView>;
+ if(selected)return <SafeAreaView style={s.safe}><KeyboardAvoidingView style={s.flex} behavior={Platform.OS==="ios"?"padding":"height"}>
+  <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}><View style={s.flex}>
+  <View style={s.header}><Pressable style={s.touch} onPress={back}><Text style={s.link}>‹ Inbox</Text></Pressable><Text accessibilityRole="header" style={s.title}>{name}</Text></View>
+  {!recipient&&bookings.data?.items.length?<ScrollView horizontal style={s.bookingStrip} contentContainerStyle={s.bookingRow}>{bookings.data.items.map(b=><Pressable key={b.id} style={s.chip} onPress={()=>{Keyboard.dismiss();router.push({pathname:"/(office)/bookings/[businessId]/[bookingId]" as never,params:{businessId,bookingId:b.id}} as never);}}><Text style={s.link}>Booking #{b.number} ›</Text></Pressable>)}</ScrollView>:null}
+  {history.isLoading&&!recipient?<LoadingState/>:history.isError&&!recipient?<ErrorState message={history.error.message} onRetry={()=>void history.refetch()}/>:
+   <FlatList style={s.flex} inverted maintainVisibleContentPosition={{minIndexForVisible:0,autoscrollToTopThreshold:80}} data={recipient?[]:messages} keyExtractor={m=>m.id} keyboardShouldPersistTaps="handled"
+    onEndReached={()=>{if(history.hasNextPage&&!history.isFetchingNextPage)void history.fetchNextPage();}}
+    renderItem={({item:m})=><View style={[s.bubble,m.direction==="outbound"&&s.out]}>
+     <Text style={s.text}>{m.body||"Attachment"}</Text>
+     {m.attachments.map(a=>a.processingStatus==="ready"?<Media key={a.id} businessId={businessId} id={a.id} open={()=>setPreview(a.id)}/>:<Text key={a.id} style={s.muted}>Attachment · {a.processingStatus}</Text>)}
+     <Text style={[s.muted,["failed","undelivered"].includes(m.status)&&s.failure]}>{new Date(m.occurredAt).toLocaleString()} · {m.status}</Text>
+     {["failed","undelivered"].includes(m.status)?<Text style={s.failure}>Delivery failed.</Text>:null}
+     {m.direction==="outbound"&&["failed","undelivered"].includes(m.status)&&!!m.body?<Pressable style={s.touch} onPress={()=>Alert.alert("Compose again?","Confirm the provider marked this message failed. This creates a new send.",[{text:"Cancel",style:"cancel"},{text:"Compose",onPress:()=>setRetryDraft({body:m.body,revision:Date.now()})}])}><Text style={s.link}>Compose again</Text></Pressable>:null}
+    </View>}
+    ListEmptyComponent={<Text style={s.muted}>{recipient?"New conversation · "+recipient.phone:"No messages yet."}</Text>}/>}
+  </View></TouchableWithoutFeedback>
+  <MessageComposer key={selected+":"+(retryDraft?.revision??0)} initialText={retryDraft?.body} scope={selected} businessId={businessId} onSend={input=>recipient?sendNewMessage(businessId,recipient.id,recipient.phone,input):sendOfficeMessage(businessId,selected,input)}
+   onSent={()=>{setRecipient(null);setRetryDraft(null);void history.refetch();refresh();}}/>
+  <Modal visible={!!preview} transparent animationType="fade" onRequestClose={()=>setPreview(null)}><View style={s.overlay}>
+   <Pressable style={s.touch} onPress={()=>setPreview(null)}><Text style={s.link}>Close preview</Text></Pressable>
+   {previewSource?<Image alt="Attachment preview" accessibilityLabel="Attachment preview" source={previewSource} resizeMode="contain" style={s.fullImage}/>:null}
+  </View></Modal>
+ </KeyboardAvoidingView></SafeAreaView>;
+ const customerItems=customers.data?.pages.flatMap(p=>p.items)??[];
+ return <SafeAreaView style={s.safe}>
+  <View style={s.header}><View style={[s.line,s.heading]}><Text accessibilityRole="header" style={s.title}>{newMode?"New conversation":"Messages"}</Text>
+   <Pressable style={s.touch} onPress={()=>{if(newMode)back();else{setNewMode(true);setSearch("");}}}><Text style={s.link}>{newMode?"Cancel":"＋ New"}</Text></Pressable></View>
+   <TextInput value={search} onChangeText={setSearch} placeholder={newMode?"Search existing customers":"Search name or phone"} placeholderTextColor={s.muted.color} style={s.input} accessibilityLabel="Search"/>
+   {!newMode?<View style={s.line}>{[false,true].map(v=><Pressable key={String(v)} style={[s.chip,unread===v&&s.chosen]} onPress={()=>setUnread(v)}><Text style={s.link}>{v?"Unread":"All"}</Text></Pressable>)}</View>:null}
+  </View>
+  {newMode?<ScrollView contentContainerStyle={s.list} keyboardShouldPersistTaps="handled">
+   {q.length<2?<Text style={s.muted}>Enter at least two characters.</Text>:customers.isLoading?<LoadingState/>:customers.isError?<ErrorState message={customers.error.message} onRetry={()=>void customers.refetch()}/>:!customerItems.length?<EmptyState title="No customers found" detail="Try another search."/>:customerItems.map(c=><Pressable key={c.id} style={s.card} disabled={!c.phone} onPress={()=>{if(!c.phone)return;Keyboard.dismiss();const p=phone(c.phone);setRecipient({id:c.id,name:c.displayName,phone:p});setSelected("customer:"+c.id);setName(c.displayName);setNewMode(false);}}><Text style={s.name}>{c.displayName}</Text><Text style={s.muted}>{c.phone??"No phone"}</Text></Pressable>)}
+   {customers.hasNextPage?<Pressable style={s.touch} onPress={()=>void customers.fetchNextPage()}><Text style={s.link}>More customers</Text></Pressable>:null}
+  </ScrollView>:inbox.isLoading?<LoadingState/>:inbox.isError?<ErrorState message={inbox.error.message} onRetry={()=>void inbox.refetch()}/>:<FlatList
+   data={rows} keyExtractor={i=>i.key} contentContainerStyle={s.list} keyboardShouldPersistTaps="handled"
+   refreshControl={<RefreshControl refreshing={inbox.isRefetching} onRefresh={()=>{void inbox.refetch();refresh();}}/>}
+   onEndReached={()=>{if(inbox.hasNextPage&&!inbox.isFetchingNextPage)void inbox.fetchNextPage();}}
+   ListEmptyComponent={<EmptyState title={unread?"No unread conversations":"No conversations"} detail="Try another search or start a conversation."/>}
+   ListFooterComponent={inbox.hasNextPage?<Pressable style={s.touch} onPress={()=>void inbox.fetchNextPage()}><Text style={s.link}>Load more</Text></Pressable>:undefined}
+   renderItem={({item:i})=><Pressable accessibilityRole="button" style={[s.card,s.line]} onPress={()=>{Keyboard.dismiss();setSelected(i.key);setName(i.displayName);}}>
+    <View style={s.avatar}><Text style={s.link}>{i.displayName.split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase()}</Text></View>
+    <View style={s.flex}><Text style={s.name}>{i.displayName}</Text><Text numberOfLines={2} style={s.muted}>{i.latestPreview||"Attachment"}</Text></View>
+    <View><Text style={s.muted}>{relative(i.latestAt)}</Text>{i.unreadCount>0?<Text style={s.link}>●</Text>:null}</View>
+   </Pressable>}/>}
+ </SafeAreaView>;
+}
+const useStyles=createThemedStyles(c=>StyleSheet.create({
+ safe:{flex:1,backgroundColor:c.background},flex:{flex:1},header:{padding:20,gap:10},title:{fontSize:30,fontWeight:"800",color:c.navy},
+ line:{flexDirection:"row",alignItems:"center",gap:12},heading:{justifyContent:"space-between"},touch:{minHeight:48,justifyContent:"center"},link:{color:c.blue,fontWeight:"800"},
+ input:{minHeight:48,borderWidth:1,borderColor:c.border,borderRadius:13,paddingHorizontal:14,color:c.navy,backgroundColor:c.card},
+ chip:{minHeight:44,justifyContent:"center",paddingHorizontal:14,borderWidth:1,borderColor:c.border,borderRadius:14,backgroundColor:c.card},
+ chosen:{backgroundColor:c.softBlue,borderColor:c.blue},list:{paddingHorizontal:20,paddingBottom:20,gap:10},
+ card:{backgroundColor:c.card,borderWidth:1,borderColor:c.border,borderRadius:18,padding:14,minHeight:70},
+ avatar:{width:44,height:44,borderRadius:22,backgroundColor:c.softBlue,alignItems:"center",justifyContent:"center"},
+ name:{color:c.navy,fontWeight:"800",fontSize:16},muted:{color:c.muted,fontSize:13},text:{color:c.navy,fontSize:16},
+ bubble:{alignSelf:"flex-start",maxWidth:"86%",marginHorizontal:16,marginVertical:5,padding:12,borderRadius:16,backgroundColor:c.card,gap:5},
+ out:{alignSelf:"flex-end",backgroundColor:c.softBlue},failure:{color:c.danger},media:{minHeight:48},thumbnail:{width:120,height:100,borderRadius:12},
+ bookingStrip:{maxHeight:56},bookingRow:{paddingHorizontal:20,gap:8},overlay:{flex:1,backgroundColor:"#101722ee",justifyContent:"center",padding:20},
+ fullImage:{width:"100%",height:"75%"}
+}));

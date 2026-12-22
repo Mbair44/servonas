@@ -28,7 +28,7 @@ test("job notes are keyboard-aware and messaging keeps #91 scroll behavior",asyn
  assert.match(job,/KeyboardAvoidingView/);
  assert.match(job,/keyboardVerticalOffset=\{0\}/);
  assert.match(job,/value=\{note\}/);
- assert.match(messages,/nearBottomRef/);
- assert.match(messages,/historyRestoreAppliedRef/);
- assert.match(messages,/keyboardDidShow/);
+ assert.match(messages,/inverted maintainVisibleContentPosition/);
+ assert.match(messages,/history\.fetchNextPage/);
+ assert.match(messages,/keyboardShouldPersistTaps="handled"/);
 });

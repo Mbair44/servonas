@@ -1,0 +1,49 @@
+name: Jira 173 Phase 6B Storage acceptance
+on:
+  push:
+    branches:
+      - 'codex/jira173-phase6b8-combined'
+  pull_request:
+    paths:
+      - 'lib/**'
+      - 'app/**'
+      - 'supabase/migrations/**'
+      - 'scripts/jira173-phase6b-validation/**'
+      - '.github/workflows/jira173-phase6b-storage.yml'
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.81.3
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Start isolated Supabase services
+        run: |
+          mkdir -p "$RUNNER_TEMP/phase6b-local"
+          cd "$RUNNER_TEMP/phase6b-local"
+          supabase init
+          supabase start -x studio,postgres-meta,realtime,mailpit,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/phase6b-start.log" 2>&1
+          supabase status -o env > "$RUNNER_TEMP/phase6b-local.env"
+      - name: Load disposable schema and policies
+        run: |
+          psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -X -v ON_ERROR_STOP=1 -f scripts/jira173-phase6b-validation/storage-fixture.sql
+          psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000200_mobile_technician_messaging_access.sql
+          psql 'postgresql://postgres:postgres@127.0.0.1:54322/postgres' -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261221235928_jira173_customer_messaging_access_control.sql
+      - name: Exercise real local Storage with synthetic media
+        env:
+          LOCAL_SUPABASE_STATUS_FILE: ${{ runner.temp }}/phase6b-local.env
+        run: pnpm exec tsx scripts/jira173-phase6b-validation/storage-acceptance.mts
+      - name: Stop disposable services
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/phase6b-local" && supabase stop --no-backup || true
+          rm -f "$RUNNER_TEMP/phase6b-local.env"

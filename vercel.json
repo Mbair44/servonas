@@ -51,7 +51,10 @@
       "codex/p0-platform-entitlement-management": false,
       "codex/p0-subscription-lifecycle-consolidated": false,
       "codex/jira173-phase51a-readiness": false,
-      "codex/p0-commercial-launch": false
+      "codex/jira173-phase6b8-combined": false,
+      "codex/jira173-phase6b7-recovery": false,
+      "codex/jira173-phase6b6-keyboard": false,
+      "codex/jira173-phase6b2": false
     }
   },
   "crons": [

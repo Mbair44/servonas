@@ -34,3 +34,9 @@ export async function canSendExactChannel(db:Db,input:{businessId:string;channel
  }
  return input.purpose==="marketing"?status==="subscribed":status!=="unsubscribed";
 }
+
+/** Manual conversations require affirmative consent for the exact phone. */
+export async function requireExpressCustomerMessageConsent(db:Db,businessId:string,phone:string){
+ if(await exactChannelConsent(db,{businessId,channel:"phone",value:phone})!=="express")
+  throw new Error("Explicit consent for this phone number is required before sending a customer message.");
+}

@@ -1,0 +1,108 @@
+name: Jira 173 Phase 6B validation
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'apps/mobile/**'
+      - 'lib/**'
+      - 'supabase/migrations/**'
+      - 'scripts/jira173-phase6b-validation/**'
+      - 'tests/**'
+      - '.github/workflows/jira173-phase6b-validation.yml'
+permissions:
+  contents: read
+jobs:
+  authorization-and-regressions:
+    if: github.head_ref != 'codex/jira173-phase6b6-keyboard' && github.head_ref != 'codex/jira173-phase6b7-recovery' && github.head_ref != 'codex/jira173-phase6b8-combined'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Native PostgreSQL authorization
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: test
+          PGDATABASE: postgres
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f scripts/jira173-phase6b-validation/fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261212000200_mobile_technician_messaging_access.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261221235928_jira173_customer_messaging_access_control.sql
+          psql -X -v ON_ERROR_STOP=1 -f scripts/jira173-phase6b-validation/native.sql
+      - name: Messaging and assignment regressions
+        run: >-
+          node --import tsx --test tests/customerMediaContent.test.ts tests/customerMessages.test.ts tests/customerMessageMms.test.ts
+          tests/mobileConversationAccess.test.ts tests/mobileMessageSend.test.ts
+          tests/mobileConversationScroll.test.ts tests/mobileFulfillmentProjection.test.ts
+          tests/mobileTechnicianAssignment.test.ts tests/sms*.test.ts
+      - name: TypeScript
+        run: |
+          pnpm exec tsc --noEmit
+          pnpm exec tsc --noEmit -p apps/mobile/tsconfig.json
+
+      - name: Focused lint
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: |
+          git diff --name-only --diff-filter=ACM -z origin/main...HEAD -- '*.ts' '*.tsx' | grep -zv '^scripts/' | xargs -0 pnpm exec eslint
+
+  keyboard-regressions:
+    if: github.head_ref == 'codex/jira173-phase6b6-keyboard' || github.head_ref == 'codex/jira173-phase6b7-recovery'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Keyboard and messaging regressions
+        run: >-
+          node --import tsx --test
+          tests/mobileMessageComposerInteractions.test.ts
+          tests/mobileMessageKeyboard.test.ts
+          tests/mobileKeyboardDismissal.test.ts
+          tests/mobileConversationScroll.test.ts
+          tests/mobileConversationAccess.test.ts
+          tests/mobileMessageSend.test.ts
+          tests/smsPersistenceReconciliation.test.ts
+          tests/smsGatewayAttachments.test.ts
+      - name: Mobile TypeScript
+        run: pnpm --filter @servonas/mobile typecheck
+      - name: Focused lint
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: >-
+          pnpm exec eslint
+          'apps/mobile/app/(office)/messages/[businessId].tsx'
+          'apps/mobile/app/(protected)/job-message/[businessId]/[jobId].tsx'
+          apps/mobile/components/message-composer.tsx
+          apps/mobile/lib/messageDraftRecovery.ts
+          tests/mobileKeyboardDismissal.test.ts
+          tests/mobileMessageComposerInteractions.test.ts
+          tests/mobileMessageKeyboard.test.ts
+
+      - name: Verify iOS runtime fingerprint
+        working-directory: apps/mobile
+        run: |
+          ./node_modules/.bin/fingerprint fingerprint:generate --platform ios > /tmp/ios-fingerprint.json
+          node -e 'const f=require("/tmp/ios-fingerprint.json"); if(f.hash!=="4554768ed8197fe4ca26bbd52975a321e85a274d") process.exit(1); console.log(f.hash)'

@@ -12,7 +12,7 @@ import {resolveTenantOutboundSender} from "./tenantOutboundSender.ts";
 import {calculateMessagingPeriod,nextMonth,shouldAdvanceMessageStatus,usageCanFinalize,utcBillingPeriod,type BillableUsage} from "./usageMath.ts";
 import {signedOutboundMediaUrls} from "../customerMessages/media.ts";
 import {requireBusinessTwilioEnabled} from "./access.ts";
-import {canSendExactChannel} from "../communications/exactChannelConsent.ts";
+import {canSendExactChannel,requireExpressCustomerMessageConsent} from "../communications/exactChannelConsent.ts";
 
 type UsageCapture={businessId:string;accountSid:string;messageSid:string;direction:string;status:string;from?:string|null;to?:string|null;numSegments?:number|null;numMedia?:number|null;price?:number|string|null;priceUnit?:string|null;errorCode?:string|null;errorMessage?:string|null;callbackAt?:string;messagingServiceSid?:string|null;phoneNumberSid?:string|null;occurredAt?:string;sourceType?:string|null;sourceId?:string|null;providerDateCreated?:string|null;providerDateSent?:string|null;providerDateUpdated?:string|null;providerSyncedAt?:string|null};
 type TwilioMessage={body?:string;sid:string;account_sid:string;direction:string;status:string;from:string|null;to:string|null;num_segments:string|null;num_media:string|null;price:string|null;price_unit:string|null;error_code:number|string|null;messaging_service_sid:string|null;date_created:string|null;date_sent:string|null;date_updated:string|null};
@@ -105,10 +105,15 @@ export async function reconcileSmsReceipt(businessId:string,accountSid:string,id
 }
 
 export async function sendTenantTwilioMessage(input:SendInput){
- await requireSmsMessagingEntitlement(input.businessId);
  await requireBusinessTwilioEnabled(input.businessId);
+ await requireSmsMessagingEntitlement(input.businessId);
  const sender=await resolveTenantOutboundSender(input.businessId);if(!sender.configured||sender.mode!=="messaging_service"||!sender.accountSid||!sender.username||!sender.password||!sender.messagingServiceSid)throw new Error("Tenant Twilio sender is not active.");
  const db=getSupabaseAdmin();if(!db)throw new Error("Tenant message storage is unavailable.");
+ // Manual SMS/MMS must have explicit consent for the exact destination.
+ if(input.sourceType==="manual_reply"){
+  try{await requireExpressCustomerMessageConsent(db,input.businessId,input.to);}
+  catch{throw new TenantSmsError("Explicit consent for this phone number is required before sending a customer message.","CONSENT_REQUIRED");}
+ }
  if(!(await canSendExactChannel(db,{businessId:input.businessId,channel:"phone",value:input.to,purpose:input.purpose??"transactional"})))throw new TenantSmsError(input.purpose==="marketing"?"This recipient has not provided explicit marketing SMS consent.":"This recipient has opted out.","21610");
  const attachmentIds=input.attachmentIds??[];
  if(new Set(attachmentIds).size!==attachmentIds.length||attachmentIds.length>10)throw new Error("Invalid attachments.");

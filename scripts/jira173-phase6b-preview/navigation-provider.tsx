@@ -1,0 +1,1 @@
+export function useNavigation(){return {state:{phase:"ready",userId:"preview-user"},workspace:{id:"preview-business",membershipRole:new URLSearchParams(location.search).get("screen")==="restricted"?"staff":"owner",technicianEligible:true}};}

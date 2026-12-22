@@ -1,10 +1,10 @@
 import {NextResponse} from "next/server";
-import {requireWorkspace} from "@/lib/workspace";
+import {requireCustomerMessagingWorkspace} from "@/lib/customerMessages/authorization";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {customerMessageMediaBucket} from "@/lib/customerMessages/media";
 export const runtime="nodejs";
 export async function GET(request:Request,{params}:{params:Promise<{businessSlug:string;attachmentId:string}>}){
- const {businessSlug,attachmentId}=await params,{business}=await requireWorkspace(businessSlug),db=getSupabaseAdmin();if(!db)return new NextResponse(null,{status:503});
+ const {businessSlug,attachmentId}=await params,{business}=await requireCustomerMessagingWorkspace(businessSlug),db=getSupabaseAdmin();if(!db)return new NextResponse(null,{status:503});
  const {data}=await db.from("customer_message_attachments").select("storage_path,content_type,processing_status").eq("id",attachmentId).eq("business_id",business.id).maybeSingle();
  if(!data?.storage_path||data.processing_status!=="ready")return new NextResponse(null,{status:404});
  const file=await db.storage.from(customerMessageMediaBucket).download(data.storage_path);if(file.error||!file.data)return new NextResponse(null,{status:404});
