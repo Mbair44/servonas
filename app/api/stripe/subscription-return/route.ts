@@ -17,7 +17,7 @@ export async function GET(request:Request){
  const base=stripeConnectBaseUrl(),db=getSupabaseAdmin();
  if(!sessionId||!/^cs_(?:test_|live_)?[A-Za-z0-9_]+$/.test(sessionId)||!db)
   return confirmationPage("This confirmation link is unavailable. Sign in to review billing.");
- let businessId:string,slug:string,source:string|undefined;
+ let businessId:string,slug:string,source:string|undefined,confirmation="Subscription billing updated.";
  try{
   const session=await stripeClient().checkout.sessions.retrieve(sessionId);
   const id=session.metadata?.business_id,name=session.metadata?.business_slug;
@@ -28,12 +28,17 @@ export async function GET(request:Request){
    .select("stripe_checkout_session_id").eq("business_id",id).maybeSingle();
   if(error||record?.stripe_checkout_session_id!==session.id)throw new Error("Checkout association mismatch.");
   await reconcileSubscription(db,id,sub);
+  const {data:confirmed,error:confirmationError}=await db.from("business_platform_subscriptions")
+   .select("status,plan_key,trial_ends_at").eq("business_id",id).single();
+  if(confirmationError||!confirmed)throw new Error("Subscription confirmation unavailable.");
+  if(confirmed.status==="trialing"&&confirmed.trial_ends_at&&["growth","scale"].includes(confirmed.plan_key))
+   confirmation=`${confirmed.plan_key==="growth"?"Growth":"Scale"} trial confirmed.`;
   businessId=id;slug=name;source=session.metadata.return_source;
  }catch{
   return confirmationPage("Confirmation is pending. Please check again; do not start another subscription.",sessionId);
  }
  const destination=source==="onboarding"?`/onboarding?business=${encodeURIComponent(slug)}`:
-  `/app/${encodeURIComponent(slug)}/settings?success=${encodeURIComponent("Subscription billing updated.")}`;
+  `/app/${encodeURIComponent(slug)}/settings/billing?success=${encodeURIComponent(confirmation)}#servonas-subscription`;
  // Checkout does not establish a Supabase session. Verify the browser identity
  // and membership before sending it into the protected workspace.
  try{
