@@ -18,7 +18,6 @@ create function public.is_business_member(p_business_id uuid) returns boolean la
 $$;
 alter table customer_messages enable row level security;
 alter table customer_message_attachments enable row level security;
-alter table storage.objects enable row level security;
 create policy "members read customer messages" on customer_messages for select to authenticated using(is_business_member(business_id));
 create policy "managers manage customer messages" on customer_messages for all to authenticated using(has_business_role(business_id,array['owner','admin','manager'])) with check(has_business_role(business_id,array['owner','admin','manager']));
 create policy "members read customer message attachments" on customer_message_attachments for select to authenticated using(is_business_member(business_id));
@@ -27,7 +26,7 @@ create policy "members read customer message media" on storage.objects for selec
 -- Fixture-only access for membership resolution. Production policies are assessed separately.
 grant usage on schema public,auth,storage to authenticated,anon,service_role;
 grant select on businesses,business_members,employees,technician_profiles,customers,jobs,job_assignments to authenticated;
-grant select,insert,update,delete on customer_messages,customer_message_attachments,storage.objects to authenticated;
+grant select,insert,update,delete on customer_messages,customer_message_attachments to authenticated;
 grant all on all tables in schema public to service_role;
 grant select on customer_contact_channels to authenticated;
 
@@ -37,5 +36,4 @@ create policy "managers delete customer message media" on storage.objects for de
  using(bucket_id='customer-message-media' and has_business_role(((storage.foldername(name))[1])::uuid,array['owner','admin','manager']));
 
 -- Production has an overly broad anonymous policy for another bucket.
-grant select,insert,update,delete on storage.objects to anon;
 create policy "fixture broad anonymous storage" on storage.objects for all to anon using(true) with check(true);
