@@ -63,7 +63,7 @@ assert.equal((await media(request("revoked"),params(row.data!.id))).status,403);
 // A capability already issued is independent of membership until expiration.
 assert.ifError((await anonymous.storage.from(bucket).uploadToSignedUrl(id(20)+"/drafts/revocation.jpg",oldCapability.data!.token,bytes,{contentType:"image/jpeg"})).error);
 const jobParams={params:Promise.resolve({businessId:id(20),jobId:id(50)})};
-const input={contentType:"image/jpeg",fileSizeBytes:bytes.length,ordinal:0};
+const input={name:"fixture.jpg",contentType:"image/jpeg",fileSizeBytes:bytes.length,ordinal:0};
 assert.equal((await jobUpload(request("other",input),jobParams)).status,403);
 const upload=await jobUpload(request("technician",input),jobParams);assert.equal(upload.status,200);
 const draft=(await upload.json()).data;
