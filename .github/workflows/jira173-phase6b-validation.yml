@@ -49,7 +49,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f scripts/jira173-phase6b-validation/native.sql
       - name: Messaging and assignment regressions
         run: >-
-          node --import tsx --test tests/customerMessages.test.ts tests/customerMessageMms.test.ts
+          node --import tsx --test tests/customerMediaContent.test.ts tests/customerMessages.test.ts tests/customerMessageMms.test.ts
           tests/mobileConversationAccess.test.ts tests/mobileMessageSend.test.ts
           tests/mobileConversationScroll.test.ts tests/mobileFulfillmentProjection.test.ts
           tests/mobileTechnicianAssignment.test.ts tests/sms*.test.ts

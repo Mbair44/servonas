@@ -76,13 +76,33 @@ export async function processCustomerMessageMedia(limit=25){
  const legacy=await backfillLegacyVideoPlayback(limit);return{processed:processed+legacy.processed,failed:failed+legacy.failed};
 }
 
+/** Validate the bytes behind a signed upload before handing a URL to the provider. */
+export function matchesCustomerMediaContent(bytes:Uint8Array,type:string):boolean{
+ const b=Buffer.from(bytes);
+ if(type==="image/jpeg")return b.length>=4&&b[0]===0xff&&b[1]===0xd8&&b[2]===0xff&&b.at(-2)===0xff&&b.at(-1)===0xd9;
+ if(type==="image/png")return b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+ if(type==="image/gif")return ["GIF87a","GIF89a"].includes(b.toString("ascii",0,6));
+ if(type==="video/mp4"||type==="video/3gpp"){
+  if(b.length<16||b.toString("ascii",4,8)!=="ftyp")return false;
+  const brand=b.toString("ascii",8,12);
+  return type==="video/3gpp"?brand.startsWith("3g"):!brand.startsWith("3g")&&["isom","iso2","mp41","mp42","avc1","M4V ","MSNV","dash"].includes(brand);
+ }
+ return false;
+}
+
 export async function signedOutboundMediaUrls(businessId:string,attachmentIds:string[],body="",attachmentOwnerId?:string){
  const db=getSupabaseAdmin();if(!db)throw new Error("MMS storage is unavailable.");
  let query=db.from("customer_message_attachments").select("id,storage_path,content_type,file_size_bytes,processing_status,business_id,direction").eq("business_id",businessId).in("id",attachmentIds).eq("direction","outbound").eq("processing_status","uploaded");
- if(attachmentOwnerId)query=query.eq("uploaded_by_user_id",attachmentOwnerId).is("message_id",null);
+ if(!attachmentOwnerId)throw new Error("Attachment ownership is required.");
+ query=query.eq("uploaded_by_user_id",attachmentOwnerId).is("message_id",null);
  const {data,error}=await query;
  if(error||(data??[]).length!==attachmentIds.length)throw new Error("One or more attachments are unavailable.");
- const files=data??[];if(files.reduce((sum,file)=>sum+Number(file.file_size_bytes??0),Buffer.byteLength(body,"utf8"))>maxCustomerMediaBytes)throw new Error("Message text and attachments together must be 5 MB or smaller.");for(const file of files)if(!file.storage_path||!allowedCustomerMedia(file.content_type,Number(file.file_size_bytes)))throw new Error("One or more attachments are invalid.");
+ const files=data??[];if(files.reduce((sum,file)=>sum+Number(file.file_size_bytes??0),Buffer.byteLength(body,"utf8"))>maxCustomerMediaBytes)throw new Error("Message text and attachments together must be 5 MB or smaller.");for(const file of files)if(!file.storage_path?.startsWith(businessId+"/")||!allowedCustomerMedia(file.content_type,Number(file.file_size_bytes)))throw new Error("One or more attachments are invalid.");
+ for(const file of files){
+  const {data,error}=await db.storage.from(customerMessageMediaBucket).download(file.storage_path!);
+  if(error||!data||data.size!==Number(file.file_size_bytes)||!matchesCustomerMediaContent(new Uint8Array(await data.arrayBuffer()),file.content_type))
+   throw new Error("One or more attachments have invalid content.");
+ }
  // Twilio validates with HEAD and GET and may retry retrieval. Keep the
  // capability private but valid for 24 hours rather than a fragile few minutes.
  const signed=await Promise.all(files.map(file=>db.storage.from(customerMessageMediaBucket).createSignedUrl(file.storage_path!,86_400)));

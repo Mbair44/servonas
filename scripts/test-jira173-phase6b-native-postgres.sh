@@ -22,3 +22,12 @@ run -f "$root/scripts/jira173-phase6b-validation/fixture.sql"
 run -f "$root/supabase/migrations/20261212000200_mobile_technician_messaging_access.sql"
 run -f "$root/supabase/migrations/20261221235928_jira173_customer_messaging_access_control.sql"
 run -f "$root/scripts/jira173-phase6b-validation/native.sql"
+
+run -f "$root/docs/jira-173-phase6b-review/sql/04-emergency-containment.sql"
+run <<'SQL'
+do $$begin
+ if has_function_privilege('authenticated','public.mobile_list_customer_conversations(uuid,timestamptz,uuid,integer)','EXECUTE') then
+  raise exception 'legacy RPC still executable';
+ end if;
+end$$;
+SQL

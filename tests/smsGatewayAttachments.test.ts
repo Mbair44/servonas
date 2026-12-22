@@ -13,7 +13,7 @@ test("gateway submits zero, one and two attachments in requested order, includin
  const receipts=new Map<string,Record<string,unknown>>(),sentForms:URLSearchParams[]=[],historyCalls:Record<string,unknown>[]=[];
  const usage=new Map<string,Record<string,unknown>>();
  let failHistory=false,failUsage=false;
- const files=[attachmentB,attachmentA].map(id=>({id,storage_path:`drafts/${id}.jpg`,content_type:"image/jpeg",file_size_bytes:10,ordinal:1,processing_status:"uploaded",business_id:business,direction:"outbound"}));
+ const files=[attachmentB,attachmentA].map(id=>({id,storage_path:`${business}/drafts/${id}.jpg`,content_type:"image/jpeg",file_size_bytes:10,uploaded_by_user_id:business,ordinal:1,processing_status:"uploaded",business_id:business,direction:"outbound"}));
  globalThis.fetch=async(input,init={})=>{
   const url=new URL(String(input)),method=init.method??"GET";
   if(url.hostname==="api.twilio.com"){
@@ -34,6 +34,7 @@ test("gateway submits zero, one and two attachments in requested order, includin
   if(path.endsWith("/customer_contact_channels"))return json([{consent_status:"express"}]);
   if(path.endsWith("/customers"))return json([]);
   if(path.endsWith("/customer_message_attachments"))return json(files.filter(file=>url.searchParams.get("id")?.includes(file.id)));
+  if(path.includes("/storage/v1/object/customer-message-media/"))return new Response(Buffer.from([255,216,255,224,0,2,0,0,255,217]));
   if(path.includes("/storage/v1/object/sign/"))return json({signedURL:`/object/sign/${path.split("/object/sign/")[1]}?token=fixture`});
   if(path.endsWith("/tenant_sms_send_receipts")){
    if(method==="POST"){
@@ -61,7 +62,7 @@ test("gateway submits zero, one and two attachments in requested order, includin
  };
  try{
   for(const ids of [[],[attachmentA],[attachmentA,attachmentB]]){
-   const input={businessId:business,to:"+16025550123",body:"hello",sourceType:"manual_reply",sourceId:`request-${ids.length}`,attachmentIds:ids};
+   const input={businessId:business,to:"+16025550123",body:"hello",sourceType:"manual_reply",sourceId:`request-${ids.length}`,attachmentIds:ids,attachmentOwnerId:business};
    const first=await sendTenantTwilioMessage(input);
    assert.ok(!first.persistenceWarning);
    const replay=await sendTenantTwilioMessage(input);
