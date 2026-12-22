@@ -28,6 +28,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -55,3 +57,9 @@ jobs:
         run: |
           pnpm exec tsc --noEmit
           pnpm exec tsc --noEmit -p apps/mobile/tsconfig.json
+
+      - name: Focused lint
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: |
+          git diff --name-only --diff-filter=ACM -z origin/main...HEAD -- '*.ts' '*.tsx' | grep -zv '^scripts/' | xargs -0 pnpm exec eslint

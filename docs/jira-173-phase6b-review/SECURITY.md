@@ -1,26 +1,27 @@
 # Customer Messaging Authorization & Access Control
 
-Proposed priority P0, tracked separately from Jira #173 Phase 6B. No Jira ticket was created. The master Jira board was unavailable through the connected tools. Search the board for an existing matching ticket before assigning an ID. The earlier GitHub issue search returned no matching security ticket, which does not establish Jira uniqueness.
+Proposed separate P0. Reconcile against the master Jira board before creating a ticket. No ticket was created through the available connectors.
 
 ## Finding
 
-The deployed baseline permits active technicians and other business members to read tenant-wide customer messages, attachments and media through direct database or storage policies. The list security-definer RPC also admits technicians. Mobile detail reads do not check an assignment. The send route checks an active customer assignment for technicians, while web pages and server actions use general workspace authorization. Hiding navigation leaves these paths accessible. The original storage policy also warrants review of its bucket predicate and boolean grouping.
+The deployed baseline admits active technicians and other members to tenant-wide message reads through RLS, Storage policies and the legacy list RPC. Mobile detail and web server actions have broader access than the approved office-only policy. The former technician send route checks assignment, but the general inbox and history remain accessible. Potential exposure includes customer phone numbers, message bodies and attachments within the tenant. The Storage policy also has a bucket predicate grouping issue. No production exploitation or disclosure was tested or established.
 
-Exposure includes customer phone numbers, conversation text, attachment metadata and media within a tenant. This is a code and policy finding. No production exploitation or customer disclosure was tested or established.
+## Remediation
 
-## Candidate
+The proposed migration constrains message and attachment reads to current office membership or canonical ownership, denies direct client mutations, and adds restrictive Storage guards including an anonymous guard. The preflight identified an anonymous policy for another bucket that otherwise permits this bucket. The bucket is private. The server gates mobile inbox, detail, send, read state, upload and media, and web pages, actions and media. The assigned-job route resolves the current assignment and customer and uses the canonical sender without returning history.
 
-The additive migration introduces an office role predicate, restrictive RLS guards and authenticated search, history, count and legacy-list functions. The predicate checks current membership or ownership, business deletion and linked employee inactivity. Mobile inbox, detail, send, read state, upload preparation and media retrieval require server authorization. Web pages, actions and media use the same predicate. Direct table and storage access is constrained. Service-role access remains privileged and requires application gates.
+The old list RPC is constrained and new search, history and count functions enforce the same scope. The send-request ledger is service-role only in the observed production grants. Direct authenticated message and attachment writes are revoked. Service-role callers remain privileged and require the application checks.
 
-The technician job action uses a separate route, checks current job assignment and resolves only that job's customer. It does not expose conversation history or the inbox. Existing assignment logic is reused. The job send uses the canonical messaging service and attachment owner validation. No assignment mutation is introduced.
+## Privileged access review
 
-Account-bound notification targets reject missing or different account IDs. Workspace changes clear tenant queries. Authorization failures evict cached customer conversation queries. Media endpoints use authenticated requests and no-store responses. Native image cache behavior and notification delivery on physical devices remain to be verified.
+- The production catalog scan of functions referencing customer messages or attachments found the legacy list RPC, booking SMS history, inbound push enqueue/reconciliation and customer merge preview/confirm. The list RPC is restricted by this candidate. Booking history and push workers have service-role-only execute grants. Merge functions call the owner/admin same-tenant authorized-pair helper and expose merge counts rather than general message content. Recheck definitions and grants in preflight.
+- The inbound Twilio webhook verifies provider requests before persisting inbound records. Media processing, historical import and cleanup operate as service role in server workers. The gateway writes delivery status using the tenant and provider message ID. The canonical sender reserves requests and validates attachment ownership and content.
+- Web and mobile media routes authorize the user before service-role downloads. Upload preparation creates a random tenant-bound draft path. Push dispatch rechecks active device, active employee, current office membership or canonical ownership and notification preference before including content. Account-bound links and cache eviction prevent cross-account navigation.
 
-## Separate P0 acceptance and closure
+## Storage capability limits
 
-- Owners, admins and managers with current membership can access their own tenant's conversations. Staff, technicians, inactive employees, revoked members and other tenants cannot use the general inbox, detail, send, read, upload, media, web actions, direct tables or storage.
-- Assigned technicians can send only to the assigned job's customer. Unassigned and revoked technicians are denied. Review operational requirements before any further restrictions.
-- Verify actual deployed policy inventory, bucket privacy and privileged callers. Review the exact migration, preflight, verification and rollback before any production approval.
-- Retain isolated API, RLS, storage, revocation, consent and idempotency evidence. Require independent review and separately authorized deployment and post-deployment evidence before closing the P0.
+The private bucket permits short-lived path-bound signed upload capabilities. Supabase documents signed upload URLs as valid for two hours. Previously issued tokens cannot be individually revoked by changing membership or RLS. Do not assume a policy change invalidates them. Use non-upsert issuance, validate ownership and bytes before sending, clean up abandoned drafts, and allow existing capabilities to expire. Real Storage-service acceptance remains outstanding.
 
-Local evidence is in VALIDATION.md and the validation harness. No production SQL was run. Rollback restores broad access and is an emergency option requiring separate approval. The P0 remains open until owner review and separately approved remediation are complete.
+## Closure
+
+Keep independent P0 acceptance and closure evidence. Verify production policies and privileged functions again, run the isolated role and direct-access tests, and obtain separately authorized deployment and post-deployment verification. Rollback widens access and requires explicit emergency approval. No production mutations were performed.

@@ -9,3 +9,15 @@ select p.oid::regprocedure as signature,p.prosecdef,p.proacl,pg_get_functiondef(
 select c.oid::regclass as relation,c.relrowsecurity,c.relforcerowsecurity from pg_class c
  where c.oid in ('public.customer_messages'::regclass,'public.customer_message_attachments'::regclass,'storage.objects'::regclass,'public.customer_message_send_requests'::regclass);
 select version from supabase_migrations.schema_migrations where version='20261221235928';
+
+-- Check current grants and all potentially privileged message access paths.
+select table_schema,table_name,grantee,privilege_type from information_schema.role_table_grants
+ where table_schema='public' and table_name in ('customer_messages','customer_message_attachments','customer_message_send_requests')
+ and grantee in ('anon','authenticated','service_role') order by table_name,grantee,privilege_type;
+select p.oid::regprocedure as signature,p.prosecdef,p.proacl
+ from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+ where n.nspname='public' and p.prosecdef
+ and pg_get_functiondef(p.oid) ~* '(customer_messages|customer_message_attachments|customer_message_send_requests|customer-message-media)'
+ order by p.oid::regprocedure::text;
+select count(*) as active_businesses_missing_owner_membership from public.businesses b
+ where not b.is_deleted and not exists(select 1 from public.business_members m where m.business_id=b.id and m.user_id=b.owner_user_id and m.role='owner');

@@ -9,6 +9,7 @@ insert into business_members values
  (test_id(20),test_id(3),'manager'),(test_id(20),test_id(4),'staff'),
  (test_id(20),test_id(5),'staff'),(test_id(20),test_id(6),'manager'),
  (test_id(21),test_id(8),'owner');
+insert into businesses values(test_id(22),'Owned without membership',test_id(9),false);
 insert into employees values(test_id(36),test_id(20),test_id(6),false);
 insert into customers(id,business_id,first_name,phone) values
  (test_id(60),test_id(20),'One','+16025550123'),(test_id(62),test_id(21),'Other','+16025550125');
@@ -44,6 +45,8 @@ begin
      has_table_privilege(current_user,'customer_message_attachments','UPDATE') or
      has_table_privilege(current_user,'customer_message_attachments','DELETE') then raise exception 'direct mutation grant'; end if;
  end loop;
+ perform set_config('request.jwt.claims',json_build_object('sub',test_id(9))::text,false);
+ if not can_access_customer_messaging(test_id(22)) then raise exception 'canonical owner denied'; end if;
 end$$;
 reset role;
 delete from business_members where business_id=test_id(20) and user_id=test_id(3);
