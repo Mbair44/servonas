@@ -1,3 +1,6 @@
+import {useQuery,useQueryClient} from "@tanstack/react-query";
+import {unreadConversations} from "../lib/customer-messaging";
+import {tenantQueryKey,clearCustomerMessaging,isAccessDenied} from "../lib/queryState";
 import {StyleSheet,View} from "react-native";
 import {useEffect,useRef} from "react";
 import {SafeAreaView} from "react-native-safe-area-context";
@@ -11,6 +14,7 @@ import {createThemedStyles} from "./theme-provider";
 export function MobileNavigation({children}:{children:React.ReactNode}){
  const path=usePathname(),params=useGlobalSearchParams<{section?:string;view?:string}>(),router=useRouter(),s=useStyles();
  const {state,workspace,select}=useNavigation();
+ const queryClient=useQueryClient();
  const active=activeDestination(path,params.section,params.view);
  const target=routeWorkspace(path);
  const routeAttempt=useRef("");
@@ -34,10 +38,16 @@ export function MobileNavigation({children}:{children:React.ReactNode}){
  },[targetId,required,path,active,state.phase,state.userId,state.workspaces,state.experience,matches,select,router]);
  useEffect(()=>{if(matches||!targetId)routeAttempt.current="";},[matches,targetId]);
  useEffect(()=>{if(targetId&&state.phase==="signed-out")router.replace("/");},[targetId,state.phase,router]);
+ const unread=useQuery({queryKey:tenantQueryKey(state.userId??"pending",workspace?.id??"none","message-unread-count"),
+  queryFn:({signal})=>unreadConversations(workspace!.id,signal),enabled:state.phase==="ready"&&!!workspace&&!!state.userId&&!!state.experience&&destinations(workspace,state.experience).some(t=>t.id==="messages"&&t.available),
+  refetchInterval:30000,retry:false,staleTime:0});
+ useEffect(()=>{
+  if(state.userId&&workspace&&isAccessDenied(unread.error))clearCustomerMessaging(queryClient,state.userId,workspace.id);
+ },[queryClient,state.userId,workspace,unread.error]);
  const show=!!active&&state.phase==="ready"&&matches&&!!workspace;
  const guard=!!target&&(state.phase!=="ready"||!matches);
  return <View style={s.root}>{children}{show&&<SafeAreaView edges={["bottom"]} style={s.tabArea}>
-  <MobileTabBar tabs={tabs} active={active} onSelect={id=>{
+  <MobileTabBar tabs={tabs} active={active} unreadCount={unread.isError?0:unread.data?.count??0} onSelect={id=>{
    const route=destinationRoute(id,workspace!.id);
    if(route&&active!==id)router.replace(route as never);
   }}/>
