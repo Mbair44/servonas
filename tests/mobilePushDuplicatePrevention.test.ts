@@ -42,7 +42,7 @@ test("exclusive submission state prevents concurrent workers and repeat runs fro
 });
 
 test("mocked Expo outcomes retry known failures but quarantine ambiguous delivery",async()=>{
- const input={token:"ExponentPushToken[unit-test-token]",businessId:"00000000-0000-0000-0000-000000000001",messageId:"00000000-0000-0000-0000-000000000002",conversationKey:null,title:"Acme",body:"Hello"};
+ const input={token:"ExponentPushToken[unit-test-token]",businessId:"00000000-0000-0000-0000-000000000001",messageId:"00000000-0000-0000-0000-000000000002",conversationKey:null,recipientUserId:"00000000-0000-0000-0000-000000000003"};
  assert.equal((await sendExpoIncomingMessagePush(input,async()=>new Response("",{status:429}))).kind,"temporary");
  assert.equal((await sendExpoIncomingMessagePush(input,async()=>new Response("",{status:503}))).kind,"uncertain");
  assert.equal((await sendExpoIncomingMessagePush(input,async()=>{throw new Error("connection reset")})).kind,"uncertain");

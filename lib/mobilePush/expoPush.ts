@@ -18,6 +18,7 @@ export async function sendExpoPush(input:{token:string;title:string;body:string;
   return {kind:"uncertain",reason:"malformed_expo_response"};
  }catch{return {kind:"uncertain",reason:"request_failed"};}finally{clearTimeout(timeout);}
 }
-export function sendExpoIncomingMessagePush(input:{token:string;businessId:string;messageId:string;conversationKey:string|null;title:string;body:string},request:FetchLike=fetch){
- return sendExpoPush({...input,data:{businessId:input.businessId,messageId:input.messageId,conversationKey:input.conversationKey}},request);
+export function sendExpoIncomingMessagePush(input:{token:string;businessId:string;messageId:string;recipientUserId:string;conversationKey:string|null},request:FetchLike=fetch){
+ return sendExpoPush({token:input.token,title:"Servonas",body:"New activity. Open Servonas to view.",
+  data:{businessId:input.businessId,messageId:input.messageId,recipientUserId:input.recipientUserId,conversationKey:input.conversationKey}},request);
 }

@@ -13,7 +13,15 @@ export async function dispatchBookingPushes(db:Db,request:typeof fetch=fetch){
   const token=randomUUID();
   const context=await rpc("begin_booking_push",{p_id:row.id,p_owner:owner,p_token:token}) as (BookingPushContext&{token:string;registrationId:string;registrationUpdatedAt:string})|null;
   if(!context)return;
-  const result=await sendExpoPush({token:context.token,...formatBookingPush(context)},request,8000);
+  const {data:device,error:deviceError}=await db.from("mobile_device_registrations")
+   .select("user_id").eq("id",context.registrationId).eq("business_id",context.businessId)
+   .eq("is_active",true).eq("updated_at",context.registrationUpdatedAt).maybeSingle();
+  if(deviceError||!device?.user_id){
+   await rpc("finish_booking_push",{p_id:row.id,p_owner:owner,p_token:token,p_status:"terminal",p_outcome:"device_changed",p_ticket:null,p_next:null});
+   return;
+  }
+  const content=formatBookingPush(context);
+  const result=await sendExpoPush({token:context.token,...content,data:{...content.data,recipientUserId:device.user_id}},request,8000);
   let status="terminal",outcome="rejected",ticket:string|null=null,next:string|null=null;
   if(result.kind==="accepted"){status="accepted";ticket=result.ticketId;outcome="accepted";submitted++;}
   else if(result.kind==="temporary"){status="retryable";outcome=result.reason;next=new Date(Date.now()+Math.min(3600,30*2**Math.min(row.attempts+1,7))*1000).toISOString();}

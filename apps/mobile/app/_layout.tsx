@@ -31,6 +31,7 @@ function NotificationNavigation({children}:{children:React.ReactNode}){
     const target=parseBookingNotification(data);
     const {data:{session}}=await supabase.auth.getSession();
     if(target){
+     if(!session?.user.id||!data||typeof data!=="object"||!("recipientUserId" in data)||data.recipientUserId!==session.user.id)return;
      if(!await rememberResponse(id,target,session?.user.id??null))return;
      router.replace(session?"/booking-notification":"/");
      return;

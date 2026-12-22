@@ -15,19 +15,20 @@ test("immediate dispatch is asynchronous after durable enqueue and shares the fa
  assert.match(cron,/dispatchInboundMessagePushes\(db\)/);
 });
 
-test("immediate and cron paths use the same preview builder and privacy-safe telemetry",async()=>{
- const [webhook,dispatcher,preview,telemetry]=await Promise.all([
+test("immediate and cron paths keep customer content out of push payloads",async()=>{
+ const [webhook,dispatcher,sender,telemetry]=await Promise.all([
   readFile(new URL("../app/api/twilio/inbound/route.ts",import.meta.url),"utf8"),
   readFile(new URL("../lib/mobilePush/dispatcher.ts",import.meta.url),"utf8"),
-  readFile(new URL("../lib/mobilePush/preview.ts",import.meta.url),"utf8"),
+  readFile(new URL("../lib/mobilePush/expoPush.ts",import.meta.url),"utf8"),
   readFile(new URL("../lib/mobilePush/telemetry.ts",import.meta.url),"utf8"),
  ]);
  assert.match(webhook,/fast_path_registered/);
  assert.match(webhook,/fast_path_started/);
- assert.match(dispatcher,/buildIncomingMessagePreview/);
- assert.match(dispatcher,/counterparty_phone_e164,body/);
+ assert.doesNotMatch(dispatcher,/buildIncomingMessagePreview|counterparty_phone_e164/);
+ assert.match(dispatcher,/device_changed/);
+ assert.match(dispatcher,/recipientUserId:device.user_id/);
  assert.match(dispatcher,/worker_completed/);
- assert.match(preview,/title:`\$\{sender\} · \$\{input\.businessName\}`/);
+ assert.match(sender,/New activity. Open Servonas to view/);
  assert.doesNotMatch(telemetry,/body|phone|token|preview/);
 });
 
