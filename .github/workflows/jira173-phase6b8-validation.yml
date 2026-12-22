@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -35,7 +35,7 @@ jobs:
         env:
           ESLINT_USE_FLAT_CONFIG: "false"
         run: |
-          git diff --name-only --diff-filter=ACM -z HEAD^ HEAD -- 'apps/mobile/*.ts' 'apps/mobile/*.tsx' 'tests/*.ts' | xargs -0 pnpm exec eslint
+          git diff --name-only --diff-filter=ACM -z origin/main...HEAD -- 'apps/mobile/*.ts' 'apps/mobile/*.tsx' 'tests/*.ts' | xargs -0 pnpm exec eslint
       - name: Verify Build 11 iOS runtime fingerprint
         working-directory: apps/mobile
         run: |
