@@ -10,7 +10,7 @@ The booking sender selects the same channel from the notification data. No addit
 
 The owner confirmed the instrumented foreground banner and audible sound. Expo returned an OK receipt. A previous foreground notification was classified SILENT despite a HIGH channel, nonzero volume and Do Not Disturb off. That failure did not reproduce during the instrumented test. The handler resolved sound, banner and list to true, native completion took approximately 6 ms, and Android started the sound player. The exact cause of the earlier silent delivery remains unknown.
 
-The final non-instrumented release APK was built locally on the integrated PR #1227 configuration and installed on emulator-5554. One synthetic booking push was sent directly to the verified emulator token through an isolated harness. Expo returned an OK receipt. Android recorded the booking channel, HIGH importance, default notification sound, no interception and an interruptive notification. The ringtone player started and completed. Physical banner and sound confirmation for this final APK is pending owner confirmation.
+The final non-instrumented release APK was built locally on the integrated PR #1227 configuration and installed on emulator-5554. One synthetic booking push was sent directly to the verified emulator token through an isolated harness. Expo returned an OK receipt. Android recorded the booking channel, HIGH importance, default notification sound, no interception and an interruptive notification. The ringtone player started and completed. The owner confirmed the foreground banner and sound on the final APK. Foreground presentation: PASS.
 
 ## Compatibility with PR #1227
 
