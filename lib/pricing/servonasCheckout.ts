@@ -4,6 +4,10 @@ import type {PaidSubscriptionPlan} from "./subscriptionPlans";
 import {verifyBillingPrice} from "./subscriptionReconciliation";
 
 export class SubscriptionCheckoutError extends Error{}
+function completedCheckoutReturn(base:string,session:Stripe.Checkout.Session){
+ if(session.status!=="complete"||!session.subscription)throw new SubscriptionCheckoutError("Checkout status needs review.");
+ return `${base}/api/stripe/subscription-return?session_id=${encodeURIComponent(session.id)}`;
+}
 export type CheckoutPayload={priceId:string;trialDays:number;source:"onboarding"|"settings";slug:string;email:string|null;name:string};
 type Attempt={attempt_id:string;plan_key:PaidSubscriptionPlan;payload:CheckoutPayload;session_id:string|null;state:string};
 export async function openSubscriptionCheckout(db:SupabaseClient,stripe:Stripe,business:{id:string;name:string;display_name?:string|null;email?:string|null},plan:PaidSubscriptionPlan,payload:CheckoutPayload,base:string){
@@ -28,7 +32,7 @@ export async function openSubscriptionCheckout(db:SupabaseClient,stripe:Stripe,b
    if(items.data.length!==1||items.data[0].price?.id!==payload.priceId)throw new SubscriptionCheckoutError("Previous checkout pricing needs review.");
    return prior.url;
   }
-  if(prior.status==="complete")throw new SubscriptionCheckoutError("Checkout is complete. Refresh billing status to confirm access.");
+  if(prior.status==="complete")return completedCheckoutReturn(base,prior);
   if(prior.status!=="expired")throw new SubscriptionCheckoutError("Previous checkout status needs review.");
  }
  // A customer with any previous platform subscription is not offered a second trial.
@@ -51,7 +55,7 @@ export async function openSubscriptionCheckout(db:SupabaseClient,stripe:Stripe,b
   const session=await stripe.checkout.sessions.retrieve(attempt.session_id);
   if(session.metadata?.business_id!==business.id||session.metadata?.purpose!=="servonas_subscription")throw new SubscriptionCheckoutError("Checkout ownership needs review.");
   if(session.status==="open"&&session.url)return session.url;
-  if(session.status==="complete")throw new SubscriptionCheckoutError("Checkout is complete. Refresh billing status to confirm access.");
+  if(session.status==="complete")return completedCheckoutReturn(base,session);
   if(session.status==="expired"){
    await db.rpc("expire_subscription_checkout",{p_business:business.id,p_attempt:attempt.attempt_id,p_session:session.id});
    throw new SubscriptionCheckoutError("The previous checkout expired. Please start checkout again.");

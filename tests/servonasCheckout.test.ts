@@ -18,6 +18,7 @@ function fixture(){
  const db=cast<SupabaseClient>({
   from:(table:string)=>({select(){return this},eq(){return this},maybeSingle:async()=>table==="servonas_subscription_plan_prices"?{data:{plan_key:"growth"}}:{data:existing}}),
   rpc:async(name:string,args:Record<string,string>)=>{
+   if(name==="p0_reserve_subscription_trial")return {data:true};
    if(name==="reserve_subscription_checkout")return {data:{attempt_id:"attempt",plan_key:"growth",payload,session_id:sessionId,state:attemptState}};
    if(name==="attach_subscription_checkout"){sessionId=args.p_session;attemptState="open";existing={stripe_customer_id:args.p_customer,stripe_subscription_id:null,stripe_checkout_session_id:sessionId};return {};}
    if(name==="expire_subscription_checkout"){attemptState="expired";return {data:true};}
@@ -64,4 +65,14 @@ test("prior platform subscription history does not receive another trial",async(
   customers:{retrieve:async()=>({metadata:{business_id:"a",platform:"servonas"}})},subscriptions:{list:async()=>({data:[{id:"sub_old"}]})}});
  await assert.rejects(()=>openSubscriptionCheckout(db,stripe,business,"growth",payload,"https://app.example.test"));
  assert.equal((reserved as typeof payload).trialDays,0);
+});
+
+test("completed checkout resumes confirmation without creating a second subscription",async()=>{
+ const f=fixture();await openSubscriptionCheckout(f.db,f.stripe,business,"growth",payload,"https://app.example.test");
+ // Simulate a completed checkout before its webhook has applied.
+ const db=cast<SupabaseClient>({from:(table:string)=>({select(){return this},eq(){return this},maybeSingle:async()=>table==="servonas_subscription_plan_prices"?{data:{plan_key:"growth"}}:{data:{stripe_customer_id:"cus_a",stripe_subscription_id:null,stripe_checkout_session_id:"cs_a",status:"checkout_pending"}}})});
+ const stripe=cast<Stripe>({...f.stripe,checkout:{sessions:{retrieve:async()=>({id:"cs_a",status:"complete",subscription:"sub_a",metadata:{business_id:"a",purpose:"servonas_subscription",plan_key:"growth"}})}}});
+ assert.equal(await openSubscriptionCheckout(db,stripe,business,"growth",payload,"https://app.example.test"),
+  "https://app.example.test/api/stripe/subscription-return?session_id=cs_a");
+ assert.deepEqual(f.counts(),{sessionCreates:1,customerCreates:1});
 });

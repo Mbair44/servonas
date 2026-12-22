@@ -71,3 +71,15 @@ test("a downgrade may use a verified paid current period, but an upgrade cannot"
  assert.equal((await run("scale","growth")).paidVerified,true);
  assert.equal((await run("growth","scale")).paidVerified,false);
 });
+
+test("concurrent version conflicts reread and retry without weakening other errors",async()=>{
+ const f=fixture("growth",{status:"trialing",trial:true,paid:false});
+ const rpc=f.db.rpc.bind(f.db);let count=0;
+ (f.db as any).rpc=async(...args:any[])=>++count<3?{error:{code:"40001"}}:(rpc as any)(...args);
+ assert.equal(await reconcileSubscription(f.db,"biz","sub_1",undefined,f.stripe),"reconciled");
+ assert.equal(count,3);
+ const denied=fixture("growth");let deniedCount=0;
+ (denied.db as any).rpc=async()=>{deniedCount++;return {error:{code:"42501"}}};
+ await assert.rejects(()=>reconcileSubscription(denied.db,"biz","sub_1",undefined,denied.stripe));
+ assert.equal(deniedCount,1);
+});

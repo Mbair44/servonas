@@ -4,6 +4,7 @@ import {subscriptionPlanPriceCents, isPaidSubscriptionPlan} from "./subscription
 import {stripeClient} from "../stripeConnect";
 
 export class SubscriptionReconciliationError extends Error {}
+class ConcurrentSubscriptionUpdate extends SubscriptionReconciliationError {}
 
 // The platform key is deliberately used without a Stripe-Account header.
 // Pin the platform account and mode so Connect objects cannot be substituted.
@@ -26,6 +27,17 @@ type RecordRow={stripe_customer_id:string|null;stripe_subscription_id:string|nul
 
 // Read the version before retrieving Stripe state. The RPC rejects a stale snapshot.
 export async function reconcileSubscription(db:SupabaseClient,businessId:string,subscriptionId:string,receipt?:Receipt,provider?:Stripe){
+ // Each retry rereads both the database version and Stripe state.
+ for(let attempt=0;;attempt++){
+  try{return await reconcileSubscriptionOnce(db,businessId,subscriptionId,receipt,provider);}
+  catch(error){
+   if(!(error instanceof ConcurrentSubscriptionUpdate)||attempt>=3)throw error;
+   await new Promise(resolve=>setTimeout(resolve,25*(attempt+1)));
+  }
+ }
+}
+
+async function reconcileSubscriptionOnce(db:SupabaseClient,businessId:string,subscriptionId:string,receipt?:Receipt,provider?:Stripe){
  const {data:row,error}=await db.from("business_platform_subscriptions")
   .select("stripe_customer_id,stripe_subscription_id,stripe_checkout_session_id,stripe_price_id,plan_key,status,reconciliation_version")
   .eq("business_id",businessId).maybeSingle();
@@ -104,6 +116,7 @@ export async function reconcileSubscription(db:SupabaseClient,businessId:string,
    cancelAtPeriodEnd:sub.cancel_at_period_end,eventCreatedAt:receipt?.createdAt??null},
   p_event_id:receipt?.id??null,p_token:receipt?.token??null,
  });
+ if(syncError?.code==="40001")throw new ConcurrentSubscriptionUpdate("Subscription changed concurrently.");
  if(syncError)throw new SubscriptionReconciliationError("Subscription synchronization needs retry.");
  return result as string;
 }
