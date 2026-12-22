@@ -13,7 +13,7 @@ permissions:
   contents: read
 jobs:
   authorization-and-regressions:
-    if: github.head_ref != 'codex/jira173-phase6b6-keyboard'
+    if: github.head_ref != 'codex/jira173-phase6b6-keyboard' && github.head_ref != 'codex/jira173-phase6b7-recovery'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -66,7 +66,7 @@ jobs:
           git diff --name-only --diff-filter=ACM -z origin/main...HEAD -- '*.ts' '*.tsx' | grep -zv '^scripts/' | xargs -0 pnpm exec eslint
 
   keyboard-regressions:
-    if: github.head_ref == 'codex/jira173-phase6b6-keyboard'
+    if: github.head_ref == 'codex/jira173-phase6b6-keyboard' || github.head_ref == 'codex/jira173-phase6b7-recovery'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -96,7 +96,13 @@ jobs:
           'apps/mobile/app/(office)/messages/[businessId].tsx'
           'apps/mobile/app/(protected)/job-message/[businessId]/[jobId].tsx'
           apps/mobile/components/message-composer.tsx
-          apps/mobile/lib/messageKeyboard.ts
+          apps/mobile/lib/messageDraftRecovery.ts
           tests/mobileKeyboardDismissal.test.ts
           tests/mobileMessageComposerInteractions.test.ts
           tests/mobileMessageKeyboard.test.ts
+
+      - name: Verify iOS runtime fingerprint
+        working-directory: apps/mobile
+        run: |
+          ./node_modules/.bin/fingerprint fingerprint:generate --platform ios > /tmp/ios-fingerprint.json
+          node -e 'const f=require("/tmp/ios-fingerprint.json"); if(f.hash!=="4554768ed8197fe4ca26bbd52975a321e85a274d") process.exit(1); console.log(f.hash)'

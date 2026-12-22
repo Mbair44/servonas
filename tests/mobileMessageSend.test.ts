@@ -19,5 +19,5 @@ test("upload and read routes require office messaging authorization",async()=>{
 });
 test("native composer locks uncertain sends and preserves their request identity",async()=>{
  const composer=await source("apps/mobile/components/message-composer.tsx");
- for(const expression of [/requestId\.current\?\?=Crypto\.randomUUID/,/SecureStore\.setItemAsync/,/setUncertain\(true\)/,/Discard draft after verification/])assert.match(composer,expression);
+ for(const expression of [/requestId\.current\?\?=Crypto\.randomUUID/,/SecureStore\.setItemAsync/,/setRecovery\(\{kind:"pending",requestId:id\}\)/,/Clear record after verification/,/confirmedSubmission\(result\)/])assert.match(composer,expression);
 });
