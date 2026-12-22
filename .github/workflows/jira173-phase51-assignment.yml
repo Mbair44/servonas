@@ -1,0 +1,48 @@
+name: Jira 173 assignment readiness
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  targeted:
+    if: github.head_ref == 'codex/jira173-phase51a-readiness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Focused assignment and booking regressions
+        run: >-
+          node --import tsx --test
+          tests/mobileTechnicianAssignment.test.ts
+          tests/mobileBookingList.test.ts
+          tests/mobileBookingCalendar.test.ts
+          tests/mobileBookingDetailsFoundation.test.ts
+          tests/mobileAssignedRentalOperation.test.ts
+          tests/jira126AssignmentAtomicity.test.ts
+          tests/jira127FinancialAuthorization.test.ts
+          tests/mobileRentalDetail.test.ts
+          tests/mobileRentalAssignmentRepair.test.ts
+      - name: TypeScript
+        run: |
+          pnpm exec tsc --noEmit --incremental false
+          pnpm --dir apps/mobile exec tsc --noEmit --incremental false
+      - name: Focused lint
+        env:
+          ESLINT_USE_FLAT_CONFIG: "false"
+        run: |
+          pnpm exec eslint lib/mobileTechnicianAssignment.ts lib/mobileAssignableEmployees.ts 'apps/mobile/components/technician-assignment-sheet.tsx' tests/mobileTechnicianAssignment.test.ts
+      - name: Standard native PostgreSQL concurrency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-16
+          PG_BIN=/usr/lib/postgresql/16/bin bash scripts/test-jira173-phase51a-postgres.sh
