@@ -21,3 +21,14 @@ drop trigger p0_notice_test_fail on public.platform_billing_notifications;
 select public.p0_project_billing_notice_intents();
 select p0_notice_test.ok(exists(select 1 from public.platform_billing_notifications where event_key='sub_lifecycle2:plan:10'),
  'recovered plan notification projected');
+-- Current messaging role policy and the consolidated tier gate both apply.
+insert into public.business_entitlements(business_id,entitlement_key,status,source,metadata) values
+ ('a0000000-0000-4000-8000-000000000701','starter','active','system','{"provisioned_by":"self_service"}'),
+ ('a0000000-0000-4000-8000-000000000702','growth','active','system','{}');
+begin;
+select set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000701',true);
+select p0_notice_test.ok(not public.can_access_customer_messaging('a0000000-0000-4000-8000-000000000701'),'Starter messaging denied');
+select p0_notice_test.ok(public.can_access_customer_messaging('a0000000-0000-4000-8000-000000000702'),'Growth messaging allowed for owner');
+select set_config('request.jwt.claim.sub','a0000000-0000-4000-8000-000000000799',true);
+select p0_notice_test.ok(not public.can_access_customer_messaging('a0000000-0000-4000-8000-000000000702'),'foreign messaging denied');
+commit;

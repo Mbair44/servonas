@@ -76,8 +76,10 @@ eligibility before sending, and retains a stable provider idempotency key. Faile
 projection or email delivery does not roll back subscription reconciliation. Provider
 requests with uncertain outcomes older than the idempotency window require review.
 
-Apply `20261222010000_p0_billing_notification_reliability.sql` after the existing
-commercial launch migration. Keep billing notifications disabled during the schema
+Apply `20261222005900_p0_messaging_entitlement_integration.sql` and then
+`20261222010000_p0_billing_notification_reliability.sql` after the existing
+commercial launch migration. The first preserves current messaging role checks
+while enforcing the approved tier in the database. Keep billing notifications disabled during the schema
 and application transition. Configure a dedicated signed Resend billing webhook at
 `/api/webhooks/resend/billing` and store its signing secret in
 `RESEND_BILLING_WEBHOOK_SECRET` through the approved secret store. Use the existing

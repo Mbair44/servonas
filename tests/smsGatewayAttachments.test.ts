@@ -24,9 +24,12 @@ test("gateway submits zero, one and two attachments in requested order, includin
   }
   assert.equal(url.hostname,"sms-test.invalid","No external network requests are allowed.");
   const path=url.pathname;
+  if(path.endsWith("/rpc/platform_access_snapshot"))return json({plan:"growth",suspended:false,complimentary:false,overrides:{}});
+  if(path.endsWith("/rpc/record_entitlement_access_denied"))return json(null);
+  if(path.endsWith("/customer_sms_consents"))return json({status:"express",source:"web_booking",evidence:{granted:true,booking_id:"booking",disclosure:"test",disclosure_version:"1"}});
   if(path.endsWith("/business_pricing_profiles"))return json([]);
   if(path.endsWith("/business_twilio_access"))return json([{enabled:true}]);
-  if(path.endsWith("/business_entitlements"))return json([{id:"e",business_id:business,entitlement_key:"growth",status:"active",starts_at:"2020-01-01T00:00:00Z",ends_at:null}]);
+  if(path.endsWith("/business_entitlements"))return json([{id:"e",business_id:business,entitlement_key:"growth",source:"system",status:"active",starts_at:"2020-01-01T00:00:00Z",ends_at:null}]);
   if(path.endsWith("/twilio_tenant_activations"))return json([{status:"active",outbound_sender_mode:"messaging_service",messaging_service_sid:service,phone_number_sid:"PN"+"3".repeat(32),business_twilio_accounts:{id:"account-row",business_id:business,provisioning_status:"active",twilio_subaccount_sid:account,webhook_secret_status:"available"}}]);
   if(path.endsWith("/business_twilio_accounts"))return json([{id:"account-row",business_id:business,twilio_subaccount_sid:account}]);
   if(path.endsWith("/twilio_phone_numbers"))return json([{phone_number_e164:"+16025550124",twilio_phone_number_sid:"PN"+"3".repeat(32)}]);
