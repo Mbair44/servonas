@@ -9,13 +9,14 @@ import {tenantQueryKey} from "../apps/mobile/lib/queryState";
 import {routeWorkspace, destinations} from "../apps/mobile/lib/destinations";
 import {bookingDestination,bookingPendingAccountAllowed} from "../packages/shared/src/bookingNotification";
 
-const office:Workspace={id:"A",displayName:"Office A",membershipRole:"owner",technicianEligible:true,availableCapabilities:["operational_dashboard","financial_dashboard","assigned_jobs_read"]};
+const office:Workspace={id:"A",displayName:"Office A",membershipRole:"owner",technicianEligible:false,availableCapabilities:["operational_dashboard","financial_dashboard","assigned_jobs_read"]};
 const field:Workspace={id:"B",displayName:"Field B",membershipRole:"staff",technicianEligible:true,availableCapabilities:["assigned_jobs_read"]};
+const dual:Workspace={id:"D",displayName:"Manager and assigned technician",membershipRole:"manager",technicianEligible:true,availableCapabilities:["operational_dashboard","assigned_jobs_read"]};
 const restricted:Workspace={id:"C",displayName:"Staff C",membershipRole:"staff",technicianEligible:false,availableCapabilities:[]};
 function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>(r=>resolve=r);return {promise,resolve};}
 function fixture(){
  let saved:{workspace:string|null;experience:string|null}={workspace:"A",experience:"office"};
- let available=[office,field,restricted],user="u1";
+ let available=[office,field,restricted,dual],user="u1";
  let pending:ReturnType<typeof deferred<{user:{id:string};workspaces:Workspace[]}>>|null=null;
  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
  const nav=new NavigationState({
@@ -35,11 +36,11 @@ test("workspace A to B and back updates the authoritative header and tabs",async
 });
 test("office and technician transitions from More update the same state and persist",async()=>{
  const f=fixture();await f.nav.session("u1");
- await f.nav.select("A","technician");
+ await f.nav.select("D","technician");
  assert.equal(f.nav.getSnapshot().experience,"technician");
- assert.deepEqual(destinations(office,f.nav.getSnapshot().experience!).map(d=>d.id),["my-day","jobs","messages","timecards","more"]);
- await f.nav.select("A","office");assert.equal(f.saved.experience,"office");
- assert.equal(destinations(office,f.nav.getSnapshot().experience!)[0].id,"home");
+ assert.deepEqual(destinations(dual,f.nav.getSnapshot().experience!).map(d=>d.id),["my-day","jobs","messages","timecards","more"]);
+ await f.nav.select("D","office");assert.equal(f.saved.experience,"office");
+ assert.equal(destinations(dual,f.nav.getSnapshot().experience!)[0].id,"home");
 });
 test("switch while a tenant request is pending rejects late cache writes",async()=>{
  const f=fixture();await f.nav.session("u1");
@@ -77,7 +78,8 @@ test("notification targets revalidate membership after switching",async()=>{
 test("restart restores only authorized persisted selections",async()=>{
  const f=fixture();await f.nav.session("u1");await f.nav.select("B");
  await f.nav.session("u1");assert.equal(f.nav.getSnapshot().workspaceId,"B");assert.equal(f.nav.getSnapshot().experience,"technician");
- f.available=[office];await f.nav.session("u1");assert.equal(f.nav.getSnapshot().workspaceId,"A");
+ f.available=[office];await f.nav.session("u1");assert.equal(f.nav.getSnapshot().workspaceId,null);
+ assert.equal(await f.nav.select("A","office"),true);
 });
 test("sign-out and subsequent sign-in reject prior account responses",async()=>{
  const f=fixture();await f.nav.session("u1");
@@ -86,7 +88,8 @@ test("sign-out and subsequent sign-in reject prior account responses",async()=>{
  assert.equal(f.nav.getSnapshot().phase,"signed-out");assert.equal(f.nav.getSnapshot().workspaceId,null);
  f.user="u2";f.available=[field];await f.nav.session("u2");
  delayed.resolve({user:{id:"u1"},workspaces:[office]});assert.equal(await old,false);
- assert.equal(f.nav.getSnapshot().userId,"u2");assert.equal(f.nav.getSnapshot().workspaceId,"B");
+ assert.equal(f.nav.getSnapshot().userId,"u2");assert.equal(f.nav.getSnapshot().workspaceId,null);
+ assert.equal(await f.nav.select("B","technician"),true);
 });
 test("notification routes retain the intended workspace and required experience",()=>{
  assert.deepEqual(routeWorkspace("/messages/B"),{id:"B",experience:null});

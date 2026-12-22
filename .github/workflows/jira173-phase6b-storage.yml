@@ -1,5 +1,8 @@
 name: Jira 173 Phase 6B Storage acceptance
 on:
+  push:
+    branches:
+      - 'codex/jira173-phase6b8-combined'
   pull_request:
     paths:
       - 'lib/**'

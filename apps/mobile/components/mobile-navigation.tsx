@@ -37,7 +37,7 @@ export function MobileNavigation({children}:{children:React.ReactNode}){
   void select(targetId,experience).then(ok=>{if(!ok)router.replace("/");});
  },[targetId,required,path,active,state.phase,state.userId,state.workspaces,state.experience,matches,select,router]);
  useEffect(()=>{if(matches||!targetId)routeAttempt.current="";},[matches,targetId]);
- useEffect(()=>{if(targetId&&state.phase==="signed-out")router.replace("/");},[targetId,state.phase,router]);
+ useEffect(()=>{if(targetId&&(state.phase==="signed-out"||state.phase==="error"))router.replace("/");},[targetId,state.phase,router]);
  const unread=useQuery({queryKey:tenantQueryKey(state.userId??"pending",workspace?.id??"none","message-unread-count"),
   queryFn:({signal})=>unreadConversations(workspace!.id,signal),enabled:state.phase==="ready"&&!!workspace&&!!state.userId&&!!state.experience&&destinations(workspace,state.experience).some(t=>t.id==="messages"&&t.available),
   refetchInterval:30000,retry:false,staleTime:0});
