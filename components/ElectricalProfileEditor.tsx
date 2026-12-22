@@ -6,7 +6,7 @@ export function ElectricalProfileEditor({slug,items,profiles,generators,generato
  {items.map(item=>{const p=profiles.find(x=>x.inventory_item_id===item.id);return <form className="rental-inventory-form-grid" key={item.id} action={saveElectricalProfile.bind(null,slug,item.id)}>
  <h3>{item.name}</h3><label>Power state<select name="state" defaultValue={p?.state??(item.power_outlets_required==null?"unknown":item.power_outlets_required===0?"nonpowered":"powered")}>
  <option value="unknown">Unknown</option><option value="nonpowered">Confirmed nonpowered</option><option value="powered">Powered</option></select></label>
- <label>Devices (JSON array of kind: blower or other, count, voltage, amps, runningWatts, startingWatts, startingAmps)<textarea name="devices" defaultValue={JSON.stringify(p?.devices??[],null,2)}/></label>
+ <label>Devices (JSON array of kind, count, horsepower, voltage, amps, runningWatts, startingWatts, startingAmps)<textarea name="devices" defaultValue={JSON.stringify(p?.devices??[],null,2)}/><small>For a blower, enter its rated horsepower, for example {`{"kind":"blower","count":1,"horsepower":1.5}`}. Leave unknown sizes blank.</small></label>
  <label>Customer instructions<textarea name="customerInstructions" defaultValue={p?.customer_instructions??""}/></label>
  <label>Internal instructions<textarea name="internalInstructions" defaultValue={p?.internal_instructions??""}/></label>
  <button className="sv-button">Save electrical configuration</button></form>;})}
