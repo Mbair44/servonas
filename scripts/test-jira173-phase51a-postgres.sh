@@ -14,11 +14,11 @@ if [[ "${PG_SHM_SHIM:-0}" == 1 && "$(uname -s)" == Darwin ]]; then
   cp "$original/initdb" "$original/pg_ctl" "$original/psql" "$tmp/bin/"
   export JIRA51A_POSTGRES="$original/postgres" JIRA51A_SHIM="$tmp/shim.dylib"
   pg="$tmp/bin"
-  share_args=(-L "$("$original/pg_config" --sharedir)")
+  set -- -L "$("$original/pg_config" --sharedir)"
 else
-  share_args=()
+  set --
 fi
-"$pg/initdb" -D "$tmp/data" "${share_args[@]}" --auth=trust --no-locale --set=shared_memory_type=mmap --set=dynamic_shared_memory_type=mmap >/dev/null
+"$pg/initdb" -D "$tmp/data" "$@" --auth=trust --no-locale --set=shared_memory_type=mmap --set=dynamic_shared_memory_type=mmap >/dev/null
 "$pg/pg_ctl" -D "$tmp/data" -l "$tmp/server.log" -o "-k $tmp -c listen_addresses='' -c shared_memory_type=mmap -c dynamic_shared_memory_type=mmap" start >/dev/null
 export PGHOST="$tmp" PGDATABASE=postgres PGUSER="$(id -un)"
 psql="$pg/psql"
@@ -45,6 +45,7 @@ run -f "$root/docs/jira-173-phase51a-review/preflight.sql" > "$tmp/preflight.log
 run -f "$root"/supabase/migrations/*jira173_assignment_request_guard.sql
 run -f "$root/tests/fixtures/jira173-phase51a/seed.sql"
 run -f "$root/tests/fixtures/jira173-phase51a/behavior.sql"
+run -f "$root/tests/fixtures/jira173-phase51a/direct-authorization.sql"
 # Hold the first transaction open to force a real second backend to contend.
 cat > "$tmp/first.sql" <<'SQL'
 begin;

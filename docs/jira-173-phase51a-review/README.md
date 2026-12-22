@@ -38,3 +38,13 @@ The guard protects mobile requests. Legacy web writes still use their existing R
 GO for owner review. NO-GO for production execution until owner approval and a read-only production preflight confirms the expected signatures, columns and permissions. Deploy the migration before the dependent backend, then validate the backend before any OTA. Roll back the dependent backend before disabling the RPC. Rollback retains the request ledger and does not undo assignments.
 
 Physical iPhone acceptance and live role/RLS verification remain open. No pushes, merges, deployments, builds or OTA publications were performed.
+
+## Phase 5.1B direct-RPC review
+
+The original Phase 5.1 implementation is `4411b7cef660384a08d1960cd5ef5cf40092dab3`. The earlier report's `4411b7cef660384a08d1960cd5ef5cf40077d38f` is not present in the local Git object database. The shared prefix is not a valid full SHA. The Phase 5.1A guard commit `9d6aaf617fb9b7e97021c43ee944938c0d65d20f` has the verified implementation as its parent.
+
+The direct mobile RPC now checks current business membership, linked employee activity, business deletion and the job-management entitlement. The canonical web gate uses owner/admin/manager plus the job-management entitlement; no separate manager assignment permission was found in the web action. The RPC also checks configured overlap policy for job and independent operation assignments, including job arrival windows. Off-duty technicians are rejected. A disabled conflict policy remains disabled. Separate jobs can still race concurrently, and legacy RPCs retain their existing behavior.
+
+The earlier production preflight matched the six canonical function bodies, grants, RLS and indexes and found the proposed RPC and ledger absent. A subsequent read-only table-metadata inspection confirmed the new dependency columns and RLS. No production SQL was executed for this review. Live entitlement values and direct RPC behavior were not tested in production. Repeat the supplied preflight before any separately approved migration.
+
+All nine accepted visual states remain unchanged. Standard Linux PostgreSQL CI covers direct calls as well as replay, concurrency, assignment isolation and rollback. The macOS local fallback is not the standard CI evidence.

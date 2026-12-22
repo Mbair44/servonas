@@ -132,7 +132,7 @@ export async function saveTechnicianAssignment(db:SupabaseClient,businessId:stri
         p_business_id:businessId,p_job_id:jobId,p_target:w.type,p_technician_id:input.technicianId,
         p_expected_primary_id:expected.primaryId,p_request_id:requestId,
       });
-      results.push({type:w.type,ok:!error,...(error?{message:error.code==="40001"?"Assignment changed. Refresh and review.":error.code==="42501"?"Assignment access is unavailable.":"Assignment could not be saved. Refresh and review."}:{})});
+      results.push({type:w.type,ok:!error,...(error?{message:error.code==="40001"?"Assignment changed. Refresh and review.":error.code==="42501"?"Assignment access is unavailable.":error.code==="23P01"?"Technician has an overlapping assignment.":"Assignment could not be saved. Refresh and review."}:{})});
     }catch(error){results.push({type:w.type,ok:false,message:error instanceof Error?error.message:"Assignment could not be saved."});}
   }
   if(results.some(r=>r.ok)){
