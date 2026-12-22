@@ -21,7 +21,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Focused checks
         run: |
-          node --import tsx --test tests/p0CommercialLaunch.test.ts tests/p0SubscriptionLifecycle.test.ts tests/subscriptionReconciliation.test.ts tests/platformFeeEngine.test.ts tests/platformFeeReconciliationRoute.test.ts tests/rentalDepositFeeSafety.test.ts
+          node --import tsx --test tests/p0CommercialLaunch.test.ts tests/p0SubscriptionLifecycle.test.ts tests/subscriptionReconciliation.test.ts tests/platformFeeEngine.test.ts tests/platformFeeReconciliationRoute.test.ts tests/rentalDepositFeeSafety.test.ts tests/mobileTechnicianAssignment.test.ts
           pnpm exec tsc --noEmit --incremental false
           pnpm mobile:typecheck
           ESLINT_USE_FLAT_CONFIG=false pnpm exec eslint app/api/stripe/subscription-webhook/route.ts app/api/billing/\[businessSlug\]/route.ts lib/pricing/billingNotifications.ts lib/pricing/subscriptionChanges.ts lib/pricing/platformFeeEngine.ts lib/pricing/feeIntentWebhook.ts
