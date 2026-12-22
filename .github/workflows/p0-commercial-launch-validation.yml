@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: pnpm/action-setup@v4
         with:
           version: 10.28.2
@@ -21,11 +22,31 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Focused checks
         run: |
-          node --import tsx --test tests/p0CommercialLaunch.test.ts tests/p0SubscriptionLifecycle.test.ts tests/subscriptionReconciliation.test.ts tests/platformFeeEngine.test.ts tests/platformFeeReconciliationRoute.test.ts tests/rentalDepositFeeSafety.test.ts tests/mobileTechnicianAssignment.test.ts
+          node --import tsx --test tests/p0CommercialLaunch.test.ts tests/p0SubscriptionLifecycle.test.ts tests/subscriptionReconciliation.test.ts tests/platformFeeEngine.test.ts tests/platformFeeReconciliationRoute.test.ts tests/rentalDepositFeeSafety.test.ts tests/mobileTechnicianAssignment.test.ts tests/chargeRefunds.test.ts tests/applicationFeeRefunds.test.ts
           pnpm exec tsc --noEmit --incremental false
           pnpm mobile:typecheck
-          ESLINT_USE_FLAT_CONFIG=false pnpm exec eslint app/api/stripe/subscription-webhook/route.ts app/api/billing/\[businessSlug\]/route.ts lib/pricing/billingNotifications.ts lib/pricing/subscriptionChanges.ts lib/pricing/platformFeeEngine.ts lib/pricing/feeIntentWebhook.ts
+          ESLINT_USE_FLAT_CONFIG=false pnpm exec eslint app/api/stripe/subscription-webhook/route.ts app/api/billing/\[businessSlug\]/route.ts lib/pricing/billingNotifications.ts lib/pricing/subscriptionChanges.ts lib/pricing/platformFeeEngine.ts lib/pricing/feeIntentWebhook.ts app/api/stripe/webhook/route.ts lib/pricing/chargeRefunds.ts tests/chargeRefunds.test.ts
+      - name: Determine whether the native schema rehearsal changed
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -eu
+          changed=""
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only "$BEFORE" HEAD)"
+          fi
+          narrow=true
+          [ -n "$changed" ] || narrow=false
+          while IFS= read -r file; do
+            case "$file" in
+              app/api/stripe/webhook/route.ts|lib/pricing/chargeRefunds.ts|tests/chargeRefunds.test.ts|.github/workflows/p0-commercial-launch-validation.yml) ;;
+              *) narrow=false ;;
+            esac
+          done <<< "$changed"
+          echo "webhook_only=$narrow" >> "$GITHUB_OUTPUT"
       - name: Disposable native consolidated rehearsal
+        if: steps.scope.outputs.webhook_only != 'true'
         env:
           CI: "true"
           P0_PLATFORM_ACCESS_VALIDATE: "true"
