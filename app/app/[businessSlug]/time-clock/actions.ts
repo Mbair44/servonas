@@ -8,8 +8,10 @@ export async function punch(slug:string,kind:"in"|"out"|"break_start"|"break_end
  const {supabase,business}=await requireWorkspace(slug),requestId=String(form.get("requestId")??"");
  if(!/^[0-9a-f-]{36}$/i.test(requestId))redirect(href(slug,"Invalid punch request."));
  const now=new Date().toISOString();
- const call=kind==="in"?supabase.rpc("timekeeping_clock_in",{p_business_id:business.id,p_occurred_at:now,p_client_request_id:requestId,p_source:"web"}):kind==="out"?supabase.rpc("timekeeping_clock_out",{p_business_id:business.id,p_occurred_at:now,p_client_request_id:requestId,p_source:"web"}):supabase.rpc("timekeeping_break",{p_business_id:business.id,p_occurred_at:now,p_client_request_id:requestId,p_paid:form.get("paid")==="on",p_start:kind==="break_start"});
- const {error}=await call;if(error){console.error("Timekeeping punch failed",{businessId:business.id,code:error.code});redirect(href(slug,error.code==="23505"?"That punch has already been recorded.":error.code==="P0002"?"There is no matching active shift or break.":"Punch could not be recorded."));}
+ let location=null;
+ if(form.get("location")){try{location=JSON.parse(String(form.get("location")));}catch{redirect(href(slug,"Invalid location. Try again."));}}
+ const call=kind==="in"||kind==="out"?supabase.rpc("timekeeping_punch_with_location",{p_business_id:business.id,p_occurred_at:now,p_client_request_id:requestId,p_kind:kind,p_source:"web",p_location:location}):supabase.rpc("timekeeping_break",{p_business_id:business.id,p_occurred_at:now,p_client_request_id:requestId,p_paid:form.get("paid")==="on",p_start:kind==="break_start"});
+ const {error}=await call;if(error){console.error("Timekeeping punch failed",{businessId:business.id,code:error.code});redirect(href(slug,error.code==="22023"?"Current location is required. Check browser permissions and retry.":error.code==="23505"?"That punch has already been recorded.":error.code==="P0002"?"There is no matching active shift or break.":"Punch could not be recorded."));}
  revalidatePath(`/app/${slug}/time-clock`);redirect(`/app/${slug}/time-clock?success=${encodeURIComponent("Punch recorded.")}`);
 }
 export async function saveTimekeepingSettings(slug:string,form:FormData){

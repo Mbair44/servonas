@@ -14,3 +14,6 @@ apps/mobile/dist/
 apps/mobile/node_modules/
 apps/mobile/ios/
 apps/mobile/android/
+
+# Local Firebase Android configuration
+apps/mobile/google-services.json
