@@ -30,24 +30,32 @@ export async function processBillingNotifications(db:SupabaseClient,env:Record<s
  if(env.SERVONAS_BILLING_NOTIFICATIONS_ENABLED!=="true"||!since||!Number.isFinite(Date.parse(since))||
   !env.RESEND_API_KEY||!env.EMAIL_FROM||!billingNotificationDestination(env.SERVONAS_BILLING_ADMIN_EMAIL??null,env))
   return {sent:0,failed:0,disabled:true};
- const queued=await db.rpc("p0_enqueue_billing_reminders");
+ const queued=await db.rpc("p0_recover_billing_notice_intents",{p_since:since});
  if(queued.error)throw new Error("Billing reminder scan failed.");
+ const projected=await db.rpc("p0_project_billing_notice_intents");
+ if(projected.error)throw new Error("Billing notification projection failed.");
  const {data,error}=await db.rpc("p0_claim_billing_notices",{p_since:since,p_limit:25});
  if(error)throw new Error("Billing notification claim failed.");
  let sent=0,failed=0;
  for(const row of data??[]){
   const content=copy[row.kind],to=billingNotificationDestination(row.audience==="admin"?env.SERVONAS_BILLING_ADMIN_EMAIL??null:row.recipient,env);
-  let ok=false;
+  const prepared=await db.rpc("p0_prepare_billing_notice",{p_id:row.id,p_token:row.token});
+  if(prepared.error)throw new Error("Billing notification eligibility check failed.");
+  if(!prepared.data)continue;
+  let messageId:string|null=null;
   if(content&&to)try{
    const date=row.effective_at?` Effective date: ${new Date(row.effective_at).toISOString().slice(0,10)}.`:"";
-   const response=await send("https://api.resend.com/emails",{method:"POST",headers:{
+   const response=await send("https://api.resend.com/emails",{method:"POST",signal:AbortSignal.timeout(20000),headers:{
     Authorization:`Bearer ${env.RESEND_API_KEY}`,"Content-Type":"application/json","Idempotency-Key":`servonas-billing-${row.id}`},
     body:JSON.stringify({from:env.EMAIL_FROM,to:[to],subject:`${row.audience==="admin"?"Platform alert: ":""}${content[0]}`,text:content[1]+date+" Review billing in Servonas."})});
-   ok=response.ok;
+   if(response.ok){
+    const payload:unknown=await response.json();
+    if(payload&&typeof payload==="object"&&"id" in payload&&typeof payload.id==="string")messageId=payload.id;
+   }
   }catch{/* Retry the same outbox entry and provider idempotency key. */}
-  const finish=await db.rpc("p0_finish_billing_notice",{p_id:row.id,p_token:row.token,p_sent:ok});
+  const finish=await db.rpc("p0_complete_billing_notice",{p_id:row.id,p_token:row.token,p_message_id:messageId});
   if(finish.error)throw new Error("Billing notification completion failed.");
-  if(ok)sent++;else failed++;
+  if(messageId)sent++;else failed++;
  }
  return {sent,failed,disabled:false};
 }

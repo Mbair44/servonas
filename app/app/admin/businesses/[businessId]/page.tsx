@@ -19,9 +19,10 @@ export default async function AdminBusinessDetailPage({
   const { businessId } = await params;
   const q = await searchParams;
   const { admin, supabase } = await requirePlatformAdminSession();
-  const [accessResult,historyResult]=await Promise.all([
+  const [accessResult,historyResult,deliveryResult]=await Promise.all([
     supabase.rpc("platform_admin_access_directory",{p_business:businessId,p_limit:1}),
-    supabase.rpc("platform_admin_access_history",{p_business_id:businessId})
+    supabase.rpc("platform_admin_access_history",{p_business_id:businessId}),
+    supabase.rpc("platform_admin_billing_delivery_history",{p_business:businessId})
   ]);
   if(accessResult.error||historyResult.error)throw new Error("Access management could not be loaded.");
   const accessRow=accessResult.data?.[0] as AccessRow|undefined;
@@ -74,6 +75,11 @@ export default async function AdminBusinessDetailPage({
     {q.error && <div className="workspace-notice error">{q.error}</div>}
     {q.success && <div className="workspace-notice success">{q.success}</div>}
     {setup?.customer_type === "internal_test" && <form action={ensureInternalTestAccess}><input type="hidden" name="businessId" value={business.id}/><label>Reason<input name="reason" required minLength={5}/></label><label>Type CONFIRM<input name="confirmation" required pattern="CONFIRM"/></label><button className="sv-button sv-secondary">Ensure nonbilling Internal/Test access</button></form>}
+    <section className="platform-admin-summary"><article><span>Billing notification delivery</span>
+      {deliveryResult.error ? <p>Delivery status unavailable.</p> : !deliveryResult.data?.length ? <p>No billing notifications recorded.</p> :
+       <ul>{(deliveryResult.data as Array<{kind:string;status:string;providerStatus:string|null;createdAt:string}>).map((n,i)=>
+         <li key={i}>{n.kind} · {n.status} · {n.providerStatus??"Awaiting provider"} · {new Date(n.createdAt).toLocaleDateString("en-US",{timeZone:"UTC"})}</li>)}</ul>}
+    </article></section>
     <AccessDetail row={accessRow} history={historyResult.data as AccessHistory}/>
     <section className="platform-admin-summary">
       <article><span>Owner access</span><strong>{ownerAccessLabel(setup?.owner_status || "not_invited", setup?.owner_activated_at || setup?.owner_invited_at)}</strong><small>{setup?.owner_email || "No owner email"}</small></article>

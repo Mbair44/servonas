@@ -66,3 +66,25 @@ This is a proposed operator sequence. **Do not execute** until Matthew approves 
 ## Recovery
 
 Stop on a migration, webhook or entitlement failure. Preserve logs and effective definitions without secrets, disable newly enabled billing/fee/email controls, and keep existing booking communications operational. Roll back the application to the verified compatible prior deployment if needed. Retain additive schema and financial/audit records; do not drop tables or replay migrations blindly. Reconcile Stripe state from authoritative signed events and provider records before retrying. Any repair or financial adjustment requires separate review. Recheck Copper State Bounce and other existing tenants after recovery.
+
+## Phase E.2A billing notification reliability
+
+The validated E.1 application remains recorded at `add7720ada9975877208df5ef5ef49f9a209957b`.
+Notification transitions are retained on the subscription until copied to the durable
+intent journal. The worker projects intents to the delivery outbox, rechecks current
+eligibility before sending, and retains a stable provider idempotency key. Failed
+projection or email delivery does not roll back subscription reconciliation. Provider
+requests with uncertain outcomes older than the idempotency window require review.
+
+Apply `20261222010000_p0_billing_notification_reliability.sql` after the existing
+commercial launch migration. Keep billing notifications disabled during the schema
+and application transition. Configure a dedicated signed Resend billing webhook at
+`/api/webhooks/resend/billing` and store its signing secret in
+`RESEND_BILLING_WEBHOOK_SECRET` through the approved secret store. Use the existing
+billing notification controls and an authorized isolated test inbox for acceptance.
+Do not change Copper State Bounce's sender configuration.
+
+Real Resend acceptance remains pending until Matthew confirms isolated credentials,
+a verified sender and the authorized inbox. Verify API acceptance and actual inbox
+delivery separately, plus signed delivery/bounce events, retries and obsolete reminder
+suppression. Do not enable live billing notifications before owner approval.

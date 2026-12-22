@@ -19,10 +19,10 @@ test("billing notifications default off and test mode redirects with stable idem
  const env={SERVONAS_BILLING_NOTIFICATIONS_ENABLED:"true",SERVONAS_BILLING_NOTIFICATION_MODE:"test",SERVONAS_BILLING_NOTIFICATION_TEST_RECIPIENT:"test@example.com",SERVONAS_BILLING_NOTIFICATIONS_SINCE:"2026-12-01T00:00:00Z",RESEND_API_KEY:"test",EMAIL_FROM:"test@example.com"};
  assert.equal(billingNotificationDestination("customer@example.com",env),"test@example.com");
  const calls:string[]=[];
- const db={rpc:async(name:string)=>{calls.push(name);return name==="p0_claim_billing_notices"?{data:[{id:"1",token:"t",kind:"payment_succeeded",audience:"customer",recipient:"customer@example.com"}]}:{data:null};}};
- const send=async(_:unknown,options:any)=>{assert.equal(JSON.parse(options.body).to[0],"test@example.com");assert.equal(options.headers["Idempotency-Key"],"servonas-billing-1");return {ok:true};};
+ const db={rpc:async(name:string)=>{calls.push(name);return name==="p0_prepare_billing_notice"?{data:true}:name==="p0_claim_billing_notices"?{data:[{id:"1",token:"t",kind:"payment_succeeded",audience:"customer",recipient:"customer@example.com"}]}:{data:null};}};
+ const send=async(_:unknown,options:any)=>{assert.equal(JSON.parse(options.body).to[0],"test@example.com");assert.equal(options.headers["Idempotency-Key"],"servonas-billing-1");return {ok:true,json:async()=>({id:"email_test"})};};
  assert.deepEqual(await processBillingNotifications(db as any,env,send as any),{sent:1,failed:0,disabled:false});
- assert.deepEqual(calls,["p0_enqueue_billing_reminders","p0_claim_billing_notices","p0_finish_billing_notice"]);
+ assert.deepEqual(calls,["p0_recover_billing_notice_intents","p0_project_billing_notice_intents","p0_claim_billing_notices","p0_prepare_billing_notice","p0_complete_billing_notice"]);
 });
 test("upgrade requires paid invoice and downgrades cannot alter a trial",async()=>{
  const sub={id:"sub_test",status:"active",items:{data:[{id:"si_test",quantity:1,price:{id:"price_growth"},current_period_end:2000000000}]}};

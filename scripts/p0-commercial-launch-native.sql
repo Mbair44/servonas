@@ -44,9 +44,15 @@ update public.business_platform_subscriptions set status='trialing',trial_ends_a
 select p0_access_test.ok((select state='used' from public.platform_subscription_trial_claims where owner_user_id='a0000000-0000-4000-8000-000000000601'),'trial consumed');
 select public.p0_enqueue_billing_reminders();
 select public.p0_enqueue_billing_reminders();
+select public.p0_recover_billing_notice_intents(now()-interval '1 day');
+select public.p0_project_billing_notice_intents();
 select p0_access_test.ok((select count(*)=1 from public.platform_billing_notifications where event_key like 'sub_commercial:trial-%:7'),'trial reminder deduplicated');
 update public.business_platform_subscriptions set status='past_due' where business_id='a0000000-0000-4000-8000-000000000601';
 update public.business_platform_subscriptions set status='past_due' where business_id='a0000000-0000-4000-8000-000000000601';
+select public.p0_recover_billing_notice_intents(now()-interval '1 day');
+select public.p0_project_billing_notice_intents();
 select p0_access_test.ok((select count(*)=1 from public.platform_billing_notifications where business_id='a0000000-0000-4000-8000-000000000601' and audience='customer' and kind='payment_failed'),'failed notice deduplicated');
 update public.business_platform_subscriptions set status='canceled' where business_id='a0000000-0000-4000-8000-000000000601';
+select public.p0_recover_billing_notice_intents(now()-interval '1 day');
+select public.p0_project_billing_notice_intents();
 select p0_access_test.ok((select count(*)=1 from public.platform_billing_notifications where event_key='sub_commercial:ended'),'cancellation notice');
