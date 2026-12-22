@@ -37,6 +37,11 @@ export async function openSubscriptionCheckout(db:SupabaseClient,stripe:Stripe,b
   const history=await stripe.subscriptions.list({customer:existing.stripe_customer_id,status:"all",limit:1});
   if(history.data.length)payload={...payload,trialDays:0};
  }
+ if(payload.trialDays>0){
+  const {data:eligible,error:trialError}=await db.rpc("p0_reserve_subscription_trial",{p_business:business.id});
+  if(trialError)throw new SubscriptionCheckoutError("Trial eligibility could not be verified.");
+  payload={...payload,trialDays:eligible===true?30:0};
+ }
  const {data,error}=await db.rpc("reserve_subscription_checkout",{p_business:business.id,p_plan:plan,p_payload:payload});
  if(error||!data)throw new SubscriptionCheckoutError("Checkout could not be reserved. Check billing settings or contact support.");
  const attempt=data as Attempt;

@@ -1,9 +1,6 @@
 export const SERVONAS_TRIAL_DAYS=30;
 
-export function servonasTrialDays(){
- const configured=Number(process.env.SERVONAS_TRIAL_DAYS);
- return Number.isInteger(configured)&&configured>=1&&configured<=365?configured:SERVONAS_TRIAL_DAYS;
-}
+export function servonasTrialDays(){ return SERVONAS_TRIAL_DAYS; }
 
 export function platformBillingEnabled(){
  return process.env.SERVONAS_SUBSCRIPTION_BILLING_ENABLED==="true";

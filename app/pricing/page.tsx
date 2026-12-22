@@ -33,7 +33,7 @@ export default async function Pricing(){
     <p>Start free with 10 manual bookings per billing cycle. Choose more tools as your business grows.</p>
    <p className="pricing-availability">{paused?"Public registration is temporarily paused. Existing customers can still log in.":"Registration is available. Choose a plan to get started."}</p>
    <p className="pricing-fee-summary">Eligible online payments carry a {PLATFORM_FEE_BASIS_POINTS/100}% Servonas platform fee, capped at {price(PLATFORM_FEE_MONTHLY_CAP_CENTS)} per billing cycle. Stripe processing fees are separate.</p>
-   <p>Eligible paid-plan customers may receive a {servonasTrialDays()}-day trial. A payment method is required at subscription checkout. A billing customer with prior platform subscription history does not receive another trial.</p>
+   <p>Try Growth or Scale free for {servonasTrialDays()} days if eligible. No monthly subscription fees during your trial. Standard 3% platform transaction fees apply, capped at $99 per billing cycle. Stripe processing fees are separate. Cancel anytime.</p><p>A payment method is required. Prior paid-plan customers do not receive another trial. Cash and check payments have no platform fee.</p>
    <div className="sv-actions pricing-actions"><Link className="sv-button" href={paused?"/early-access":"/signup"}>{paused?"Join Early Access":"Get started for free"}</Link><Link className="sv-button sv-secondary" href="/login">Customer login</Link></div>
   </div></section>
   <section className="sv-section"><div className="sv-container">

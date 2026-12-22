@@ -14,6 +14,14 @@ export async function POST(request:Request){
  let event:Stripe.Event;
  try{event=new Stripe(key).webhooks.constructEvent(await request.text(),signature,secret);}
  catch{return NextResponse.json({error:"Invalid signature."},{status:400});}
+ if(event.type==="checkout.session.expired"){
+  const session=event.data.object as Stripe.Checkout.Session;
+  if(session.metadata?.purpose==="servonas_subscription"&&session.metadata.business_id){
+   const {error}=await db.rpc("p0_release_expired_trial",{p_business:session.metadata.business_id,p_session:session.id});
+   if(error)return NextResponse.json({error:"Trial reservation release failed."},{status:500});
+  }
+  return NextResponse.json({received:true});
+ }
  let subscriptionId:string|undefined;
  let businessId:string|undefined;
  if(["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.async_payment_failed"].includes(event.type)){

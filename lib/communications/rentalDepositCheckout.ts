@@ -76,7 +76,7 @@ export async function ensureRentalDepositCheckout(db:SupabaseClient,stripe:Strip
      metadata:{booking_id:b.id,business_id:b.business_id,booking_number:String(b.booking_number),payment_kind:"rental_deposit_request",deposit_cents:String(amount),total_cents:String(b.total_cents),discount_cents:String(b.discount_cents??0),payment_request_expires_at:options.deadline?.toISOString()??"never",
       ...(fee.reservationId?{servonas_fee_reservation_id:fee.reservationId}:{}),
       ...(options.authorized?{final_payment_authorized:"true",final_payment_authorized_at:a.created_at,final_payment_authorization_version:"assisted_rental_v1"}:{})},
-     payment_intent_data:{...(options.authorized?{setup_future_usage:"off_session" as const}:{}),...(fee.applicationFeeCents?{application_fee_amount:fee.applicationFeeCents,metadata:{servonas_fee_reservation_id:fee.reservationId!,business_id:b.business_id}}:{})}};
+     payment_intent_data:{...(options.authorized?{setup_future_usage:"off_session" as const}:{}),...(fee.applicationFeeCents?{application_fee_amount:fee.applicationFeeCents}:{}),...(fee.reservationId?{metadata:{servonas_fee_reservation_id:fee.reservationId,business_id:b.business_id}}:{})}};
     const saved=await db.from("rental_deposit_checkout_attempts").update({create_params:proposed,fee_reservation_id:fee.reservationId}).eq("id",a.id).eq("business_id",b.business_id).is("create_params",null).is("retired_at",null);
     if(saved.error)throw retry();
     const read=await db.from("rental_deposit_checkout_attempts").select("create_params").eq("id",a.id).eq("business_id",b.business_id).is("retired_at",null).maybeSingle();

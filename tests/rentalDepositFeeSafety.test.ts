@@ -6,7 +6,7 @@ import {processFeeIntentWebhook,isTerminalUnpaidCheckout} from "../lib/pricing/f
 
 test("failed card retains reservation; successful retry and duplicate webhook capture once",async()=>{
  let state="reserved",captured=0,released=0;
- const db={async rpc(name:string,p:any){
+ const db={from(table:string){return {select(){return this;},eq(){return this;},async maybeSingle(){return {data:table==="platform_fee_reservations"?{business_id:"business",reserved_fee_cents:450}:{provider_account_id:"acct_1"},error:null};}};},async rpc(name:string,p:any){
   if(name==="release_platform_fee_reservation"){released++;state="released";}
   if(name==="finalize_platform_fee_reservation"){
    assert.equal(p.p_provider_application_fee_cents,450);

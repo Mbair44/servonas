@@ -1,6 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
+      "codex/p0-commercial-launch": false,
       "codex/mms-photo-upload-hotfix": false,
       "codex/jira152-completion": false,
       "codex/jira173-booking-list-p0-local": false,

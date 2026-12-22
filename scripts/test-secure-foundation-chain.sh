@@ -196,6 +196,9 @@ if [[ "${P0_PLATFORM_ACCESS_VALIDATE:-false}" == "true" ]]; then
   env -u PGHOSTADDR -u PGSERVICE -u PGSERVICEFILE -u PGOPTIONS CI=true PGPASSWORD=postgres bash "$OLDPWD/scripts/test-p0-platform-access-native.sh"
   if [[ "${P0_LIFECYCLE_VALIDATE:-false}" == "true" ]]; then
     env -u PGHOSTADDR -u PGSERVICE -u PGSERVICEFILE -u PGOPTIONS CI=true PGPASSWORD=postgres bash "$OLDPWD/scripts/test-p0-subscription-lifecycle-native.sh"
+    if [[ "${P0_COMMERCIAL_VALIDATE:-false}" == "true" ]]; then
+      env -u PGHOSTADDR -u PGSERVICE -u PGSERVICEFILE -u PGOPTIONS CI=true PGPASSWORD=postgres bash "$OLDPWD/scripts/test-p0-commercial-launch-native.sh"
+    fi
   fi
 elif [[ "${P0_FEATURE_VALIDATE:-false}" == "true" ]]; then
   env -u PGHOSTADDR -u PGSERVICE -u PGSERVICEFILE -u PGOPTIONS CI=true PGPASSWORD=postgres bash "$OLDPWD/scripts/test-p0-feature-tier-native.sh"

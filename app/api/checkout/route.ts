@@ -683,7 +683,7 @@ export async function POST(request: Request) {
           final_payment_authorized:String(depositCents<totalCents),
           ...(validSessionId(body.attributionSessionId)?{attribution_session_id:body.attributionSessionId}:{}),
         },
-        payment_intent_data:{setup_future_usage:"off_session",...(fee?.applicationFeeCents?{application_fee_amount:fee.applicationFeeCents,metadata:{servonas_fee_reservation_id:fee.reservationId!}}:{})},
+        payment_intent_data:{setup_future_usage:"off_session",...(fee?.applicationFeeCents?{application_fee_amount:fee.applicationFeeCents}:{}),...(fee?.reservationId?{metadata:{servonas_fee_reservation_id:fee.reservationId,business_id:business!.id}}:{})},
       },business?{stripeAccount:paymentAccount!.provider_account_id!,idempotencyKey:checkoutPaymentKey}:undefined);
       await associatePaymentAllocationCheckout(supabase,{allocationId:allocation?.id??null,businessId:business?.id??"",checkoutSessionId:session.id});
     } catch (stripeError) {

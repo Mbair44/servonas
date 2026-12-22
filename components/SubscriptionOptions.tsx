@@ -18,7 +18,7 @@ export function SubscriptionOptions({slug,plan,trialDays,available,canceled,acti
    ["Advanced reporting","advanced_reporting"],["Advanced team permissions","advanced_team_permissions"]
   ] as const).map(([label,code])=><li key={code}>{label} · {(["starter","growth","scale"] as const).filter(p=>(entitlementCatalog[p].capabilities as readonly string[]).includes(code)).map(p=>p[0].toUpperCase()+p.slice(1)).join(", ")}</li>)}</ul><p>Feature availability also depends on workspace configuration.</p></details>
   <p>Online payment fees are separate. The existing 3% eligible payment fee is capped at $99 per billing cycle when enabled. Stripe Connect is optional.</p>
-  <p>Eligible new subscriptions may include a {trialDays}-day trial. The selected monthly price applies afterward unless canceled. Review applicable taxes and the final total in checkout.</p>
+  <p>Eligible new subscriptions may include a {trialDays}-day trial with a payment method. No monthly subscription fees during your trial. Standard 3% platform transaction fees apply, capped at $99 per billing cycle. Stripe processing fees are separate. Cancel anytime.</p>
   {canceled&&<><p role="status">Checkout was canceled. No subscription was confirmed here.</p><RecoveryGuidance kind="subscription" topic="subscription" slug={slug} action={`/app/${encodeURIComponent(slug)}/settings#servonas-subscription`} actionLabel="Check billing status"/></>}
   {!available?<p>Subscription checkout is unavailable for this workspace. <Link href={`/app/${encodeURIComponent(slug)}/settings#servonas-subscription`}>Review billing status</Link>.</p>:
    <form action={action}><label className="fee-ack"><input type="checkbox" name="confirmSubscription" required/> I authorize the selected subscription terms.</label>

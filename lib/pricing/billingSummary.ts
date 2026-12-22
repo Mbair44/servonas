@@ -4,6 +4,8 @@ export type BillingSummary={
  planKey:PricingPlanKey;subscriptionStatus:string|null;monthlyPriceCents:number|null;
  cycleStartsAt:string|null;cycleEndsAt:string|null;eligiblePaymentVolumeCents:number;capturedPlatformFeesCents:number;remainingPlatformFeeCapCents:number|null;
  manualBookingUsed:number|null;manualBookingLimit:number|null;cancelAtPeriodEnd:boolean;
+ pendingPlatformFeeCents?:number;
+ pendingDowngrade?:{target_plan:string;effective_at:string}|null;
  subscriptionPlan?:string|null;lifecycleFallback?:boolean;renewalAt?:string|null;trialEndsAt?:string|null;graceEndsAt?:string|null;
  effectivePlan?:string|null;complimentary?:boolean;complimentaryEndsAt?:string|null;
  communicationDowngradeBlocked?:boolean;activeCommunicationResources?:number;

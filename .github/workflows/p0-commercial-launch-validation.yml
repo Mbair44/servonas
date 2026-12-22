@@ -1,0 +1,35 @@
+name: P0 commercial launch validation
+on:
+  push:
+    branches: [codex/p0-commercial-launch]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.3
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Focused checks
+        run: |
+          node --import tsx --test tests/p0CommercialLaunch.test.ts tests/p0SubscriptionLifecycle.test.ts tests/subscriptionReconciliation.test.ts tests/platformFeeEngine.test.ts tests/platformFeeReconciliationRoute.test.ts tests/rentalDepositFeeSafety.test.ts
+          pnpm exec tsc --noEmit --incremental false
+          pnpm mobile:typecheck
+          ESLINT_USE_FLAT_CONFIG=false pnpm exec eslint app/api/stripe/subscription-webhook/route.ts app/api/billing/\[businessSlug\]/route.ts lib/pricing/billingNotifications.ts lib/pricing/subscriptionChanges.ts lib/pricing/platformFeeEngine.ts lib/pricing/feeIntentWebhook.ts
+      - name: Disposable native consolidated rehearsal
+        env:
+          CI: "true"
+          P0_PLATFORM_ACCESS_VALIDATE: "true"
+          P0_LIFECYCLE_VALIDATE: "true"
+          P0_COMMERCIAL_VALIDATE: "true"
+          SUPABASE_TELEMETRY_DISABLED: "1"
+        run: bash scripts/test-secure-foundation-chain.sh
