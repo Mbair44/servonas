@@ -3,7 +3,8 @@ import {createClient} from "@supabase/supabase-js";
 import {readFileSync} from "node:fs";
 import {execFileSync} from "node:child_process";
 import {randomUUID} from "node:crypto";
-import {decodeMessagePhoto} from "../../apps/mobile/lib/messagePhotoUpload";
+import {createRequire} from "node:module";
+const {decodeMessagePhoto}=createRequire(import.meta.url)("../../apps/mobile/lib/messagePhotoUpload.ts") as typeof import("../../apps/mobile/lib/messagePhotoUpload");
 
 const env=Object.fromEntries(readFileSync(process.env.LOCAL_SUPABASE_STATUS_FILE!,"utf8").split("\n").filter(x=>/^[A-Z_]+=/.test(x)).map(x=>{const i=x.indexOf("=");return [x.slice(0,i),x.slice(i+1).replace(/^"|"$/g,"")];}));
 const url=env.API_URL,anon=env.ANON_KEY,secret=env.SERVICE_ROLE_KEY;
