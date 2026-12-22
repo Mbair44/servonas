@@ -28,6 +28,15 @@ do $$begin
   raise exception 'Expected operation-only overlap denial';
  exception when exclusion_violation then null; end;
 end$$;
+reset role;
+update rental_operations set job_id=null where id=test_id('busy-op');
+set role authenticated;
+do $$begin
+ begin
+  perform set_mobile_technician_assignment_v1(test_id('b'),test_id('candidate'),'job',test_id('t2'),null,test_id('orphan-overlap'));
+  raise exception 'Expected unlinked operation overlap denial';
+ exception when exclusion_violation then null; end;
+end$$;
 select set_config('request.jwt.claim.sub',test_id('revoked')::text,false);
 do $$begin
  begin

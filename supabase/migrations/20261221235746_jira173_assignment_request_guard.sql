@@ -114,7 +114,7 @@ begin
             on o.id=a.operation_id and o.business_id=a.business_id
             where a.business_id=p_business_id and a.technician_id=p_technician_id and a.is_active
               and o.status not in ('completed','canceled')
-              and ((p_target='job' and o.job_id<>p_job_id) or (p_target<>'job' and o.id<>v_op.id))
+              and ((p_target='job' and o.job_id is distinct from p_job_id) or (p_target<>'job' and o.id<>v_op.id))
               and o.starts_at<c.ends_at and o.ends_at>c.starts_at)
         )
     ) then
