@@ -18,7 +18,7 @@ export function BookingBadge({label,tone}:{label:string;tone:ReturnType<typeof b
   return <View style={[s.badge,{backgroundColor:bg}]}><Text style={[s.badgeText,{color}]}>{label}</Text></View>;
 }
 export function nextBookingAction(item:BookingListItem){return nextRentalAction(item.status,item.operations)?.label??null;}
-export function BookingListCard({item,timezone,onPress}:{item:BookingListItem;timezone:string;onPress:()=>void}){
+export function BookingListCard({item,timezone,onPress,onAssign}:{item:BookingListItem;timezone:string;onPress:()=>void;onAssign?:(type:"delivery"|"pickup")=>void}){
   const s=useStyles(),{colors:c}=useAppTheme(),next=nextBookingAction(item);
   return <Pressable accessibilityRole="button" accessibilityLabel={"Open booking "+item.number+" for "+(item.customer??"customer")} onPress={onPress} style={({pressed})=>[s.card,pressed&&{opacity:.75}]}>
     <View style={s.row}><View style={s.grow}><Text style={s.name}>{item.customer??"Customer unavailable"}</Text><Text style={s.muted}>#{item.number}</Text></View><BookingBadge label={item.status==="pending_payment"&&["partially_paid","paid"].includes(item.payment??"")?"Confirmation pending":bookingStatusLabel(item.status)} tone={bookingTone(item.status)}/></View>
@@ -30,10 +30,11 @@ export function BookingListCard({item,timezone,onPress}:{item:BookingListItem;ti
       <DashboardIcon name={op.type} color={op.type==="delivery"?c.blue:c.purple} size={19}/>
       <View style={s.grow}><Text style={[s.opTitle,{color:op.type==="delivery"?c.blue:c.purple}]}>{bookingListLabel(op.type)} · {bookingListLabel(op.status)}</Text>
         <Text style={s.muted}>{op.scheduleConfirmed===false?"Suggested · ":""}{bookingWindowLabel(op.startsAt,op.endsAt,timezone)}</Text>
+        {onAssign&&!(["completed","canceled"] as string[]).includes(op.status)?<Pressable accessibilityRole="button" style={s.assign} onPress={e=>{e.stopPropagation();onAssign(op.type);}}><Text style={s.next}>{op.employees.length?"Change":"Assign"} {op.type} technician</Text></Pressable>:null}
         {op.employees.length?<Text style={s.muted}>{op.employees.join(", ")}</Text>:!["completed","canceled"].includes(op.status)?<Text style={[s.muted,{color:c.warning}]}>Unassigned</Text>:null}
       </View>
     </View>)}
-    {next?<View style={s.footer}><Text style={s.next}>Next · {next}</Text><DashboardIcon name="chevron" color={c.blue} size={17}/></View>:null}
+    {next?<Pressable accessibilityRole="button" style={s.footer} onPress={e=>{e.stopPropagation();const action=nextRentalAction(item.status,item.operations);if(onAssign&&action&&next.startsWith("Review"))onAssign(action.type);else onPress();}}><Text style={s.next}>Next · {next}</Text><DashboardIcon name="chevron" color={c.blue} size={17}/></Pressable>:null}
   </Pressable>;
 }
 const useStyles=createThemedStyles(c=>StyleSheet.create({
@@ -44,5 +45,5 @@ const useStyles=createThemedStyles(c=>StyleSheet.create({
   badgeText:{fontSize:13,fontWeight:"700"},badgeRow:{flexDirection:"row"},
   operation:{flexDirection:"row",alignItems:"flex-start",gap:8},opTitle:{fontSize:14,fontWeight:"700"},
   footer:{borderTopWidth:1,borderColor:c.border,paddingTop:9,flexDirection:"row",alignItems:"center",justifyContent:"space-between"},
-  next:{fontSize:14,fontWeight:"700",color:c.blue},
+  assign:{minHeight:44,justifyContent:"center"},next:{fontSize:14,fontWeight:"700",color:c.blue},
 }));
