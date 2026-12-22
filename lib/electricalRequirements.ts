@@ -1,5 +1,5 @@
 export type ElectricalState="unknown"|"nonpowered"|"powered";
-export type DeviceSpec={kind?:"blower"|"other";count:number;voltage?:number|null;amps?:number|null;runningWatts?:number|null;startingWatts?:number|null;startingAmps?:number|null};
+export type DeviceSpec={kind?:"blower"|"other";count:number;horsepower?:number|null;voltage?:number|null;amps?:number|null;runningWatts?:number|null;startingWatts?:number|null;startingAmps?:number|null};
 export type CircuitSpec={voltage:number;amps:number;outlets:number;surgeAmps?:number|null};
 export type PowerProfile={state:ElectricalState;devices:DeviceSpec[];customer_instructions?:string|null;internal_instructions?:string|null};
 export type GeneratorProfile={running_watts:number|null;surge_watts:number|null;voltage:number|null;circuits:CircuitSpec[]};
@@ -29,6 +29,7 @@ export function isPublicElectricalSnapshot(value:unknown):value is PublicElectri
   return item.devices.every(device=>isRecord(device)&&
    (device.kind===undefined||device.kind==="blower"||device.kind==="other")&&
    Number.isInteger(device.count)&&Number(device.count)>0&&
+   (device.horsepower===undefined||isNullableNumber(device.horsepower)&& (device.horsepower===null||Number(device.horsepower)>0))&&
    (device.voltage===undefined||isNullableNumber(device.voltage))&&
    (device.amps===undefined||isNullableNumber(device.amps))&&
    (device.runningWatts===undefined||isNullableNumber(device.runningWatts))&&

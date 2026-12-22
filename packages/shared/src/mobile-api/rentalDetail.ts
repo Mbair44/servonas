@@ -7,6 +7,7 @@ export const mobileRentalDetailSchema=z.object({
   startsAt:isoDateTimeSchema.nullable(),endsAt:isoDateTimeSchema.nullable(),legacyDate:isoDateSchema.nullable(),
   customer:z.object({name:z.string(),phone:z.string().nullable(),email:z.string().nullable().optional()}),
   address:z.string().nullable(),notes:z.string().nullable().optional(),equipment:z.array(line),accessories:z.array(line),packages:z.array(z.string()),
+  blowerRequirements:z.array(z.object({name:z.string(),quantity:z.number().int().positive().nullable(),horsepower:z.number().finite().positive().nullable()})).optional(),
   operations:z.array(z.object({type:z.enum(["delivery","pickup"]),status:z.enum(operationStatuses),scheduleConfirmed:z.boolean().optional(),startsAt:isoDateTimeSchema.nullable(),endsAt:isoDateTimeSchema.nullable(),employees:z.array(z.string()),
     assignedAction:z.object({operationId:uuidSchema,nextStatus:z.enum(["dispatched","en_route","arrived","in_progress","completed"])}).optional(),
     assignedOperationId:uuidSchema.optional(),
