@@ -31,7 +31,16 @@ export function RentalWorkspace({detail,assigned,manifest,instructions,onContact
         {!assigned&&detail.customer.email?<Pressable accessibilityRole="link" style={s.button} onPress={()=>onContact(`mailto:${detail.customer.email}`)}><Text style={s.accent}>Email</Text></Pressable>:null}
         {onMessage?<Pressable accessibilityRole="button" style={s.button} onPress={onMessage}><Text style={s.accent}>Message</Text></Pressable>:null}</View>
     </View>
-    {(instructions||detail.notes)?<View style={s.card}><Text style={s.heading}>Instructions</Text><Text style={s.body}>{instructions||detail.notes}</Text></View>:null}
+    {(instructions||detail.notes||detail.equipment.length||detail.packages.length||detail.accessories.length)?<View style={s.card}>
+      <Text style={s.heading}>Instructions</Text>
+      {detail.equipment.length||detail.packages.length||detail.accessories.length?<>
+        <Text style={s.muted}>Rented items</Text>
+        {detail.packages.map((name,index)=><Text key={`package-${index}`} style={s.body}>Package · {name}</Text>)}
+        {detail.equipment.map((item,index)=><Text key={`equipment-${index}`} style={s.body}>{item.quantity} × {item.name}</Text>)}
+        {detail.accessories.map((item,index)=><Text key={`accessory-${index}`} style={s.body}>{item.quantity} × {item.name}</Text>)}
+      </>:null}
+      {instructions||detail.notes?<Text style={s.body}>{instructions||detail.notes}</Text>:null}
+    </View>:null}
     <Text accessibilityRole="header" style={s.heading}>{assigned?"Assigned operations":"Rental operations"}</Text>
     {detail.operations.length?detail.operations.map(op=><View key={op.type} style={s.card}>
       <View style={compact?s.compactHeader:s.row}><View style={s.row}><DashboardIcon name={op.type} color={op.type==="delivery"?c.blue:c.purple}/><Text style={s.heading}>{bookingListLabel(op.type)}</Text></View><Text style={s.accent}>{bookingListLabel(op.status)}</Text></View>
