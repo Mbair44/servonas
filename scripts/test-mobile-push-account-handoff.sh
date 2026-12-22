@@ -52,6 +52,7 @@ begin
  perform set_config('request.jwt.claim.sub',a::text,false);
  perform public.register_mobile_device(t1,token,inst);
  perform public.register_mobile_device(t2,token,inst);
+ perform public.register_mobile_device(t1,'ExponentPushToken[old-rotated-token-123456]','synthetic-old-installation-123456789');
  if (select count(*) from public.mobile_device_registrations where expo_push_token=token and is_active)<>2 then raise exception 'same-user workspace registration lost'; end if;
  perform set_config('request.jwt.claim.sub',b::text,false);
  begin
@@ -66,8 +67,12 @@ begin
   perform public.handoff_mobile_device(t2,token,'wrong-installation-123456789');
   raise exception 'unverified handoff unexpectedly allowed';
  exception when insufficient_privilege then null; end;
- perform public.handoff_mobile_device(t2,token,inst,true);
- if exists(select 1 from public.mobile_device_registrations where expo_push_token=token and is_active) then raise exception 'old registrations survived revoke'; end if;
+ begin
+  perform public.register_mobile_device(t2,'ExponentPushToken[rotated-token-123456789]',inst);
+  raise exception 'rotated token bypassed ownership';
+ exception when insufficient_privilege then null; end;
+ perform public.handoff_mobile_device(t2,'ExponentPushToken[rotated-token-123456789]',inst,true);
+ if exists(select 1 from public.mobile_device_registrations where installation_id=inst and is_active) then raise exception 'old registrations survived revoke'; end if;
  begin
   perform public.register_mobile_device(t2,token,inst);
   raise exception 'inactive other-account registration unexpectedly allowed';

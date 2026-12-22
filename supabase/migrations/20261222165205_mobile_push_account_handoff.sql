@@ -11,7 +11,14 @@ begin
  if p_expo_push_token is null or p_expo_push_token !~ '^(Exponent|Expo)PushToken\[[A-Za-z0-9_-]+\]$' or length(p_expo_push_token)>4096 then
   raise exception 'Invalid device token' using errcode='22023';
  end if;
+ if v_installation is not null then
+  perform pg_advisory_xact_lock(hashtextextended('mobile-installation:'||v_installation,0));
+ end if;
  perform pg_advisory_xact_lock(hashtextextended(p_expo_push_token,0));
+ if v_installation is not null and exists(select 1 from public.mobile_device_registrations
+  where installation_id=v_installation and user_id<>auth.uid() and is_active) then
+  raise exception 'Installation belongs to another account' using errcode='42501';
+ end if;
  if exists(select 1 from public.mobile_device_registrations where expo_push_token=p_expo_push_token and user_id<>auth.uid()) and
     (exists(select 1 from public.mobile_device_registrations where expo_push_token=p_expo_push_token and user_id<>auth.uid() and is_active)
      or not exists(select 1 from public.mobile_device_registrations where expo_push_token=p_expo_push_token and user_id=auth.uid() and is_active)) then
@@ -42,13 +49,16 @@ begin
  if p_expo_push_token is null or p_expo_push_token !~ '^(Exponent|Expo)PushToken\[[A-Za-z0-9_-]+\]$' or length(p_expo_push_token)>4096 then
   raise exception 'Invalid device token' using errcode='22023';
  end if;
+ if v_installation is not null then
+  perform pg_advisory_xact_lock(hashtextextended('mobile-installation:'||v_installation,0));
+ end if;
  perform pg_advisory_xact_lock(hashtextextended(p_expo_push_token,0));
  if exists(select 1 from public.mobile_device_registrations where expo_push_token=p_expo_push_token
    and (installation_id is null or installation_id<>v_installation)) then
   raise exception 'Device ownership cannot be verified' using errcode='42501';
  end if;
  update public.mobile_device_registrations set is_active=false,deactivated_at=now(),updated_at=now()
-  where expo_push_token=p_expo_push_token and user_id<>auth.uid() and is_active;
+  where (expo_push_token=p_expo_push_token or installation_id=v_installation) and user_id<>auth.uid() and is_active;
  if p_revoke_only then return null; end if;
  -- This also deactivates replaced tokens for this installation in this workspace.
  update public.mobile_device_registrations set is_active=false,deactivated_at=now(),updated_at=now()
