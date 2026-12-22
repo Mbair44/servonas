@@ -1,6 +1,6 @@
 # P0 commercial launch release gate
 
-Status: Stripe sandbox hosted checkout and fee acceptance evidence is recorded in [Phase E.1 acceptance](p0-phase-e1-acceptance.md). Production release remains **NO-GO** pending owner authorization, live configuration verification and real email delivery acceptance. No live configuration or customer data is changed by this candidate.
+Status: Stripe sandbox hosted checkout and fee acceptance evidence is recorded in [Phase E.1 acceptance](p0-phase-e1-acceptance.md). [Phase E.2](p0-phase-e2-email-acceptance.md) found obsolete-reminder and transactional-coupling defects. Production release remains **NO-GO** pending their correction, real email delivery acceptance, live configuration verification and owner authorization. No live configuration or customer data is changed by this candidate.
 
 ## Policy and entitlement matrix
 
@@ -50,3 +50,19 @@ Apply only after approval, in timestamp order, accounting for any already-applie
 Confirm existing schema, production ledger, table sizes, long transactions and effective RPC grants first. DDL takes locks on affected tables; the commercial migration adds a nullable column, new tables, triggers and function replacements. Earlier migrations include policy/trigger changes across tables. Rehearse lock duration on a representative copy, use a short lock timeout and a maintenance window if needed. No production timing is asserted. Deploy backward-compatible schema before code that needs it; keep fee collection and notifications disabled. Verify RPC definitions, grants and RLS before enabling new behavior. Configure sandbox first, then separately approve live configuration and activation. Do not assume deployment alone enables collection.
 
 If a migration fails, stop and inspect the transaction and effective schema. If application rollback is needed, retain additive schema, disable newly enabled worker/fee flags and roll back to the prior application. Reconcile any Stripe operations already initiated from signed provider records; never reverse customer financial data by dropping tables. Scheduled downgrade failures can require a reviewed Stripe schedule/DB reconciliation. Verify CSB checkout, access, pricing, communications and historical records after release.
+
+## Coordinated production release sequence
+
+This is a proposed operator sequence. **Do not execute** until Matthew approves the corrected candidate and release window.
+
+1. Correct the E.2 blockers in a separate reviewed candidate. Repeat focused native migration, entitlement, webhook, notification and booking regressions, then complete real isolated Resend delivery. Preserve the validated E.1 SHA and draft PR as evidence.
+2. Read the production migration ledger and effective function definitions, grants, triggers and schema. Confirm which files are already applied. Check long transactions, table sizes, lock budgets and backups. Rehearse the exact remaining bundle and old/new application compatibility on a representative disposable copy.
+3. Verify live Stripe account identity, active monthly USD Growth/Scale prices, price mappings, signed platform webhook, portal settings and separate Connect configuration. Prepare secrets through the approved secret store. Keep subscription, fee and billing-email activation disabled until the owner approves. Review shared email variables without changing Copper State Bounce's messaging.
+4. Apply only approved, unapplied migrations in the manifest order above, using the reviewed corrected bundle. Set a bounded lock timeout and stop on failure. Verify effective RPC grants, RLS, triggers, migration definitions and existing customer records after each step. If compatibility with the currently deployed app has not been established, stop and schedule a coordinated maintenance window for affected billing operations.
+5. Deploy the approved application after schema verification. Confirm webhook signature rejection and test delivery in an isolated environment, then validate entitlement reconciliation, billing UI and disabled rollout controls. Live Stripe changes or transactions require separate authorization.
+6. Verify Copper State Bounce's Pilot entitlement, pricing, fee policy, Stripe Connect association and messaging configuration remain unchanged. Check existing website, inventory, availability, delivery, tax, noncharging checkout presentation, booking history and employee access. Confirm other tenants remain isolated.
+7. After explicit owner approval, enable subscription billing, platform fee collection and billing email separately. Monitor webhook receipts, reconciliation failures, fee reservations and outbox status. Do not activate live email until recipient isolation, stale-reminder handling and delivery acceptance pass.
+
+## Recovery
+
+Stop on a migration, webhook or entitlement failure. Preserve logs and effective definitions without secrets, disable newly enabled billing/fee/email controls, and keep existing booking communications operational. Roll back the application to the verified compatible prior deployment if needed. Retain additive schema and financial/audit records; do not drop tables or replay migrations blindly. Reconcile Stripe state from authoritative signed events and provider records before retrying. Any repair or financial adjustment requires separate review. Recheck Copper State Bounce and other existing tenants after recovery.
