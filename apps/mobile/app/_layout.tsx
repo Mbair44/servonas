@@ -1,18 +1,20 @@
 import {Stack,useRouter,useRootNavigationState} from "expo-router";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
-import {StatusBar} from "react-native";
+import {StatusBar,Platform} from "react-native";
 import {ThemeProvider,useAppTheme} from "../components/theme-provider";
 import {NavigationProvider} from "../components/navigation-provider";
 import {NotificationReadiness} from "../components/notification-readiness";
 import {MobileNavigation} from "../components/mobile-navigation";
 import {useEffect,useRef,useState} from "react";
 import * as Notifications from "expo-notifications";
-import {parseBookingNotification} from "@servonas/shared";
+import {parseBookingNotification,foregroundPushBehavior} from "@servonas/shared";
+import {ensureAndroidBookingChannel} from "../lib/androidNotificationChannels";
 import {supabase} from "../lib/supabase";
 import {rememberResponse} from "../lib/bookingNotification";
 import {parseMessageTarget,rememberMessage} from "../lib/messageNotification";
-Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowBanner:true,shouldShowList:true,shouldPlaySound:false,shouldSetBadge:false})});
+Notifications.setNotificationHandler({handleNotification:async notification=>foregroundPushBehavior(Platform.OS,notification.request.content.data)});
 export default function RootLayout(){
+ useEffect(()=>{void ensureAndroidBookingChannel().catch(()=>console.warn("Android notification channel setup failed"));},[]);
  const [client]=useState(()=>new QueryClient({defaultOptions:{queries:{retry:1,staleTime:30_000}}}));
  return <QueryClientProvider client={client}><ThemeProvider><NavigationProvider><ThemedApp/></NavigationProvider></ThemeProvider></QueryClientProvider>;
 }
