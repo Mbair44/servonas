@@ -7,7 +7,6 @@ import {getCapabilityAccess} from "@/lib/entitlements/service";
 import {loadMobileAssignableEmployees} from "@/lib/mobileAssignableEmployees";
 import {validateTechnicianAssignmentConflict} from "@/lib/jobScheduling";
 import {enforcesTechnicianScheduleConflicts,intervalsOverlap} from "@/lib/schedulingRules";
-import {JobNotificationService} from "@/lib/communications/jobNotificationService";
 
 const unavailable=()=>new MobileApiError("SERVICE_UNAVAILABLE","Assignments could not be verified. Try again.",503,true);
 export async function authorizeAssignment(context:MobileAuthorizationContext,businessId:string){
@@ -102,7 +101,7 @@ export async function checkAssignmentAvailability(db:SupabaseClient,businessId:s
   return {conflict:null};
 }
 
-export async function saveTechnicianAssignment(db:SupabaseClient,businessId:string,jobId:string,input:AssignmentRequest,notify:(id:string)=>Promise<unknown>=JobNotificationService.technicianAssigned):Promise<AssignmentResult>{
+export async function saveTechnicianAssignment(db:SupabaseClient,businessId:string,jobId:string,input:AssignmentRequest):Promise<AssignmentResult>{
   const context=await loadAssignmentContext(db,businessId,jobId);
   const types=assignmentTypes(input.target);
   const windows=types.map(type=>context.windows.find(w=>w.type===type));
@@ -128,21 +127,12 @@ export async function saveTechnicianAssignment(db:SupabaseClient,businessId:stri
     if(assignmentPrimary(w)===input.technicianId){results.push({type:w.type,ok:true});continue;}
     try{
       const requestId=assignmentRequestId(input.requestId,w.type);
-      let error:{code?:string}|null=null;
-      if(w.type==="job"){
-        const helpers=w.assignments.filter(a=>a.role==="secondary").map(a=>a.technicianId).filter(id=>id!==input.technicianId);
-        // The canonical array treats its first element as primary. Removing the
-        // primary also removes helpers, so require explicit review in that case.
-        if(!input.technicianId&&helpers.length)throw new Error("Remove job helpers in the web app before unassigning the primary.");
-        ({error}=await db.rpc("set_job_technicians_with_rental_sync_v1",{p_job_id:jobId,p_technician_ids:input.technicianId?[input.technicianId,...helpers]:[],p_request_id:requestId}));
-        if(!error&&input.technicianId)await notify(jobId);
-      }else if(input.technicianId){
-        ({error}=await db.rpc("set_rental_operation_assignment_v1",{p_operation_id:w.operationId,p_technician_id:input.technicianId,p_assignment_role:"primary",p_request_id:requestId}));
-      }else{
-        const primary=w.assignments.find(a=>a.role==="primary");
-        if(primary)({error}=await db.rpc("remove_rental_operation_assignment_v1",{p_assignment_id:primary.id,p_request_id:requestId}));
-      }
-      results.push({type:w.type,ok:!error,...(error?{message:"Assignment could not be saved. Refresh and review."}:{})});
+      const expected=input.expected.find(e=>e.type===w.type)!;
+      const {error}=await db.rpc("set_mobile_technician_assignment_v1",{
+        p_business_id:businessId,p_job_id:jobId,p_target:w.type,p_technician_id:input.technicianId,
+        p_expected_primary_id:expected.primaryId,p_request_id:requestId,
+      });
+      results.push({type:w.type,ok:!error,...(error?{message:error.code==="40001"?"Assignment changed. Refresh and review.":error.code==="42501"?"Assignment access is unavailable.":"Assignment could not be saved. Refresh and review."}:{})});
     }catch(error){results.push({type:w.type,ok:false,message:error instanceof Error?error.message:"Assignment could not be saved."});}
   }
   if(results.some(r=>r.ok)){

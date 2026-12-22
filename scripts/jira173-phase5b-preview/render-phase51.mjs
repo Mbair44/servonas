@@ -33,21 +33,34 @@ const port=server.address().port;
 let browser;
 try{
   browser=await chromium.launch({executablePath:process.env.CHROME_PATH??"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",headless:true,args:["--no-sandbox"]});
-  const output=path.join(root,"docs/jira-173-phase51-review/screens");
+  const output=path.join(root,"docs/jira-173-phase51a-review/screens");
   await fs.mkdir(output,{recursive:true});
   for(const sample of [
     {name:"pickup-light",mode:"light"},
     {name:"pickup-dark",mode:"dark"},
     {name:"both-review",mode:"light",target:"both",step:"review"},
     {name:"conflict-dark",mode:"dark",step:"conflict"},
+    {name:"employee-search",mode:"light",step:"search"},
+    {name:"reassign",mode:"light",target:"delivery",step:"reassign"},
+    {name:"unassign",mode:"dark",target:"delivery",step:"unassign"},
+    {name:"error-retry",mode:"dark",step:"error"},
     {name:"small-enlarged",mode:"light",width:320,height:740,scale:1.35}
   ]){
     const page=await browser.newPage({viewport:{width:sample.width??390,height:sample.height??844},deviceScaleFactor:2});
     page.on("pageerror",error=>console.error(error));
-    await page.goto("http://127.0.0.1:"+port+"/?mode="+sample.mode+"&target="+(sample.target??"pickup")+"&scale="+(sample.scale??1));
+    await page.goto("http://127.0.0.1:"+port+"/?mode="+sample.mode+"&target="+(sample.target??"pickup")+"&scale="+(sample.scale??1)+"&failure="+(sample.step==="error"?"1":"0"));
     await page.getByText("Eligible technicians").waitFor();
     if(sample.step==="review"){await page.getByRole("button",{name:"Jordan Lee"}).click();await page.getByRole("button",{name:"Review assignment"}).click();await page.getByText("Confirm assignment",{exact:true}).waitFor();}
     if(sample.step==="conflict"){await page.getByRole("button",{name:"Taylor Brooks"}).click();await page.getByText("Technician has an overlapping rental operation.").waitFor();}
+    if(sample.step==="search"){await page.getByLabel("Search technicians").fill("Jordan");}
+    if(sample.step==="reassign"||sample.step==="unassign"||sample.step==="error"){
+      await page.getByRole("button",{name:sample.step==="unassign"?"Unassign primary":"Jordan Lee"}).click();
+      await page.getByRole("button",{name:"Review assignment"}).click();
+      if(sample.step==="error"){
+        await page.getByRole("button",{name:"Confirm assignment"}).click();
+        await page.getByText("Connection interrupted. Review and retry.").waitFor();
+      }
+    }
     await page.evaluate(()=>document.activeElement?.blur());await page.mouse.move(0,0);
     await page.screenshot({path:path.join(output,sample.name+".png")});await page.close();
   }

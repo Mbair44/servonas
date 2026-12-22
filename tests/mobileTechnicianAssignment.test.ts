@@ -36,14 +36,17 @@ function fixture(){
   },async rpc(name:string,args:Row){
    calls.push({name,args});
    if(fail===args.p_operation_id)return {error:{code:"test_failure"}};
-   if(name==="set_job_technicians_with_rental_sync_v1"){
-    tables.job_assignments=args.p_technician_ids.map((technician_id:string,i:number)=>({id:id(50+i),business_id:business,job_id:job,technician_id,assignment_role:i?"helper":"primary",is_active:true}));
+   if(name==="set_mobile_technician_assignment_v1"){
+    const type=args.p_target;
+    if(type==="job"){
+     tables.job_assignments=args.p_technician_id?[{id:id(50),business_id:business,job_id:job,technician_id:args.p_technician_id,assignment_role:"primary",is_active:true}]:[];
+    }else{
+     const operation=type==="delivery"?delivery:pickup;
+     if(fail===operation)return {error:{code:"test_failure"}};
+     tables.rental_operation_assignments=tables.rental_operation_assignments.filter(a=>a.operation_id!==operation);
+     if(args.p_technician_id)tables.rental_operation_assignments.push({id:id(20+calls.length),business_id:business,operation_id:operation,technician_id:args.p_technician_id,assignment_role:"primary",assignment_source:"explicit",is_active:true});
+    }
    }
-   if(name==="set_rental_operation_assignment_v1"){
-    tables.rental_operation_assignments=tables.rental_operation_assignments.filter(a=>a.operation_id!==args.p_operation_id);
-    tables.rental_operation_assignments.push({id:id(20+calls.length),business_id:business,operation_id:args.p_operation_id,technician_id:args.p_technician_id,assignment_role:"primary",assignment_source:"explicit",is_active:true});
-   }
-   if(name==="remove_rental_operation_assignment_v1")tables.rental_operation_assignments=tables.rental_operation_assignments.filter(a=>a.id!==args.p_assignment_id);
    return {error:null};
   }};
  return {db:db as any,tables,calls,fail:(op:string|null)=>{fail=op;}};
@@ -72,7 +75,7 @@ test("independent assignment, reassign, unassign and replay use canonical RPCs",
  assert.equal(f.calls.length,2);
  await saveTechnicianAssignment(f.db,business,job,{...request("delivery",other),expected:[{type:"delivery",primaryId:tech}]});
  await saveTechnicianAssignment(f.db,business,job,{...request("delivery",null),expected:[{type:"delivery",primaryId:other}]});
- assert.equal(f.calls.at(-1)?.name,"remove_rental_operation_assignment_v1");
+ assert.equal(f.calls.at(-1)?.name,"set_mobile_technician_assignment_v1");
  context=await loadAssignmentContext(f.db,business,job);
  assert.equal(assignmentPrimary(context.windows.find(w=>w.type==="pickup")!),other);
 });
@@ -104,13 +107,11 @@ test("overlapping delivery and pickup conflict without changing schedule",async(
  assert.equal(f.calls.length,0);
 });
 
-test("job assignment uses the canonical sync RPC and emits one notification on sequential replay",async()=>{
+test("job assignment uses the guarded RPC and skips sequential replay",async()=>{
  const f=fixture();f.tables.rental_operations=[];
- const notified:string[]=[];const notify=async (jobId:string)=>{notified.push(jobId);return {ok:true};};
- await saveTechnicianAssignment(f.db,business,job,request("job"),notify);
- await saveTechnicianAssignment(f.db,business,job,request("job"),notify);
- assert.equal(f.calls[0].name,"set_job_technicians_with_rental_sync_v1");
- assert.deepEqual(notified,[job]);assert.equal(f.calls.length,1);
+ await saveTechnicianAssignment(f.db,business,job,request("job"));
+ await saveTechnicianAssignment(f.db,business,job,request("job"));
+ assert.equal(f.calls[0].name,"set_mobile_technician_assignment_v1");assert.equal(f.calls.length,1);
 });
 test("entitlement and role gates permit office roles and reject disabled job management",async()=>{
  const f=fixture();

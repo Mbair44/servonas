@@ -7,4 +7,8 @@ const context:AssignmentContext={jobId:id(10),jobNumber:321,title:"Desert School
  {type:"job",operationId:null,startsAt:"2026-12-22T15:00:00Z",endsAt:"2026-12-23T01:00:00Z",confirmed:true,editable:true,assignments:[]}]};
 export const mobileAssignmentContext=async()=>context;
 export const mobileAssignmentAvailability=async(_b:string,_j:string,_t:AssignmentTarget,tech:string)=>({conflict:tech===id(3)?"Technician has an overlapping rental operation.":null});
-export const mobileSaveAssignment=async(_b:string,_j:string,r:AssignmentRequest)=>({results:[{type:r.target==="both"?"delivery" as const:r.target,ok:true}]});
+let failed=false;
+export const mobileSaveAssignment=async(_b:string,_j:string,r:AssignmentRequest)=>{
+ if(new URLSearchParams(location.search).get("failure")==="1"&&!failed){failed=true;throw new Error("Connection interrupted. Review and retry.");}
+ return {results:[{type:r.target==="both"?"delivery" as const:r.target,ok:true}]};
+};
