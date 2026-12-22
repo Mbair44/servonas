@@ -57,7 +57,7 @@ import {
  writeGoogleAdsAuditLog,
 } from "@/lib/googleAdsManagement";
 import { googleAdsBidDollarsToMicros } from "@/lib/googleAdsBid";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireWorkspace,requireWorkspaceCapability } from "@/lib/workspace";
 
 const path = (slug: string, kind: "error" | "success", message: string) =>
  `/app/${encodeURIComponent(slug)}/marketing/google-ads?${kind}=${encodeURIComponent(message)}`;
@@ -203,7 +203,7 @@ async function syncPublishedGoogleAdsCampaignStatuses(input: {
 
 async function context(slug: string) {
  logGoogleAdsAction("Google Ads action stage", { stage: "load_business", provider: "supabase", businessSlug: slug });
- const loaded = await requireWorkspace(slug);
+ const loaded = await requireWorkspaceCapability(slug,"marketing_integrations");
  logGoogleAdsAction("Google Ads action stage complete", { stage: "load_business", provider: "supabase", businessId: loaded.business.id, businessSlug: loaded.business.slug, role: loaded.role });
  if (!canManageBusiness(loaded.role)) redirect(path(slug, "error", "Only owners and administrators can manage Google Ads."));
  return loaded;

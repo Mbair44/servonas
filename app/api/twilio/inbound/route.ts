@@ -1,13 +1,12 @@
+import {sendTenantTwilioMessage} from "@/lib/twilio/messageUsage";
 import {after,NextResponse} from "next/server";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
-import {getTwilioCredentials} from "@/lib/communications/twilioCredentials";
 import {advanceMissedCallConversation} from "@/lib/missedCallRecovery";
 import {twilioWebhookUrl,validTwilioSignature} from "@/lib/twilioWebhook";
 import {resolveConfiguredInboundWebhookSecurity} from "@/lib/twilio/inboundWebhookSecurity";
 import {recordTenantMessageUsage} from "@/lib/twilio/messageUsage";
 import {sendInboundSmsEmailAlert} from "@/lib/communications/inboundSmsEmailService";
 import {maxCustomerMediaAttachments,processCustomerMessageMedia,supportedCustomerMedia} from "@/lib/customerMessages/media";
-import {isBusinessTwilioEnabled} from "@/lib/twilio/access";
 import {dispatchInboundMessagePushes} from "@/lib/mobilePush/dispatcher";
 import {pushTraceId,logPushEvent} from "@/lib/mobilePush/telemetry";
 
@@ -21,7 +20,6 @@ export async function POST(request:Request){
  const db=getSupabaseAdmin();if(!db)return NextResponse.json({error:"Unavailable"},{status:503});
  const security=await resolveConfiguredInboundWebhookSecurity(accountSid,to);
  if(!security)return NextResponse.json({error:"Webhook account is not securely configured"},{status:403});
- if(security.mode==="tenant"&&security.businessId&&!(await isBusinessTwilioEnabled(security.businessId)))return new Response('<?xml version="1.0" encoding="UTF-8"?><Response/>',{headers:{"Content-Type":"text/xml"}});
  const token=security.token;
  const webhookUrl=twilioWebhookUrl(request,"TWILIO_INBOUND_WEBHOOK_URL");
  if(!token||!validTwilioSignature(webhookUrl,params,signature,token))return NextResponse.json({error:"Invalid signature"},{status:403});
@@ -82,15 +80,8 @@ export async function POST(request:Request){
  const recovery=await advanceMissedCallConversation(db,{businessId:result.business_id,customerId:result.customer_id,providerMessageId:sid,body});
  if(recovery)return new Response("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response/>",{headers:{"Content-Type":"text/xml"}});
  if(result.duplicate||!result.reply)return new Response("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response/>",{headers:{"Content-Type":"text/xml"}});
- const twilio=getTwilioCredentials();
- if(!twilio.configured){
-  await db.from("inbound_sms_messages").update({auto_reply_status:"failed",auto_reply_error:"Twilio outbound delivery is not configured."}).eq("id",result.message_id);
-  return new Response("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response/>",{headers:{"Content-Type":"text/xml"}});
- }
  try{
-  const response=await fetch(`https://api.twilio.com/2010-04-01/Accounts/${twilio.accountSid}/Messages.json`,{method:"POST",headers:{Authorization:`Basic ${Buffer.from(`${twilio.username}:${twilio.password}`).toString("base64")}`,"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({To:result.to!,From:result.from!,Body:result.reply_body!})});
-  const provider=await response.json() as {sid?:string;message?:string};
-  if(!response.ok||!provider.sid)throw new Error(provider.message||`Twilio HTTP ${response.status}`);
+  const provider=await sendTenantTwilioMessage({businessId:result.business_id,to:result.to!,body:result.reply_body!,sourceType:"inbound_reply",sourceId:result.message_id,customerId:result.customer_id});
   await db.from("inbound_sms_messages").update({auto_reply_status:"sent",auto_reply_provider_message_id:provider.sid,auto_reply_error:null}).eq("id",result.message_id);
  }catch(error){
   const message=error instanceof Error?error.message:"Auto reply failed";

@@ -1,3 +1,5 @@
+import {canAccess} from "@/lib/entitlements/service";
+import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { canManageBusiness } from "@/lib/access";
@@ -123,6 +125,8 @@ export async function GET(request: NextRequest) {
   isOwner: business?.owner_user_id === user.id,
  });
  try {
+  const entitlementDb=getSupabaseAdmin();
+  if(!entitlementDb || !await canAccess(entitlementDb,saved.businessId,"marketing_integrations")) return NextResponse.redirect(destination(saved.businessSlug,"error","Marketing integrations require Growth or Scale."));
   const result = await completeGoogleAdsOauth(code, { businessId: saved.businessId, businessSlug: saved.businessSlug });
   await persistGoogleAdsOauthConnection({
    businessId: saved.businessId,

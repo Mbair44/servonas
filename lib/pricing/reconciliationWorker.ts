@@ -2,7 +2,9 @@ import type {SupabaseClient} from "@supabase/supabase-js";
 import {captureReservedPlatformFee,releaseReservedPlatformFee} from "./feeLifecycle";
 import {refundCapturedPlatformFee} from "./applicationFeeRefunds.ts";
 import {determineDisputeAdjustment} from "./disputeAccounting.ts";
-type StripeProbe={paymentIntents:{retrieve(id:string,o:unknown,c:unknown):Promise<any>};checkout:{sessions:{retrieve(id:string,o:unknown,c:unknown):Promise<any>}};applicationFees:{retrieve(id:string):Promise<any>;createRefund(id:string,params:{amount:number},options:{idempotencyKey:string}):Promise<any>}};
+import {succeededChargeRefunds} from "./chargeRefunds.ts";
+import type Stripe from "stripe";
+type StripeProbe=Pick<Stripe,"refunds">&{paymentIntents:{retrieve(id:string,o:unknown,c:unknown):Promise<any>};checkout:{sessions:{retrieve(id:string,o:unknown,c:unknown):Promise<any>}};applicationFees:Stripe["applicationFees"]};
 const terminalPaymentStates=new Set(["canceled","requires_payment_method"]);
 const backoff=(attempt:number)=>new Date(Date.now()+Math.min(86_400_000,2**attempt*60_000)).toISOString();
 export async function reconcilePlatformFeeCases(db:SupabaseClient,stripe:StripeProbe,limit=50){
@@ -10,11 +12,15 @@ export async function reconcilePlatformFeeCases(db:SupabaseClient,stripe:StripeP
  for(const entry of cases??[]){try{
   if(!entry.reservation_id)throw new Error("Reconciliation case has no reservation.");
   if(entry.exception_type==="refund_uncertain"){
-   const {data:refund,error:refundError}=await db.from("platform_fee_refunds").select("provider_refund_id,customer_refund_cents").eq("reservation_id",entry.reservation_id).in("status",["pending","reconciliation_required"]).order("created_at").limit(1).maybeSingle();
-   if(refundError||!refund)throw new Error("Uncertain fee refund record unavailable.");
-   const {data:reservation,error:reservationError}=await db.from("platform_fee_reservations").select("business_id").eq("id",entry.reservation_id).maybeSingle();
-   if(reservationError||!reservation)throw new Error("Fee reservation unavailable.");
-   await refundCapturedPlatformFee(db,stripe,{reservationId:entry.reservation_id,businessId:reservation.business_id,providerRefundId:refund.provider_refund_id,customerRefundCents:Number(refund.customer_refund_cents),eventId:`reconcile:${entry.id}`,connectedAccountId:entry.connected_account_id});
+   const {data:reservation,error:reservationError}=await db.from("platform_fee_reservations").select("business_id,provider_charge_id").eq("id",entry.reservation_id).eq("business_id",entry.business_id).maybeSingle();
+   if(reservationError||!reservation?.provider_charge_id||!entry.connected_account_id)throw new Error("Refund charge ownership is unavailable.");
+   const {data:account,error:accountError}=await db.from("business_payment_accounts").select("provider_account_id").eq("business_id",entry.business_id).eq("provider","stripe").maybeSingle();
+   if(accountError||account?.provider_account_id!==entry.connected_account_id)throw new Error("Refund account ownership could not be verified.");
+   const refunds=await succeededChargeRefunds(stripe,reservation.provider_charge_id,entry.connected_account_id);
+   if(!refunds.length)throw new Error("No successful provider refund was verified.");
+   for(const refund of refunds){
+    await refundCapturedPlatformFee(db,stripe,{reservationId:entry.reservation_id,businessId:entry.business_id,providerRefundId:refund.id,customerRefundCents:refund.amount,eventId:`reconcile:${entry.id}`,connectedAccountId:entry.connected_account_id});
+   }
    await db.from("platform_fee_reconciliation_cases").update({status:"resolved",resolved_at:new Date().toISOString(),last_error:null}).eq("id",entry.id);resolved++;continue;
   }
   if(entry.exception_type==="dispute_final"){

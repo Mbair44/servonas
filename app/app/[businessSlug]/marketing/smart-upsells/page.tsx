@@ -1,3 +1,5 @@
+import {getCapabilityAccess} from "@/lib/entitlements/service";
+import {CapabilityUpgradeNotice} from "@/components/CapabilityUpgradeNotice";
 import Link from "next/link";
 import {notFound} from "next/navigation";
 import {requireWorkspace} from "@/lib/workspace";
@@ -22,7 +24,7 @@ const dateOnly=(value:string|null)=>value?new Intl.DateTimeFormat("en-US",{timeZ
 const historyPageSize=25;
 const historyStatuses=["pending","sent","viewed","checkout_pending","accepted","expired","unavailable","failed","canceled"] as const;
 export default async function SmartUpsellsPage({params,searchParams}:{params:Promise<{businessSlug:string}>;searchParams:Promise<{dryRun?:string;range?:string;status?:string;page?:string}>}){
- const {businessSlug}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug);if(!canManageBusiness(role))notFound();const db=getSupabaseAdmin()??supabase,timezone=business.timezone??"America/Phoenix",range=smartUpsellRange({range:q.range,timezone});
+ const {businessSlug}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug);if(!canManageBusiness(role))notFound();const access=await getCapabilityAccess(supabase,business.id,"smart_upsells");if(!access.allowed)return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile}/><section className="epic3-content">{access.reason==="capability_not_included"?<CapabilityUpgradeNotice capability="smart_upsells" slug={businessSlug}/>:<p role="status">Smart Upsells access is currently unavailable.</p>}</section></main>;const db=getSupabaseAdmin()??supabase,timezone=business.timezone??"America/Phoenix",range=smartUpsellRange({range:q.range,timezone});
  const status=historyStatuses.includes(q.status as typeof historyStatuses[number])?q.status:"",page=Math.max(1,Number.parseInt(q.page??"1",10)||1),historyFrom=(page-1)*historyPageSize;
  let historyQuery=db.from("smart_upsell_offers").select("id,status,event_date,original_price_cents,discounted_price_cents,additional_delivery_fee_cents,deposit_cents,remaining_balance_increment_cents,sent_at,accepted_at,created_at,customers!smart_upsell_offers_customer_id_fkey(first_name,last_name),bookings!smart_upsell_offers_booking_id_fkey(booking_number),inventory_items!smart_upsell_offers_inventory_item_id_fkey(name)",{count:"exact"}).eq("business_id",business.id).order("created_at",{ascending:false});
  if(status)historyQuery=historyQuery.eq("status",status);

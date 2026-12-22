@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { WorkspaceNav } from "../../WorkspaceNav";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireWorkspaceCapability } from "@/lib/workspace";
 import { canManageBusiness } from "@/lib/access";
 import { adPlatformStateCopy, loadAdPlatformStatuses } from "@/lib/adPlatform";
 import { getAccessibleMetaAdAccounts, metaAdsReadyLabel, type MetaAdsAccount } from "@/lib/metaAdsManagement";
@@ -20,7 +20,7 @@ export default async function MetaAdsPage({
 }) {
   const { businessSlug } = await params;
   const query = await searchParams;
-  const { supabase, business, role } = await requireWorkspace(businessSlug);
+  const { supabase, business, role } = await requireWorkspaceCapability(businessSlug,"marketing_integrations");
   if (!canManageBusiness(role)) return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile} /><section className="epic3-content marketing-page"><div className="workspace-notice error">Only owners and administrators can manage Meta Ads.</div></section></main>;
   const today = new Date().toISOString().slice(0, 10);
   const from = query.from && /^\d{4}-\d{2}-\d{2}$/.test(query.from) ? query.from : `${today.slice(0, 8)}01`;

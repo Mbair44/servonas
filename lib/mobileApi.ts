@@ -166,7 +166,12 @@ export async function createMobileAuthorizationContext(request: Request): Promis
     (employeesResult.data ?? []) as EmployeeRow[],
     user.id,
   );
-  return { accessToken, user, supabase, workspaces, techniciansByBusinessId };
+  const permitted = await Promise.all(workspaces.map(async workspace => {
+    const {data,error} = await supabase.rpc("platform_access_snapshot",{p_business_id:workspace.id});
+    if(error || !data) throw new MobileApiError("SERVICE_UNAVAILABLE","Workspace access could not be verified.",503,true);
+    return data.suspended ? null : workspace;
+  }));
+  return { accessToken, user, supabase, workspaces:permitted.filter((w):w is Workspace=>w!==null), techniciansByBusinessId };
 }
 
 export function requireMobileWorkspace(context: MobileAuthorizationContext, businessId: string): Workspace {

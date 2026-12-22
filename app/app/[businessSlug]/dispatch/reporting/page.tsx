@@ -1,3 +1,5 @@
+import {getCapabilityAccess} from "@/lib/entitlements/service";
+import {CapabilityUpgradeNotice} from "@/components/CapabilityUpgradeNotice";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { addDays, dateInTimeZone, zonedDateTimeToUtc } from "@/lib/bookingTime";
@@ -19,6 +21,9 @@ export default async function RouteReportingPage({
   const query = await searchParams;
   const { supabase, business, role } = await requireWorkspace(businessSlug);
   if (!hasRouteCapability(role,"view_route_reporting")) redirect("/tech/route");
+  const access=await getCapabilityAccess(supabase,business.id,"advanced_reporting");
+  if (!access.allowed)
+    return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile}/><section className="epic3-content">{access.reason==="capability_not_included"?<CapabilityUpgradeNotice capability="advanced_reporting" slug={businessSlug}/>:<p role="status">Reporting access is currently unavailable.</p>}</section></main>;
   const today = dateInTimeZone(new Date(), business.timezone);
   const from = dateValue(query.from, addDays(today, -29));
   const to = dateValue(query.to, today);

@@ -1,3 +1,4 @@
+import {requireBusinessTwilioEnabled} from "./access";
 import {getSupabaseAdmin} from "../supabaseAdmin.ts";
 import {resolveTenantOutboundSender} from "./tenantOutboundSender.ts";
 
@@ -47,6 +48,7 @@ export function missedInboundVoiceTwiml(input:{callId:string;businessId:string;o
 }
 
 export async function createOutboundVoiceCall(input:{businessId:string;customerId:string;to:string;employeeId:string;origin:string}){
+ await requireBusinessTwilioEnabled(input.businessId,"voice_calling");
  const sender=await resolveTenantOutboundSender(input.businessId);if(!sender.configured||!sender.accountSid||!sender.username||!sender.password||!sender.from)throw new Error("A live business Twilio number is required before placing a call.");
  const db=getSupabaseAdmin();if(!db)throw new Error("Voice storage is unavailable.");
  const {data:staff}=await db.from("voice_call_staff").select("phone_e164").eq("business_id",input.businessId).eq("employee_id",input.employeeId).eq("enabled",true).maybeSingle();

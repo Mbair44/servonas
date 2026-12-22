@@ -34,6 +34,8 @@ async function readImmutable(b:string,site:string,revision:string){
 export const loadPublicVisual=cache(async(b:string)=>{
  if(!uuidPattern.test(b)||!await rolloutEnabled())return null;
  const db=getSupabaseAdmin();if(!db)return null;
+ const {data:access,error:accessError}=await db.rpc("platform_access_snapshot",{p_business_id:b});
+ if(accessError||!access||access.suspended)return null;
  const {data:website,error:websiteError}=await db.from("business_website_settings").select("business_id")
   .eq("business_id",b).eq("status","published").maybeSingle();
  if(websiteError||!website)return null;

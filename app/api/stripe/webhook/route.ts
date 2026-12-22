@@ -19,6 +19,7 @@ import {fulfillCustomerBalanceCheckoutPayment} from "@/lib/financial/customerBal
 import {sendSmartUpsellBusinessNotification} from "@/lib/communications/smartUpsellEmailService";
 import {releaseReservedPlatformFee,queuePlatformFeeReconciliation} from "@/lib/pricing/feeLifecycle";
 import {refundCapturedPlatformFee} from "@/lib/pricing/applicationFeeRefunds";
+import {succeededChargeRefunds} from "@/lib/pricing/chargeRefunds";
 
 export const runtime = "nodejs";
 
@@ -54,10 +55,11 @@ async function reconcilePlatformFeeRefundEvent(event:Stripe.Event,stripe:Stripe,
  if(!accountId||!charge.id)return;
  const {data:reservation,error}=await supabase.from("platform_fee_reservations").select("id,business_id,provider_charge_id").eq("provider_charge_id",charge.id).maybeSingle();
  if(error||!reservation)return;
- const refunds=(charge.refunds?.data??[]).filter(refund=>refund.status==="succeeded");
- for(const refund of refunds){
-  try{await refundCapturedPlatformFee(supabase,stripe,{reservationId:reservation.id,businessId:reservation.business_id,providerRefundId:refund.id,customerRefundCents:refund.amount,eventId:`${event.id}:${refund.id}`,connectedAccountId:accountId});}
-  catch(error){console.error("Platform fee refund requires reconciliation",{eventId:event.id,reservationId:reservation.id,message:error instanceof Error?error.message:"unknown"});}
+ // Connect charge.refunded events can omit the embedded refunds collection.
+ // Fetch the authoritative paginated list from the account that owns the charge.
+ for(const refund of await succeededChargeRefunds(stripe,charge.id,accountId)){
+  await refundCapturedPlatformFee(supabase,stripe,{reservationId:reservation.id,businessId:reservation.business_id,
+   providerRefundId:refund.id,customerRefundCents:refund.amount,eventId:`${event.id}:${refund.id}`,connectedAccountId:accountId});
  }
 }
 

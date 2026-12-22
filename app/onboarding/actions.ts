@@ -1,4 +1,5 @@
 "use server";
+import {reconcileSubscription} from "@/lib/pricing/subscriptionReconciliation";
 import {revalidatePath} from "next/cache";
 import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
@@ -191,7 +192,10 @@ export async function manageServonasSubscription(slug:string){
  if(!["trialing","active","past_due","paused"].includes(subscription.status))redirect(`${returnPath}?error=${encodeURIComponent("Complete subscription setup before managing billing.")}#servonas-subscription`);
  let destination:string;
  try{
-  const session=await stripeClient().billingPortal.sessions.create({
+  const stripe=stripeClient();
+  const customer=await stripe.customers.retrieve(subscription.stripe_customer_id);
+  if(("deleted" in customer&&customer.deleted)||!("metadata" in customer)||customer.metadata.business_id!==business.id||customer.metadata.platform!=="servonas") throw new Error("Billing customer ownership could not be verified.");
+  const session=await stripe.billingPortal.sessions.create({
    customer:subscription.stripe_customer_id,
    return_url:`${stripeConnectBaseUrl()}${returnPath}#servonas-subscription`,
   });
@@ -214,13 +218,10 @@ export async function refreshServonasSubscription(slug:string){
   const subscriptions=await stripeClient().subscriptions.list({customer:record.stripe_customer_id,status:"all",limit:20});
   const subscription=subscriptions.data.find(item=>["trialing","active","past_due","paused"].includes(item.status));
   if(!subscription)throw new Error("Stripe does not show a completed subscription. Resume billing setup.");
-  const periodEnd=(subscription as typeof subscription&{current_period_end?:number}).current_period_end;
-  const {error}=await supabase.from("business_platform_subscriptions").update({
-   stripe_subscription_id:subscription.id,stripe_price_id:subscription.items.data[0]?.price.id??null,status:subscription.status,
-   trial_ends_at:subscription.trial_end?new Date(subscription.trial_end*1000).toISOString():null,
-   current_period_ends_at:periodEnd?new Date(periodEnd*1000).toISOString():null,cancel_at_period_end:subscription.cancel_at_period_end,updated_at:new Date().toISOString(),
-  }).eq("business_id",business.id);
-  if(error)throw new Error(`Subscription status could not be saved (${error.code}).`);
+  const admin=getSupabaseAdmin();
+  if(!admin||subscription.metadata.business_id!==business.id||subscription.metadata.platform!=="servonas")
+   throw new Error("Subscription ownership could not be verified.");
+  await reconcileSubscription(admin,business.id,subscription.id);
  }catch(error){
   const message=error instanceof Error?error.message:"Subscription status could not be refreshed.";
   console.error("Servonas subscription refresh failed",{businessId:business.id,message});

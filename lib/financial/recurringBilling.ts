@@ -258,7 +258,7 @@ async function runCompletedJobBilling(jobId:string,options:CompletionBillingOpti
    amount:collectibleAmount,currency:invoice.currency.toLowerCase(),
    customer:providerCustomerId,payment_method:providerPaymentMethodId,
    confirm:true,off_session:true,
-   metadata:{servonas_kind:rentalBooking?"rental_completion_autopay":"recurring_visit_autopay",business_id:invoice.business_id,invoice_id:invoiceId,payment_id:payment.id,job_id:jobId,...(fee.applicationFeeCents?{servonas_fee_reservation_id:fee.reservationId!}:{})},...(fee.applicationFeeCents?{application_fee_amount:fee.applicationFeeCents}:{}),
+   metadata:{servonas_kind:rentalBooking?"rental_completion_autopay":"recurring_visit_autopay",business_id:invoice.business_id,invoice_id:invoiceId,payment_id:payment.id,job_id:jobId,...(fee.reservationId?{servonas_fee_reservation_id:fee.reservationId}:{})},...(fee.applicationFeeCents?{application_fee_amount:fee.applicationFeeCents}:{}),
   },{stripeAccount:account.provider_account_id,idempotencyKey:attemptKey});
   providerIntentId=intent.id;
   await associatePaymentAllocationIntent(db,{allocationId:allocation?.id??null,businessId:invoice.business_id,paymentIntentId:intent.id});

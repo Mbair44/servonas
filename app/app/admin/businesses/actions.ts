@@ -226,8 +226,10 @@ export async function ensureInternalTestAccess(formData: FormData) {
   const { supabase } = await requirePlatformAdminSession();
   const businessId = text(formData, "businessId");
   if (!uuid(businessId)) redirect(target("/app/admin/businesses", "error", "Invalid business."));
-  const { error } = await supabase.rpc("ensure_internal_test_entitlement", {
-    p_business_id: businessId, p_reason: "Platform administrator enabled nonbilling Internal/Test access",
+  const reason=text(formData,"reason"), confirmation=text(formData,"confirmation");
+  if(reason.length<5||confirmation!=="CONFIRM")redirect(target(`/app/admin/businesses/${businessId}`,"error","Reason and confirmation required."));
+  const { error } = await supabase.rpc("platform_repair_internal_access", {
+    b: businessId, reason, confirmation,
   });
   if (error) redirect(target(`/app/admin/businesses/${businessId}`, "error", "Internal/Test access could not be enabled."));
   revalidatePath(`/app/admin/businesses/${businessId}`);

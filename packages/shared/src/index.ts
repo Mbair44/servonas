@@ -9,5 +9,6 @@ export * from "./mobile-api/bookingList.ts";
 export * from "./mobile-api/rentalDetail.ts";
 
 export * from "./rental-next-action.ts";
+export * from "./capability-upgrade.ts";
 
 export * from "./mobile-api/technicianAssignment.ts";

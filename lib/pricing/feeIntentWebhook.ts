@@ -13,8 +13,16 @@ export async function processFeeIntentWebhook(db:SupabaseClient,stripe:Stripe,ev
   if(verified.status!=="succeeded")throw new Error("Payment success could not be verified.");
   const charge=typeof verified.latest_charge==="object"?verified.latest_charge as Stripe.Charge:null;
   const applicationFee=charge&&typeof charge.application_fee==="object"?charge.application_fee:null;
-  if(!charge?.id||!applicationFee?.id)throw new Error("Application fee could not be verified.");
-  await captureReservedPlatformFee(db,{reservationId,paymentIntentId:verified.id,chargeId:charge.id,applicationFeeId:applicationFee.id,applicationFeeCents:applicationFee.amount,eventId:event.id});
+  if(!charge?.id)throw new Error("Charge could not be verified.");
+  const {data:reservation,error}=await db.from("platform_fee_reservations").select("business_id,reserved_fee_cents")
+   .eq("id",reservationId).maybeSingle();
+  if(error||!reservation)throw new Error("Fee reservation is unavailable.");
+  const {data:account,error:accountError}=await db.from("business_payment_accounts").select("provider_account_id")
+   .eq("business_id",reservation.business_id).eq("provider","stripe").maybeSingle();
+  if(accountError||account?.provider_account_id!==accountId||
+   (!applicationFee&&reservation.reserved_fee_cents!==0))throw new Error("Application fee ownership could not be verified.");
+  await captureReservedPlatformFee(db,{reservationId,paymentIntentId:verified.id,chargeId:charge.id,
+   applicationFeeId:applicationFee?.id??null,applicationFeeCents:applicationFee?.amount??0,eventId:event.id});
  }else if(event.type==="payment_intent.canceled"){
   const verified=await stripe.paymentIntents.retrieve(intent.id,{}, {stripeAccount:accountId});
   const sessions=await stripe.checkout.sessions.list({payment_intent:intent.id,limit:100},{stripeAccount:accountId});

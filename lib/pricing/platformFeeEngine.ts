@@ -1,12 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getPricingProfile } from "./profile.ts";
+import {stripeClient} from "../stripeConnect";
 
 export type FeeAllocation = { eligibleAmountCents: number; excludedAmountCents: number; reason: string };
 export type PlatformFeePreparation = { enabled: false; applicationFeeCents: 0; reservationId: null } | { enabled: true; applicationFeeCents: number; reservationId: string };
 
-/** Collection is test-mode only until an explicit Phase C review enables it. */
-export function platformFeeCollectionEnabled() {
-  return process.env.SERVONAS_PLATFORM_FEE_TEST_MODE === "true" && process.env.STRIPE_SECRET_KEY?.startsWith("sk_test_") === true;
+/** Live collection requires a separate explicit opt-in and a pinned platform account. */
+export function platformFeeCollectionEnabled(env:Record<string,string|undefined>=process.env) {
+  const key=env.STRIPE_SECRET_KEY??"";
+  return (env.SERVONAS_PLATFORM_FEE_TEST_MODE==="true"&&key.startsWith("sk_test_")&&env.STRIPE_SERVONAS_BILLING_MODE==="test") ||
+    (env.SERVONAS_PLATFORM_FEE_LIVE_MODE==="true"&&key.startsWith("sk_live_")&&env.STRIPE_SERVONAS_BILLING_MODE==="live"&&!!env.STRIPE_SERVONAS_BILLING_ACCOUNT_ID);
 }
 
 export function eligibleAllocation(input: { chargedAmountCents: number; tipsCents?: number; refundableSecurityDepositCents?: number; overpaymentCents?: number }): FeeAllocation {
@@ -16,8 +19,13 @@ export function eligibleAllocation(input: { chargedAmountCents: number; tipsCent
 }
 
 export async function preparePlatformFee(supabase: SupabaseClient, input: { businessId: string; idempotencyKey: string; allocation: FeeAllocation; expiresAt: string }): Promise<PlatformFeePreparation> {
-  const profile = await getPricingProfile(supabase, input.businessId);
-  if (profile.planKey === "legacy" || !profile.rolloutEnabled || !platformFeeCollectionEnabled()) return { enabled: false, applicationFeeCents: 0, reservationId: null };
+  if(!platformFeeCollectionEnabled())return {enabled:false,applicationFeeCents:0,reservationId:null};
+  const profile=await getPricingProfile(supabase,input.businessId,{failClosed:true});
+  if(profile.planKey==="legacy"||!profile.rolloutEnabled)return {enabled:false,applicationFeeCents:0,reservationId:null};
+  const expected=process.env.STRIPE_SERVONAS_BILLING_ACCOUNT_ID;
+  if(!expected)throw new Error("Platform fee account is not configured.");
+  const account=await stripeClient().accounts.retrieve();
+  if(account.id!==expected)throw new Error("Platform fee account could not be verified.");
   const { data: bounds, error: boundsError } = await supabase.rpc("pricing_billing_cycle_bounds", { p_anchor: profile.billingAnchorAt, p_at: new Date().toISOString() });
   if (boundsError) throw new Error(`Billing cycle could not be resolved (${boundsError.code}).`);
   const bound = Array.isArray(bounds) ? bounds[0] : bounds;

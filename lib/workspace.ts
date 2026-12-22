@@ -2,9 +2,8 @@ import { notFound, redirect } from "next/navigation";
 import { getSupabaseAdmin } from "./supabaseAdmin";
 import { createSupabaseServerClient } from "./supabaseServer";
 import { isServonasPlatformAdmin, platformAdminRole } from "./platformAccess";
-import { assertCanAccess, getEntitlementSummary } from "./entitlements/service";
+import { assertCanAccess, getCapabilityAccess, getEntitlementSummary } from "./entitlements/service";
 import type { CapabilityCode } from "./entitlements/catalog";
-import { evaluateCapability } from "./entitlements/evaluate";
 import { EntitlementAccessError, entitlementAccessMessage } from "./entitlements/errors";
 import { cache } from "react";
 export const requireWorkspace = cache(async function requireWorkspace(slug: string, options: { suppressPlatformAdminAudit?: boolean } = {}) {
@@ -26,6 +25,8 @@ export const requireWorkspace = cache(async function requireWorkspace(slug: stri
     const entitlementSummary = await getEntitlementSummary(supabase, business.id);
     return { supabase, user, business, role: platformAdminRole, isPlatformAdmin: true, entitlementSummary };
   }
+  const accessSummary = await getEntitlementSummary(sessionSupabase, business.id);
+  if (accessSummary.suspended) redirect("/access-suspended");
   if (business.owner_user_id === user.id) {
     const { data: ownerMembership } = await supabase.from("business_members").select("role")
       .eq("business_id", business.id).eq("user_id", user.id).maybeSingle();
@@ -55,13 +56,13 @@ export const requireWorkspace = cache(async function requireWorkspace(slug: stri
         businessId: business.id,
       });
     }
-    const entitlementSummary = await getEntitlementSummary(sessionSupabase, business.id);
+    const entitlementSummary = accessSummary;
     return { supabase, user, business, role: "owner", isPlatformAdmin: false, entitlementSummary };
   }
   const { data: membership, error: membershipError } = await supabase.from("business_members").select("role").eq("business_id", business.id).eq("user_id", user.id).maybeSingle();
   if (membershipError) throw new Error(`Unable to verify workspace access: ${membershipError.message}`);
   if (!membership) notFound();
-  const entitlementSummary = await getEntitlementSummary(sessionSupabase, business.id);
+  const entitlementSummary = accessSummary;
   return { supabase, user, business, role: membership.role as string, isPlatformAdmin: false, entitlementSummary };
 });
 
@@ -85,8 +86,9 @@ export async function requireWorkspaceCapability(slug: string, capability: Capab
 export async function requireWorkspaceWebsiteAccess(slug: string) {
   const context = await requireWorkspace(slug);
   if (context.isPlatformAdmin) return context;
-  const entitlement = context.entitlementSummary.entitlement;
-  if (evaluateCapability(entitlement, "website_builder").allowed ||
-      evaluateCapability(entitlement, "business_onboarding").allowed) return context;
+  const website=await getCapabilityAccess(context.supabase,context.business.id,"website_builder");
+  if (website.allowed) return context;
+  const onboarding=await getCapabilityAccess(context.supabase,context.business.id,"business_onboarding");
+  if (onboarding.allowed) return context;
   return requireWorkspaceCapability(slug, "website_builder");
 }

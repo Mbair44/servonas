@@ -16,6 +16,7 @@ import { GoogleGeocodingProvider } from "@/lib/geocoding/googleProvider";
 import { resolveServiceLocationAddress } from "@/lib/geocoding/service";
 import type { ResolveAddressResult } from "@/lib/geocoding/domain";
 import { getCapabilityAccess } from "@/lib/entitlements/service";
+import {WEB_BOOKING_SMS_CONSENT_VERSION,webBookingSmsConsentDisclosure} from "@/lib/smsConsent";
 
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
 const normalizePhone = (value: string) => {
@@ -431,6 +432,13 @@ export async function submitPublicBooking(
         });
       }
     }
+  }
+  if(smsConsent&&phone){
+    const {error:consentError}=await supabase.rpc("record_public_service_sms_consent",{
+      p_submission_id:submission.id,p_disclosure:webBookingSmsConsentDisclosure((Array.isArray(settings.businesses)?settings.businesses[0]:settings.businesses)?.name??"the business"),
+      p_version:WEB_BOOKING_SMS_CONSENT_VERSION,
+    });
+    if(consentError)console.error("Public service SMS consent could not be recorded",{businessId:settings.business_id,code:consentError.code});
   }
   const [linkResult, analyticsResult, emailResult, customerSmsResult, managerSmsResult] = await Promise.all([
     supabase.from("jobs").update({ public_booking_id: submission.id }).eq("id", job.id),

@@ -1,3 +1,4 @@
+import {assertCanAccess} from "../entitlements/service";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GoogleRoutesProvider } from "./googleRoutesProvider";
@@ -19,6 +20,7 @@ export async function generateRouteOptimizationSuggestions({
 }: {
   admin: SupabaseClient; businessId: string; routePlanId: string; actorUserId: string; expectedPlanVersion: number;
 }) {
+  await assertCanAccess(admin,businessId,"fleet_route_management");
   const provider = new GoogleRoutesProvider(process.env.GOOGLE_ROUTES_API_KEY ?? "");
   const [{ data: plan }, { data: routes }, { data: stopRows }] = await Promise.all([
     admin.from("route_plans").select("id,version,travel_mode,total_driving_distance_meters,total_driving_duration_seconds").eq("id", routePlanId).eq("business_id", businessId).single(),

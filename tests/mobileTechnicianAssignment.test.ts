@@ -35,6 +35,13 @@ function fixture(){
    return new Query(name);
   },async rpc(name:string,args:Row){
    calls.push({name,args});
+   if(name==="platform_access_snapshot"){
+    const rows=(tables.business_entitlements??[]).filter(r=>r.business_id===args.p_business_id);
+    const suspended=rows.some(r=>r.status==="suspended");
+    const current=rows.find(r=>["active","grace_period"].includes(r.status));
+    return {data:{plan:suspended?null:current?.entitlement_key??null,suspended,
+     complimentary:false,grant_ends_at:null,overrides:{}},error:null};
+   }
    if(fail===args.p_operation_id)return {error:{code:"test_failure"}};
    if(name==="set_mobile_technician_assignment_v1"){
     const type=args.p_target;

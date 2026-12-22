@@ -1,5 +1,5 @@
 import type {SupabaseClient} from "@supabase/supabase-js";
-export async function captureReservedPlatformFee(db:SupabaseClient,input:{reservationId:string;paymentIntentId:string;chargeId:string;applicationFeeId:string;applicationFeeCents:number;eventId:string}){
+export async function captureReservedPlatformFee(db:SupabaseClient,input:{reservationId:string;paymentIntentId:string;chargeId:string;applicationFeeId:string|null;applicationFeeCents:number;eventId:string}){
  const {data,error}=await db.rpc("finalize_platform_fee_reservation",{p_reservation_id:input.reservationId,p_provider_payment_id:input.paymentIntentId,p_provider_charge_id:input.chargeId,p_provider_application_fee_id:input.applicationFeeId,p_provider_application_fee_cents:input.applicationFeeCents,p_event_key:`stripe-capture:${input.eventId}`});
  if(error||data===false)throw new Error(`Platform fee capture failed (${error?.code??"state"}).`);
 }

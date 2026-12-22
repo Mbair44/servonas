@@ -1,3 +1,4 @@
+import {assertCanAccess} from "./entitlements/service";
 import {MobileApiError,requireMobileWorkspace,requireMobileJobAssignment,type MobileAuthorizationContext} from "./mobileApi";
 import {canAccessCustomerMessaging} from "./mobileConversationAccess";
 import {normalizePhone} from "./customerMessages/model";
@@ -9,6 +10,8 @@ export async function requireMobileCustomerMessagingWorkspace(context:MobileAuth
  const workspace=requireMobileWorkspace(context,businessId);
  if(!canAccessCustomerMessaging(workspace.membershipRole))
   throw new MobileApiError("FORBIDDEN","Office messaging access is required.",403);
+ try{await assertCanAccess(context.supabase,businessId,"sms_messaging");}
+ catch{throw new MobileApiError("FORBIDDEN","Messaging requires an eligible subscription.",403);}
  const {data,error}=await context.supabase.rpc("can_access_customer_messaging",{p_business_id:businessId});
  if(error)throw new MobileApiError("SERVICE_UNAVAILABLE","Messaging authorization is unavailable.",503,true);
  if(data!==true)throw new MobileApiError("FORBIDDEN","Messaging access has been revoked.",403);

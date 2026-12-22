@@ -3,11 +3,11 @@ import {WorkspaceNav} from "../../WorkspaceNav";
 import {PayPeriodScheduleForm} from "@/components/PayPeriodScheduleForm";
 import {canManageBusiness} from "@/lib/access";
 import {tenantLocalDate} from "@/lib/timecardCalculations";
-import {requireWorkspace} from "@/lib/workspace";
+import {requireWorkspaceCapability} from "@/lib/workspace";
 import {retryPayPeriodGeneration,savePayPeriodSchedule} from "./actions";
 
 export default async function PayPeriodSettings({params,searchParams}:{params:Promise<{businessSlug:string}>;searchParams:Promise<{success?:string;error?:string;scheduleSaved?:string}>}){
- const {businessSlug}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug),allowed=canManageBusiness(role);
+ const {businessSlug}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspaceCapability(businessSlug,"timekeeping"),allowed=canManageBusiness(role);
  if(!allowed)return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name}/><section className="epic3-content"><div className="workspace-notice error">Only owners and administrators can manage pay periods.</div></section></main>;
  const [{data:settings},{data:revisions},{data:periods}]=await Promise.all([
   supabase.from("business_timekeeping_settings").select("time_zone,workweek_start_day,workweek_start_time,pay_period_anchor_date").eq("business_id",business.id).maybeSingle(),
