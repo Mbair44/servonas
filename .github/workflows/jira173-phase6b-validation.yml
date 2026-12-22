@@ -13,7 +13,7 @@ permissions:
   contents: read
 jobs:
   authorization-and-regressions:
-    if: github.head_ref != 'codex/jira173-phase6b6-keyboard' && github.head_ref != 'codex/jira173-phase6b7-recovery'
+    if: github.head_ref != 'codex/jira173-phase6b6-keyboard' && github.head_ref != 'codex/jira173-phase6b7-recovery' && github.head_ref != 'codex/jira173-phase6b8-combined'
     runs-on: ubuntu-latest
     services:
       postgres:

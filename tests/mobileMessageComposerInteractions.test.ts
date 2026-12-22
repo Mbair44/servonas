@@ -3,6 +3,7 @@ import test from "node:test";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import {transformSync} from "esbuild";
+import * as photoUpload from "../apps/mobile/lib/messagePhotoUpload";
 import {messagePendingKey,recoverMessageDraft,confirmedSubmission} from "../apps/mobile/lib/messageDraftRecovery";
 
 const id="12345678-1234-4234-8234-123456789abc";
@@ -72,7 +73,9 @@ type Element={type:string;props:Record<string,any>};
 function harness(scope:string,jobId?:string,store=secureStore()){
  const states:any[]=[],refs:{current:any}[]=[],effects:any[]=[];
  let si=0,ri=0,ei=0,alert:any,sendResult:any={submitted:true,uncertain:false},sendError=false;
- const sent:any[]=[];
+ const sent:any[]=[],uploads:any[]=[],prepared:any[]=[];
+ let uploadFails=false,photoIndex=0;
+ const jpeg=Buffer.from([255,216,255,224,0,2,255,217]).toString("base64");
  const element=(type:string,props:Record<string,any>):Element=>({type,props});
  const modules:Record<string,any>={
   react:{useState:(initial:any)=>{const i=si++;if(!(i in states))states[i]=initial;
@@ -83,9 +86,21 @@ function harness(scope:string,jobId?:string,store=secureStore()){
   "react/jsx-runtime":{jsx:element,jsxs:element,Fragment:"Fragment"},
   "react-native":{Alert:{alert:(...args:any[])=>{alert=args;}},Keyboard:{dismiss:()=>{}},
    Image:"Image",Pressable:"Pressable",ScrollView:"ScrollView",Text:"Text",TextInput:"TextInput",View:"View",StyleSheet:{create:(x:unknown)=>x}},
-  "expo-secure-store":store.api,"expo-crypto":{randomUUID:()=>id},"expo-image-picker":{},
+  "expo-secure-store":store.api,"expo-crypto":{randomUUID:()=>id},"expo-image-picker":{
+   UIImagePickerPreferredAssetRepresentationMode:{Compatible:"compatible"},
+   requestMediaLibraryPermissionsAsync:async()=>({granted:true}),requestCameraPermissionsAsync:async()=>({granted:true}),
+   launchImageLibraryAsync:async()=>({canceled:false,assets:[{uri:"file:///photo"+(++photoIndex),base64:jpeg}]}),
+   launchCameraAsync:async()=>({canceled:false,assets:[{uri:"file:///camera"+(++photoIndex),base64:jpeg}]})
+  },
   "./navigation-provider":{useNavigation:()=>({state:{userId:"user"}})},
-  "../lib/supabase":{},"../lib/customer-messaging":{},
+  "../lib/supabase":{supabase:{storage:{from:()=>({uploadToSignedUrl:async(...args:any[])=>{
+   uploads.push(args);return {error:uploadFails?Error("storage"):null};
+  }})}}},
+  "../lib/customer-messaging":{prepareMessagePhoto:async(_business:string,input:any,jobId?:string)=>{
+   prepared.push({input,jobId});return {bucket:"customer-message-media",path:"draft/"+prepared.length,
+    uploadToken:"fake",attachmentId:"attachment-"+prepared.length};
+  }},
+  "../lib/messagePhotoUpload":photoUpload,
   "./theme-provider":{createThemedStyles:()=>()=>({placeholder:{color:"#999"}})},
   "../lib/messageDraftRecovery":{messagePendingKey,recoverMessageDraft,confirmedSubmission}
  };
@@ -104,7 +119,7 @@ function harness(scope:string,jobId?:string,store=secureStore()){
  function input(){return all(render()).find(e=>e.type==="TextInput")!;}
  function button(label:string){return all(render()).find(e=>e.type==="Pressable"&&e.props.children?.props?.children===label)!;}
  async function settle(){await new Promise<void>(resolve=>setImmediate(resolve));}
- return {store,render,input,button,settle,sent,alert:()=>alert,
+ return {store,render,input,button,settle,sent,uploads,prepared,elements:()=>all(render()),failUpload:(v:boolean)=>{uploadFails=v;},alert:()=>alert,
   result:(v:any)=>{sendResult=v;},error:()=>{sendError=true;}};
 }
 
@@ -163,4 +178,40 @@ test("ambiguous successful response retains the record",async()=>{
  const h=harness(customer);h.render();await h.settle();h.input().props.onChangeText("hello");
  h.result({submitted:true,uncertain:true});h.button("Send").props.onPress();await h.settle();
  assert.equal(h.store.values.size,1);assert.equal(h.input().props.editable,false);
+});
+
+for(const [name,scope,jobId] of [["office",customer,undefined],["assigned job",job,id]] as const){
+ test(name+" uploads raw JPEG bytes, preserves partial failures and only sends explicitly",async()=>{
+  const h=harness(scope,jobId);h.render();await h.settle();h.input().props.onChangeText("keep this");
+  async function choose(){
+   h.button("＋ Photo").props.onPress();
+   h.alert()[2][1].onPress();await h.settle();
+  }
+  await choose();
+  assert.equal(h.uploads.length,1);assert.ok(h.uploads[0][2] instanceof ArrayBuffer);
+  assert.equal(h.uploads[0][3].contentType,"image/jpeg");assert.equal(h.prepared[0].jobId,jobId);
+  assert.equal(h.sent.length,0);assert.equal(h.input().props.value,"keep this");
+  h.failUpload(true);await choose();
+  assert.equal(h.button("Send").props.disabled,true);
+  assert.ok(h.button("Retry photo upload"));assert.equal(h.input().props.value,"keep this");
+  h.failUpload(false);h.button("Retry photo upload").props.onPress();await h.settle();
+  assert.equal(h.uploads.length,3);assert.equal(h.sent.length,0);
+  h.button("Send").props.onPress();await h.settle();
+  assert.deepEqual(Array.from(h.sent[0].attachmentIds),["attachment-1","attachment-3"]);
+  assert.equal(h.sent[0].body,"keep this");
+ });
+}
+
+test("removing a failed photo preserves uploaded previews and message text",async()=>{
+ const h=harness(customer);h.render();await h.settle();h.input().props.onChangeText("keep draft");
+ const choose=async()=>{h.button("＋ Photo").props.onPress();h.alert()[2][1].onPress();await h.settle();};
+ await choose();h.failUpload(true);await choose();
+ assert.equal(h.elements().filter(e=>e.type==="Image").length,2);
+ h.button("Remove pending photo").props.onPress();
+ assert.equal(h.elements().filter(e=>e.type==="Image").length,1);
+ assert.equal(h.input().props.value,"keep draft");assert.equal(h.button("Send").props.disabled,false);
+ const remove=h.elements().find(e=>e.type==="Pressable"&&e.props.accessibilityLabel==="Remove photo")!;
+ remove.props.onPress();
+ assert.equal(h.elements().filter(e=>e.type==="Image").length,0);
+ assert.equal(h.sent.length,0);
 });

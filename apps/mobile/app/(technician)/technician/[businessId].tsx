@@ -27,7 +27,7 @@ export default function TechnicianHome(){
  const operation=useQuery({queryKey:tenantQueryKey(userId??"pending",businessId,"dashboard-context",next?.id??"none"),queryFn:({signal})=>mobileDashboardContext(businessId,next!.id,signal),enabled:!!userId&&eligible&&!!next&&view!=="jobs",retry:1});
  const go=(jobId:string)=>router.push({pathname:"/jobs/[businessId]/[jobId]",params:{businessId,jobId}});
  if(me.isLoading||home.isLoading&&eligible)return <SafeAreaView style={s.safe}><LoadingState/></SafeAreaView>;
- if(me.isError||home.isError||!eligible||!home.data)return <SafeAreaView style={s.safe}><Screen><AppHeader title="My day" onSettings={()=>router.replace("/")}/><ErrorState message={!eligible?"Technician access is unavailable.":"Unable to load your dashboard."} onRetry={()=>{void me.refetch();void home.refetch();}}/></Screen></SafeAreaView>;
+ if(me.isError||home.isError||!eligible||!home.data)return <SafeAreaView style={s.safe}><Screen><AppHeader title="My day" onSettings={()=>router.replace({pathname:"/",params:{section:"more"}})}/><ErrorState message={!eligible?"Technician access is unavailable.":"Unable to load your dashboard."} onRetry={()=>{void me.refetch();void home.refetch();}}/></Screen></SafeAreaView>;
  return <SafeAreaView style={s.safe}><Screen refreshing={home.isFetching||jobs.isFetching||clock.isFetching} onRefresh={()=>{void home.refetch();if(view==="jobs"){void jobs.refetch();void extraOperations.refetch();}else void clock.refetch();}}>
  {view==="jobs"?<>
  <AppHeader title="Jobs" subtitle={home.data.workspace.displayName} onSettings={()=>setSwitching(true)}/>

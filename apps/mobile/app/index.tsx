@@ -1,12 +1,14 @@
 import {StyleSheet} from "react-native";
 import {createThemedStyles,useAppTheme} from "../components/theme-provider";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {ActivityIndicator,Button,Image,KeyboardAvoidingView,Linking,Platform,Pressable,SafeAreaView,ScrollView,Text,TextInput,View} from "react-native";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useRouter, useLocalSearchParams, usePathname } from "expo-router";
 import {readPendingMessage,clearPendingMessage,messageAccountAllowed} from "../lib/messageNotification";
 import {readPendingBooking,clearPendingBooking,pendingAccountAllowed} from "../lib/bookingNotification";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "../lib/supabase";
+import {useNotificationReadiness} from "../components/notification-readiness";
+import {dashboardDestination} from "../lib/dashboardLaunch";
 import {useNavigation} from "../components/navigation-provider";
 import { preferences,type Experience } from "../lib/preferences";
 import { allowedExperiences } from "../lib/navigation";
@@ -28,9 +30,12 @@ export default function FoundationScreen() {
   const [error, setError] = useState<string>();
   const [notificationMessage,setNotificationMessage]=useState<string>();
   const client = useQueryClient();
-  const router = useRouter();
+  const router = useRouter(),path=usePathname(),notificationsReady=useNotificationReadiness();
+  const [checkedAccount,setCheckedAccount]=useState<string|null>(null);
+  const launched=useRef<string|null>(null);
   const {section}=useLocalSearchParams<{section?:string}>();
   const {state:navigation,workspace,select,retry,getSnapshot}=useNavigation();
+  const sessionId=session?.user?.id as string|undefined,workspaceId=workspace?.id;
 
   useEffect(() => {
     void supabase.auth.getSession().then(({data})=>{setSession(data.session);setReady(true);});
@@ -38,32 +43,35 @@ export default function FoundationScreen() {
     return()=>data.subscription.unsubscribe();
   },[]);
   useEffect(()=>{
-    if(!ready||!session)return;
+    if(!ready||!sessionId||!notificationsReady)return;
     let active=true;
+    setCheckedAccount(null);
     void (async()=>{
       const pending=await readPendingBooking();
       if(!active)return;
       if(pending){
-        if(!pendingAccountAllowed(pending,session.user.id))await clearPendingBooking();
+        if(!pendingAccountAllowed(pending,sessionId))await clearPendingBooking();
         else {router.replace("/booking-notification" as never);return;}
       }
       const message=await readPendingMessage();
-      if(!active||!message)return;
-      if(!messageAccountAllowed(message,session.user.id)){await clearPendingMessage();return;}
-      router.replace("/message-notification" as never);
+      if(!active)return;
+      if(message){
+        if(!messageAccountAllowed(message,sessionId))await clearPendingMessage();
+        else {router.replace("/message-notification" as never);return;}
+      }
+      if(active)setCheckedAccount(sessionId);
     })();
     return()=>{active=false;};
-  },[ready,session?.user.id,router]);
+  },[ready,sessionId,notificationsReady,router]);
 
   const workspaces=navigation.workspaces;
   const experience=navigation.experience;
   useEffect(()=>{
-    if(!session||!workspace)return;
-    const subscription=watchIncomingMessagePushToken(workspace.id);
+    if(!sessionId||!workspaceId)return;
+    const subscription=watchIncomingMessagePushToken(workspaceId);
     return()=>subscription.remove();
-  },[session?.user.id,workspace?.id]);
+  },[sessionId,workspaceId]);
   const navigateSelection=(id:string,selected:Experience|null)=>{
-    if(section!=="more")return;
     if(selected==="office")router.replace({pathname:"/office/[businessId]",params:{businessId:id}});
     else if(selected==="technician")router.replace({pathname:"/technician/[businessId]",params:{businessId:id}});
     else router.replace("/");
@@ -78,10 +86,23 @@ export default function FoundationScreen() {
   const switchExperience=async(value:Experience)=>{
     if(workspace&&await select(workspace.id,value))navigateSelection(workspace.id,value);
   };
+  useEffect(()=>{
+    const destination=dashboardDestination({path,section,account:session?.user.id??null,checkedAccount,
+      phase:navigation.phase,workspace,experience});
+    if(!destination){launched.current=null;return;}
+    const key=JSON.stringify(destination);
+    if(launched.current===key)return;
+    launched.current=key;
+    router.replace(destination as never);
+  },[path,section,session?.user.id,checkedAccount,navigation.phase,workspace,experience,router]);
   if(!ready||navigation.phase==="restoring"||navigation.phase==="switching")return <Center text="Restoring secure session…" />;
   if(!session)return <Login email={email} password={password} error={error} onEmail={setEmail} onPassword={setPassword} onError={setError} />;
   if(navigation.phase==="error")return <ErrorState message="Unable to verify workspaces." onRetry={()=>void retry()} />;
-  if(!workspaces.length||!workspace)return <NoWorkspace />;
+  if(!workspaces.length)return <NoWorkspace />;
+  if(!workspace)return <View style={styles.content}><Text style={styles.title}>Select a workspace</Text>
+    {workspaces.map(item=><ButtonAction key={item.id} label={item.displayName} onPress={()=>void switchWorkspace(item.id)}/>)}
+    <Button title="Sign out" onPress={()=>void supabase.auth.signOut()}/></View>;
+  if(experience&&section!=="more")return <Center text="Opening dashboard…"/>;
   const experiences=allowedExperiences(workspace);
   const openExperience = () => {
     if (experience === "office") router.replace({ pathname: "/office/[businessId]", params: { businessId: workspace.id } });
@@ -180,7 +201,7 @@ function Login({ email, password, error, onEmail, onPassword, onError }: { email
       <ScrollView contentContainerStyle={styles.loginScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <View style={styles.loginContent}>
           <View style={styles.brand}>
-            <Image source={icon} style={styles.logo} accessibilityLabel="Servonas" />
+            <Image source={icon} style={styles.logo} alt="Servonas" accessibilityLabel="Servonas" />
             <Text style={styles.wordmark}>Servonas</Text>
             <Text style={styles.welcome}>Welcome back</Text>
             <Text style={styles.loginDescription}>Sign in to manage your work with confidence.</Text>

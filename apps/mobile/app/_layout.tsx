@@ -3,6 +3,7 @@ import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import {StatusBar} from "react-native";
 import {ThemeProvider,useAppTheme} from "../components/theme-provider";
 import {NavigationProvider} from "../components/navigation-provider";
+import {NotificationReadiness} from "../components/notification-readiness";
 import {MobileNavigation} from "../components/mobile-navigation";
 import {useEffect,useRef,useState} from "react";
 import * as Notifications from "expo-notifications";
@@ -17,9 +18,10 @@ export default function RootLayout(){
 }
 function ThemedApp(){
  const {colors}=useAppTheme();
- return <><StatusBar barStyle={colors.background==="#101722"?"light-content":"dark-content"}/><NotificationNavigation/><MobileNavigation><Stack screenOptions={{headerShown:false,contentStyle:{backgroundColor:colors.background}}}/></MobileNavigation></>;
+ return <><StatusBar barStyle={colors.background==="#101722"?"light-content":"dark-content"}/><NotificationNavigation><MobileNavigation><Stack screenOptions={{headerShown:false,contentStyle:{backgroundColor:colors.background}}}/></MobileNavigation></NotificationNavigation></>;
 }
-function NotificationNavigation(){
+function NotificationNavigation({children}:{children:React.ReactNode}){
+ const [ready,setReady]=useState(false);
  const router=useRouter(),navigation=useRootNavigationState(),queue=useRef(Promise.resolve());
  useEffect(()=>{
   if(!navigation?.key)return;
@@ -37,10 +39,13 @@ function NotificationNavigation(){
     if(!message||!await rememberMessage(id,message,session?.user.id??null))return;
     router.replace(session?"/message-notification":"/");
    }).catch(()=>undefined);
+   return queue.current;
   };
   const subscription=Notifications.addNotificationResponseReceivedListener(open);
-  void Notifications.getLastNotificationResponseAsync().then(response=>{if(response)open(response);}).catch(()=>undefined);
-  return()=>subscription.remove();
+  let live=true;
+  void Notifications.getLastNotificationResponseAsync().then(response=>response?open(response):undefined)
+   .catch(()=>undefined).finally(()=>{if(live)setReady(true);});
+  return()=>{live=false;subscription.remove();};
  },[navigation?.key,router]);
- return null;
+ return <NotificationReadiness.Provider value={ready}>{children}</NotificationReadiness.Provider>;
 }
