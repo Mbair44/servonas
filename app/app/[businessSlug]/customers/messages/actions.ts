@@ -1,5 +1,5 @@
 "use server";
-import {requireWorkspace} from "@/lib/workspace";
+import {requireCustomerMessagingWorkspace} from "@/lib/customerMessages/authorization";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {sendTenantTwilioMessage,TenantSmsError} from "@/lib/twilio/messageUsage";
 import {recoverHistoricalBookingTexts} from "@/lib/customerMessages/historyProvider";
@@ -7,7 +7,7 @@ import {loadInbox,markConversationRead,replyToConversation} from "@/lib/customer
 import {customerMessageMediaBucket} from "@/lib/customerMessages/media";
 import {uploadValidationError} from "@/lib/customerMessages/uploadPolicy";
 async function context(slug:string){
- const {business}=await requireWorkspace(slug);
+ const {business}=await requireCustomerMessagingWorkspace(slug);
  const db=getSupabaseAdmin();if(!db)throw new Error("Messaging storage is unavailable.");
  return {db,businessId:business.id as string};
 }

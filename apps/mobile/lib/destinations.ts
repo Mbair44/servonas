@@ -4,7 +4,7 @@ import type {Experience} from "./preferences";
 export type TabId = "home" | "bookings" | "messages" | "team" | "more" | "my-day" | "jobs" | "timecards";
 export type Destination = {id: TabId; label: string; symbol: string; available: boolean};
 export function canMessage(workspace: Workspace) {
-  return ["owner", "admin", "manager"].includes(workspace.membershipRole) || workspace.technicianEligible;
+  return ["owner", "admin", "manager"].includes(workspace.membershipRole);
 }
 export function canUseExperience(workspace: Workspace, experience: Experience) {
   return experience === "office"
@@ -22,7 +22,7 @@ export function destinations(workspace: Workspace, experience: Experience): Dest
   ] : [
     {id:"my-day",label:"My Day",symbol:"⌂",available:true},
     {id:"jobs",label:"Jobs",symbol:"▣",available:true},
-    messages, {id:"timecards",label:"Timecards",symbol:"◷",available:true}, more,
+    {...messages,available:false}, {id:"timecards",label:"Timecards",symbol:"◷",available:true}, more,
   ];
 }
 // Future surfaces stay unavailable until their authorized read APIs exist.
@@ -68,6 +68,6 @@ export function routeWorkspace(path:string):{id:string;experience:Experience|nul
  if(parts[0]==="office")return {id:parts[1],experience:"office"};
  if(parts[0]==="technician"||parts[0]==="timecards")return {id:parts[1],experience:"technician"};
  if(["bookings","booking-settings","rental-notice"].includes(parts[0]))return {id:parts[1],experience:"office"};
- if(parts[0]==="messages"||parts[0]==="jobs")return {id:parts[1],experience:null};
+ if(parts[0]==="messages"||parts[0]==="jobs"||parts[0]==="job-message")return {id:parts[1],experience:null};
  return null;
 }
