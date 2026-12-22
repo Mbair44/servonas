@@ -1,6 +1,5 @@
 import {randomUUID} from "node:crypto";
 import {sendExpoIncomingMessagePush} from "@/lib/mobilePush/expoPush";
-import {buildIncomingMessagePreview} from "@/lib/mobilePush/preview";
 import {logPushEvent} from "@/lib/mobilePush/telemetry";
 
 const batch=25,maxRetries=5;
@@ -33,7 +32,7 @@ export async function dispatchInboundMessagePushes(db:Db):Promise<DispatchSummar
   const traceId=item.trace_id??null;
   logPushEvent("claimed",{traceId:item.trace_id??null,workerId:owner,deliveryId:item.id});
   const [{data:message},{data:device},{data:business}]=await Promise.all([
-   db.from("customer_messages").select("id,business_id,direction,customer_id,counterparty_phone_e164,body").eq("id",item.message_id).eq("business_id",item.business_id).maybeSingle(),
+   db.from("customer_messages").select("id,business_id,direction,customer_id").eq("id",item.message_id).eq("business_id",item.business_id).maybeSingle(),
    db.from("mobile_device_registrations").select("id,user_id,expo_push_token,installation_id,is_active,updated_at").eq("id",item.device_registration_id).eq("business_id",item.business_id).maybeSingle(),
    db.from("businesses").select("name").eq("id",item.business_id).maybeSingle(),
   ]);
@@ -47,13 +46,17 @@ export async function dispatchInboundMessagePushes(db:Db):Promise<DispatchSummar
   const submissionToken=randomUUID();const {data:begun,error:beginError}=await db.rpc("begin_inbound_message_push_submission",{p_id:item.id,p_lease_owner:owner,p_submission_token:submissionToken});
   if(beginError||!begun){logPushEvent("submission_not_owned",{traceId:item.trace_id??null,deliveryId:item.id,workerId:owner});skipped++;continue;}
   logPushEvent("submission_started",{traceId:item.trace_id??null,deliveryId:item.id,workerId:owner});
-  let customer:null|{first_name?:string|null;last_name?:string|null;company_name?:string|null}=null,attachments:null|{content_type?:string|null}[]=null;
-  await Promise.all([
-   message.customer_id?db.from("customers").select("first_name,last_name,company_name").eq("id",message.customer_id).eq("business_id",item.business_id).maybeSingle().then((result:any)=>{customer=result.data??null;}):Promise.resolve(),
-   db.from("customer_message_attachments").select("content_type,ordinal").eq("message_id",message.id).eq("business_id",item.business_id).order("ordinal").limit(10).then((result:any)=>{attachments=result.data??[];})
-  ]);
-  const preview=buildIncomingMessagePreview({customer,phone:message.counterparty_phone_e164,body:message.body,attachments,businessName:business.name});
-  const result=await sendExpoIncomingMessagePush({token:device.expo_push_token,businessId:item.business_id,messageId:item.message_id,conversationKey:message.customer_id?`customer:${message.customer_id}`:null,...preview});
+  // A handoff or logout can occur after the initial authorization lookup.
+  const {data:currentDevice,error:deviceError}=await db.from("mobile_device_registrations")
+   .select("id").eq("id",device.id).eq("business_id",item.business_id)
+   .eq("user_id",device.user_id).eq("is_active",true).eq("updated_at",device.updated_at).maybeSingle();
+  if(deviceError||!currentDevice){
+   await complete(db,item.id,owner,submissionToken,"terminal_failure",{provider_outcome:{reason:"device_changed"}});
+   skipped++;continue;
+  }
+  // Never put customer text, sender names or business names in OS notifications.
+  const result=await sendExpoIncomingMessagePush({token:device.expo_push_token,businessId:item.business_id,
+   messageId:item.message_id,recipientUserId:device.user_id,conversationKey:message.customer_id?`customer:${message.customer_id}`:null});
   if(result.kind==="accepted"){await complete(db,item.id,owner,submissionToken,"delivered",{provider_outcome:{accepted:true,ticket_id:result.ticketId,device_registration_updated_at:device.updated_at}});logPushEvent("submission_accepted",{traceId:item.trace_id??null,deliveryId:item.id});accepted++;continue;}
   if(result.kind==="invalid_token"){await db.from("mobile_device_registrations").update({is_active:false,deactivated_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("id",device.id).eq("business_id",item.business_id).eq("user_id",device.user_id).eq("updated_at",device.updated_at);await complete(db,item.id,owner,submissionToken,"terminal_failure",{provider_outcome:{reason:result.reason}});skipped++;continue;}
   if(result.kind==="rejected"){await complete(db,item.id,owner,submissionToken,"terminal_failure",{provider_outcome:{reason:result.reason,details:result.details}});skipped++;continue;}

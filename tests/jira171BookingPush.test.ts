@@ -11,9 +11,9 @@ const context={businessId:"business",bookingId:"booking",serviceJobId:null,finan
 test("single and array tickets retain IDs and incoming data stays compatible",async()=>{
  for(const data of [{status:"ok",id:"ticket"},[{status:"ok",id:"ticket"}]]){
   let sent:any;
-  const result=await sendExpoIncomingMessagePush({token,businessId:"b",messageId:"m",conversationKey:null,title:"t",body:"b"},(async(_url,init)=>{sent=JSON.parse(String(init?.body));return response({data});}) as typeof fetch);
+  const result=await sendExpoIncomingMessagePush({token,businessId:"b",messageId:"m",conversationKey:null,recipientUserId:"user-a"},(async(_url,init)=>{sent=JSON.parse(String(init?.body));return response({data});}) as typeof fetch);
   assert.deepEqual(result,{kind:"accepted",ticketId:"ticket"});
-  assert.deepEqual(sent.data,{businessId:"b",messageId:"m",conversationKey:null});
+  assert.deepEqual(sent.data,{businessId:"b",messageId:"m",conversationKey:null,recipientUserId:"user-a"});
  }
 });
 test("provider failure classification and ambiguous outcomes",async()=>{
@@ -27,19 +27,18 @@ test("provider failure classification and ambiguous outcomes",async()=>{
 });
 test("financial and privacy formatting never leaks restricted details",()=>{
  const owner=formatBookingPush(context);
- assert.match(owner.body,/\$232\.85/);
- const restricted=formatBookingPush({...context,financial:false});
- assert.doesNotMatch(restricted.body,/232|Total|\$/);
- const privatePush=formatBookingPush({...context,privacy:true});
- assert.doesNotMatch(privatePush.body,/Jessica|Castle|232|Total/);
+ assert.equal(owner.body,"New activity. Open Servonas to view.");
+ for(const options of [{financial:false},{privacy:true},{snapshot:{...context.snapshot,notificationType:"booking_payment_received" as const,amountCents:12345}}]){
+  const push=formatBookingPush({...context,...options});
+  assert.doesNotMatch(JSON.stringify(push),/Jessica|Castle|232|12345|Total|\$/);
+ }
  assert.deepEqual(owner.data,{type:"booking_confirmed",version:1,businessId:"business",bookingId:"booking"});
- assert.doesNotMatch(JSON.stringify(owner.data),/Jessica|232|Total/);
 });
 test("package, mixed and service summaries use canonical identities",()=>{
  const mixed=formatBookingPush({...context,snapshot:{...context.snapshot,package:{packages:[{name:"Party Package"}]},items:[{name:"Table"}]}});
- assert.match(mixed.body,/Party Package, Table/);
+ assert.doesNotMatch(mixed.body,/Party Package|Table/);
  const service=formatBookingPush({...context,bookingId:null,serviceJobId:"abcdef123456",snapshot:{...context.snapshot,items:[],serviceName:"Cleaning"}});
- assert.match(service.body,/Cleaning/);
+ assert.doesNotMatch(service.body,/Cleaning/);
  assert.deepEqual(service.data,{type:"booking_confirmed",version:1,businessId:"business",serviceJobId:"abcdef123456"});
 });
 test("receipt classifications and message dispatch isolation",async()=>{
@@ -52,7 +51,7 @@ test("receipt classifications and message dispatch isolation",async()=>{
 test("booking worker persists tickets and schedules bounded retries with mocked Expo",async()=>{
  const {dispatchBookingPushes,reconcileBookingPushReceipts}=await import("../lib/bookingPush/worker");
  const calls:{name:string;args:any}[]=[];
- const db={rpc:async(name:string,args:any)=>{
+ const db={from:()=>{const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:{user_id:"user-a"}})};return q;},rpc:async(name:string,args:any)=>{
   calls.push({name,args});
   if(name==="expand_booking_push")return {data:1};
   if(name==="claim_booking_push")return {data:args.p_receipts?[{id:"a",ticket_id:"ticket",receipt_attempts:1}]:[{id:"a",attempts:0},{id:"b",attempts:3}]};

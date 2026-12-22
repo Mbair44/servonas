@@ -8,7 +8,7 @@ import {preferences} from "../lib/preferences";
 import {NavigationState} from "../lib/navigation-state";
 import {clearBookingDraftForWorkspace} from "../lib/bookingDraft";
 import {clearBookingViews} from "../lib/booking-list-state";
-import {deactivateIncomingMessageNotifications} from "../lib/deviceNotifications";
+import {revokePreviousAccountNotifications} from "../lib/deviceNotifications";
 
 const Context=createContext<NavigationState|null>(null);
 export function NavigationProvider({children}:{children:React.ReactNode}){
@@ -34,7 +34,7 @@ export function NavigationProvider({children}:{children:React.ReactNode}){
    void client.cancelQueries({queryKey:["tenant"]});
    client.removeQueries({queryKey:["tenant"]});
    if(previous!==next){
-    if(previous){clearBookingDraftForWorkspace(previous);void deactivateIncomingMessageNotifications([previous]).catch(()=>undefined);}
+    if(previous){clearBookingDraftForWorkspace(previous);}
     if(next)clearBookingDraftForWorkspace(next);
    }
   }
@@ -48,7 +48,14 @@ export function NavigationProvider({children}:{children:React.ReactNode}){
    clearBookingViews();
    if(previous&&previous!==id)void clearDashboardPreferences(previous,navigation.getSnapshot().workspaces.map(w=>w.id)).catch(()=>undefined);
    client.clear();
-   void navigation.session(id);
+   void navigation.session(id).then(()=>{
+    if(!id)return;
+    // Run after the auth callback has returned and the workspace is verified.
+    setTimeout(()=>{
+     const snapshot=navigation.getSnapshot(),businessId=snapshot.workspaces[0]?.id;
+     if(snapshot.userId===id&&snapshot.phase==="ready"&&businessId)void revokePreviousAccountNotifications(businessId);
+    },0);
+   });
   };
   const {data}=supabase.auth.onAuthStateChange((_event,session)=>{if(live)accept(session?.user.id??null);});
   void supabase.auth.getSession().then(({data})=>{if(live&&previousUser.current===undefined)accept(data.session?.user.id??null);});
