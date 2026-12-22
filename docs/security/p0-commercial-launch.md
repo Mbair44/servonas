@@ -1,6 +1,6 @@
 # P0 commercial launch release gate
 
-Status: **NO-GO** until isolated, signed Stripe test-mode acceptance passes for subscriptions AND actual Connect application fees. No live configuration or customer data is changed by this candidate.
+Status: Stripe sandbox hosted checkout and fee acceptance evidence is recorded in [Phase E.1 acceptance](p0-phase-e1-acceptance.md). Production release remains **NO-GO** pending owner authorization, live configuration verification and real email delivery acceptance. No live configuration or customer data is changed by this candidate.
 
 ## Policy and entitlement matrix
 
