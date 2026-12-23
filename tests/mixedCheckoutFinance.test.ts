@@ -61,8 +61,9 @@ test("coupon uses selected direct lines and excludes included parts, fees and ad
  assert.equal(quote.subtotalCents,28251);
  assert.equal(quote.snapshot.lines.find(line=>line.id==="direct")?.discountCents,1000);
  assert.ok(quote.snapshot.lines.filter(line=>line.id!=="direct").every(line=>line.discountCents===0));
- assert.equal(quote.depositCents,quote.totalCents-quote.taxCents);
- assert.equal(quote.remainingBalanceCents,quote.taxCents);
+ // Full payment includes tax, as required by the payment allocation contract.
+ assert.equal(quote.depositCents,quote.totalCents);
+ assert.equal(quote.remainingBalanceCents,0);
 });
 
 test("automatic tax receives discounted component allocations and preserves individual tax codes",async()=>{
@@ -293,4 +294,22 @@ test("furniture setup applies physical-unit rates and the configured minimum",()
  assert.equal(setupService.calculateSetupServiceFee(rule,{Tables:2,Chairs:12}).feeCents,1500);
  assert.equal(setupService.calculateSetupServiceFee(rule,{Tables:4,Chairs:24}).feeCents,2400);
  assert.equal(setupService.calculateSetupServiceFee(rule,{Tables:10,Chairs:60}).feeCents,6000);
+});
+
+test("setup never adds unrelated tax to percentage deposits in either display mode",async()=>{
+ const lines=[{id:"rental",amountCents:10000,taxable:true},{id:"rental_setup_service:product:table",amountCents:2000,taxable:true}];
+ const input={lines,delivery:{id:"delivery",amountCents:0,taxable:false},discountCents:0,
+  discountIncludesDelivery:false,settings:manual,exempt:false,depositPercent:50,
+  depositExcludedLineIds:new Set(["rental_setup_service:product:table"])};
+ for(const [displayMode,total,tax,deposit] of [
+  ["exclusive",13200,1200,5000],["inclusive",12000,1091,4546],
+ ] as const){
+  const quote=await calculateMixedCheckoutFinance({...input,settings:{...manual,displayMode}},unused);
+  assert.equal(quote.totalCents,total);
+  assert.equal(quote.taxCents,tax);
+  assert.equal(quote.depositCents,deposit);
+  assert.equal(quote.remainingBalanceCents,total-deposit);
+  const full=await calculateMixedCheckoutFinance({...input,settings:{...manual,displayMode},depositPercent:100},unused);
+  assert.equal(full.depositCents,total);
+ }
 });
