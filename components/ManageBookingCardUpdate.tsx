@@ -17,7 +17,7 @@ function CardForm({ token, clientSecret, onCancel, onSaved, onLoadError, onReady
     if (!data.ok) { setError(data.error ?? "We couldn't update the payment method right now."); return; }
     onSaved(data.brand, data.last4);
   }}>
-    <strong className="manage-booking-card-form-title">Use a different card</strong><p>Enter the card you&apos;d like us to use for the scheduled balance payment.</p>
+    <strong className="manage-booking-card-form-title">Use a different card</strong><p>Enter a card to save securely with Stripe. Saving it does not charge you.</p>
     <div className="manage-booking-card-element">{fallback ? <CardElement onReady={ready}/> : <PaymentElement onReady={ready} onLoadError={() => { setFallback(true); setElementReady(false); }}/>}</div>
     <div className="manage-booking-card-actions"><button className="button" disabled={!stripe || saving} hidden={!elementReady}>{saving ? "Saving..." : "Save new card"}</button><button className="button secondary small" type="button" disabled={saving} onClick={onCancel}>Cancel</button></div>
     {error && <p role="alert">{error}</p>}
@@ -30,8 +30,8 @@ export function ManageBookingCardUpdate({ token }: { token: string }) {
   const open = async () => { if (opening) return; setOpening(true); setError(""); setSuccess(null); try { const response = await fetch(`/api/manage-booking/${token}/setup-intent`, { method: "POST" }); const data = await response.json(); if (!data.clientSecret || !data.publishableKey || !data.connectedAccount) { setError(data.error ?? "We couldn't open a secure card form right now."); return; } setElementState("loading"); setSetup(data); } catch { setError("We couldn't open a secure card form right now."); } finally { setOpening(false); } };
   const close = () => { setSetup(null); setElementState("loading"); };
   return <div className="manage-booking-card-update">
-    <button className="button secondary" type="button" disabled={opening} onClick={open}>{opening ? "Opening secure card form..." : "Change card for scheduled payment"}</button>
+    <button className="button secondary" type="button" disabled={opening} onClick={open}>{opening ? "Opening secure card form..." : "Update payment method"}</button>
     {setup && stripePromise && <Elements stripe={stripePromise} options={{ clientSecret: setup.clientSecret }}><CardForm token={token} clientSecret={setup.clientSecret} onCancel={close} onSaved={(brand, last4) => { close(); setSuccess({ brand, last4 }); }} onReady={() => setElementState("ready")} onLoadError={() => setElementState("failed")}/></Elements>}
-    {elementState === "loading" && setup && <p role="status">Loading secure card form...</p>}{elementState === "failed" && <p role="alert">We couldn&apos;t load the secure card form. Please refresh and try again.</p>}{error && <p role="alert">{error}</p>}{success && <div className="manage-booking-card-success" role="status"><strong>✓ Payment method updated</strong><span>We&apos;ll use this card for your scheduled balance payment.</span>{success.brand && success.last4 && <small>{String(success.brand).replace(/^./, char => char.toUpperCase())} •••• {success.last4}</small>}</div>}
+    {elementState === "loading" && setup && <p role="status">Loading secure card form...</p>}{elementState === "failed" && <p role="alert">We couldn&apos;t load the secure card form. Please refresh and try again.</p>}{error && <p role="alert">{error}</p>}{success && <div className="manage-booking-card-success" role="status"><strong>✓ Payment method updated</strong><span>Your payment method was saved. No charge was made.</span>{success.brand && success.last4 && <small>{String(success.brand).replace(/^./, char => char.toUpperCase())} •••• {success.last4}</small>}</div>}
   </div>;
 }

@@ -1,3 +1,4 @@
+import {bookingPaymentNeedsReview} from "@/lib/bookingManage/paymentSafety";
 import {isMixedBookingSnapshot,loadRentalBundlePresentation} from "@/lib/rentalBookingPresentation";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {generatePublicDocumentToken,publicDocumentTokenHash} from "@/lib/publicDocumentToken";
@@ -74,6 +75,7 @@ async function runCompletedJobBilling(jobId:string,options:CompletionBillingOpti
   console.error("Completed-job billing invoice lookup failed",{jobId,invoiceId,code:invoiceError?.code});
   return{ok:false,invoiceId,error:"invoice_lookup_failed"};
  }
+ if(await bookingPaymentNeedsReview(db,invoice.business_id,jobId))return{ok:false,invoiceId,action:"payment_failed",error:"payment_operation_requires_reconciliation"};
  const {data:sourceJob}=await db.from("jobs").select("discount_snapshot").eq("id",jobId).eq("business_id",invoice.business_id).maybeSingle();
  if(sourceJob?.discount_snapshot){const {error:snapshotError}=await db.from("invoices").update({discount_snapshot:sourceJob.discount_snapshot}).eq("id",invoiceId).eq("status","draft");if(snapshotError)return {ok:false,invoiceId,error:"discount_snapshot_failed"};}
  const [{data:customerBilling},{data:businessBilling}]=await Promise.all([
