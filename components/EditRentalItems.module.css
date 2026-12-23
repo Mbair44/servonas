@@ -1,0 +1,20 @@
+.dialog{width:min(940px,calc(100vw - 32px));max-height:90dvh;overflow:auto;border:1px solid #dbe3ef;border-radius:18px;padding:24px;color:#172033;background:#fff;box-shadow:0 24px 80px #17203338}
+.dialog::backdrop{background:#17203380}
+.header,.row,.stepper,.check{display:flex;align-items:center;gap:12px}
+.header{justify-content:space-between}.header h2,.dialog h3{margin:0}
+.header small,.row small,.note{color:#596579}.note{font-size:.9rem}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.columns section,.summary{min-width:0;border:1px solid #dbe3ef;border-radius:12px;padding:16px}
+.row{padding:12px 0;border-bottom:1px solid #e5eaf1;justify-content:space-between}
+.row small,.row strong{display:block}.row small{font-size:.78rem;margin-top:3px}
+.name{flex:1;min-width:0}.image,.placeholder{width:42px;height:42px;object-fit:cover;border-radius:8px;flex:none}
+.placeholder{display:grid;place-items:center;background:#eef2f7;color:#64748b}
+.stepper{gap:5px;flex:none}.stepper button{width:30px;height:30px;border:1px solid #cbd5e1;border-radius:8px;background:white;color:#172033;font-size:1rem;cursor:pointer}
+.stepper button:disabled{opacity:.4;cursor:default}.stepper span{min-width:22px;text-align:center}
+.field{display:grid;gap:5px;margin:10px 0;font-size:.85rem;font-weight:600}
+.field input,.field select{width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:8px;padding:9px;background:white;color:#172033}
+.catalog{max-height:340px;overflow:auto}.summary{margin-top:16px;background:#f8fafc}
+.summary dl{margin:8px 0}.summary dl div{display:flex;justify-content:space-between;gap:10px;padding:4px 0}
+.summary dd{margin:0;font-weight:650}.check{align-items:flex-start;font-size:.87rem;margin:10px 0}
+.error{padding:10px;border-radius:8px;background:#fff1f2;color:#9f1239}.success{padding:18px;background:#ecfdf5;border-radius:10px}
+@media(max-width:650px){.dialog{width:100%;max-width:100%;max-height:100dvh;height:100dvh;margin:0;border:0;border-radius:0;padding:16px;box-sizing:border-box}.columns{grid-template-columns:1fr;gap:12px}.catalog{max-height:260px}.stepper button{width:36px;height:36px}.summary{position:static}}
