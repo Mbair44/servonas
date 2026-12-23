@@ -11,7 +11,7 @@ trap 'pg_ctl -D "$temp/data" stop -m fast' EXIT
 psql_local() { psql -h "$temp/socket" -p 55436 -d postgres -v ON_ERROR_STOP=1 "$@"; }
 cd "$root"
 psql_local -f tests/fixtures/jira136-package-postgres.sql \
-  -f supabase/migrations/20261223040236_package_preserving_rental_amendment.sql \
+  -f supabase/migrations/20261223160431_package_preserving_rental_amendment.sql \
   -f tests/fixtures/jira136-package-assertions.sql
 psql_local -f tests/fixtures/jira136-package-payment-race.sql
 cat > "$temp/payment.sql" <<PAYMENT_SQL
