@@ -215,7 +215,7 @@ begin
   update bookings set updated_at=updated_at+interval '1 second' where id=pg_temp.f('booking');
   perform commit_preserved_package_removal(pg_temp.f('business'),pg_temp.f('booking'),x.amendment_id,x.revision_id);
   raise exception 'Stale removal accepted';
- exception when serialization_failure then null; end;
+ exception when sqlstate 'PT409' then null; end;
  begin
   perform claim_p0_booking_checkout(pg_temp.f('business'),pg_temp.f('booking'),3485,'removal-race-checkout');
   perform commit_preserved_package_removal(pg_temp.f('business'),pg_temp.f('booking'),x.amendment_id,x.revision_id);

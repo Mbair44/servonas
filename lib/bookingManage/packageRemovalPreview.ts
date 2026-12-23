@@ -21,7 +21,12 @@ export function planStandaloneRemoval(input: {
   if (!integer(before) || !integer(unit) || !Number.isSafeInteger(quantity) || quantity<1 || quantity>before ||
       matches.length!==1 || aggregate.length!==1 || aggregate[0].quantity<before)
     throw new Error("Package contents or ambiguous quantities require review.");
+  const allocation=allocations.filter(a=>a.booking_item_id===item.id && a.quantity===before &&
+    Number(a.allocated_rental_revenue_cents)===before*unit && Number(a.list_price_cents)===before*unit);
+  if(allocation.length!==1)throw new Error("Package allocation requires review.");
   const candidates = sources.flatMap(source => {
+    const itemTime=Date.parse(item.created_at),sourceTime=Date.parse(source.created_at);
+    if(!Number.isFinite(itemTime)||!Number.isFinite(sourceTime)||itemTime<sourceTime)return [];
     const quote=source.pricing_snapshot?.addition??source.pricing_snapshot;
     const lines=quote?.plan?.lines??[], taxes=quote?.deltaTaxLines??[];
     if (!lines.some((l:Row)=>l.inventoryItemId===id && l.unitPriceCents===unit && l.quantity>=before)) return [];
@@ -31,7 +36,11 @@ export function planStandaloneRemoval(input: {
   // Original standalone checkout lines use the inventory UUID as their tax reference.
   const original = allocations.filter(a=>a.booking_item_id===item.id && a.quantity===before &&
     Number(a.allocated_rental_revenue_cents)===before*unit && Number(a.list_price_cents)===before*unit);
-  if(!candidates.length && original.length===1 && taxLines.some(t=>t.id===id))
+  const hasAddedProduct=sources.some(source=>{
+    const quote=source.pricing_snapshot?.addition??source.pricing_snapshot;
+    return (quote?.deltaTaxLines??[]).some((t:Row)=>String(t.id).endsWith(id));
+  });
+  if(!candidates.length && !hasAddedProduct && original.length===1 && taxLines.some(t=>t.id===id))
     candidates.push({sourceId:null as unknown as string,taxLineId:id});
   if(candidates.length!==1) throw new Error("Standalone pricing requires review.");
   const source=candidates[0], current=taxLines.filter(t=>t.id===source.taxLineId);
@@ -67,14 +76,14 @@ export async function loadRemovalContext(db:SupabaseClient,businessId:string,boo
   if(error||!booking||booking.status!=="confirmed") throw new Error("A confirmed booking is required.");
   const [bundle,items,revisions,allocations]=await Promise.all([
     db.from("booking_bundle_selections").select("*").eq("business_id",businessId).eq("booking_id",bookingId).maybeSingle(),
-    db.from("booking_items").select("id,inventory_item_id,item_name_snapshot,quantity,unit_price_cents,operator_selected,option_selections").eq("booking_id",bookingId),
+    db.from("booking_items").select("id,inventory_item_id,item_name_snapshot,quantity,unit_price_cents,operator_selected,option_selections,created_at").eq("booking_id",bookingId),
     db.from("booking_amendment_revisions").select("amendment_id").eq("business_id",businessId).eq("booking_id",bookingId).eq("status","committed"),
     db.from("booking_bundle_item_allocations").select("*").eq("business_id",businessId).eq("booking_id",bookingId),
   ]);
   if(bundle.error||items.error||revisions.error||allocations.error||bundle.data?.bundle_snapshot?.version===2)
     throw new Error("This booking requires a separate amendment review.");
   const ids=[...new Set((revisions.data??[]).map(x=>x.amendment_id))];
-  const sources=ids.length?await db.from("booking_amendments").select("id,pricing_snapshot,proposal_payload")
+  const sources=ids.length?await db.from("booking_amendments").select("id,pricing_snapshot,proposal_payload,created_at")
     .eq("business_id",businessId).eq("booking_id",bookingId).in("id",ids):{data:[],error:null};
   if(sources.error) throw new Error("Amendment history is unavailable.");
   const eligible=(sources.data??[]).filter(x=>["preserved_package_add","preserved_package_remove"].includes(x.proposal_payload?.kind));

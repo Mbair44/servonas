@@ -203,5 +203,7 @@ JIRA136_DISPOSABLE_PGHOST="$PGHOST" JIRA136_DISPOSABLE_PORT="$PGPORT" JIRA136_DI
  bash scripts/test-jira136-taxable-replacement.sh # existing taxable replacement regression
 JIRA136_DISPOSABLE_PGHOST="$PGHOST" JIRA136_DISPOSABLE_PORT="$PGPORT" JIRA136_DISPOSABLE_TEMPLATE=postgres \
  bash scripts/test-jira136-taxable-lifecycle.sh
+JIRA136_DISPOSABLE_PGHOST="$PGHOST" JIRA136_DISPOSABLE_PORT="$PGPORT" JIRA136_DISPOSABLE_TEMPLATE=postgres \
+ JIRA136_LIFECYCLE_FIXTURE=jira136-confirmation-duplicates bash scripts/test-jira136-taxable-lifecycle.sh
 bash scripts/test-jira136-reauthorization-race.sh
 echo "Native migration and integration rehearsal passed."
