@@ -54,7 +54,7 @@ The customer can open the existing Manage Booking link and select **Pay now** fo
 
 ## Earliest controlled execution
 
-1. Obtain separate owner approval for migration and deployment. Review the exact migration and ensure version `20261223040236` is absent from the production migration history. It was absent during read-only inspection.
+1. Obtain separate owner approval for migration and deployment. Review the exact migration and ensure version `20261223160431` is absent from the production migration history. It was absent during read-only inspection.
 2. Deploy the gated backend through the approved release process. Verify the schema, tenant authorization and provider configuration. Keep execution disabled until review.
 3. From a trusted runtime, obtain a fresh non-charging connected-account Stripe Tax calculation and canonical inventory/price preview. Resolve any discrepancy and obtain owner approval of the exact total. Reject changes in booking, tax, inventory or payment state.
 4. Enable the gated proposal and execution only for the controlled window. Set `JIRA136_PACKAGE_BUSINESS_ID` to the authorized tenant and explicitly enable `JIRA136_PACKAGE_PREVIEW_ENABLED` and `JIRA136_PACKAGE_COMMIT_ENABLED`. An authenticated owner/admin uses the package-proposal route to preview then propose with the displayed summary hash, a unique idempotency key, 3000 discount basis points and an explicit authorization reason.
