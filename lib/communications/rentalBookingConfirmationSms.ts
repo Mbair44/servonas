@@ -17,7 +17,7 @@ export async function sendRentalBookingConfirmationSms(bookingId: string, jobId:
  const db = getSupabaseAdmin();
  if (!db) return { ok: false, error: "Supabase is unavailable." };
  const { data: booking, error: bookingError } = await db.from("bookings")
-  .select("business_id,status,sms_consent,booking_bundle_selections(rental_subtotal_cents,bundle_snapshot,selection_snapshot),businesses!bookings_business_id_fkey(name),customers(phone_normalized,sms_consent_status),booking_items(rental_date,date_pricing_snapshot,item_name_snapshot,inventory_items(name))")
+  .select("business_id,customer_id,status,sms_consent,booking_bundle_selections(rental_subtotal_cents,bundle_snapshot,selection_snapshot),businesses!bookings_business_id_fkey(name),customers(phone_normalized,sms_consent_status),booking_items(rental_date,date_pricing_snapshot,item_name_snapshot,inventory_items(name))")
   .eq("id", bookingId).maybeSingle();
  if (bookingError || !booking) return { ok: false, error: "Booking details are unavailable." };
  if (booking.status !== "confirmed") return { ok: true, skipped: true, reason: "booking_not_confirmed" };
@@ -44,7 +44,7 @@ export async function sendRentalBookingConfirmationSms(bookingId: string, jobId:
  if (event.error?.code === "23505") return { ok: true, duplicate: true };
  if (event.error || !event.data) return { ok: false, error: "SMS event could not be claimed." };
  try {
-  const sent = await sendTenantTwilioMessage({ businessId: booking.business_id, to: customer.phone_normalized, body, sourceType: "booking_confirmation", sourceId: event.data.id });
+  const sent = await sendTenantTwilioMessage({ businessId: booking.business_id, to: customer.phone_normalized, customerId: booking.customer_id, body, sourceType: "booking_confirmation", sourceId: event.data.id });
   await db.from("job_communication_events").update({ status: "sent", provider_message_id: sent.sid, sent_at: new Date().toISOString(), error_message: null }).eq("id", event.data.id);
   return { ok: true, sid: sent.sid };
  } catch (error) {
