@@ -28,7 +28,8 @@ test('mixed $80 rental and $18 setup uses individual expanded exemptions and rec
  assert.deepEqual(f.expanded().expand,['data.tax_breakdown']);
  assert.deepEqual(f.submitted().line_items.map((l:any)=>[l.amount,l.tax_code]),[[8000,'txcd_99999999'],[600,'txcd_20020018'],[1200,'txcd_20020018']]);
  assert.equal(quote.taxCents,664);assert.equal(quote.totalCents,10464);
- assert.equal(quote.depositCents,4332);assert.equal(quote.remainingBalanceCents,6132);
+ // Only rental principal is eligible for the 50% deposit; all tax is deferred.
+ assert.equal(quote.depositCents,4000);assert.equal(quote.remainingBalanceCents,6464);
  assert.equal(quote.depositCents+quote.remainingBalanceCents,quote.totalCents);
  assert.equal((quote.snapshot.providerMetadata as any).classificationWarnings.length,2);
 });
