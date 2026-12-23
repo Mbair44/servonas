@@ -1,0 +1,288 @@
+-- Local candidate. Service-only persistence for pre-dispatch legacy packages.
+-- No provider calls, payment creation, notifications or refund execution.
+begin;
+
+create or replace function public.create_preserved_package_amendment_proposal(
+ p_business uuid,p_booking uuid,p_actor uuid,p_key text,p_base text,p_quote jsonb,p_fingerprint text
+) returns table(amendment_id uuid,revision_id uuid)
+language plpgsql security definer set search_path=public,extensions as $$
+declare b public.bookings; a public.booking_amendments; r public.booking_amendment_revisions;
+begin
+ if auth.role() is distinct from 'service_role' or p_actor is null then
+  raise exception 'Trusted administrator backend required' using errcode='42501'; end if;
+ if p_key is null or length(p_key) not between 8 and 160 or p_fingerprint !~ '^[0-9a-f]{64}$'
+  or jsonb_typeof(p_quote->'plan'->'lines') is distinct from 'array'
+  or jsonb_array_length(p_quote->'plan'->'lines')=0 then
+  raise exception 'Invalid server quote' using errcode='22023'; end if;
+ perform public.lock_booking_financial_operations(p_business,p_booking);
+ select * into strict b from public.bookings where business_id=p_business and id=p_booking;
+ if b.updated_at is distinct from p_base::timestamptz or b.status<>'confirmed' then
+  raise exception 'Booking changed; refresh preview' using errcode='40001'; end if;
+ select * into a from public.booking_amendments where business_id=p_business and booking_id=p_booking and idempotency_key=p_key for update;
+ if found then
+  if a.amendment_type<>'add_items' or a.proposal_fingerprint is distinct from p_fingerprint then
+   raise exception 'Request key reused with different quote' using errcode='23505'; end if;
+ else
+  insert into public.booking_amendments(business_id,booking_id,amendment_type,requested_items,pricing_snapshot,
+   old_totals,new_totals,required_payment_cents,status,idempotency_key,expires_at,base_booking_revision,
+   pricing_mode,actor_user_id,proposal_payload,proposal_fingerprint,fingerprint_version,preview_expires_at,acceptance_expires_at)
+  values(p_business,p_booking,'add_items',p_quote#>'{plan,lines}',p_quote,
+   p_quote->'original',p_quote->'revised',0,'proposal_only',p_key,now()+interval '15 minutes',p_base,
+   'custom',p_actor,jsonb_build_object('kind','preserved_package_add','fingerprint',p_fingerprint),
+   p_fingerprint,'proposal-v1',now()+interval '15 minutes',now()+interval '15 minutes') returning * into a;
+ end if;
+ r:=public.create_booking_amendment_revision(p_business,a.id,p_booking,p_base,'custom',
+   jsonb_build_object('kind','preserved_package_add','fingerprint',p_fingerprint,
+     'displayedSummaryHash',p_quote->>'displayedSummaryHash'),p_key);
+ if r.status='draft' then r:=public.transition_booking_amendment_revision(p_business,r.id,'draft','previewed'); end if;
+ if r.status='previewed' then r:=public.transition_booking_amendment_revision(p_business,r.id,'previewed','awaiting_acceptance'); end if;
+ perform public.persist_booking_amendment_financial_snapshot(p_business,a.id,r.id,p_booking,
+  '{}'::jsonb,p_quote->'plan',p_quote->'original',p_quote->'revised',p_quote->'taxSnapshot',p_fingerprint);
+ return query select a.id,r.id;
+end $$;
+
+-- Commit requires the existing canonical acceptance evidence and financial
+-- revision lifecycle. The service must create the quote from canonical prices
+-- and tax, and must authorize the actor before calling the proposal function.
+create or replace function public.commit_preserved_package_amendment(
+ p_business uuid,p_booking uuid,p_amendment uuid,p_revision uuid
+) returns jsonb language plpgsql security definer set search_path=public,extensions as $$
+declare b public.bookings; a public.booking_amendments; r public.booking_amendment_revisions;
+ s public.booking_amendment_financial_snapshots; bundle public.booking_bundle_selections;
+ q jsonb; line jsonb; resource record; item public.inventory_items; item_id uuid;
+ buf integer; adjustment_id uuid; old_paid bigint; new_total bigint; new_balance bigint;
+ new_subtotal bigint; new_discount bigint; new_tax bigint; old_tax bigint; old_discount bigint;
+ old_items jsonb; direct_lines jsonb; all_lines jsonb; entry jsonb; equipment text;
+ cfg jsonb; price_row jsonb; key_value record; price_date date;
+begin
+ if auth.role() is distinct from 'service_role' then raise exception 'Trusted backend required' using errcode='42501'; end if;
+ perform public.lock_booking_financial_operations(p_business,p_booking);
+ select * into strict b from public.bookings where business_id=p_business and id=p_booking;
+ select * into strict r from public.booking_amendment_revisions where business_id=p_business and booking_id=p_booking
+  and amendment_id=p_amendment and id=p_revision for update;
+ select * into strict a from public.booking_amendments where business_id=p_business and booking_id=p_booking and id=p_amendment for update;
+ if r.status='committed' then return jsonb_build_object('committed',true,'revisionId',r.id,'idempotent',true); end if;
+ if r.status not in ('awaiting_acceptance','ready_to_commit') or r.preview_expires_at<=now() or a.proposal_payload->>'kind' is distinct from 'preserved_package_add'
+  or b.updated_at is distinct from r.base_booking_revision::timestamptz or b.status<>'confirmed' then
+  raise exception 'Booking or amendment changed; refresh preview' using errcode='40001'; end if;
+ if not exists(select 1 from public.booking_amendment_acceptances x where x.business_id=p_business and x.revision_id=r.id
+  and x.expires_at>now() and x.invalidated_at is null
+  and x.agreement_fingerprint=encode(digest(convert_to(r.proposal_fingerprint||':'||x.displayed_summary_hash,'utf8'),'sha256'),'hex')) then
+  raise exception 'Valid acceptance required' using errcode='42501'; end if;
+ if r.status='awaiting_acceptance' then
+  insert into public.booking_amendment_transition_context(transaction_id,revision_id,from_status,to_status)
+   values(txid_current(),r.id,'awaiting_acceptance','ready_to_commit');
+  update public.booking_amendment_revisions set status='ready_to_commit' where id=r.id;
+  delete from public.booking_amendment_transition_context where transaction_id=txid_current() and revision_id=r.id;
+  insert into public.booking_amendment_revision_events(business_id,revision_id,amendment_id,booking_id,from_status,to_status,actor_user_id)
+   values(p_business,r.id,p_amendment,p_booking,'awaiting_acceptance','ready_to_commit',a.actor_user_id);
+ end if;
+ select * into strict s from public.booking_amendment_financial_snapshots where business_id=p_business and revision_id=r.id;
+ q:=a.pricing_snapshot;
+ if s.financial_fingerprint is distinct from a.proposal_fingerprint or s.tax_snapshot is distinct from q->'taxSnapshot'
+  or (q#>>'{original,totalCents}')::bigint is distinct from b.total_cents::bigint
+  or (q#>>'{original,paidCents}')::bigint is distinct from coalesce(b.amount_paid_cents,0)::bigint
+  or (q#>>'{original,refundedCents}')::bigint is distinct from coalesce(b.refunded_cents,0)::bigint
+  or (q#>>'{original,subtotalCents}')::bigint is distinct from b.subtotal_cents::bigint
+  or (q#>>'{original,taxCents}')::bigint is distinct from b.tax_cents::bigint then
+  raise exception 'Financial evidence changed' using errcode='40001'; end if;
+ select * into strict bundle from public.booking_bundle_selections where business_id=p_business and booking_id=p_booking for update;
+ perform 1 from public.jobs where business_id=p_business and id=b.job_id for update;
+ perform 1 from public.rental_operations where business_id=p_business and booking_id=p_booking order by id for update;
+ if bundle.bundle_snapshot->>'version'='2' or exists(select 1 from public.mixed_checkout_payment_state where business_id=p_business and booking_id=p_booking)
+  or not exists(select 1 from public.jobs where business_id=p_business and id=b.job_id and status='scheduled' and not is_deleted)
+  or exists(select 1 from public.rental_operations where business_id=p_business and booking_id=p_booking and status not in ('scheduled','pending'))
+  or exists(select 1 from public.rental_return_holds where business_id=p_business and booking_id=p_booking)
+  or exists(select 1 from public.invoices where business_id=p_business and job_id=b.job_id and not is_deleted and status<>'void') then
+  raise exception 'Operational or invoice review required' using errcode='55000'; end if;
+ if b.payment_reconciliation_status='reconciliation_required'
+  or exists(select 1 from public.p0_booking_checkout_claims where business_id=p_business and booking_id=p_booking and status='active')
+  or exists(select 1 from public.rental_deposit_checkout_attempts where business_id=p_business and booking_id=p_booking and retired_at is null)
+  or exists(select 1 from public.payments where business_id=p_business and (booking_id=p_booking or job_id=b.job_id)
+    and status in ('pending','processing','requires_action'))
+  or exists(select 1 from public.payment_attempts t join public.payments p on p.id=t.payment_id and p.business_id=t.business_id
+    where p.business_id=p_business and (p.booking_id=p_booking or p.job_id=b.job_id)
+     and t.status not in ('succeeded','failed','canceled'))
+  or exists(select 1 from public.completed_job_payment_operations where business_id=p_business and job_id=b.job_id
+    and status in ('ready','provider_pending','quarantined'))
+  or (b.stripe_checkout_session_id is not null and not exists(select 1 from public.payments where business_id=p_business
+    and (booking_id=p_booking or job_id=b.job_id) and status='succeeded' and provider_checkout_session_id=b.stripe_checkout_session_id)) then
+  raise exception 'Payment reconciliation required' using errcode='55000'; end if;
+ perform 1 from public.payments where business_id=p_business and (booking_id=p_booking or job_id=b.job_id) for update;
+ new_subtotal:=(q#>>'{revised,subtotalCents}')::bigint; new_discount:=(q#>>'{revised,discountCents}')::bigint;
+ new_tax:=(q#>>'{revised,taxCents}')::bigint; new_total:=(q#>>'{revised,totalCents}')::bigint;
+ old_discount:=(q#>>'{original,discountCents}')::bigint; old_tax:=b.tax_cents;
+ if old_discount is distinct from coalesce(b.assisted_pricing_snapshot#>>'{rentalAmendmentCurrent,discountCents}',
+      b.assisted_pricing_snapshot->>'discountCents')::bigint
+  or coalesce(q->>'authorizationReason','')='' or q->>'discountBasisPoints' is null
+  or round(b.subtotal_cents*(q->>'discountBasisPoints')::numeric/10000)<>old_discount
+  or round((q#>>'{plan,grossCents}')::numeric*(q->>'discountBasisPoints')::numeric/10000)<>(q#>>'{plan,discountCents}')::numeric then
+  raise exception 'Historical discount requires reconciliation' using errcode='23514'; end if;
+ old_paid:=coalesce(b.amount_paid_cents,0)-coalesce(b.refunded_cents,0); new_balance:=greatest(0,new_total-old_paid);
+ if new_subtotal is null or new_discount is null or new_tax is null or new_total is null or old_paid<0
+  or new_subtotal<>b.subtotal_cents+(q#>>'{plan,grossCents}')::bigint
+  or new_discount<>old_discount+(q#>>'{plan,discountCents}')::bigint
+  or new_tax<>old_tax+(q#>>'{revised,additionalTaxCents}')::bigint
+  or new_total<>new_subtotal-new_discount+coalesce(b.delivery_fee_cents,0)+new_tax
+  or (q#>>'{revised,balanceDueCents}')::bigint<>new_balance
+  or new_total<b.total_cents then raise exception 'Invalid financial reconciliation' using errcode='23514'; end if;
+ select coalesce(buffer_minutes,60) into buf from public.booking_settings where business_id=p_business;
+ if buf is null then raise exception 'Booking settings unavailable'; end if;
+ select to_jsonb(x) into cfg from public.booking_settings x where business_id=p_business for share;
+ if jsonb_typeof(q#>'{priceEvidence,items}') is distinct from 'array'
+  or jsonb_array_length(q#>'{priceEvidence,items}')<>jsonb_array_length(q#>'{plan,lines}') then
+  raise exception 'Price evidence missing' using errcode='40001'; end if;
+ for key_value in select key,value from jsonb_each(q#>'{priceEvidence,settings}') loop
+  if coalesce(cfg->key_value.key,'null'::jsonb) is distinct from key_value.value then
+   raise exception 'Rental pricing settings changed; refresh preview' using errcode='40001'; end if;
+ end loop;
+ price_date:=(b.rental_starts_at at time zone coalesce(cfg->>'timezone','America/Phoenix'))::date;
+ for price_row in select value from jsonb_array_elements(q#>'{priceEvidence,items}') loop
+  select to_jsonb(i) into cfg from public.inventory_items i where i.business_id=p_business and i.id=(price_row->>'id')::uuid and i.active for share;
+  if not found or public.resolve_rental_date_price(p_business,(price_row->>'id')::uuid,price_date)
+    is distinct from price_row->'datePrice' then raise exception 'Rental price changed; refresh preview' using errcode='40001'; end if;
+  for key_value in select key,value from jsonb_each(price_row->'configuration') loop
+   if coalesce(cfg->key_value.key,'null'::jsonb) is distinct from key_value.value then
+    raise exception 'Rental pricing configuration changed' using errcode='40001'; end if;
+  end loop;
+ end loop;
+ -- Lock and validate the complete shared physical demand before inserting any line.
+ for resource in
+  select resource_id,sum(quantity)::bigint quantity from (
+   select resource_inventory_item_id resource_id,quantity::bigint from public.booking_inventory_reservations
+    where business_id=p_business and booking_id=p_booking
+   union all
+   select req.resource_inventory_item_id,req.quantity_required::bigint*(reqline.value->>'quantity')::bigint
+   from jsonb_array_elements(q#>'{plan,lines}') as reqline(value) join public.rental_listing_inventory_requirements req
+    on req.business_id=p_business and req.listing_inventory_item_id=(reqline.value->>'inventoryItemId')::uuid
+  ) demand group by resource_id order by resource_id
+ loop
+  if not exists(select 1 from jsonb_array_elements(q->'inventoryDemand') x
+    where x->>'resourceInventoryItemId'=resource.resource_id::text and (x->>'quantity')::bigint=resource.quantity) then
+   raise exception 'Inventory configuration changed; refresh preview' using errcode='40001'; end if;
+  perform public.assert_rental_resource_available_except(p_business,resource.resource_id,resource.quantity,
+    b.rental_starts_at,b.rental_ends_at,buf,p_booking);
+ end loop;
+ select coalesce(jsonb_agg(to_jsonb(x) order by x.id),'[]'::jsonb) into old_items from public.booking_items x where x.booking_id=p_booking;
+ direct_lines:=coalesce(bundle.selection_snapshot->'direct','[]'::jsonb);
+ all_lines:=coalesce(bundle.selection_snapshot->'items','[]'::jsonb);
+ for line in select value from jsonb_array_elements(q#>'{plan,lines}') loop
+  if (line->>'quantity')::integer not between 1 and 10000 or (line->>'unitPriceCents')::bigint<0 then raise exception 'Invalid line'; end if;
+  select * into strict item from public.inventory_items where business_id=p_business and id=(line->>'inventoryItemId')::uuid and active;
+  if (not item.allow_quantity and (line->>'quantity')::integer<>1)
+   or exists(select 1 from public.inventory_item_booking_options where business_id=p_business and inventory_item_id=item.id and required)
+   or not exists(select 1 from public.rental_listing_inventory_requirements where business_id=p_business and listing_inventory_item_id=item.id)
+   or coalesce((select state from public.rental_power_profiles where business_id=p_business and inventory_item_id=item.id),
+     case when item.power_outlets_required=0 then 'nonpowered' else 'unknown' end)<>'nonpowered' then
+   raise exception 'Product configuration requires review'; end if;
+  insert into public.booking_items(booking_id,inventory_item_id,rental_date,quantity,unit_price_cents,status,item_name_snapshot)
+  values(p_booking,item.id,(b.rental_starts_at at time zone coalesce((select timezone from public.booking_settings where business_id=p_business),'America/Phoenix'))::date,
+   (line->>'quantity')::integer,(line->>'unitPriceCents')::integer,b.status,item.name) returning id into item_id;
+  insert into public.booking_bundle_item_allocations(business_id,booking_id,booking_item_id,inventory_item_id,
+    quantity,allocated_rental_revenue_cents,list_price_cents)
+  values(p_business,p_booking,item_id,item.id,(line->>'quantity')::integer,
+    (line->>'quantity')::integer*(line->>'unitPriceCents')::integer,(line->>'quantity')::integer*(line->>'unitPriceCents')::integer);
+  insert into public.booking_inventory_reservations(business_id,booking_id,booking_item_id,listing_inventory_item_id,
+    resource_inventory_item_id,quantity,revenue_allocation_weight,rental_starts_at,rental_ends_at)
+  select p_business,p_booking,item_id,item.id,resource_inventory_item_id,(line->>'quantity')::integer*quantity_required,
+   ((line->>'quantity')::integer*quantity_required)::numeric,b.rental_starts_at,b.rental_ends_at
+   from public.rental_listing_inventory_requirements where business_id=p_business and listing_inventory_item_id=item.id;
+  entry:=jsonb_build_object('inventoryItemId',item.id,'quantity',(line->>'quantity')::integer,'unitPriceCents',(line->>'unitPriceCents')::integer);
+  direct_lines:=direct_lines||jsonb_build_array(entry);
+  if exists(select 1 from jsonb_array_elements(all_lines) x where x->>'inventoryItemId'=item.id::text) then
+   select jsonb_agg(case when x->>'inventoryItemId'=item.id::text
+     then jsonb_set(x,'{quantity}',to_jsonb((x->>'quantity')::integer+(line->>'quantity')::integer)) else x end)
+    into all_lines from jsonb_array_elements(all_lines) x;
+  else
+   all_lines:=all_lines||jsonb_build_array(jsonb_build_object('inventoryItemId',item.id,'quantity',(line->>'quantity')::integer));
+  end if;
+ end loop;
+ update public.booking_bundle_selections set selection_snapshot=jsonb_set(jsonb_set(selection_snapshot,'{direct}',direct_lines),'{items}',all_lines),
+  rental_subtotal_cents=new_subtotal,addon_cents=addon_cents+(q#>>'{plan,grossCents}')::integer where id=bundle.id;
+ -- Revoke the old automatic collection authorization. A new amount requires
+ -- fresh authorization through the existing payment flow.
+ update public.bookings set subtotal_cents=new_subtotal,discount_cents=new_discount,tax_cents=new_tax,total_cents=new_total,
+  balance_due_cents=new_balance,tax_snapshot=s.tax_snapshot,final_payment_authorized_at=null,balance_charge_scheduled_for=null,
+  assisted_pricing_snapshot=coalesce(assisted_pricing_snapshot,'{}'::jsonb)||jsonb_build_object(
+   'rentalAmendmentCurrent',jsonb_build_object('subtotalCents',new_subtotal,'discountCents',new_discount,
+    'taxCents',new_tax,'totalCents',new_total,'taxSnapshot',s.tax_snapshot,'revisionId',p_revision)),
+  updated_at=now() where business_id=p_business and id=p_booking;
+ update public.jobs set subtotal=(new_subtotal+coalesce(b.delivery_fee_cents,0))/100.0,tax_amount=new_tax/100.0,
+  discount_amount=new_discount/100.0,updated_at=now() where business_id=p_business and id=b.job_id;
+ select string_agg(format('%s × %s',name,quantity),', ' order by name) into equipment from (
+  select coalesce(i.name,bi.item_name_snapshot,'Rental item') name,sum(bi.quantity) quantity
+   from public.booking_items bi left join public.inventory_items i on i.id=bi.inventory_item_id and i.business_id=p_business
+   where bi.booking_id=p_booking group by coalesce(i.name,bi.item_name_snapshot,'Rental item')
+ ) x;
+ update public.rental_operations set equipment_summary=equipment,updated_at=now()
+  where business_id=p_business and booking_id=p_booking and status='scheduled';
+ insert into public.booking_amendment_financial_adjustments(business_id,amendment_id,revision_id,booking_id,
+  setup_principal_adjustment_cents,minimum_adjustment_cents,discount_adjustment_cents,tax_adjustment_cents,
+  outstanding_adjustment_cents,additional_amount_due_cents,collected_overpayment_cents,tax_reconciliation_status,adjustment_snapshot)
+ values(p_business,p_amendment,p_revision,p_booking,0,0,new_discount-old_discount,new_tax-old_tax,
+  new_balance-coalesce(b.balance_due_cents,0),greatest(0,new_balance-coalesce(b.balance_due_cents,0)),0,'verified',
+  -- The canonical capacity assertion above has already locked and validated
+  -- the full demand. Keep its evidence without invoking the legacy
+  -- inventoryDelta branch, which refers to a nonexistent physical_quantity.
+  jsonb_build_object('kind','preserved_package_add','validatedInventoryDemand',q->'inventoryDemand',
+   'addedItems',q#>'{plan,lines}','collectionAuthorizationCleared',true))
+ returning id into adjustment_id;
+ insert into public.booking_change_audit(booking_id,business_id,change_source,change_type,old_values,new_values,resulting_total_cents,resulting_balance_due_cents)
+ values(p_booking,p_business,'staff','rental_items_amended',jsonb_build_object('items',old_items,'financial',q->'original'),
+  jsonb_build_object('revisionId',p_revision,'actorId',a.actor_user_id,'plan',q->'plan','financial',q->'revised',
+   'collectionAuthorizationCleared',true),new_total,new_balance);
+ insert into public.booking_amendment_transition_context(transaction_id,revision_id,from_status,to_status)
+ values(txid_current(),r.id,'ready_to_commit','committing');
+ update public.booking_amendment_revisions set status='committing' where id=r.id;
+ delete from public.booking_amendment_transition_context where transaction_id=txid_current() and revision_id=r.id;
+ insert into public.booking_amendment_transition_context(transaction_id,revision_id,from_status,to_status)
+ values(txid_current(),r.id,'committing','committed');
+ update public.booking_amendment_revisions set status='committed' where id=r.id;
+ delete from public.booking_amendment_transition_context where transaction_id=txid_current() and revision_id=r.id;
+ insert into public.booking_amendment_revision_events(business_id,revision_id,amendment_id,booking_id,from_status,to_status,actor_user_id)
+ values(p_business,r.id,p_amendment,p_booking,'ready_to_commit','committed',a.actor_user_id);
+ return jsonb_build_object('committed',true,'revisionId',r.id,'adjustmentId',adjustment_id,'idempotent',false);
+end $$;
+
+-- Extend #8 recognition only for no-charge package amendments. The existing
+-- fully-paid ledger check and connected-account checks remain mandatory.
+create or replace function public.enqueue_final_amendment_tax(p_business_id uuid,p_booking_id uuid)
+returns void language plpgsql security definer set search_path=public as $$
+declare o public.stripe_tax_lifecycle_jobs; a public.booking_amendment_financial_adjustments;
+ s public.booking_amendment_financial_snapshots; m public.booking_amendments;
+ e jsonb; verified boolean;
+begin
+ if not public.forward_tax_booking_fully_paid(p_business_id,p_booking_id) then return; end if;
+ select * into o from public.stripe_tax_lifecycle_jobs where business_id=p_business_id and kind='booking' and source_id=p_booking_id;
+ if not found then return; end if;
+ for a in select x.* from public.booking_amendment_financial_adjustments x
+  join public.booking_amendment_revisions r on r.id=x.revision_id and r.business_id=x.business_id
+  where x.business_id=p_business_id and x.booking_id=p_booking_id and r.status='committed' and x.tax_adjustment_cents<>0
+ loop
+  select * into s from public.booking_amendment_financial_snapshots where business_id=p_business_id and revision_id=a.revision_id;
+  select * into m from public.booking_amendments where business_id=p_business_id and id=a.amendment_id;
+  e:=s.tax_snapshot->'taxLifecycleAmendment';
+  verified:=coalesce(a.tax_adjustment_cents>0 and e->>'version'='1' and e->>'recognition'='final_payment'
+   and e->>'connectedAccountId'=o.connected_account_id and e->>'taxCents'=a.tax_adjustment_cents::text
+   and e->>'calculationId' is not null and e->>'calculationId'=s.tax_snapshot->>'calculationId'
+   and exists(select 1 from public.payments p where p.business_id=p_business_id and p.booking_id=p_booking_id
+    and p.provider='stripe' and p.provider_account_id=o.connected_account_id and p.status='succeeded'
+    and (p.provider_payment_intent_id=m.stripe_payment_intent_id
+      or (m.proposal_payload->>'kind'='preserved_package_add'
+          and p.provider_payment_intent_id is not null))),false);
+  insert into public.stripe_tax_lifecycle_jobs(business_id,booking_id,connected_account_id,kind,source_id,original_job_id,calculation_id,reference,payload,status,last_error)
+  values(p_business_id,p_booking_id,o.connected_account_id,'amendment',a.revision_id,o.id,
+   case when verified then e->>'calculationId' end,'servonas:amendment:'||a.revision_id,
+   coalesce(e,'{}'::jsonb)||jsonb_build_object('taxAdjustmentCents',a.tax_adjustment_cents,'recognizedAt',now()),
+   case when verified then 'pending' else 'review' end,
+   case when not verified then 'Separate additive calculation or verified payment required' end)
+  on conflict do nothing;
+ end loop;
+end $$;
+
+revoke all on function public.create_preserved_package_amendment_proposal(uuid,uuid,uuid,text,text,jsonb,text) from public,anon,authenticated;
+revoke all on function public.commit_preserved_package_amendment(uuid,uuid,uuid,uuid) from public,anon,authenticated;
+grant execute on function public.create_preserved_package_amendment_proposal(uuid,uuid,uuid,text,text,jsonb,text) to service_role;
+grant execute on function public.commit_preserved_package_amendment(uuid,uuid,uuid,uuid) to service_role;
+notify pgrst,'reload schema';
+commit;
