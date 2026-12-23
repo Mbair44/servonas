@@ -1,0 +1,35 @@
+name: Jira 136 taxable removal hotfix
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'lib/bookingManage/packageRemovalPreview.ts'
+      - 'supabase/migrations/*jira136_taxable_removal_before_recognition.sql'
+      - 'tests/fixtures/jira136-taxable-lifecycle.sql'
+      - 'tests/jira136TaxableRemoval.test.ts'
+      - 'scripts/test-jira136-*'
+      - '.github/workflows/jira136-taxable-removal.yml'
+  workflow_dispatch:
+
+jobs:
+  focused-validation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsx --test tests/jira136TaxableRemoval.test.ts
+      - name: Install PostgreSQL 17
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ca-certificates curl gnupg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor | sudo tee /usr/share/keyrings/postgresql.gpg >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] http://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y postgresql-17
+      - name: Rehearse full schema and tax lifecycle
+        run: PATH="/usr/lib/postgresql/17/bin:$PATH" bash scripts/test-jira136-native-schema.sh
