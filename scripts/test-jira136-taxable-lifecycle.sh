@@ -13,5 +13,7 @@ createdb --template="$JIRA136_DISPOSABLE_TEMPLATE" "$db"
 created=true
 export PGDATABASE="$db"
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-psql -X -v ON_ERROR_STOP=1 -f tests/fixtures/jira136-taxable-lifecycle.sql
+fixture="${JIRA136_LIFECYCLE_FIXTURE:-jira136-taxable-lifecycle}"
+[[ "$fixture" = jira136-taxable-lifecycle || "$fixture" = jira136-confirmation-duplicates ]] || exit 1
+psql -X -v ON_ERROR_STOP=1 -f "tests/fixtures/$fixture.sql"
 echo "Tax lifecycle integration passed."

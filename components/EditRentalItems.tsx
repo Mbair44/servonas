@@ -9,6 +9,9 @@ type Product={id:string;name:string;category:string;priceCents:number;imageUrl:s
 type Editor={bookingNumber:number;lines:Line[];products:Product[];discountBasisPoints:number;totalCents:number;paidCents:number;balanceDueCents:number;taxCents:number};
 type Summary={addition?:{plan:{grossCents:number;discountCents:number}}|null;original:{totalCents:number;paidCents:number;taxCents:number};revised:{totalCents:number;balanceDueCents:number;taxCents:number};plan:{grossCents:number;discountCents:number}};
 type Preview={summary:Summary;displayedSummaryHash:string;amendmentId?:string;revisionId?:string};
+class AmendmentRequestError extends Error {
+ constructor(message:string,public rejected:boolean){super(message);}
+}
 const money=(c:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(c/100);
 
 export function EditRentalItems({businessSlug,bookingId,authorizationAvailable=false}:{businessSlug:string;bookingId:string;authorizationAvailable?:boolean}) {
@@ -22,10 +25,17 @@ export function EditRentalItems({businessSlug,bookingId,authorizationAvailable=f
  const key=useRef(""),dirty=Object.values(adds).some(Boolean)||Object.values(removes).some(Boolean);
  const base='/api/workspace/'+encodeURIComponent(businessSlug)+'/amendments/';
  async function post(path:string,body:unknown) {
-  const response=await fetch(base+path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
-  const result=await response.json();
-  if(!response.ok)throw new Error(result.error??"Request failed.");
-  return result;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+  try{
+   const response=await fetch(base+path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body),signal:controller.signal});
+   const result=await response.json();
+   if(!response.ok)throw new AmendmentRequestError(result.error??"Request failed.",result.outcome==="rejected"||
+    (result.outcome!=="unknown"&&response.status>=400&&response.status<500&&response.status!==408));
+   return result;
+  }catch(e){
+   if(e instanceof AmendmentRequestError)throw e;
+   throw new AmendmentRequestError("The request timed out or the connection was lost.",false);
+  }finally{clearTimeout(timer);}
  }
  function reset() {
   setAdds({});setRemoves({});setPreview(null);setProposal(null);setAccepted(false);setDone(false);setUncertain(false);
@@ -87,8 +97,15 @@ export function EditRentalItems({businessSlug,bookingId,authorizationAvailable=f
   try{
    const result=await post(removing?"package-removal-commit":"package-commit",{bookingId,amendmentId:proposal.amendmentId,revisionId:proposal.revisionId});
    if(result.committed!==true)throw new Error("Commit could not be confirmed.");
-   setUncertain(false);setDone(true);router.refresh();
-  }catch(e){setUncertain(true);setError((e instanceof Error?e.message:"Commit could not be confirmed.")+" Retry the same amendment to verify its outcome.");}
+   setUncertain(false);setDone(true);dialog.current?.close();setOpen(false);setData(null);router.refresh();
+  }catch(e){
+   if(e instanceof AmendmentRequestError&&e.rejected){
+    setUncertain(false);setProposal(null);setPreview(null);setAccepted(false);setAcceptance(false);setAcceptReason("");key.current="";
+    setError(e.message+" Review the changes again.");
+   }else{
+    setUncertain(true);setError((e instanceof Error?e.message:"Commit could not be confirmed.")+" Verify or retry the same amendment before making another change.");
+   }
+  }
   finally{setBusy(false);}
  }
  const categories=["All",...Array.from(new Set((data?.products??[]).map(p=>p.category).filter(Boolean))).sort()];
@@ -96,6 +113,7 @@ export function EditRentalItems({businessSlug,bookingId,authorizationAvailable=f
  const locked=!!proposal||busy;
  return <>
   <button type="button" className="sv-button sv-secondary" onClick={show}>Edit Rental Items</button>
+  {done&&!open&&<p role="status">Rental items updated. No payment was collected.</p>}
   <dialog ref={dialog} className={styles.dialog} onCancel={e=>{e.preventDefault();close();}} aria-labelledby="rental-editor-title">
    <header className={styles.header}><div><small>Booking {data?`#${data.bookingNumber}`:""}</small><h2 id="rental-editor-title">Edit rental items</h2></div>
     <button type="button" className="sv-button sv-secondary" disabled={busy||uncertain} onClick={close}>Close</button></header>

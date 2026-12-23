@@ -1,9 +1,15 @@
-name: Jira 136 taxable removal hotfix
+name: Jira 136 confirmation hotfix
 on:
   pull_request:
     branches: [main]
     paths:
       - 'lib/bookingManage/packageRemovalPreview.ts'
+      - 'lib/bookingManage/removalCommitFailure.ts'
+      - 'app/api/workspace/**/amendments/package-removal-*/route.ts'
+      - 'components/EditRentalItems.tsx'
+      - 'supabase/migrations/*jira136_confirmation_conflict_fix.sql'
+      - 'tests/fixtures/jira136-confirmation-duplicates.sql'
+      - 'tests/jira136ConfirmationFailure.test.ts'
       - 'supabase/migrations/*jira136_taxable_removal_before_recognition.sql'
       - 'tests/fixtures/jira136-taxable-lifecycle.sql'
       - 'tests/jira136TaxableRemoval.test.ts'
@@ -22,7 +28,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec tsx --test tests/jira136TaxableRemoval.test.ts
+      - run: pnpm exec tsx --test tests/jira136TaxableRemoval.test.ts tests/jira136ConfirmationFailure.test.ts
       - name: Install PostgreSQL 17
         run: |
           sudo apt-get update

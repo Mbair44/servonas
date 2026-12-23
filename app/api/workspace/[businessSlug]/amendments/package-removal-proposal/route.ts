@@ -31,6 +31,8 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   if(body.action!=="propose"||body.displayedSummaryHash!==displayedSummaryHash||
    typeof body.idempotencyKey!=="string"||!/^[A-Za-z0-9:_-]{8,160}$/.test(body.idempotencyKey))
    return NextResponse.json({error:"Refresh the preview before confirming."},{status:409});
+  const expired=await db.rpc("expire_jira136_removal_proposals",{p_business:business.id,p_booking:body.bookingId});
+  if(expired.error)throw new Error("Expired proposals could not be checked. Try again.");
   const {data,error}=await db.rpc("create_preserved_package_removal_proposal",{
    p_business:business.id,p_booking:body.bookingId,p_actor:user.id,p_key:body.idempotencyKey,
    p_base:quote.baseRevision,p_quote:{...quote,displayedSummaryHash,discountBasisPoints:body.discountBasisPoints??0},p_fingerprint:displayedSummaryHash});
