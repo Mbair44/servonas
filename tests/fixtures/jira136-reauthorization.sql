@@ -66,6 +66,13 @@ end $$;
 create temporary table reauth_guard_test(business_id uuid,job_id uuid,status text,payment_id uuid,invoice_id uuid,provider_account_id text);
 create trigger test_guard before insert or update of status on reauth_guard_test
  for each row execute function public.guard_jira136_authorized_collection();
+-- Fixture statements share one transaction and therefore one now(). Give the
+-- initial revision a distinct value to exercise the completion trigger.
+set local session_replication_role=replica;
+update bookings set updated_at=now()-interval '1 hour' where id=pg_temp.r('booking');
+update booking_payment_authorizations set booking_revision=(select updated_at from bookings where id=pg_temp.r('booking'))
+ where booking_id=pg_temp.r('booking');
+set local session_replication_role=origin;
 do $$
 declare invoice_id uuid; op uuid; payment_id uuid;
 begin
@@ -73,6 +80,15 @@ begin
   insert into reauth_guard_test(business_id,job_id,status) values(pg_temp.r('business'),pg_temp.r('job'),'ready');
   raise exception 'Early collection accepted';
  exception when object_not_in_prerequisite_state then null; end;
+ -- A financial change combined with completion must not carry consent forward.
+ begin
+  update jobs set status='completed' where id=pg_temp.r('job');
+  update bookings set status='completed',total_cents=10777,balance_due_cents=8692 where id=pg_temp.r('booking');
+  if exists(select 1 from booking_payment_authorizations a join bookings b on b.id=a.booking_id
+   where b.id=pg_temp.r('booking') and a.status='authorized' and a.booking_revision=b.updated_at) then
+   raise exception 'Changed financial state retained consent'; end if;
+  raise exception 'Rollback changed completion' using errcode='P1234';
+ exception when sqlstate 'P1234' then null; end;
  update bookings set balance_due_cents=8600 where id=pg_temp.r('booking');
  begin
   insert into reauth_guard_test(business_id,job_id,status) values(pg_temp.r('business'),pg_temp.r('job'),'ready');
@@ -86,7 +102,16 @@ begin
  -- Exercise the real canonical claim and trigger without contacting Stripe.
  -- Roll back its synthetic invoice and pending ledger attempt in a subtransaction.
  begin
+  perform set_config('session_replication_role','replica',true);
+  update bookings set updated_at=now()-interval '1 hour' where id=pg_temp.r('booking');
+  update booking_payment_authorizations set booking_revision=(select updated_at from bookings where id=pg_temp.r('booking'))
+   where booking_id=pg_temp.r('booking');
+  perform set_config('session_replication_role','origin',true);
   update jobs set status='completed' where id=pg_temp.r('job');
+  update bookings set status='completed' where id=pg_temp.r('booking');
+  if not exists(select 1 from booking_payment_authorizations a join bookings b on b.id=a.booking_id
+   where b.id=pg_temp.r('booking') and a.status='authorized' and a.booking_revision=b.updated_at) then
+   raise exception 'Completion did not preserve unchanged consent'; end if;
   insert into business_payment_accounts(business_id,provider_account_id,charges_enabled)
    values(pg_temp.r('business'),'acct_fixture',true);
   select x.invoice_id into invoice_id from create_completed_job_invoice(pg_temp.r('job')) x;

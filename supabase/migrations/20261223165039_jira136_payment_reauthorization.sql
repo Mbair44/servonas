@@ -157,6 +157,38 @@ end $$;
 revoke all on function public.defer_booking_payment_authorization(uuid,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.defer_booking_payment_authorization(uuid,uuid,uuid) to service_role;
 
+-- Production has a booking timestamp trigger. Ensure an authorization revision
+-- also advances monotonically within a transaction and in schema replays.
+create function public.touch_jira136_booking_revision() returns trigger
+language plpgsql security definer set search_path=public as $$
+begin
+ if exists(select 1 from public.booking_payment_authorizations a where a.business_id=old.business_id and a.booking_id=old.id) then
+  new.updated_at:=greatest(clock_timestamp(),old.updated_at+interval '1 microsecond');
+ end if;
+ return new;
+end $$;
+create trigger zz_jira136_booking_revision before update on public.bookings
+ for each row execute function public.touch_jira136_booking_revision();
+revoke all on function public.touch_jira136_booking_revision() from public,anon,authenticated;
+
+-- Job completion normally changes only the booking status and revision. Carry
+-- consent across that exact transition; every other booking change stays stale.
+create function public.advance_jira136_authorization_on_completion() returns trigger
+language plpgsql security definer set search_path=public as $$
+begin
+ if old.status in ('confirmed','paid') and new.status='completed'
+  and (to_jsonb(new)-array['status','updated_at','updated_by'])=(to_jsonb(old)-array['status','updated_at','updated_by'])
+  and exists(select 1 from public.jobs j where j.business_id=new.business_id and j.id=new.job_id and j.status='completed' and not j.is_deleted)
+ then
+  update public.booking_payment_authorizations set booking_revision=new.updated_at
+   where business_id=new.business_id and booking_id=new.id and status='authorized' and booking_revision=old.updated_at;
+ end if;
+ return new;
+end $$;
+create trigger jira136_advance_authorization_on_completion after update on public.bookings
+ for each row execute function public.advance_jira136_authorization_on_completion();
+revoke all on function public.advance_jira136_authorization_on_completion() from public,anon,authenticated;
+
 -- The canonical payment claim inserts its operation in the same transaction
 -- as the ledger attempt. Reject a stale or early claim before it can commit.
 create function public.guard_jira136_authorized_collection() returns trigger
