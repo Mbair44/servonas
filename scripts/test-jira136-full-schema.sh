@@ -22,6 +22,7 @@ created=true
 export PGDATABASE="$database"
 psql -X -v ON_ERROR_STOP=1 -c 'set search_path=public,extensions' -f tests/fixtures/jira136-full-schema.sql > "$temp/partial.log"
 psql -X -v ON_ERROR_STOP=1 -c 'set search_path=public,extensions' -v draft_invoice=true -f tests/fixtures/jira136-full-schema.sql > "$temp/draft.log"
+psql -X -v ON_ERROR_STOP=1 -c 'set search_path=public,extensions' -f tests/fixtures/jira136-editor-removal.sql > "$temp/removal.log"
 psql -X -v ON_ERROR_STOP=1 -c 'set search_path=public,extensions' -v prepare_only=true -f tests/fixtures/jira136-full-schema.sql > "$temp/seed.log"
 export PGOPTIONS="-c request.jwt.claim.role=service_role -c search_path=public,extensions"
 booking="(md5('jira136-full:booking')::uuid)"

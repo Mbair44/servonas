@@ -26,7 +26,7 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
  const reason=typeof body?.reason==="string"?body.reason.trim():"";
  if(body?.complimentaryOverride===true&&!reason)return NextResponse.json({error:"A complimentary override requires an explicit reason."},{status:400});
  const {data:proposal}=await db.from("booking_amendments").select("proposal_payload").eq("business_id",business.id).eq("id",revision.amendment_id).maybeSingle();
- if(proposal?.proposal_payload?.kind==="preserved_package_add" &&
+ if(["preserved_package_add","preserved_package_remove"].includes(proposal?.proposal_payload?.kind) &&
     (!reason || body?.customerAcceptanceRecorded!==true))
   return NextResponse.json({error:"Explicit customer acceptance and its evidence are required."},{status:400});
  const {data:acceptance,error}=await db.from("booking_amendment_acceptances").insert({id:randomUUID(),business_id:business.id,amendment_id:revision.amendment_id,revision_id:revision.id,booking_id:booking.id,actor_user_id:user.id,customer_id:booking.customer_id,acceptance_method:"staff_recorded",acceptance_reason:reason||"Staff recorded customer acceptance.",method_details:{channel:"workspace",complimentaryOverride:body?.complimentaryOverride===true,

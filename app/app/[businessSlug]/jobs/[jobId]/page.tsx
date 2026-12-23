@@ -7,6 +7,8 @@ import {approveElectricalCoverage} from "../electricalApproval";
 import {electricalOperations,electricalPickupOperations,electricalCoverageLabel} from "@/lib/electricalOperations";
 import {loadOperationalElectrical} from "@/lib/operationalElectricalServer";
 import type {ElectricalSnapshot} from "@/lib/electricalRequirements";
+import {EditRentalItems} from "@/components/EditRentalItems";
+import {packageWebEditorEnabled} from "@/lib/bookingManage/packageAmendmentGate";
 import {SetupAmendmentProposalPanel} from "@/components/SetupAmendmentProposalPanel";
 import {eligibleSetupProducts,readAcceptedRentalSetup} from "@/lib/rentalSetupService";
 import { RentalEquipmentManifestSection } from "@/components/RentalEquipmentManifestSection";
@@ -82,6 +84,13 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
   const manageBookingUrl=canManageCustomers(role)?existingManageBookingUrl({tokenHash:manageToken?.token_hash,expiresAt:manageToken?.expires_at,messageBodies:(smsEvents??[]).map(event=>event.message_body),origin:process.env.NEXT_PUBLIC_SITE_URL||"http://localhost:3000"}):null;
   const assignmentIds=assignments?.length?(assignments??[]).sort((a,b)=>a.assignment_role==="primary"?-1:b.assignment_role==="primary"?1:0).map(item=>item.technician_id):job.assigned_technician_id?[job.assigned_technician_id]:[];
   const assignedTechnicians=assignmentIds.map(id=>technicians?.find(item=>item.id===id)).filter(Boolean);
+  const rentalBundle=relation(deliveryBooking?.booking_bundle_selections??null);
+  const rentalEditorAvailable=!!deliveryBooking&&!!rentalBundle&&rentalBundle.bundle_snapshot?.version!==2&&deliveryBooking.status==="confirmed"&&job.status==="scheduled"&&
+    ["owner","admin"].includes(role)&&packageWebEditorEnabled(business.id);
+  const {data:rentalAmendmentHistory}=rentalEditorAvailable&&getSupabaseAdmin()
+    ?await getSupabaseAdmin()!.from("booking_change_audit").select("id,created_at,resulting_total_cents,resulting_balance_due_cents")
+      .eq("business_id",business.id).eq("booking_id",deliveryBooking.id).eq("change_type","rental_items_amended")
+      .order("created_at",{ascending:false}).limit(20):{data:[]};
   const canEdit = canManageCustomers(role);
   const statusTransitions = workflowTransitions(job.status as JobStatus,canEdit?await workflowEnforced(supabase,business.id):true);
   const returnContext=canEdit&&statusTransitions.includes("completed")?await jobReturnContext(supabase,business.id,jobId):null;
@@ -111,7 +120,14 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
 
     <nav className="customer-record-tabs"><span>Overview</span><a href="#notes">Notes <b>{notes?.length??0}</b></a><a href="#photos">Photos <b>{photos.length}</b></a><a href="#activity">Activity <b>{history?.length??0}</b></a>{customer&&<Link href={`/app/${businessSlug}/customers/${customer.id}`}>Customer</Link>}<Link href={`/app/${businessSlug}/invoices/new?jobId=${jobId}`}>Invoice</Link></nav>
 
-    {deliveryBooking&&<AdminRentalSetupSection taxSnapshot={deliveryBooking.tax_snapshot} bookingItems={deliveryBooking.booking_items} role={role}/>} {deliveryBooking&&setupServiceSettings?.enabled&&["owner","admin"].includes(role)&&(()=>{const lines=(setupBookingItems??[]).map((line:any)=>({id:String(line.inventory_item_id),name:String(line.inventory_items?.name??line.item_name_snapshot??"Rental item"),category:String(line.inventory_items?.category??""),quantity:Number(line.quantity)}));const rule={enabled:true,name:"Setup",description:null,minimumChargeCents:Number(setupServiceSettings.minimum_charge_cents??0),pricesByCategory:setupServiceSettings.prices_by_category??{},productOverrides:setupServiceSettings.product_overrides??{}};const eligible=new Map(eligibleSetupProducts(rule,lines.map(line=>({inventoryItemId:line.id,category:line.category,quantity:line.quantity}))).map(item=>[item.inventoryItemId,item.unitRateCents]));const products=lines.filter(line=>eligible.has(line.id)).map(line=>({...line,unitRateCents:eligible.get(line.id)!}));const accepted=readAcceptedRentalSetup(deliveryBooking.tax_snapshot);return <SetupAmendmentProposalPanel businessSlug={businessSlug} bookingId={deliveryBooking.id} products={products} minimumChargeCents={rule.minimumChargeCents} selectedIds={(accepted?.equipment??[]).map((row:any)=>String(row.key))}/>;})()} {activeFulfillment&&<section className="workspace-panel"><div className="panel-title"><h2>Committed setup instructions</h2><span>Applied amendment</span></div><p>These instructions reflect the latest committed fulfillment revision. Rental-only equipment remains separate.</p><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(activeFulfillment.fulfillment_snapshot,null,2)}</pre></section>}
+    {rentalEditorAvailable&&deliveryBooking&&<section className="workspace-panel">
+       <div className="panel-title"><div><h2>Rental items</h2><p>Adjust eligible items before dispatch.</p></div>
+       <EditRentalItems businessSlug={businessSlug} bookingId={deliveryBooking.id}/></div>
+       {!!rentalAmendmentHistory?.length&&<details><summary>Amendment history</summary>
+        {rentalAmendmentHistory.map(event=><p key={event.id}>{dateTime(event.created_at)} · Rental items amended · {money(Number(event.resulting_total_cents)/100)}</p>)}
+       </details>}
+      </section>}
+      {deliveryBooking&&<AdminRentalSetupSection taxSnapshot={deliveryBooking.tax_snapshot} bookingItems={deliveryBooking.booking_items} role={role}/>} {deliveryBooking&&setupServiceSettings?.enabled&&["owner","admin"].includes(role)&&(()=>{const lines=(setupBookingItems??[]).map((line:any)=>({id:String(line.inventory_item_id),name:String(line.inventory_items?.name??line.item_name_snapshot??"Rental item"),category:String(line.inventory_items?.category??""),quantity:Number(line.quantity)}));const rule={enabled:true,name:"Setup",description:null,minimumChargeCents:Number(setupServiceSettings.minimum_charge_cents??0),pricesByCategory:setupServiceSettings.prices_by_category??{},productOverrides:setupServiceSettings.product_overrides??{}};const eligible=new Map(eligibleSetupProducts(rule,lines.map(line=>({inventoryItemId:line.id,category:line.category,quantity:line.quantity}))).map(item=>[item.inventoryItemId,item.unitRateCents]));const products=lines.filter(line=>eligible.has(line.id)).map(line=>({...line,unitRateCents:eligible.get(line.id)!}));const accepted=readAcceptedRentalSetup(deliveryBooking.tax_snapshot);return <SetupAmendmentProposalPanel businessSlug={businessSlug} bookingId={deliveryBooking.id} products={products} minimumChargeCents={rule.minimumChargeCents} selectedIds={(accepted?.equipment??[]).map((row:any)=>String(row.key))}/>;})()} {activeFulfillment&&<section className="workspace-panel"><div className="panel-title"><h2>Committed setup instructions</h2><span>Applied amendment</span></div><p>These instructions reflect the latest committed fulfillment revision. Rental-only equipment remains separate.</p><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(activeFulfillment.fulfillment_snapshot,null,2)}</pre></section>}
     <div className="customer-record-columns"><div className="customer-record-main job-record-main">
      <div className="crm-detail-grid job-record-overview">
       <RentalEquipmentManifestSection manifest={manifest} timeZone={business.timezone} action={canManageCustomers(role)?saveRentalManifestProgress.bind(null,businessSlug,jobId):undefined} showSetup={!deliveryBooking}/>

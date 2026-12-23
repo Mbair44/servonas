@@ -76,6 +76,15 @@ export async function previewPreservedPackageAmendment(db: SupabaseClient, input
   const ids = input.additions.map(x=>x.inventoryItemId);
   if (!ids.length || new Set(ids).size !== ids.length) throw new Error("Select distinct products.");
   const prices = await resolveRentalItemPrices(db,{businessId,rentalItemIds:ids,rentalDate:date(start),rentalEndDate:date(end)});
+  const {data:existingItems,error:existingError}=await db.from("booking_items")
+    .select("inventory_item_id,quantity").eq("booking_id",bookingId).in("inventory_item_id",ids);
+  if(existingError)throw new Error("Existing quantities could not be verified.");
+  for(const addition of input.additions){
+    const existingQuantity=(existingItems??[]).filter(x=>x.inventory_item_id===addition.inventoryItemId)
+      .reduce((sum,x)=>sum+Number(x.quantity),0);
+    if(!prices.get(addition.inventoryItemId)!.item.allow_quantity && existingQuantity+addition.quantity>1)
+      throw new Error("This product permits only one unit per booking.");
+  }
   const profiles=await db.from("rental_power_profiles").select("inventory_item_id,state").eq("business_id",businessId).in("inventory_item_id",ids);
   if(profiles.error) throw new Error("Electrical configuration could not be verified.");
   for (const id of ids) if ((profiles.data?.find(p=>p.inventory_item_id===id)?.state ??
