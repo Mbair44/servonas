@@ -180,7 +180,7 @@ select jsonb_build_object(
  'plan',jsonb_build_object('grossCents',1000,'discountCents',300,'lines',jsonb_build_array(
   jsonb_build_object('inventoryItemId',pg_temp.f('table'),'bookingItemId',bi.id,
    'sourceAmendmentId',x.amendment_id,'taxLineId','rental_amendment:fixture:'||pg_temp.f('table')::text,
-   'beforeQuantity',1,'quantity',1,'unitPriceCents',1000,'grossCents',1000,'discountCents',300,'netCents',700))),
+   'removedTaxCents',0,'beforeQuantity',1,'quantity',1,'unitPriceCents',1000,'grossCents',1000,'discountCents',300,'netCents',700))),
  'revised',jsonb_build_object('subtotalCents',6500,'discountCents',1950,'taxCents',320,'totalCents',4870,'balanceDueCents',2785),
  'taxSnapshot',jsonb_set(b.tax_snapshot,'{lines}',t.remaining),
  'revisedTaxLines',t.remaining,'authorizationReason','Synthetic removal','displayedSummaryHash',repeat('e',64)
@@ -242,7 +242,7 @@ select jsonb_build_object(
  'original',jsonb_build_object('subtotalCents',6500,'discountCents',1950,'taxCents',320,'totalCents',4870,'paidCents',2085,'refundedCents',0),
  'plan',jsonb_build_object('grossCents',500,'discountCents',150,'lines',jsonb_build_array(
   jsonb_build_object('inventoryItemId',pg_temp.f('chair'),'bookingItemId',bi.id,'sourceAmendmentId',x.amendment_id,
-   'taxLineId','rental_amendment:fixture:'||pg_temp.f('chair')::text,'beforeQuantity',4,'quantity',2,
+   'taxLineId','rental_amendment:fixture:'||pg_temp.f('chair')::text,'removedTaxCents',0,'beforeQuantity',4,'quantity',2,
    'unitPriceCents',250,'grossCents',500,'discountCents',150,'netCents',350))),
  'revised',jsonb_build_object('subtotalCents',6000,'discountCents',1800,'taxCents',320,'totalCents',4520,'balanceDueCents',2435),
  'taxSnapshot',jsonb_set(b.tax_snapshot,'{lines}',t.remaining),'revisedTaxLines',t.remaining,

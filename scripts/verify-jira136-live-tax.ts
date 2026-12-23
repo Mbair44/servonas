@@ -4,6 +4,13 @@ import { getSupabaseAdmin } from "../lib/supabaseAdmin.ts";
 import { previewPreservedPackageAmendment } from "../lib/bookingManage/packageAmendmentPreview.ts";
 
 async function main() {
+  const required=["STRIPE_SECRET_KEY","NEXT_PUBLIC_SUPABASE_URL","SUPABASE_SERVICE_ROLE_KEY"];
+  const missing=required.filter(name=>!process.env[name]);
+  if(missing.length){
+    console.error(JSON.stringify({error:"Trusted runtime credentials are unavailable.",missing,providerContacted:false}));
+    process.exitCode=1;
+    return;
+  }
   if (!process.argv.includes("--authorize-live-tax-calculation")) {
     throw new Error("Explicit live tax calculation acknowledgement required.");
   }

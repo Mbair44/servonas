@@ -32,13 +32,14 @@ export async function previewPreservedPackageAmendment(db: SupabaseClient, input
   if ([bundleResult,mixedResult,jobResult,settingsResult,billingResult].some(x=>x.error))
     throw new Error("Booking configuration could not be verified.");
   const bundle = bundleResult.data, job = jobResult.data, settings = settingsResult.data;
-  if (!bundle || mixedResult.data || bundle.bundle_snapshot?.version === 2 || !job || job.status !== "scheduled" || !settings)
-    throw new Error("Only legacy package bookings before dispatch are supported.");
-  const accepted = booking.assisted_pricing_snapshot?.rentalAmendmentCurrent ?? booking.assisted_pricing_snapshot,
+  if (mixedResult.data || bundle?.bundle_snapshot?.version === 2 || !job || job.status !== "scheduled" || !settings)
+    throw new Error("Only supported bookings before dispatch can be amended.");
+  const accepted = booking.assisted_pricing_snapshot?.rentalAmendmentCurrent ?? booking.assisted_pricing_snapshot ??
+    (!bundle?{subtotalCents:booking.subtotal_cents,discountCents:booking.discount_cents,totalCents:booking.total_cents}:null),
     tax = booking.tax_snapshot;
   if (!accepted || !tax?.settings || !Array.isArray(tax.lines) || tax.settings.displayMode !== "exclusive" ||
       accepted.subtotalCents !== booking.subtotal_cents || accepted.totalCents !== booking.total_cents ||
-      bundle.rental_subtotal_cents !== booking.subtotal_cents)
+      (bundle && bundle.rental_subtotal_cents !== booking.subtotal_cents))
     throw new Error("The accepted package financial snapshot requires review.");
   if (booking.discount_code || tax.setupService?.selected || booking.assisted_pricing_snapshot?.setupService?.selected)
     throw new Error("Promotion or setup changes require a separate review.");

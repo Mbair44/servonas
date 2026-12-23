@@ -85,7 +85,7 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
   const assignmentIds=assignments?.length?(assignments??[]).sort((a,b)=>a.assignment_role==="primary"?-1:b.assignment_role==="primary"?1:0).map(item=>item.technician_id):job.assigned_technician_id?[job.assigned_technician_id]:[];
   const assignedTechnicians=assignmentIds.map(id=>technicians?.find(item=>item.id===id)).filter(Boolean);
   const rentalBundle=relation(deliveryBooking?.booking_bundle_selections??null);
-  const rentalEditorAvailable=!!deliveryBooking&&!!rentalBundle&&rentalBundle.bundle_snapshot?.version!==2&&deliveryBooking.status==="confirmed"&&job.status==="scheduled"&&
+  const rentalEditorAvailable=!!deliveryBooking&&rentalBundle?.bundle_snapshot?.version!==2&&deliveryBooking.status==="confirmed"&&job.status==="scheduled"&&
     ["owner","admin"].includes(role)&&packageWebEditorEnabled(business.id);
   const {data:rentalAmendmentHistory}=rentalEditorAvailable&&getSupabaseAdmin()
     ?await getSupabaseAdmin()!.from("booking_change_audit").select("id,created_at,resulting_total_cents,resulting_balance_due_cents")

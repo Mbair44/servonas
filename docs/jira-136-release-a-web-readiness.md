@@ -1,42 +1,46 @@
 # Jira #136 Release A web candidate
 
-## Status
+## Recommendation
 
-**NO-GO for the complete Release A production rollout.** The editor and the narrow amendment paths are implemented locally. The remaining coverage gaps and live tax verification below prevent full acceptance. Jira #136 stays open.
+**NO-GO for production today.** The local web editor supports pre-dispatch standalone additions, removals, quantity changes and replacements in one amendment. The live Stripe Tax calculation remains unverified. Production deployment, migrations and customer amendments require separate authorization.
 
-The candidate descends from preserved Phase 3C commit `d1a453c309cc5eb214311bf1dfcb18537fb6d90d`. No production changes or deployments were made.
+The candidate descends from `b368f5c15a8729bca56eecbc44fed08e20b5ae7c` and preserves the Phase 3C ancestry. No production writes, charges, refunds, notifications, pushes or deployments were performed.
 
-## Implemented
+## Scope and safeguards
 
-- Job details expose Edit Rental Items to authorized owners and administrators for confirmed, scheduled legacy package bookings. The responsive dialog supports search, category filtering, quantity controls, availability estimates, server preview, discount authorization, customer acceptance, confirmation, and amendment history.
-- Additions use the Phase 3B canonical preview, pricing, Stripe Tax provider, reservation checks, proposal and transactional commit. Existing package pricing and payments remain intact. Additional quantities use current date pricing and the explicitly authorized historical discount rate.
-- A new service-only migration adds removal proposals and atomic commits for independently priced, non-taxable standalone lines created by the existing amendment service. It verifies provenance, inventory, historical discounts, payment state, actor, revision and acceptance. It preserves package contents and payment history. It rejects overpayments and invoice-bearing removals.
-- No automatic charges, refunds or notifications are initiated. Existing automatic collection authorization is cleared on commit and retained in audit evidence. Customer payment requires the existing manual flow. A previously expired Manage Booking link requires separately authorized regeneration.
+- Owner/admin access, tenant gates, server quotes, historical price preservation, explicitly authorized extension of the historical percentage discount, inventory resource locks, revision checks, payment locks, acceptance evidence and idempotent commit.
+- Legacy package bookings and standalone bookings can be edited. Package contents stay protected. Separate priced lines must have unambiguous historical tax and allocation evidence. Replacements use a single transaction.
+- Partial taxable reductions re-quote the remaining line through the canonical calculator and connected Stripe provider. Full removals use the saved tax allocation. Provider failures or increased tax on a reduction fail closed.
+- A single reconciled unpaid draft invoice can be updated. Issued/paid or ambiguous invoices, overpayments, recognized tax lifecycle changes, promotions/setup changes, powered equipment changes, mixed package v2 and post-dispatch work require separate review. No automated refund or charge is initiated.
+- Scheduled collection authorization is cleared on commit, with historical evidence retained. Existing Manage Booking tokens are not rotated by amendments.
 
-## Release gaps
+## Live tax verification and owner action
 
-- Taxable removals, removal of original package contents or original standalone lines, mixed add/remove transactions, and invoice-bearing removals remain unsupported. Removal of an amount below the paid balance is blocked for financial review. The existing forward tax lifecycle does not automatically reconcile negative tax amendments. A safe solution must account for previously recognized tax and superseded, unrecognized calculations using the canonical tax lifecycle and invoice workflow.
-- Standalone bookings without a legacy package, mixed package version 2, powered equipment, post-dispatch changes and complex invoice states remain outside this candidate. The editor must not be represented as full booking coverage.
-- Live Stripe Tax for #182 remains unverified. The existing production secret could not be supplied to the local verifier in Phase 3C. No Stripe API call was made in this checkpoint. Run the canonical verifier in an authorized trusted runtime with securely injected production secrets as documented in the Phase 3C runbook. Never export the key to chat or source control.
+The local verifier found all three required variables absent and did not contact Stripe. No Stripe error was returned. The existing production checkout uses `bookingTaxProvider`, which creates a Tax Calculation with `STRIPE_SECRET_KEY` in the connected account context and reads its line items. Vercel Secrets are write-only after saving.
 
-## Copper State Bounce acceptance
+1. An authorized operator should use the organization's secret manager to inject `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` into a trusted server shell. Use the approved production project and the platform key authorized for the connected account `acct_1U1bNhF1apbWeAN2`. If issuing a restricted live key, enable Tax Calculation creation and line-item reads for connected accounts. Do not replace the checkout key or expose any secret in chat, logs or source.
+2. From this candidate run `node --experimental-transform-types scripts/verify-jira136-live-tax.ts --authorize-live-tax-calculation` using Node 24. The script checks the production endpoint, booking and connected account. It creates a non-charging tax calculation only.
+3. Record the sanitized result and reconcile it with the preview. If Stripe rejects it, use its request ID in Stripe Workbench to check key permissions, Connect context and Tax settings. Never disable tax validation.
 
-Booking #182 / job #154 is the approved initial scenario. The proposed additions are one table and four chairs, bringing quantities to three and twenty. Historical total $41.70, additional gross $20.00, approved discount $6.00 and existing payment $20.85. The historical-rate estimate is $1.16 additional tax, $56.86 revised total and $36.01 outstanding. These last three values require a fresh live canonical Stripe Tax calculation. Do not treat them as authoritative.
+Official guidance: [Stripe keys](https://docs.stripe.com/keys), [Vercel secrets](https://vercel.com/docs/environment-variables/sensitive-environment-variables).
 
-## Local evidence
+## Booking #182 / job #154
 
-- Native PostgreSQL 17 full repository migration replay passed. The full-schema suite checks additions, draft invoice reconciliation, payment/checkout locks, simultaneous replay and preservation of payments and links.
-- New removal fixture checks full and partial reductions, inventory and financial reconciliation, revoked roles, public RPC grants, stale revisions, active checkout, rollback and idempotent replay. All test data is synthetic.
-- Eight focused planner and gate tests passed with Node 24.
-- Headless Chrome synthetic interaction tests passed at 1280×900 and 390×844 requested window sizes. The harness uses the actual editor component with mocked API responses. It does not prove authenticated end-to-end production behavior.
-- Typecheck exits 2 with 88 pre-existing diagnostics in the local incomplete dependency installation. No diagnostics were added in changed files. A clean full dependency install and CI validation remain required.
+The approved change is two to three tables and sixteen to twenty chairs. Historical total $41.70, payment $20.85, additional equipment $20.00 and approved discount $6.00. The estimated $1.16 additional tax, $56.86 total and $36.01 outstanding are **unverified** until the live calculation succeeds. No production amendment was executed.
+
+The editor clears automatic collection authorization without changing existing Manage Booking tokens. If the customer still has a valid link, they can use the existing manual payment flow. If the token has expired or cannot be recovered, an authorized owner can separately approve the existing payment-request workflow. Its additional-token helper preserves existing valid links. Do not send a request or collect payment without authorization. Renewing automatic collection requires fresh customer authorization through the existing flow.
+
+## Local validation
+
+- PostgreSQL 17 clean replay of the full migration chain and native schema regression suite passed with local Supabase compatibility stubs.
+- Separate disposable-clone tests passed for original standalone taxable removal, taxable partial removal with draft invoice, and atomic taxable replacement with draft invoice. These use synthetic tax evidence, not live Stripe.
+- Synthetic Chrome editor checks passed at desktop and mobile widths with mocked API responses.
+- Focused financial/inventory tests produced 58 passes and 17 failures. The same 17 failures reproduced on clean main, including the checkout test harness's missing `@/lib/website-builder/booking-server` mock and extensionless module resolution in the amendment quote test.
+- Typecheck produced the same 88 diagnostic lines as clean main, with zero new or removed diagnostics. Local dependencies are incomplete, so repeat with a clean install before release.
+- See [acceptance matrix](jira-136-release-a-acceptance.md) for coverage and limitations.
 
 ## Controlled release
 
-1. Complete the outstanding scope and live tax verification. Obtain owner approval before deployment or production migration.
-2. Apply migrations in order, including `20261223040236_package_preserving_rental_amendment.sql` and `20261223124440_jira136_web_rental_editor.sql` only if not already applied. Verify service-role-only RPC grants and the migration history. Keep gates off during deployment.
-3. Deploy the reviewed application. Enable `JIRA136_PACKAGE_PREVIEW_ENABLED`, `JIRA136_PACKAGE_COMMIT_ENABLED` and `JIRA136_WEB_EDITOR_ENABLED` only for the approved window and set `JIRA136_PACKAGE_BUSINESS_ID` to the approved tenant. The explicit value `*` permits all tenants and requires separate rollout approval.
-4. Validate the actual authenticated desktop and mobile flows against an approved test environment. Recheck inventory, tax, ledger and scheduled collection state. Obtain separate authorization for the production booking amendment and factual customer acceptance.
-5. After any authorized commit, reconcile booking, reservations, invoice, job, both manifests, audit and payment authorization. Disable gates if reconciliation fails. Preserve audit records and use an approved compensating workflow. Do not reverse payments or delete financial evidence.
+After live tax verification and owner authorization, apply the pending migrations in order, including the Phase 3B migration, the web editor migration and the standalone support migration. Preserve earlier migration files. Keep feature gates off while deploying the reviewed application. Enable `JIRA136_PACKAGE_PREVIEW_ENABLED`, `JIRA136_PACKAGE_COMMIT_ENABLED`, `JIRA136_WEB_EDITOR_ENABLED` and scope `JIRA136_PACKAGE_BUSINESS_ID` to the approved tenant. Avoid wildcard scope during initial rollout.
 
-Rollback the application with gates disabled. Keep additive database objects and financial history. Shared function changes require a separately reviewed forward migration if restoration is necessary.
+Verify authorized web access and role denial in the target environment. For #182, obtain a fresh server preview and factual customer acceptance before confirming. Reconcile booking totals, invoice if present, inventory, manifests, payment ledger and audit. If a problem occurs, disable gates, preserve evidence and use a reviewed forward repair. Do not undo payments or delete audit history. Application rollback can leave additive database functions in place.

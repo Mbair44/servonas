@@ -6,7 +6,7 @@ import styles from "./EditRentalItems.module.css";
 type Line={id:string;productId:string;name:string;quantity:number;unitPriceCents:number;imageUrl:string|null;removable:boolean};
 type Product={id:string;name:string;category:string;priceCents:number;imageUrl:string|null;allowQuantity:boolean;availableQuantity:number|null};
 type Editor={bookingNumber:number;lines:Line[];products:Product[];discountBasisPoints:number;totalCents:number;paidCents:number;balanceDueCents:number;taxCents:number};
-type Summary={original:{totalCents:number;paidCents:number;taxCents:number};revised:{totalCents:number;balanceDueCents:number;taxCents:number};plan:{grossCents:number;discountCents:number}};
+type Summary={addition?:{plan:{grossCents:number;discountCents:number}}|null;original:{totalCents:number;paidCents:number;taxCents:number};revised:{totalCents:number;balanceDueCents:number;taxCents:number};plan:{grossCents:number;discountCents:number}};
 type Preview={summary:Summary;displayedSummaryHash:string;amendmentId?:string;revisionId?:string};
 const money=(c:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(c/100);
 
@@ -55,7 +55,9 @@ export function EditRentalItems({businessSlug,bookingId}:{businessSlug:string;bo
   setPreview(null);setError("");key.current="";
  }
  const removing=Object.values(removes).some(Boolean);
- const payload=()=>removing?{bookingId,removals:Object.entries(removes).map(([bookingItemId,quantity])=>({bookingItemId,quantity})),authorizationReason:reason.trim()}
+ const payload=()=>removing?{bookingId,removals:Object.entries(removes).map(([bookingItemId,quantity])=>({bookingItemId,quantity})),
+    ...(Object.keys(adds).length?{additions:Object.entries(adds).map(([inventoryItemId,quantity])=>({inventoryItemId,quantity})),
+     discountBasisPoints:data?.discountBasisPoints??0,discountAuthorized:discountOK}:{}),authorizationReason:reason.trim()}
   :{bookingId,additions:Object.entries(adds).map(([inventoryItemId,quantity])=>({inventoryItemId,quantity})),
     discountAuthorized:true,discountBasisPoints:data?.discountBasisPoints??0,authorizationReason:reason.trim()||"No historical discount"};
  const proposalPath=removing?"package-removal-proposal":"package-proposal";
@@ -100,13 +102,13 @@ export function EditRentalItems({businessSlug,bookingId}:{businessSlug:string;bo
    {busy&&!data&&<p role="status">Loading rental items…</p>}
    {done?<div role="status" className={styles.success}><h3>Rental items updated</h3><p>The booking and balance were updated. No payment was collected.</p>
     <button type="button" className="sv-button" onClick={close}>Done</button></div>:data&&<>
-    <p className={styles.note}>Package contents stay protected. Add standalone items or reduce eligible standalone additions. Changes are saved only after confirmation.</p>
+    <p className={styles.note}>Package contents stay protected. Add, remove or replace independently priced items. Changes are saved only after confirmation.</p>
     <div className={styles.columns}><section><h3>Current rental items</h3>
      {data.lines.map(l=><article className={styles.row} key={l.id}>
       {l.imageUrl?<img className={styles.image} src={l.imageUrl} alt=""/>:<span className={styles.placeholder} aria-hidden>▦</span>}
       <div className={styles.name}><strong>{l.name}</strong><small>{money(l.unitPriceCents)} per unit · {l.quantity} reserved</small>
       {!l.removable&&<small>Package or financial review required to remove</small>}</div>
-      {l.removable&&<div className={styles.stepper}><button type="button" aria-label={`Remove one ${l.name}`} disabled={locked||Object.keys(adds).length>0||(removes[l.id]??0)>=l.quantity} onClick={()=>change("remove",l.id,(removes[l.id]??0)+1)}>−</button>
+      {l.removable&&<div className={styles.stepper}><button type="button" aria-label={`Remove one ${l.name}`} disabled={locked||(removes[l.id]??0)>=l.quantity} onClick={()=>change("remove",l.id,(removes[l.id]??0)+1)}>−</button>
        <span>{l.quantity-(removes[l.id]??0)}</span><button type="button" aria-label={`Undo removal of ${l.name}`} disabled={locked||!removes[l.id]} onClick={()=>change("remove",l.id,(removes[l.id]??0)-1)}>+</button></div>}
      </article>)}
     </section><section><h3>Add rental items</h3>
@@ -119,12 +121,13 @@ export function EditRentalItems({businessSlug,bookingId}:{businessSlug:string;bo
        <div className={styles.name}><strong>{p.name}</strong><small>{money(p.priceCents)} starting daily price</small>
         <small>{p.availableQuantity===null?"Availability checked at review":`~${p.availableQuantity} available for these dates`}</small></div>
        <div className={styles.stepper}><button type="button" aria-label={`Remove added ${p.name}`} disabled={locked||!adds[p.id]} onClick={()=>change("add",p.id,(adds[p.id]??0)-1)}>−</button>
-        <span>{adds[p.id]??0}</span><button type="button" aria-label={`Add ${p.name}`} disabled={locked||removing||(!p.allowQuantity&&!!adds[p.id])||(adds[p.id]??0)>=10000||(p.availableQuantity!==null&&(adds[p.id]??0)>=p.availableQuantity)} onClick={()=>change("add",p.id,(adds[p.id]??0)+1)}>+</button></div>
+        <span>{adds[p.id]??0}</span><button type="button" aria-label={`Add ${p.name}`} disabled={locked||(!p.allowQuantity&&!!adds[p.id])||(adds[p.id]??0)>=10000||(p.availableQuantity!==null&&(adds[p.id]??0)>=p.availableQuantity)} onClick={()=>change("add",p.id,(adds[p.id]??0)+1)}>+</button></div>
       </article>)}</div>
     </section></div>
     <section className={styles.summary}><h3>Financial summary</h3><dl><div><dt>Current total</dt><dd>{money(data.totalCents)}</dd></div>
      <div><dt>Already paid</dt><dd>{money(data.paidCents)}</dd></div><div><dt>Current balance</dt><dd>{money(data.balanceDueCents)}</dd></div>
-     {preview&&<><div><dt>Equipment change</dt><dd>{removing?"−":"+"}{money(preview.summary.plan.grossCents)}</dd></div>
+     {preview&&<>{preview.summary.addition&&<><div><dt>Equipment added</dt><dd>+{money(preview.summary.addition.plan.grossCents)}</dd></div>
+      <div><dt>Added discount</dt><dd>−{money(preview.summary.addition.plan.discountCents)}</dd></div></>}<div><dt>Equipment change</dt><dd>{removing?"−":"+"}{money(preview.summary.plan.grossCents)}</dd></div>
       <div><dt>Discount change</dt><dd>{removing?"+":"−"}{money(preview.summary.plan.discountCents)}</dd></div>
       <div><dt>Tax adjustment</dt><dd>{money(preview.summary.revised.taxCents-preview.summary.original.taxCents)}</dd></div>
       <div><dt>Revised total</dt><dd>{money(preview.summary.revised.totalCents)}</dd></div>
@@ -132,9 +135,9 @@ export function EditRentalItems({businessSlug,bookingId}:{businessSlug:string;bo
     </dl>
     {!proposal&&<><label className={styles.field}> {removing?"Reason for removal":"Discount authorization / change reason"}
      <input value={reason} disabled={busy} onChange={e=>{setReason(e.target.value);setPreview(null);key.current="";}} maxLength={1000}/></label>
-     {!removing&&data.discountBasisPoints>0&&<label className={styles.check}><input type="checkbox" checked={discountOK} onChange={e=>{setDiscountOK(e.target.checked);setPreview(null);}}/>
+     {(!removing||Object.keys(adds).length>0)&&data.discountBasisPoints>0&&<label className={styles.check}><input type="checkbox" checked={discountOK} onChange={e=>{setDiscountOK(e.target.checked);setPreview(null);}}/>
       I am authorized to extend the historical {(data.discountBasisPoints/100).toFixed(2)}% discount to additions.</label>}
-     {!preview&&<button type="button" className="sv-button sv-secondary" disabled={busy||!dirty||(removing&&!reason.trim())||(!removing&&data.discountBasisPoints>0&&(!discountOK||!reason.trim()))} onClick={review}>Review changes</button>}
+     {!preview&&<button type="button" className="sv-button sv-secondary" disabled={busy||!dirty||((removing||data.discountBasisPoints>0)&&!reason.trim())||((!removing||Object.keys(adds).length>0)&&data.discountBasisPoints>0&&!discountOK)} onClick={review}>Review changes</button>}
      {preview&&<button type="button" className="sv-button" disabled={busy} onClick={saveProposal}>Save proposal</button>}</>}
     {proposal&&!accepted&&<><label className={styles.field}>How and when did the customer accept?<input value={acceptReason} onChange={e=>setAcceptReason(e.target.value)} maxLength={1000}/></label>
      <label className={styles.check}><input type="checkbox" checked={acceptance} onChange={e=>setAcceptance(e.target.checked)}/>The customer accepted these terms.</label>

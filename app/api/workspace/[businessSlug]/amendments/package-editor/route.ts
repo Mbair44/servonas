@@ -68,7 +68,7 @@ export async function GET(request:Request,{params}:{params:Promise<{businessSlug
     unitPriceCents:item.unit_price_cents,imageUrl:images.get(item.inventory_item_id)??null,removable};
   });
   const accepted=booking.assisted_pricing_snapshot?.rentalAmendmentCurrent??booking.assisted_pricing_snapshot;
-  const subtotal=Number(booking.subtotal_cents),discount=Number(accepted?.discountCents);
+  const subtotal=Number(booking.subtotal_cents),discount=Number(accepted?.discountCents??booking.discount_cents);
   const basis=subtotal>0?Math.round(discount*10000/subtotal):0;
   if(!Number.isSafeInteger(basis)||basis<0||basis>10000||Math.round(subtotal*basis/10000)!==discount)
    throw new Error("The historical discount requires review.");

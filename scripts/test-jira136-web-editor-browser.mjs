@@ -63,6 +63,11 @@ const run=async()=>{
  setter.call(el,"Customer requested removal");el.dispatchEvent(new Event("input",{bubbles:true}));el.dispatchEvent(new Event("change",{bubbles:true}));
  await click("Review changes");await wait(()=>document.body.textContent.includes("Revised outstanding"));
  if(!calls.some(c=>c.path.includes("package-removal-proposal")&&c.body.action==="preview"))throw Error("Missing removal preview");
+ document.querySelector('[aria-label="Add Table"]').click();
+ await wait(()=>document.body.textContent.includes("authorized to extend"));
+ await labelClick("authorized to extend");
+ await click("Review changes");
+ await wait(()=>calls.some(c=>c.path.includes("package-removal-proposal")&&c.body.action==="preview"&&c.body.additions?.length&&c.body.removals?.length));
  if(!calls.some(c=>c.path.includes("package-commit")))throw Error("Missing addition commit");
  document.body.dataset.result="pass";
 };

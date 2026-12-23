@@ -8,6 +8,21 @@
 \else
 \set prepare_only false
 \endif
+\if :{?standalone}
+\else
+\set standalone false
+\endif
+\if :standalone
+\set original_chairs 2
+\set original_chair_price 500
+\set reserved_chairs 2
+\set revised_chairs 6
+\else
+\set original_chairs 4
+\set original_chair_price 250
+\set reserved_chairs 16
+\set revised_chairs 20
+\endif
 \if :draft_invoice
 \set paid 0
 \set balance 4170
@@ -49,13 +64,16 @@ insert into rental_listing_inventory_requirements(business_id,listing_inventory_
  (pg_temp.f('business'),pg_temp.f('chair'),pg_temp.f('chair'),1) on conflict do nothing;
 insert into booking_items(id,booking_id,inventory_item_id,rental_date,quantity,unit_price_cents,status)
  values(pg_temp.f('oldtable'),pg_temp.f('booking'),pg_temp.f('table'),'2035-12-25',2,2250,'confirmed'),
- (pg_temp.f('oldchair'),pg_temp.f('booking'),pg_temp.f('chair'),'2035-12-25',4,250,'confirmed');
+ (pg_temp.f('oldchair'),pg_temp.f('booking'),pg_temp.f('chair'),'2035-12-25',:original_chairs,:original_chair_price,'confirmed');
+\if :standalone
+\else
 insert into booking_bundle_selections(business_id,booking_id,bundle_snapshot,selection_snapshot,weekday_price_cents,rental_subtotal_cents,addon_cents)
  values(pg_temp.f('business'),pg_temp.f('booking'),'{"name":"Historical package"}','{"items":[],"direct":[]}',4500,5500,1000);
+\endif
 insert into booking_inventory_reservations(business_id,booking_id,booking_item_id,listing_inventory_item_id,resource_inventory_item_id,
  quantity,revenue_allocation_weight,rental_starts_at,rental_ends_at)
  values(pg_temp.f('business'),pg_temp.f('booking'),pg_temp.f('oldtable'),pg_temp.f('table'),pg_temp.f('table'),2,2,'2035-12-25 07:00Z','2035-12-26 06:59Z'),
- (pg_temp.f('business'),pg_temp.f('booking'),pg_temp.f('oldchair'),pg_temp.f('chair'),pg_temp.f('chair'),16,16,'2035-12-25 07:00Z','2035-12-26 06:59Z');
+ (pg_temp.f('business'),pg_temp.f('booking'),pg_temp.f('oldchair'),pg_temp.f('chair'),pg_temp.f('chair'),:reserved_chairs,:reserved_chairs,'2035-12-25 07:00Z','2035-12-26 06:59Z');
 \if :draft_invoice
 insert into invoices(id,business_id,invoice_number,customer_id,job_id,status,title,currency,subtotal_cents,
  discount_total_cents,tax_total_cents,grand_total_cents,balance_due_cents)
@@ -86,14 +104,19 @@ create temporary table fixture_quote as
   jsonb_build_object('inventoryItemId',pg_temp.f('table'),'quantity',1,'unitPriceCents',1000,'grossCents',1000,'discountCents',300,'netCents',700),
   jsonb_build_object('inventoryItemId',pg_temp.f('chair'),'quantity',4,'unitPriceCents',250,'grossCents',1000,'discountCents',300,'netCents',700))),
  'revised',jsonb_build_object('subtotalCents',7500,'discountCents',2250,'taxCents',436,'totalCents',5686,'balanceDueCents',:revised_balance,'additionalTaxCents',116),
- 'taxSnapshot','{"version":2,"settings":{"displayMode":"exclusive"},"calculationId":"tax_fixture","lines":[]}'::jsonb,
+ 'taxSnapshot',jsonb_build_object('version',2,'settings',jsonb_build_object('displayMode','exclusive'),
+  'calculationId','tax_fixture','lines',jsonb_build_array(
+   jsonb_build_object('id',pg_temp.f('table')::text,'amountCents',3150,'discountCents',1350,'taxCents',240,'taxable',true,'taxableBasisCents',3150),
+   jsonb_build_object('id',pg_temp.f('chair')::text,'amountCents',700,'discountCents',300,'taxCents',80,'taxable',true,'taxableBasisCents',700),
+   jsonb_build_object('id','rental_amendment:fixture:'||pg_temp.f('table')::text,'amountCents',700,'discountCents',300,'taxCents',58,'taxable',true,'taxableBasisCents',700),
+   jsonb_build_object('id','rental_amendment:fixture:'||pg_temp.f('chair')::text,'amountCents',700,'discountCents',300,'taxCents',58,'taxable',true,'taxableBasisCents',700))),
   'deltaTaxLines',jsonb_build_array(
  jsonb_build_object('id','rental_amendment:fixture:'||pg_temp.f('table')::text,'amountCents',700,'taxCents',58,'taxable',true,'taxableBasisCents',700),
  jsonb_build_object('id','rental_amendment:fixture:'||pg_temp.f('chair')::text,'amountCents',700,'taxCents',58,'taxable',true,'taxableBasisCents',700)),
  'taxEvidence',jsonb_build_object('defaultCode',null,'connectedAccountId',null,'categories','[]'::jsonb),'discountBasisPoints',3000,'authorizationReason','Synthetic owner approval',
  'displayedSummaryHash',repeat('a',64),
  'inventoryDemand',jsonb_build_array(jsonb_build_object('resourceInventoryItemId',pg_temp.f('table'),'quantity',3),
- jsonb_build_object('resourceInventoryItemId',pg_temp.f('chair'),'quantity',20)),
+ jsonb_build_object('resourceInventoryItemId',pg_temp.f('chair'),'quantity',:revised_chairs)),
  'priceEvidence',jsonb_build_object('settings','{}'::jsonb,'items',(
  select jsonb_agg(jsonb_build_object('id',i.id,'datePrice',resolve_rental_date_price(pg_temp.f('business'),i.id,'2035-12-25'),
  'configuration','{}'::jsonb) order by i.id) from inventory_items i where i.id in (pg_temp.f('table'),pg_temp.f('chair'))))
