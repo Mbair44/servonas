@@ -16,7 +16,7 @@ export function ManageBookingLinkControls({ slug, jobId, status, recentSessions=
       if ("url" in result && result.url) {
         if("error" in result){setNotice(String(result.error));return;}
       setCurrentUrl(result.url); await navigator.clipboard.writeText(result.url);
-        setNotice(action === "copy" || action === "regenerate" ? "New manage booking link copied. The previous link is disabled." : "Manage booking link created and copied.");
+        setNotice(action === "regenerate" ? "New link copied. Previous links are disabled." : "Manage booking link created and copied.");
       } else { setCurrentUrl(null); setNotice("Manage booking link disabled."); }
     } catch { setNotice("Could not update the manage booking link."); }
   });

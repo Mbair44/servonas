@@ -1,3 +1,4 @@
+import {bookingPaymentNeedsReview,paymentReconciliationMessage} from "@/lib/bookingManage/paymentSafety";
 import {assertLegacyBookingChange} from "@/lib/rentalBookingPresentation";
 import {NextResponse} from "next/server";
 import Stripe from "stripe";
@@ -15,8 +16,9 @@ export async function POST(request:Request,{params}:{params:Promise<{token:strin
  if(!access||!db||!key)return NextResponse.json({error:"This payment link is unavailable."},{status:404});
  try{await assertLegacyBookingChange(db,access.business_id,access.booking_id);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Booking changes are unavailable."},{status:409});}
  const body=await request.json().catch(()=>null),authorizeFutureBalance=body?.authorizeFutureBalance===true;
- const {data:b,error}=await db.from("bookings").select("id,business_id,booking_number,balance_due_cents,deposit_cents,amount_paid_cents,total_cents,discount_cents,payment_request_expires_at,payment_request_never_expires,status").eq("id",access.booking_id).eq("business_id",access.business_id).maybeSingle();
+ const {data:b,error}=await db.from("bookings").select("id,business_id,job_id,booking_number,balance_due_cents,deposit_cents,amount_paid_cents,total_cents,discount_cents,payment_request_expires_at,payment_request_never_expires,status").eq("id",access.booking_id).eq("business_id",access.business_id).maybeSingle();
  if(error||!b)return NextResponse.json({error:"This booking cannot accept payments."},{status:404});
+ if(await bookingPaymentNeedsReview(db,b.business_id,b.job_id))return NextResponse.json({error:paymentReconciliationMessage},{status:409});
  const {error:lockError}=await db.rpc("lock_booking_financial_operations",{p_business_id:b.business_id,p_booking_id:b.id});
  if(lockError)return NextResponse.json({error:"This booking is being updated. Please retry."},{status:409});
  const {data:adjustments}=await db.from("booking_amendment_financial_adjustments").select("adjustment_snapshot").eq("business_id",b.business_id).eq("booking_id",b.id);
