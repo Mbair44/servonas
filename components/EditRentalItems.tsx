@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import {useRouter} from "next/navigation";
 import styles from "./EditRentalItems.module.css";
+import {BookingPaymentAuthorizationControls} from "./BookingPaymentAuthorizationControls";
 
 type Line={id:string;productId:string;name:string;quantity:number;unitPriceCents:number;imageUrl:string|null;removable:boolean};
 type Product={id:string;name:string;category:string;priceCents:number;imageUrl:string|null;allowQuantity:boolean;availableQuantity:number|null};
@@ -10,7 +11,7 @@ type Summary={addition?:{plan:{grossCents:number;discountCents:number}}|null;ori
 type Preview={summary:Summary;displayedSummaryHash:string;amendmentId?:string;revisionId?:string};
 const money=(c:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(c/100);
 
-export function EditRentalItems({businessSlug,bookingId}:{businessSlug:string;bookingId:string}) {
+export function EditRentalItems({businessSlug,bookingId,authorizationAvailable=false}:{businessSlug:string;bookingId:string;authorizationAvailable?:boolean}) {
  const dialog=useRef<HTMLDialogElement>(null),router=useRouter();
  const [data,setData]=useState<Editor|null>(null),[open,setOpen]=useState(false),[busy,setBusy]=useState(false);
  const [error,setError]=useState(""),[query,setQuery]=useState(""),[category,setCategory]=useState("All");
@@ -101,6 +102,8 @@ export function EditRentalItems({businessSlug,bookingId}:{businessSlug:string;bo
    {error&&<p role="alert" className={styles.error}>{error}</p>}
    {busy&&!data&&<p role="status">Loading rental items…</p>}
    {done?<div role="status" className={styles.success}><h3>Rental items updated</h3><p>The booking and balance were updated. No payment was collected.</p>
+    {authorizationAvailable&&preview&&preview.summary.revised.balanceDueCents>preview.summary.original.totalCents-preview.summary.original.paidCents&&
+     <BookingPaymentAuthorizationControls slug={businessSlug} bookingId={bookingId} afterAmendment/>}
     <button type="button" className="sv-button" onClick={close}>Done</button></div>:data&&<>
     <p className={styles.note}>Package contents stay protected. Add, remove or replace independently priced items. Changes are saved only after confirmation.</p>
     <div className={styles.columns}><section><h3>Current rental items</h3>

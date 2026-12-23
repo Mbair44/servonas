@@ -1,3 +1,5 @@
+import {authorizationEnabled} from "@/lib/bookingManage/paymentAuthorization";
+import {BookingPaymentAuthorizationControls} from "@/components/BookingPaymentAuthorizationControls";
 import {CompleteJobButton} from "@/components/CompleteJobButton";
 import {workflowEnforced,workflowTransitions} from "@/lib/jobs/workflowPolicy";
 import {jobReturnContext} from "@/lib/jobs/rentalReturn";
@@ -121,9 +123,11 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
 
     <nav className="customer-record-tabs"><span>Overview</span><a href="#notes">Notes <b>{notes?.length??0}</b></a><a href="#photos">Photos <b>{photos.length}</b></a><a href="#activity">Activity <b>{history?.length??0}</b></a>{customer&&<Link href={`/app/${businessSlug}/customers/${customer.id}`}>Customer</Link>}<Link href={`/app/${businessSlug}/invoices/new?jobId=${jobId}`}>Invoice</Link></nav>
 
+    {deliveryBooking&&["owner","admin"].includes(role)&&authorizationEnabled(business.id)&&
+      <BookingPaymentAuthorizationControls slug={businessSlug} bookingId={deliveryBooking.id}/>}
     {rentalEditorAvailable&&deliveryBooking&&<section className="workspace-panel">
        <div className="panel-title"><div><h2>Rental items</h2><p>Adjust eligible items before dispatch.</p></div>
-       <EditRentalItems businessSlug={businessSlug} bookingId={deliveryBooking.id}/></div>
+       <EditRentalItems businessSlug={businessSlug} bookingId={deliveryBooking.id} authorizationAvailable={authorizationEnabled(business.id)}/></div>
        {!!rentalAmendmentHistory?.length&&<details><summary>Amendment history</summary>
         {rentalAmendmentHistory.map(event=><p key={event.id}>{dateTime(event.created_at)} · Rental items amended · {money(Number(event.resulting_total_cents)/100)}</p>)}
        </details>}

@@ -1,6 +1,6 @@
 -- Read-only deployment preflight.
 select now() as observed_at,
-  (select count(*) from supabase_migrations.schema_migrations where version='20261223040236') as migration_count,
+  (select count(*) from supabase_migrations.schema_migrations where version='20261223160431') as migration_count,
   (select jsonb_agg(jsonb_build_object('name',p.proname,'arguments',pg_get_function_identity_arguments(p.oid),
      'securityDefiner',p.prosecdef,'serviceRoleExecute',has_function_privilege('service_role',p.oid,'EXECUTE'),
      'authenticatedExecute',has_function_privilege('authenticated',p.oid,'EXECUTE'),
