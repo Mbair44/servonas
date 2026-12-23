@@ -98,7 +98,7 @@ begin
 end $$;
 
 create function public.confirm_booking_payment_authorization(
- p_business uuid,p_booking uuid,p_request uuid,p_customer text,p_method text,p_setup text
+ p_business uuid,p_booking uuid,p_request uuid,p_customer text,p_method text,p_setup text,p_new_method boolean default false
 ) returns boolean language plpgsql security definer set search_path=public as $$
 declare b public.bookings; a public.booking_payment_authorizations;
 begin
@@ -115,7 +115,7 @@ begin
   or coalesce(b.amount_paid_cents,0) is distinct from (select coalesce(sum(p.amount_cents),0) from public.payments p
    where p.business_id=p_business and (p.booking_id=p_booking or p.job_id=b.job_id) and p.status in ('succeeded','partially_refunded','refunded')) or p_customer is distinct from a.stripe_customer_id
   or nullif(p_method,'') is null or nullif(p_setup,'') is null
-  or (a.stripe_payment_method_id is not null and a.stripe_payment_method_id is distinct from p_method)
+  or (not coalesce(p_new_method,false) and a.stripe_payment_method_id is not null and a.stripe_payment_method_id is distinct from p_method)
   or b.status not in ('confirmed','paid') or b.payment_reconciliation_status='reconciliation_required'
   or exists(select 1 from public.p0_booking_checkout_claims where business_id=p_business and booking_id=p_booking and status='active')
   or exists(select 1 from public.payments where business_id=p_business and (booking_id=p_booking or job_id=b.job_id) and status in ('pending','processing','requires_action'))
@@ -192,8 +192,8 @@ end $$;
 create trigger jira136_guard_authorized_collection before insert or update of status on public.completed_job_payment_operations
  for each row execute function public.guard_jira136_authorized_collection();
 revoke all on function public.request_booking_payment_authorization(uuid,uuid,uuid,text,text,text,text),
- public.confirm_booking_payment_authorization(uuid,uuid,uuid,text,text,text),public.guard_jira136_authorized_collection() from public,anon,authenticated;
+ public.confirm_booking_payment_authorization(uuid,uuid,uuid,text,text,text,boolean),public.guard_jira136_authorized_collection() from public,anon,authenticated;
 grant execute on function public.request_booking_payment_authorization(uuid,uuid,uuid,text,text,text,text),
- public.confirm_booking_payment_authorization(uuid,uuid,uuid,text,text,text) to service_role;
+ public.confirm_booking_payment_authorization(uuid,uuid,uuid,text,text,text,boolean) to service_role;
 notify pgrst,'reload schema';
 commit;

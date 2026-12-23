@@ -50,6 +50,12 @@ begin
   perform confirm_booking_payment_authorization(pg_temp.r('business'),pg_temp.r('booking'),a,'cus_fixture','pm_other','seti_fixture');
   raise exception 'Wrong card accepted';
  exception when serialization_failure then null; end;
+ begin
+  perform confirm_booking_payment_authorization(pg_temp.r('business'),pg_temp.r('booking'),a,'cus_fixture','pm_new','seti_new',true);
+  if (select stripe_payment_method_id from bookings where id=pg_temp.r('booking'))<>'pm_new' then
+   raise exception 'Explicit replacement card not recorded'; end if;
+  raise exception 'Rollback replacement test' using errcode='P1234';
+ exception when sqlstate 'P1234' then null; end;
  perform confirm_booking_payment_authorization(pg_temp.r('business'),pg_temp.r('booking'),a,'cus_fixture','pm_fixture','seti_fixture');
  perform confirm_booking_payment_authorization(pg_temp.r('business'),pg_temp.r('booking'),a,'cus_fixture','pm_fixture','seti_fixture');
  if (select count(*) from payments where booking_id=pg_temp.r('booking'))<>1

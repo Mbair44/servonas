@@ -11,11 +11,12 @@ export async function POST(request:Request,{params}:{params:Promise<{token:strin
  if(!authorizationCurrent(a,b))return NextResponse.json({error:"This authorization has expired or the booking changed. Request a new link."},{status:409});
  try{
   if(body?.action==="setup"){
-   const card=await savedAuthorizationCard(account,a.stripe_customer_id,a.stripe_payment_method_id);
-   if(a.stripe_payment_method_id&&!card)return NextResponse.json({error:"The saved card is unavailable. Request a new authorization link."},{status:409});
+   const replace=body.replace===true;
+   const card=replace?null:await savedAuthorizationCard(account,a.stripe_customer_id,a.stripe_payment_method_id);
+   if(!replace&&a.stripe_payment_method_id&&!card)return NextResponse.json({error:"The saved card is unavailable. Choose another card."},{status:409});
    const intent=await stripeClient().setupIntents.create({customer:a.stripe_customer_id,usage:"off_session",payment_method_types:["card"],
-    ...(card?{payment_method:card.id}:{}),metadata:{business_id:b.business_id,booking_id:b.id,authorization_id:a.id,kind:"jira136_reauth_v1"}},
-    {stripeAccount:account,idempotencyKey:`jira136-setup:${a.id}`});
+    ...(card?{payment_method:card.id}:{}),metadata:{business_id:b.business_id,booking_id:b.id,authorization_id:a.id,kind:"jira136_reauth_v1",method_choice:replace?"new":"saved"}},
+    {stripeAccount:account,idempotencyKey:`jira136-setup:${a.id}:${replace?"new":"saved"}`});
    if(!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)throw new Error("Stripe unavailable");
    return NextResponse.json({clientSecret:intent.client_secret,connectedAccount:account,publishableKey:process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY,saved:!!card});
   }
@@ -24,10 +25,10 @@ export async function POST(request:Request,{params}:{params:Promise<{token:strin
   const method=idOf(intent.payment_method),meta=intent.metadata??{};
   if(intent.status!=="succeeded"||intent.usage!=="off_session"||idOf(intent.customer)!==a.stripe_customer_id||
    meta.business_id!==b.business_id||meta.booking_id!==b.id||meta.authorization_id!==a.id||meta.kind!=="jira136_reauth_v1"||
-   !method||(a.stripe_payment_method_id&&a.stripe_payment_method_id!==method)||
+   !method||(meta.method_choice!=="new"&&a.stripe_payment_method_id&&a.stripe_payment_method_id!==method)||
    !await savedAuthorizationCard(account,a.stripe_customer_id,method))throw new Error("Invalid setup");
   const {error}=await db.rpc("confirm_booking_payment_authorization",{p_business:b.business_id,p_booking:b.id,p_request:a.id,
-   p_customer:a.stripe_customer_id,p_method:method,p_setup:intent.id});
+   p_customer:a.stripe_customer_id,p_method:method,p_setup:intent.id,p_new_method:meta.method_choice==="new"});
   if(error)return NextResponse.json({error:"Booking changed or payment needs review. Request a new link."},{status:409});
   return NextResponse.json({ok:true});
  }catch{return NextResponse.json({error:"Authorization could not be verified. No charge was made."},{status:502});}

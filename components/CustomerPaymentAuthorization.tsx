@@ -29,10 +29,10 @@ function AuthorizationForm({token,requestId,setup,onDone}:{token:string;requestI
 export function CustomerPaymentAuthorization({token,requestId,amount,date,card}:{token:string;requestId:string;amount:number;date:string;card:{brand:string;last4:string}|null}){
  const [setup,setSetup]=useState<Setup|null>(null),[busy,setBusy]=useState(false),[done,setDone]=useState(false),[error,setError]=useState("");
  const stripePromise=useMemo(()=>setup?loadStripe(setup.publishableKey,{stripeAccount:setup.connectedAccount}):null,[setup]);
- async function open(){
+ async function open(replace=false){
   setBusy(true);setError("");
   try{
-   const data:Setup=await call(token,requestId,{action:"setup"});
+   const data:Setup=await call(token,requestId,{action:"setup",replace});
    if(data.saved){
     const stripe=await loadStripe(data.publishableKey,{stripeAccount:data.connectedAccount});
     if(!stripe)throw new Error("Stripe is unavailable.");
@@ -49,7 +49,8 @@ export function CustomerPaymentAuthorization({token,requestId,amount,date,card}:
    <p>Authorize one automatic payment of <strong>{money}</strong> on or after <strong>{date}</strong>, once the rental job is completed. If the balance changes, we will request fresh authorization.</p>
    <p>{card?`${card.brand} •••• ${card.last4}`:"A card must be securely saved and verified first."}</p>
    <p>By authorizing, you consent to this business charging the displayed amount to the verified card for this booking under these terms.</p>
-   {!setup&&<button className="button" disabled={busy} onClick={open}>{busy?"Opening…":card?"Authorize Automatic Payment":"Continue to secure card entry"}</button>}
+   {!setup&&<button className="button" disabled={busy} onClick={()=>void open()}>{busy?"Opening…":card?"Authorize Automatic Payment":"Continue to secure card entry"}</button>}
+   {!setup&&card&&<button type="button" disabled={busy} onClick={()=>void open(true)}>Use a different card</button>}
    {setup&&stripePromise&&<Elements stripe={stripePromise}><AuthorizationForm token={token} requestId={requestId} setup={setup} onDone={()=>setDone(true)}/></Elements>}
    {error&&<p role="alert">{error}</p>}
   </>}
