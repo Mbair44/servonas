@@ -1,3 +1,4 @@
+import {packageAmendmentEnabled} from "@/lib/bookingManage/packageAmendmentGate";
 import { NextResponse } from "next/server";
 import { canManageBusiness } from "@/lib/access";
 import { requireWorkspace } from "@/lib/workspace";
@@ -5,10 +6,10 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 export async function POST(request: Request, {params}: {params: Promise<{businessSlug: string}>}) {
   const {businessSlug} = await params;
-  const {business,role} = await requireWorkspace(businessSlug);
+  const {business,role,user} = await requireWorkspace(businessSlug);
   if (!canManageBusiness(role) || !["owner","admin"].includes(role))
     return NextResponse.json({error:"Forbidden"},{status:403});
-  if (process.env.JIRA136_PACKAGE_COMMIT_ENABLED !== "true")
+  if (!packageAmendmentEnabled(business.id,"commit"))
     return NextResponse.json({error:"Package amendment execution is disabled."},{status:409});
   const db=getSupabaseAdmin(), body=await request.json().catch(()=>null);
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

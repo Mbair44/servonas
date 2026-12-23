@@ -1,3 +1,4 @@
+import {packageAmendmentEnabled} from "@/lib/bookingManage/packageAmendmentGate";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { canManageBusiness } from "@/lib/access";
@@ -14,7 +15,7 @@ export async function POST(request: Request, {params}: {params: Promise<{busines
   const {business, role, user} = await requireWorkspace(businessSlug);
   if (!canManageBusiness(role) || !["owner","admin"].includes(role))
     return NextResponse.json({error:"Forbidden"},{status:403});
-  if (process.env.JIRA136_PACKAGE_PREVIEW_ENABLED !== "true")
+  if (!packageAmendmentEnabled(business.id,"preview"))
     return NextResponse.json({error:"Package amendments are disabled."},{status:409});
   const db = getSupabaseAdmin(), body = await request.json().catch(()=>null);
   if (!db || !uuid.test(body?.bookingId ?? "") || !Array.isArray(body?.additions) ||
@@ -30,7 +31,7 @@ export async function POST(request: Request, {params}: {params: Promise<{busines
     // Provider calculation IDs vary between previews. Compare the displayed
     // amounts, products, resource demand and booking revision on confirmation.
     const summary = {bookingId:quote.bookingId,baseRevision:quote.baseRevision,original:quote.original,
-      plan:quote.plan,revised:quote.revised,inventoryDemand:quote.inventoryDemand,priceEvidence:quote.priceEvidence,
+      plan:quote.plan,revised:quote.revised,inventoryDemand:quote.inventoryDemand,priceEvidence:quote.priceEvidence,taxEvidence:quote.taxEvidence,
       discountBasisPoints:body.discountBasisPoints,authorizationReason:body.authorizationReason.trim(),
       collection:"Existing automatic collection authorization will be cleared."};
     const displayedSummaryHash = hash(summary);

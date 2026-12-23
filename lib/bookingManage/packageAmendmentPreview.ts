@@ -46,14 +46,16 @@ export async function previewPreservedPackageAmendment(db: SupabaseClient, input
     throw new Error("The saved tax recognition policy requires review.");
   const [operations, invoices, claims, attempts, payments, collections] = await Promise.all([
     db.from("rental_operations").select("status").eq("business_id",businessId).eq("booking_id",bookingId),
-    db.from("invoices").select("id").eq("business_id",businessId).eq("job_id",booking.job_id).eq("is_deleted",false).neq("status","void"),
+    db.from("invoices").select("id,status,amount_paid_cents,amount_refunded_cents").eq("business_id",businessId).eq("job_id",booking.job_id).eq("is_deleted",false).neq("status","void"),
     db.from("p0_booking_checkout_claims").select("id").eq("business_id",businessId).eq("booking_id",bookingId).eq("status","active"),
     db.from("rental_deposit_checkout_attempts").select("id").eq("business_id",businessId).eq("booking_id",bookingId).is("retired_at",null),
     db.from("payments").select("status,provider_checkout_session_id").eq("business_id",businessId).eq("booking_id",bookingId),
     db.from("completed_job_payment_operations").select("status").eq("business_id",businessId).eq("job_id",booking.job_id)
   ]);
   if ([operations,invoices,claims,attempts,payments,collections].some(x=>x.error) ||
-      operations.data?.some(x=>x.status!=="scheduled") || invoices.data?.length || claims.data?.length || attempts.data?.length ||
+      operations.data?.some(x=>x.status!=="scheduled") || (invoices.data?.length??0)>1 ||
+      invoices.data?.some(x=>x.status!=="draft" || Number(x.amount_paid_cents)!==0 || Number(x.amount_refunded_cents)!==0 ||
+        Number(booking.amount_paid_cents)!==0) || claims.data?.length || attempts.data?.length ||
       payments.data?.some(x=>["pending","processing","requires_action"].includes(x.status)) ||
       collections.data?.some(x=>["ready","provider_pending","quarantined"].includes(x.status)) ||
       booking.payment_reconciliation_status==="reconciliation_required" ||
@@ -84,7 +86,8 @@ export async function previewPreservedPackageAmendment(db: SupabaseClient, input
     "additional_day_pricing_type","additional_day_discount_percent","additional_day_flat_rate_cents","max_rental_days",
     "allow_extended_rental","additional_hour_price_cents","overnight_available","overnight_price_cents"];
   const itemKeys = ["standard_rental_hours_override","allow_multi_day_override","additional_day_pricing_type_override",
-    "additional_day_discount_percent_override","additional_day_flat_rate_cents_override","max_rental_days_override"];
+    "additional_day_discount_percent_override","additional_day_flat_rate_cents_override","max_rental_days_override",
+    "category_id","tax_code","is_taxable","power_outlets_required","allow_quantity"];
   const pick = (row: Record<string,unknown>,keys: string[]) => Object.fromEntries(keys.map(key=>[key,row[key]??null]));
   const priceEvidence = {settings:pick(settings,settingKeys),items:ids.map(id=>({
     id,datePrice:prices.get(id)!.datePricingSnapshot,configuration:pick(prices.get(id)!.item,itemKeys)
@@ -133,11 +136,13 @@ export async function previewPreservedPackageAmendment(db: SupabaseClient, input
       automaticTax:taxSettings.taxEnabled && taxSettings.calculationMethod==="automatic" && !tax.customerExempt});
     return {id:referencePrefix+line.inventoryItemId,amountCents:line.grossCents,taxable:classification.taxable,taxCode:classification.taxCode};
   });
+  let connectedAccountId: string|null = null;
   let provider: ReturnType<typeof bookingTaxProvider> = async () => { throw new Error("Automatic tax is unavailable."); };
   if(taxSettings.taxEnabled && !tax.customerExempt && taxSettings.calculationMethod==="automatic" && taxLines.some(l=>l.taxable && l.amountCents>0)) {
     const account = await db.from("business_payment_accounts").select("provider_account_id").eq("business_id",businessId).eq("provider","stripe").maybeSingle();
     if(account.error) throw new Error("Tax account could not be verified.");
-    provider = bookingTaxProvider(account.data?.provider_account_id,{line1:String(booking.delivery_address??""),
+    connectedAccountId=account.data?.provider_account_id??null;
+    provider = bookingTaxProvider(connectedAccountId,{line1:String(booking.delivery_address??""),
       city:String(booking.delivery_city??""),state:String(booking.delivery_state??""),postal_code:String(booking.delivery_zip??""),country:"US"},"exclusive");
   }
   const quote = await calculateBookingTax({lines:taxLines,discountCents:plan.discountCents,
@@ -155,6 +160,9 @@ export async function previewPreservedPackageAmendment(db: SupabaseClient, input
     if(revised.additionalTaxCents>0 && !taxLifecycleAmendment) throw new Error("Tax recognition evidence is unavailable.");
   }
   return {bookingId,baseRevision:booking.updated_at,original:saved,plan,revised,priceEvidence,
+    taxEvidence:{defaultCode:billingResult.data?.default_stripe_tax_code??null,connectedAccountId,
+      categories:(categoryResult.data??[]).map(c=>({id:c.id,taxCode:c.tax_code??null})).sort((a,b)=>a.id.localeCompare(b.id))},
+    deltaTaxLines:deltaLines,
     taxSnapshot:{...tax,taxLifecycleAmendment:taxLifecycleAmendment??null,version:2,calculatedAt:new Date().toISOString(),
       calculationId:quote.snapshot.calculationId,providerMetadata:quote.snapshot.providerMetadata,
       lines:[...tax.lines,...deltaLines],...(taxLifecycleAmendment?{taxLifecycleAmendment}:{})},

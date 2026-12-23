@@ -1,8 +1,12 @@
+insert into auth.users(id) values(md5('actor')::uuid);
+insert into business_members values(md5('business')::uuid,md5('actor')::uuid,'owner');
 insert into bookings values(md5('booking')::uuid,md5('business')::uuid,md5('job')::uuid,'confirmed',
  '2026-12-19 21:15Z','2026-12-25 07:00Z','2026-12-26 06:59Z',5500,0,320,4170,0,2085,0,2085,
  '{"settings":{"displayMode":"exclusive"}}','{"subtotalCents":5500,"discountCents":1650,"totalCents":4170}',
- now(),now(),null,null);
-insert into jobs values(md5('job')::uuid,md5('business')::uuid,'scheduled',false,55,3.2,16.5,now());
+ now(),now(),null,null,null,null,md5('customer')::uuid);
+insert into payments(business_id,booking_id,job_id,status,amount_cents)
+ values(md5('business')::uuid,md5('booking')::uuid,md5('job')::uuid,'succeeded',2085);
+insert into jobs(id,business_id,status,is_deleted,subtotal,tax_amount,discount_amount,updated_at) values(md5('job')::uuid,md5('business')::uuid,'scheduled',false,55,3.2,16.5,now());
 insert into booking_settings values(md5('business')::uuid,0,'America/Phoenix');
 insert into inventory_items values(md5('table')::uuid,md5('business')::uuid,'Table',true,true,0,31),
  (md5('chair')::uuid,md5('business')::uuid,'Chair',true,true,0,210);
@@ -24,12 +28,14 @@ select md5('amendment')::uuid,md5('business')::uuid,md5('booking')::uuid,'add_it
  'priceEvidence',jsonb_build_object('settings','{}'::jsonb,'items',jsonb_build_array(
   jsonb_build_object('id',md5('table')::uuid,'datePrice','{"version":1}'::jsonb,'configuration','{}'::jsonb),
   jsonb_build_object('id',md5('chair')::uuid,'datePrice','{"version":1}'::jsonb,'configuration','{}'::jsonb))),
+ 'taxEvidence',jsonb_build_object('defaultCode',null,'connectedAccountId',null,'categories','[]'::jsonb),
  'discountBasisPoints',3000,'authorizationReason','Synthetic owner approval'),
- '{"kind":"preserved_package_add"}',repeat('a',64),md5('actor')::uuid;
+ jsonb_build_object('kind','preserved_package_add','displayedSummaryHash',repeat('c',64)),repeat('a',64),md5('actor')::uuid;
 insert into booking_amendment_revisions values(md5('revision')::uuid,md5('business')::uuid,md5('booking')::uuid,
  md5('amendment')::uuid,'ready_to_commit',now()+interval '1 hour','2026-12-19 21:15:00+00',repeat('b',64));
 insert into booking_amendment_acceptances values(md5('business')::uuid,md5('revision')::uuid,now()+interval '1 hour',null,
- encode(digest(convert_to(repeat('b',64)||':'||repeat('c',64),'utf8'),'sha256'),'hex'),repeat('c',64));
+ encode(digest(convert_to(repeat('b',64)||':'||repeat('c',64),'utf8'),'sha256'),'hex'),repeat('c',64),
+ 'staff_recorded',md5('customer')::uuid,'Synthetic consent','{"customerAcceptanceRecorded":true}',md5('actor')::uuid);
 insert into booking_amendment_financial_snapshots
  select md5('business')::uuid,md5('revision')::uuid,repeat('a',64),pricing_snapshot->'taxSnapshot' from booking_amendments;
 insert into booking_inventory_reservations(business_id,booking_id,resource_inventory_item_id,quantity,rental_starts_at,rental_ends_at)
@@ -47,7 +53,7 @@ do $$ begin
  update bookings set updated_at='2026-12-19 21:15Z' where id=md5('booking')::uuid;
  insert into payments(business_id,booking_id,job_id,status) values(md5('business')::uuid,md5('booking')::uuid,md5('job')::uuid,'processing');
  begin perform test_commit(); raise exception 'pending payment accepted'; exception when object_not_in_prerequisite_state then null; end;
- delete from payments;
+ delete from payments where status='processing';
  update booking_amendments set pricing_snapshot=jsonb_set(pricing_snapshot,'{priceEvidence,items,0,datePrice}','{"version":2}');
  begin perform test_commit(); raise exception 'stale price accepted'; exception when serialization_failure then null; end;
  update booking_amendments set pricing_snapshot=jsonb_set(pricing_snapshot,'{priceEvidence,items,0,datePrice}','{"version":1}');

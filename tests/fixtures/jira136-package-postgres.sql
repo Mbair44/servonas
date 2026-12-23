@@ -1,6 +1,13 @@
 -- Minimal isolated schema for exercising the candidate transaction.
 -- Production constraints and provider behavior require the full integration suite.
 create schema auth;
+create table auth.users(id uuid primary key,deleted_at timestamptz,banned_until timestamptz);
+create table business_members(business_id uuid,user_id uuid,role text);
+create table business_billing_settings(business_id uuid,default_stripe_tax_code text);
+create table business_payment_accounts(business_id uuid,provider text,provider_account_id text);
+create table rental_inventory_categories(id uuid,business_id uuid,tax_code text);
+create table payment_refunds(business_id uuid,payment_id uuid,status text);
+create table booking_amendment_refund_intents(business_id uuid,booking_id uuid,status text);
 do $$ begin
  if not exists(select 1 from pg_roles where rolname='anon') then create role anon; end if;
  if not exists(select 1 from pg_roles where rolname='authenticated') then create role authenticated; end if;
@@ -12,7 +19,7 @@ create table bookings(id uuid primary key,business_id uuid,job_id uuid,status te
  rental_starts_at timestamptz,rental_ends_at timestamptz,subtotal_cents int,discount_cents int,tax_cents int,total_cents int,
  delivery_fee_cents int,amount_paid_cents int,refunded_cents int,balance_due_cents int,tax_snapshot jsonb,
  assisted_pricing_snapshot jsonb,final_payment_authorized_at timestamptz,balance_charge_scheduled_for timestamptz,
- payment_reconciliation_status text,stripe_checkout_session_id text);
+ payment_reconciliation_status text,stripe_checkout_session_id text,final_payment_authorization_source text,final_payment_authorization_version text,customer_id uuid);
 create table booking_amendments(id uuid primary key,business_id uuid,booking_id uuid,amendment_type text,
  requested_items jsonb,pricing_snapshot jsonb,old_totals jsonb,new_totals jsonb,required_payment_cents int,status text,
  idempotency_key text,expires_at timestamptz,base_booking_revision text,pricing_mode text,actor_user_id uuid,
@@ -21,21 +28,30 @@ create table booking_amendments(id uuid primary key,business_id uuid,booking_id 
 create table booking_amendment_revisions(id uuid primary key,business_id uuid,booking_id uuid,amendment_id uuid,
  status text,preview_expires_at timestamptz,base_booking_revision text,proposal_fingerprint text);
 create table booking_amendment_acceptances(business_id uuid,revision_id uuid,expires_at timestamptz,invalidated_at timestamptz,
- agreement_fingerprint text,displayed_summary_hash text);
+ agreement_fingerprint text,displayed_summary_hash text,acceptance_method text,customer_id uuid,
+ acceptance_reason text,method_details jsonb,actor_user_id uuid);
 create table booking_amendment_financial_snapshots(business_id uuid,revision_id uuid,financial_fingerprint text,
  tax_snapshot jsonb);
 create table booking_bundle_selections(id uuid primary key,business_id uuid,booking_id uuid,bundle_snapshot jsonb,
  selection_snapshot jsonb,rental_subtotal_cents int,addon_cents int);
 create table mixed_checkout_payment_state(business_id uuid,booking_id uuid);
 create table jobs(id uuid,business_id uuid,status text,is_deleted boolean,subtotal numeric,tax_amount numeric,
- discount_amount numeric,updated_at timestamptz);
+ discount_amount numeric,updated_at timestamptz,payment_status text);
 create table rental_operations(id uuid default gen_random_uuid(),business_id uuid,booking_id uuid,status text,equipment_summary text,updated_at timestamptz);
 create table rental_return_holds(business_id uuid,booking_id uuid);
-create table invoices(business_id uuid,job_id uuid,is_deleted boolean,status text);
+create table invoices(id uuid default gen_random_uuid(),business_id uuid,job_id uuid,is_deleted boolean,status text,currency text,
+ amount_paid_cents bigint,amount_refunded_cents bigint,grand_total_cents bigint,balance_due_cents bigint,document_discount_type text,
+ subtotal_cents bigint,discount_total_cents bigint,tax_total_cents bigint,taxable_subtotal_cents bigint,updated_at timestamptz);
+create table invoice_line_items(business_id uuid,invoice_id uuid,name_snapshot text,quantity numeric,unit_type_snapshot text,
+ unit_price_cents bigint,discount_type text,discount_value bigint,line_discount_cents bigint,is_taxable boolean,
+ tax_rate_basis_points int,line_subtotal_cents bigint,taxable_amount_cents bigint,tax_amount_cents bigint,
+ line_total_cents bigint,tax_code_snapshot text,tax_provider_metadata jsonb,external_tax_calculation_id text,sort_order int);
+create table invoice_fees(business_id uuid,invoice_id uuid,amount_cents bigint);
+create table invoice_events(business_id uuid,invoice_id uuid,event_type text,actor_user_id uuid,metadata jsonb);
 create table p0_booking_checkout_claims(business_id uuid,booking_id uuid,status text);
 create table rental_deposit_checkout_attempts(business_id uuid,booking_id uuid,retired_at timestamptz);
 create table payments(id uuid primary key default gen_random_uuid(),business_id uuid,booking_id uuid,job_id uuid,status text,provider_checkout_session_id text,
- provider text,provider_account_id text,provider_payment_intent_id text);
+ provider text,provider_account_id text,provider_payment_intent_id text,amount_cents bigint default 0,refunded_amount_cents bigint default 0);
 create table payment_attempts(business_id uuid,payment_id uuid,status text);
 create table completed_job_payment_operations(business_id uuid,job_id uuid,status text);
 create table booking_settings(business_id uuid,buffer_minutes int,timezone text);
