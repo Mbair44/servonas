@@ -163,7 +163,7 @@ test("package setup and rental receive deterministic order-wide discount allocat
 test("package setup payment modes derive from the authoritative deposit setting",async()=>{
  const base={start:"2031-07-11T09:00",end:"2031-07-11T17:00",email:"fixture@example.test",promoCode:"SAVE10",setupSelected:true,setupProductIds:[table],selections:[{kind:"package",id:packageId,quantity:1}]};
  const taxLines={[`package:${packageId}:${table}`]:648,[`package:${packageId}:${chair}`]:0,[`rental_setup_service:product:${table}`]:86,["rental_setup_service:minimum"]:22};
- for(const [percent,deposit,balance] of [[99,8661,1545],[100,10206,0],[0,0,10206]] as const){
+ for(const [percent,deposit,balance] of [[99,8019,2187],[100,10206,0],[0,0,10206]] as const){
   const fixture=tenantFixture({depositPercent:percent,discount:true,discountCents:1050,taxLines});
   const quote=await fixture.quote(fixture.db,{businessId:tenant,destination:{city:"Mesa",state:"AZ",postalCode:"85201",country:"US"},onlinePaymentsReady:true},base);
   assert.equal(quote.totalCents,10206);assert.equal(quote.depositCents,deposit);assert.equal(quote.remainingBalanceCents,balance);
@@ -187,7 +187,8 @@ test("package and mixed checkout bind compatible generator and banner charges to
   assert.equal(quote.electrical.assessment,"insufficient");
   assert.equal(quote.taxCents,200);
   assert.equal(quote.totalCents,11700+(mixed?300:0));
-  assert.equal(quote.depositCents,Math.round(quote.totalCents/2));
+  // Percentage deposits defer tax and exclude setup principal.
+  assert.equal(quote.depositCents,mixed?5900:5750);
  }
 });
 
