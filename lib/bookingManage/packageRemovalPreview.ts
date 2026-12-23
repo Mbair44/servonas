@@ -1,6 +1,8 @@
+import {randomUUID} from "node:crypto";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {calculateBookingTax} from "../bookingTax.ts";
 import {bookingTaxProvider} from "../bookingTaxProvider.ts";
+import {bindTenantTaxLifecycle,loadTenantTaxEligibility} from "../taxLifecycle/accepted.ts";
 import {previewPreservedPackageAmendment} from "./packageAmendmentPreview.ts";
 
 type Row = Record<string, any>;
@@ -22,8 +24,8 @@ export function planStandaloneRemoval(input: {
   const candidates = sources.flatMap(source => {
     const quote=source.pricing_snapshot?.addition??source.pricing_snapshot;
     const lines=quote?.plan?.lines??[], taxes=quote?.deltaTaxLines??[];
-    if (!lines.some((l:Row)=>l.inventoryItemId===id && l.unitPriceCents===unit && l.quantity===before)) return [];
-    return taxes.filter((t:Row)=>String(t.id).endsWith(id))
+    if (!lines.some((l:Row)=>l.inventoryItemId===id && l.unitPriceCents===unit && l.quantity>=before)) return [];
+    return taxes.filter((t:Row)=>String(t.id).endsWith(id) && taxLines.some(current=>current.id===t.id))
       .map((t:Row)=>({sourceId:source.id,taxLineId:t.id}));
   });
   // Original standalone checkout lines use the inventory UUID as their tax reference.
@@ -138,8 +140,6 @@ export async function previewStandaloneRemoval(db:SupabaseClient,input:{
   for(const line of lines){
     const index=revisedTaxLines.findIndex(t=>t.id===line.taxLineId), old=revisedTaxLines[index];
     if(!old)throw new Error("Historical tax line is unavailable.");
-    if(booking.tax_snapshot.taxLifecycle && old.taxCents>0)
-      throw new Error("Recognized tax lifecycle changes require financial review.");
     if(line.quantity===line.beforeQuantity){
       line.removedTaxCents=old.taxCents;
       revisedTaxLines.splice(index,1);
@@ -184,9 +184,46 @@ export async function previewStandaloneRemoval(db:SupabaseClient,input:{
     revised.balanceDueCents=revised.totalCents-original.paidCents+original.refundedCents;
     revisedTaxLines.push(...addition.deltaTaxLines);
   }
-  const taxSnapshot={...booking.tax_snapshot,...(addition?{
+  let taxSnapshot={...booking.tax_snapshot,...(addition?{
     version:2,calculatedAt:addition.taxSnapshot.calculatedAt,calculationId:addition.taxSnapshot.calculationId,
     providerMetadata:addition.taxSnapshot.providerMetadata}:{}),lines:revisedTaxLines};
+  // A calculation is not a posted tax transaction. Before recognition, replace
+  // the future recognition evidence with one full, reconciled Stripe quote.
+  if(booking.tax_snapshot.taxLifecycle && lines.some(line=>{
+    const old=context.taxLines.find(t=>t.id===line.taxLineId);
+    return old?.taxable===true && old.amountCents>0;
+  })) {
+    const previous=booking.tax_snapshot.taxLifecycle;
+    const [jobs,revisions,scope]=await Promise.all([
+      db.from("stripe_tax_lifecycle_jobs").select("id").eq("business_id",businessId).eq("booking_id",bookingId),
+      db.from("booking_amendment_revisions").select("id").eq("business_id",businessId).eq("booking_id",bookingId).eq("status","committed"),
+      loadTenantTaxEligibility(db,businessId)
+    ]);
+    if(jobs.error||revisions.error||jobs.data?.length||previous.recognition!=="final_payment"||!scope||
+      scope.activationId!==previous.activationId||scope.connectedAccountId!==previous.connectedAccountId||
+      settings.calculationMethod!=="automatic"||booking.tax_snapshot.customerExempt)
+      throw new Error("Recognized or uncertain tax transactions require financial review.");
+    const taxable=revisedTaxLines.filter(t=>t.taxable===true&&t.amountCents>0);
+    if(!taxable.length||new Set(taxable.map(t=>t.id)).size!==taxable.length)
+      throw new Error("Remaining tax evidence requires review.");
+    const provider=bookingTaxProvider(scope.connectedAccountId,{line1:String(booking.delivery_address??""),
+      city:String(booking.delivery_city??""),state:String(booking.delivery_state??""),
+      postal_code:String(booking.delivery_zip??""),country:"US"},"exclusive");
+    const quote=await provider(taxable.map(t=>({id:t.id,amountCents:t.amountCents,taxable:true,taxCode:t.taxCode})));
+    if(quote.lines.length!==taxable.length||taxable.some(t=>quote.lines.filter(l=>l.id===t.id&&l.taxCents===t.taxCents).length!==1))
+      throw new Error("Current tax differs from saved line tax; financial review is required.");
+    const updatedLines=revisedTaxLines.map(t=>{
+      const match=quote.lines.find(l=>l.id===t.id);
+      return match?{...t,providerDetails:match.metadata}:t;
+    });
+    const bound=bindTenantTaxLifecycle({calculationId:quote.calculationId,providerMetadata:quote.metadata,
+      settings,lines:updatedLines.map(t=>({...t,providerDetails:taxable.some(x=>x.id===t.id)?t.providerDetails:null}))},scope);
+    if(!bound.taxLifecycle)throw new Error("Revised tax recognition evidence is unavailable.");
+    taxSnapshot={...taxSnapshot,calculationId:quote.calculationId,providerMetadata:quote.metadata,
+      taxLifecycleOriginal:booking.tax_snapshot.taxLifecycleOriginal??previous,
+      taxLifecycle:bound.taxLifecycle,taxLifecycleAmendment:null,taxLifecycleRebase:{version:1,key:randomUUID(),incorporatedRevisionIds:(revisions.data??[]).map(r=>r.id).sort()},lines:updatedLines};
+    revisedTaxLines.splice(0,revisedTaxLines.length,...updatedLines);
+  }
   return {bookingId,baseRevision:booking.updated_at,original,plan:{lines,grossCents,discountCents,removedTaxCents},
     revised,revisedTaxLines,taxSnapshot,addition,authorizationReason:input.authorizationReason.trim()};
 }
