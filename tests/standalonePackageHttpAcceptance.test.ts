@@ -207,7 +207,7 @@ test("Jira 171 HTTP checkout reaches the durable event for standalone and mixed 
   [{kind:"package",id:packageId,quantity:2},{kind:"rental",id:table,quantity:2},{kind:"rental",id:chair,quantity:12}],
  ].entries()){
   const booking="40000000-0000-4000-8000-00000000009"+index;
-  let calls:string[]=[];
+  const calls:string[]=[];
   await executeStandaloneHttpAcceptance({selections,depositPercent:0,
    expected:index===0?{total:11400,deposit:0,balance:11400}:{total:25200,deposit:0,balance:25200},
    rpcHandler:async(name,params)=>{
