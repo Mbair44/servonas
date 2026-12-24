@@ -4,7 +4,8 @@ sql -qc "alter role service_role bypassrls"
 sql -qc "update rental_bundles set status='published' where id='$pkg_id'"
 accepted_request(){
  local key="$1" day="$2" deposit="$3" balance="$4"
- local tax_share=$(((deposit * 3050 + 16775) / 33550))
+ local tax_share=0
+ if [[ "$deposit" == 33550 ]]; then tax_share=3050; fi
  printf "set role service_role; select booking_id||':'||status from accept_mixed_checkout_quote('%s','83000000-0000-4000-8000-%012d','{\"rentalDate\":\"%s\",\"rentalEndDate\":\"%s\",\"startTime\":\"09:00\",\"endTime\":\"17:00\",\"firstName\":\"Fixture\",\"lastName\":\"Customer\",\"email\":\"mixed@example.test\",\"phone\":\"5551234567\",\"address\":\"1 Main\",\"city\":\"Mesa\",\"zipCode\":\"85201\"}','{\"businessId\":\"%s\",\"currency\":\"USD\",\"schedule\":{\"eventDate\":\"%s\",\"pickupDate\":\"%s\",\"eventStartTime\":\"09:00\",\"pickupTime\":\"17:00\"},\"lines\":[{\"kind\":\"rental\",\"id\":\"%s\",\"quantity\":1,\"unitPriceCents\":19500},{\"kind\":\"rental\",\"id\":\"%s\",\"quantity\":2,\"unitPriceCents\":1000},{\"kind\":\"package\",\"id\":\"%s\",\"quantity\":1,\"unitPriceCents\":9000,\"revision\":\"%s\"}],\"subtotalCents\":30500,\"discountCents\":0,\"deliveryFeeCents\":0,\"taxCents\":3050,\"totalCents\":33550,\"depositCents\":%s,\"remainingBalanceCents\":%s,\"snapshot\":{\"settings\":{\"displayMode\":\"exclusive\"},\"lines\":[{\"taxCents\":3050}]},\"paymentAllocation\":{\"flow\":\"public_rental_checkout\",\"currency\":\"USD\",\"expectedPaymentCents\":%s,\"taxSplitStatus\":\"available\",\"eligibleTaxCents\":%s,\"eligibleChargeCents\":%s}}','acct_fixture');" "$tenant" "$key" "$day" "$day" "$tenant" "$day" "$day" "$house_id" "$table_id" "$pkg_id" "$revision" "$deposit" "$balance" "$deposit" "$tax_share" "$((deposit-tax_share))"
 }
 payment_request="$(accepted_request 1 2033-06-24 8388 25162)"
@@ -22,7 +23,7 @@ eq "${payment_receipt#*:}" ready 'percentage checkout ready'
 eq "$(q "$payment_request")" "$payment_receipt" 'same accepted quote replay'
 with_tax_timestamp="$(printf '%s' "$payment_request" | sed 's/"snapshot":{/"snapshot":{"calculatedAt":"2032-01-01T00:00:00Z",/')"
 eq "$(q "$with_tax_timestamp")" "$payment_receipt" 'provider timestamp changes preserve replay identity'
-eq "$(q "select accepted_quote#>>'{paymentAllocation,eligibleTaxCents}' from mixed_checkout_payment_state where booking_id='$payment_booking'")" 763 'accepted allocation preserves deposit tax'
+eq "$(q "select accepted_quote#>>'{paymentAllocation,eligibleTaxCents}' from mixed_checkout_payment_state where booking_id='$payment_booking'")" 0 'percentage deposit excludes tax'
 
 eq "$(q "select count(*) from mixed_checkout_payment_state where request_id='83000000-0000-4000-8000-000000000001'")" 1 'single attempt across independent connections'
 eq "$(q "select concat_ws(':',subtotal_cents,tax_cents,total_cents,deposit_cents,balance_due_cents,status) from bookings where id='$payment_booking'")" 30500:3050:33550:8388:25162:pending_payment 'persisted booking and deposit'
@@ -45,3 +46,37 @@ reject_mixed "${attach/cs_fixture/cs_other}" 'does not match'
 eq "$(q "select status from mixed_checkout_payment_state where booking_id='$payment_booking'")" paid_review 'verified event replay is idempotent'
 eq "$(q "select status from bookings where id='$payment_booking'")" pending_payment 'paid review does not confirm independently'
 echo 'Mixed checkout payment PostgreSQL fixture passed.'
+
+# Exercise the exact reported package amounts through the real reservation RPC.
+seating_request(){
+ local key="$1" day="$2" deposit="$3" tax_share="$4"
+ printf "set role service_role; select booking_id||':'||status from accept_mixed_checkout_quote(
+ '$tenant','84000000-0000-4000-8000-%012d',
+ jsonb_build_object('rentalDate','%s','rentalEndDate','%s','startTime','09:00','endTime','17:00',
+ 'firstName','Fixture','lastName','Customer','email','seating@example.test','phone','5551234567',
+ 'address','1 Main','city','Gilbert','zipCode','85234'),
+ jsonb_build_object('businessId','$tenant','currency','USD',
+ 'schedule',jsonb_build_object('eventDate','%s','pickupDate','%s','eventStartTime','09:00','pickupTime','17:00'),
+ 'lines',jsonb_build_array(jsonb_build_object('kind','package','id','$pkg_id','quantity',1,'unitPriceCents',9000,'revision','$revision')),
+ 'subtotalCents',9000,'discountCents',0,'deliveryFeeCents',0,'taxCents',747,
+ 'totalCents',9747,'depositCents',%d,'remainingBalanceCents',9747-%d,
+ 'snapshot',jsonb_build_object('settings',jsonb_build_object('displayMode','exclusive'),
+ 'lines',jsonb_build_array(jsonb_build_object('taxCents',747))),
+ 'paymentAllocation',jsonb_build_object('flow','public_rental_checkout','currency','USD',
+ 'expectedPaymentCents',%d,'taxSplitStatus','available','eligibleTaxCents',%d,'eligibleChargeCents',%d)),
+ 'acct_fixture');" "$key" "$day" "$day" "$day" "$day" "$deposit" "$deposit" "$deposit" "$tax_share" "$((deposit-tax_share))"
+}
+jan_request="$(seating_request 1 2027-01-02 4500 0)"
+jan_receipt="$(q "$jan_request")"
+eq "${jan_receipt#*:}" ready 'January 2 seating deposit accepted'
+eq "$(q "$jan_request")" "$jan_receipt" 'January retry reuses booking'
+jan_booking="${jan_receipt%:*}"
+eq "$(q "select concat_ws(':',subtotal_cents,tax_cents,delivery_fee_cents,total_cents,deposit_cents,balance_due_cents) from bookings where id='$jan_booking'")" '9000:747:0:9747:4500:5247' 'January canonical amounts'
+eq "$(q "select count(*) from mixed_checkout_payment_state where booking_id='$jan_booking'")" 1 'one January payment state'
+reject_mixed "$(seating_request 2 2027-02-06 4500 345)" 'amounts do not reconcile'
+for day in 06 13 20 27; do
+ receipt="$(q "$(seating_request "$((100+10#$day))" "2027-02-$day" 4500 0)")"
+ eq "${receipt#*:}" ready "February $day seating deposit"
+done
+full_receipt="$(q "$(seating_request 200 2027-03-06 9747 747)")"
+eq "${full_receipt#*:}" ready 'full payment includes all tax'

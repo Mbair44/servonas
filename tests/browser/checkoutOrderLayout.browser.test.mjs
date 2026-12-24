@@ -127,6 +127,23 @@ async function acceptTerms(page){
 }
 async function ready(page){await page.waitForFunction(()=>Boolean(document.querySelector('input[name="agreementAccepted"]:not(:disabled)')),{}, {timeout:15000});}
 
+test("package deposit and full payment on mobile and desktop",async()=>{
+ for(const [name,browser] of browsers)for(const width of [390,1280])for(const payment of ["deposit","full"]){
+  const {page,submits}=await open(browser,width,"furniture",payment);
+  try{
+   await fill(page);await ready(page);
+   if(width<1000)await page.getByRole("button",{name:"Order details",exact:true}).click();
+   await acceptTerms(page);
+   await page.getByRole("button",{name:/Reserve Now/}).click();
+   await page.waitForURL("**/payment?amount=*");
+   assert.equal(submits.length,1);
+   assert.equal(new URL(page.url()).searchParams.get("amount"),String(submits[0].acceptedDepositCents));
+   if(payment==="full")assert.equal(submits[0].acceptedDepositCents,submits[0].acceptedTotalCents);
+  }catch(error){throw Error(`${name} ${width} ${payment}: ${error.stack}`);}
+  finally{await page.close();}
+ }
+});
+
 test("responsive checkout and payment modes across browsers, widths and booking flows",async()=>{
  for(const [name,browser] of browsers)for(const [index,width] of [375,390,430,768,1024,1280,1440].entries())for(const [flow,mode] of ["rental","furniture","mixed","christmas"].entries()){
   const payment=["deposit","full","deferred","free"][(index+flow)%4];let fixture;

@@ -227,6 +227,10 @@ if [[ "${TEST_RENTAL_RECOVERY:-}" == 1 ]]; then
   source tests/fixtures/mixedPackageReservation.sh
   if [[ "${TEST_MIXED_CHECKOUT_PAYMENT:-}" == 1 ]]; then
    sql -f supabase/migrations/20261203000250_mixed_checkout_payment_state.sql
+   # Exercise the production contract upgrade from the old allocation check.
+   sql -f supabase/migrations/20261224161124_reconcile_mixed_checkout_deposit_allocation.sql
+   # Reapplying to an already-correct contract must be safe.
+   sql -f supabase/migrations/20261224161124_reconcile_mixed_checkout_deposit_allocation.sql
    source tests/fixtures/mixedCheckoutPayment.sh
    if [[ "${TEST_MIXED_SHARED_LISTINGS:-}" == 1 ]]; then
     sql -f supabase/migrations/20261203000300_mixed_shared_listing_allocation.sql
