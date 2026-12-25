@@ -14,7 +14,7 @@ import {bookingTaxProvider} from "./bookingTaxProvider";
 import type {BookingTaxProvider,BookingTaxLine} from "./bookingTax";
 import {calculateMixedCheckoutFinance,mixedCheckoutPaymentAllocation,mixedPackageTaxLines} from "./mixedCheckoutFinance";
 import {resolveRentalStripeTaxCode,resolveStripeTaxClassification,resolveCatalogAddonTaxClassification} from "./stripeTaxCodes";
-import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRow} from "./rentalDeliveryRules";
+import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRows} from "./rentalDeliveryRules";
 import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "./setupCheckoutGate";
 import {packageSetupRestricted as isPackageSetupRestricted,PACKAGE_SETUP_UNAVAILABLE_MESSAGE} from "./packageSetupRestriction";
 import {attachSetupFinancialSnapshot} from "./financial/setupCheckoutAdapter";
@@ -168,12 +168,12 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const allLines=[...lines,...bannerLines];
  context.timing?.mark("before_delivery_policy");
  stage="delivery_policy";
- const deliveryFeeRule=await db.from("rental_delivery_rules").select("*").eq("business_id",businessId).eq("active",true).limit(1).maybeSingle();
+ const deliveryFeeRule=await db.from("rental_delivery_rules").select("*").eq("business_id",businessId).eq("active",true);
  if(deliveryFeeRule.error&&deliveryFeeRule.error.code!=="42P01")throw Error("Rental delivery rules could not be verified.");
  const classification=classifyRentalDelivery(equipment.map(item=>({
   kind:"rental",category:rentals.get(item.inventoryItemId)?.item.category,quantity:item.quantity,
  })));
- const ruleResult=evaluateRentalDeliveryRule(rentalDeliveryRuleFromRow(deliveryFeeRule.data),{
+ const ruleResult=evaluateRentalDeliveryRule(rentalDeliveryRuleFromRows(deliveryFeeRule.data??[]),{
   classification,
   rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),pickup:false,zone:destination.city,
  });
