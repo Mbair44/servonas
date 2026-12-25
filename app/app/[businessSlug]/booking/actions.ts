@@ -1,5 +1,5 @@
 "use server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath,revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireWorkspaceCapability } from "@/lib/workspace";
 import { canManageBusiness, canManageCustomers } from "@/lib/access";
@@ -122,7 +122,58 @@ export async function deleteTechnicianTimeOff(slug:string,formData:FormData){
  if(error){console.error("Technician time off removal failed",{code:error.code,businessId:business.id});redirect(`/app/${slug}/booking?error=Time+off+could+not+be+removed`);}
  revalidatePath(`/app/${slug}/booking`);redirect(`/app/${slug}/booking?success=Technician+time+off+removed`);
 }
-export async function saveRentalDeliveryRule(slug:string,formData:FormData){const {supabase,business,role}=await requireWorkspaceCapability(slug,"online_booking");if(!canManageBusiness(role))redirect(`/app/${slug}/booking/delivery?error=Permission+denied`);const minimum=Math.round(number(formData,"minimumRentalSubtotal",0)*100),override=text(formData,"deliveryFeeOverride");if(minimum<0||(override&&override!=="inherit"&&Number(override)<0))redirect(`/app/${slug}/booking/delivery?error=Invalid+rental+delivery+rule`);const {error}=await supabase.from("rental_delivery_rules").upsert({business_id:business.id,name:text(formData,"name")||"Rental delivery rule",active:checked(formData,"active"),categories:formData.getAll("category").map(String).filter(Boolean),minimum_rental_subtotal_cents:minimum,delivery_fee_override_cents:override==="inherit"?null:(override?Math.round(Number(override)*100):0),zone_overrides:Object.fromEntries([...formData.keys()].filter(key=>key.startsWith("zoneOverride_")).map(key=>{const zone=key.slice(13),mode=text(formData,key),fee=text(formData,`zoneFee_${zone}`);return [zone,mode==="inherit"?null:mode==="free"?0:Math.round(Math.max(0,Number(fee||0))*100)]})),updated_at:new Date().toISOString()},{onConflict:"id"});if(error)redirect(`/app/${slug}/booking/delivery?error=Rental+delivery+rule+could+not+be+saved`);revalidatePath(`/app/${slug}/booking/delivery`);redirect(`/app/${slug}/booking/delivery?success=Rental+delivery+rule+updated`);}
+export async function saveRentalDeliveryRule(slug:string,formData:FormData){
+ const {supabase,business,role}=await requireWorkspaceCapability(slug,"online_booking");
+ const fail=(message:string):never=>redirect(`/app/${slug}/booking/delivery?error=${encodeURIComponent(message)}`);
+ if(!canManageBusiness(role))fail("Permission denied");
+ const id=text(formData,"ruleId"),minimumRaw=text(formData,"minimumRentalSubtotal");
+ const validMoney=(value:string)=>value!==""&&Number.isFinite(Number(value))&&Number(value)>=0&&Number.isSafeInteger(Math.round(Number(value)*100));
+ if(!validMoney(minimumRaw))fail("Enter a valid minimum rental subtotal.");
+ const mode=text(formData,"deliveryFeeMode"),base=text(formData,"deliveryFeeOverride");
+ if(!["inherit","free","custom"].includes(mode)||(mode==="custom"&&!validMoney(base)))fail("Enter a valid base delivery fee.");
+ let existingZones:Record<string,number|null>={};
+ if(id){
+  const {data,error}=await supabase.from("rental_delivery_rules").select("id,zone_overrides").eq("business_id",business.id).eq("id",id).maybeSingle();
+  if(error||!data)fail("Rental delivery rule not found.");
+  existingZones=data!.zone_overrides??{};
+ }
+ const active=checked(formData,"active");
+ if(active){
+  const {data,error}=await supabase.from("rental_delivery_rules").select("id").eq("business_id",business.id).eq("active",true);
+  if(error)fail("Could not verify active rental delivery rules.");
+  if((data??[]).some(row=>row.id!==id))fail("Another rental delivery rule is active. Deactivate it before activating this rule.");
+ }
+ const zones={...existingZones};
+ for(const key of formData.keys())if(key.startsWith("zoneOverride_")){
+  const zone=key.slice(13),zoneMode=text(formData,key),fee=text(formData,`zoneFee_${zone}`);
+  if(!["inherit","free","custom"].includes(zoneMode)||(zoneMode==="custom"&&!validMoney(fee)))fail("Enter a valid zone delivery fee.");
+  zones[zone]=zoneMode==="inherit"?null:zoneMode==="free"?0:Math.round(Number(fee)*100);
+ }
+ const payload={business_id:business.id,name:text(formData,"name")||"Rental delivery rule",active,
+  categories:formData.getAll("category").map(String).filter(Boolean),minimum_rental_subtotal_cents:Math.round(Number(minimumRaw)*100),
+  delivery_fee_override_cents:mode==="inherit"?null:mode==="free"?0:Math.round(Number(base)*100),
+  zone_overrides:zones,updated_at:new Date().toISOString()};
+ const result=id
+  ?await supabase.from("rental_delivery_rules").update(payload).eq("business_id",business.id).eq("id",id).select("id").maybeSingle()
+  :await supabase.from("rental_delivery_rules").insert(payload).select("id").single();
+ if(result.error||!result.data)fail("Rental delivery rule could not be saved.");
+ revalidateTag("public-promotion-inventory");
+ revalidatePath(`/app/${slug}/booking/delivery`);refresh(slug);
+ redirect(`/app/${slug}/booking/delivery?success=Rental+delivery+rule+saved`);
+}
+export async function manageRentalDeliveryRule(slug:string,formData:FormData){
+ const {supabase,business,role}=await requireWorkspaceCapability(slug,"online_booking");
+ const path=`/app/${slug}/booking/delivery`;
+ if(!canManageBusiness(role))redirect(`${path}?error=Permission+denied`);
+ const id=text(formData,"ruleId"),operation=text(formData,"operation");
+ if(!id||!["deactivate","delete"].includes(operation)||(operation==="delete"&&!checked(formData,"confirmDelete")))redirect(`${path}?error=Invalid+rule+operation`);
+ const query=operation==="delete"?supabase.from("rental_delivery_rules").delete():supabase.from("rental_delivery_rules").update({active:false,updated_at:new Date().toISOString()});
+ const {data,error}=await query.eq("business_id",business.id).eq("id",id).select("id").maybeSingle();
+ if(error||!data)redirect(`${path}?error=Rental+delivery+rule+could+not+be+updated`);
+ revalidateTag("public-promotion-inventory");
+ revalidatePath(path);refresh(slug);
+ redirect(`${path}?success=Rental+delivery+rule+updated`);
+}
 export type RentalSetupSaveState={status:"idle"|"success"|"error";message?:string;savedAt?:number};
 export async function saveRentalSetupService(slug:string,_previous:RentalSetupSaveState,formData:FormData):Promise<RentalSetupSaveState>{
  const {supabase,business,role}=await requireWorkspaceCapability(slug,"online_booking");
