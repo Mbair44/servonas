@@ -1,3 +1,5 @@
+import {currentInvoiceIntentStatus} from "@/lib/financial/stripeInvoiceEventStatus";
+import {reconcileAutomaticFailure} from "@/lib/financial/reconcileAutomaticFailure";
 import {rentalReplayConflict,validRentalProviderAmounts,rentalStripeFeeBreakdown,type RentalPaymentEvidence} from "@/lib/rentalPaymentEvidence";
 import {verifiedRentalDeposit,rentalJobPaymentStatus} from "@/lib/rentalDepositFulfillment";
 import {deliverPaidBookingCommunications} from "@/lib/communications/paidBookingCommunications";
@@ -77,8 +79,8 @@ async function recordPlatformFeeDispute(event:Stripe.Event,supabase:AdminClient)
 
 function invoicePaymentReference(event:Stripe.Event){
   const object=event.data.object;
-  if("metadata" in object&&object.metadata?.servonas_kind==="invoice_payment"){
-    return object.metadata.payment_id??("client_reference_id" in object?object.client_reference_id:null);
+  if("metadata" in object&&["invoice_payment","rental_completion_autopay","recurring_visit_autopay"].includes(object.metadata?.servonas_kind??"")){
+    return object.metadata?.payment_id??("client_reference_id" in object?object.client_reference_id:null);
   }
   return null;
 }
@@ -96,25 +98,23 @@ async function processInvoicePaymentEvent(
     console.error("Invoice payment webhook missing connected account",{eventId:event.id,eventType:event.type,paymentId});
     return NextResponse.json({error:"Connected account is required."},{status:400});
   }
-  const ledger=await supabase.from("payment_webhook_events").insert({
-    provider:"stripe",provider_event_id:event.id,provider_account_id:accountId,event_type:event.type,
-    processing_status:"processing",attempt_count:1,payload_hash:await payloadHash(rawBody),safe_metadata:{payment_id:paymentId},
-  }).select("id").single();
-  if(ledger.error?.code==="23505")return NextResponse.json({received:true,duplicate:true});
-  if(ledger.error||!ledger.data){
-    console.error("Invoice payment webhook ledger failed",{eventId:event.id,eventType:event.type,code:ledger.error?.code});
-    return NextResponse.json({error:"Webhook ledger unavailable."},{status:500});
-  }
-  const ledgerId=ledger.data.id;
+  const {data:claims,error:claimError}=await supabase.rpc("claim_invoice_webhook_event",{
+    p_event:event.id,p_account:accountId,p_type:event.type,p_hash:await payloadHash(rawBody),p_payment:paymentId,
+  });
+  const claim=claims?.[0];
+  if(claimError||!claim)return NextResponse.json({error:"Webhook claim unavailable."},{status:500});
+  if(claim.disposition==="done")return NextResponse.json({received:true,duplicate:true});
+  if(claim.disposition!=="claimed")return NextResponse.json({error:"Webhook processing in progress."},{status:503});
+  const ledgerId=claim.event_id,claimToken=claim.claim_token;
   try{
     const {data:payment,error:lookupError}=await supabase.from("payments")
-      .select("id,business_id,invoice_id,job_id,provider_account_id,status,amount_cents")
+      .select("id,business_id,invoice_id,job_id,provider_account_id,status,amount_cents,currency")
       .eq("id",paymentId).eq("provider","stripe").eq("provider_account_id",accountId).maybeSingle();
     if(lookupError)throw new Error(`Payment lookup failed (${lookupError.code}).`);
     if(!payment){
       await supabase.from("payment_webhook_events").update({
         processing_status:"ignored",processed_at:new Date().toISOString(),safe_metadata:{payment_id:paymentId,reason:"payment_not_found_for_account"},
-      }).eq("id",ledgerId);
+      }).eq("id",ledgerId).eq("processing_token",claimToken);
       console.warn("Invoice payment webhook ignored",{eventId:event.id,eventType:event.type,paymentId,accountId,reason:"payment_not_found_for_account"});
       return NextResponse.json({received:true,ignored:true});
     }
@@ -124,15 +124,32 @@ async function processInvoicePaymentEvent(
       const eventSession=event.data.object as Stripe.Checkout.Session;
       const session=await stripe.checkout.sessions.retrieve(eventSession.id,{expand:["payment_intent.latest_charge"]},{stripeAccount:accountId});
       intent=typeof session.payment_intent==="object"?session.payment_intent:null;
-      status=event.type==="checkout.session.expired"?"canceled":
-        event.type==="checkout.session.async_payment_failed"?"failed":
-        session.payment_status==="paid"?"succeeded":"processing";
+      status=session.payment_status==="paid"?"succeeded":
+        session.status==="expired"&&(!intent||intent.status==="canceled")?"canceled":"processing";
     }else{
       const eventIntent=event.data.object as Stripe.PaymentIntent;
       intent=await stripe.paymentIntents.retrieve(eventIntent.id,{expand:["latest_charge"]},{stripeAccount:accountId});
-      status=event.type==="payment_intent.succeeded"?"succeeded":
-        event.type==="payment_intent.payment_failed"?"failed":
-        event.type==="payment_intent.requires_action"?"requires_action":"processing";
+      // The retrieved intent is authoritative even for an older failure event.
+      status=currentInvoiceIntentStatus(intent);
+    }
+    const automatic=intent&&["rental_completion_autopay","recurring_visit_autopay"].includes(intent.metadata?.servonas_kind??"");
+    if(automatic&&intent&&(intent.metadata.business_id!==payment.business_id||
+      intent.metadata.payment_id!==payment.id||intent.amount!==Number(payment.amount_cents)||
+      intent.currency.toUpperCase()!==String(payment.currency).toUpperCase()))
+      throw new Error("Automatic payment evidence mismatch.");
+    if(automatic&&intent&&intent.status!=="succeeded"){
+      const recovered=await reconcileAutomaticFailure(supabase,{stripe,businessId:payment.business_id,
+        accountId,paymentId:payment.id,intentId:intent.id,amountCents:Number(payment.amount_cents),
+        currency:intent.currency,occurredAt:event.type==="payment_intent.payment_failed"?new Date(event.created*1000).toISOString():null,eventId:event.id});
+      if(recovered){
+        const {error:finishError}=await supabase.from("payment_webhook_events").update({
+          processing_status:"processed",processed_at:new Date().toISOString(),last_error:null,
+        }).eq("id",ledgerId).eq("processing_token",claimToken);
+        if(finishError)throw finishError;
+        return NextResponse.json({received:true});
+      }
+      // Nonterminal automatic outcomes retain their protection.
+      if(status==="canceled")throw new Error("Canceled intent requires reconciliation");
     }
     const charge=intent&&typeof intent.latest_charge==="object"?intent.latest_charge as Stripe.Charge:null;
     const paymentMethod=intent?.payment_method_types?.[0]??null;
@@ -145,24 +162,26 @@ async function processInvoicePaymentEvent(
       p_occurred_at:occurredAt,
     });
     if(reconcileError)throw new Error(`Payment reconciliation failed (${reconcileError.code}).`);
-    await supabase.rpc("resolve_completed_job_payment_operation",{
+    const {error:operationError}=await supabase.rpc("resolve_completed_job_payment_operation",{
       p_payment_id:payment.id,p_payment_intent_id:intent?.id??null,p_status:status,
       p_evidence:{source:"stripe_webhook",provider_event_id:event.id,status},
     });
+    if(operationError)throw operationError;
     const invoiceId=reconciled?.[0]?.invoice_id;
     if(invoiceId){
-      const notification=status==="failed"?"payment_failed":status==="succeeded"?"receipt_sent":null;
+      const notification=status==="succeeded"?"receipt_sent":
+        !automatic&&event.type==="payment_intent.payment_failed"&&intent?.status==="requires_payment_method"?"payment_failed":null;
       if(notification)await sendInvoiceFinancialEmail(invoiceId,notification,{paymentId:payment.id});
     }
     await supabase.from("payment_webhook_events").update({
       processing_status:"processed",processed_at:new Date().toISOString(),
       safe_metadata:{payment_id:payment.id,business_id:payment.business_id,invoice_id:payment.invoice_id,status},
-    }).eq("id",ledgerId);
+    }).eq("id",ledgerId).eq("processing_token",claimToken);
     if(status==="succeeded")await sendRentalLifecycleSms({jobId:payment.job_id??undefined,paymentId:payment.id,type:"payment_receipt",authoritativeBalanceDueCents:Number(reconciled?.[0]?.balance_due_cents??0),authoritativePaymentAmountCents:Number(payment.amount_cents??0)}).catch(()=>console.error("Rental payment receipt SMS failed",{businessId:payment.business_id,paymentId:payment.id}));
     return NextResponse.json({received:true});
   }catch(error){
     const message=error instanceof Error?error.message:"Unknown invoice payment webhook error.";
-    await supabase.from("payment_webhook_events").update({processing_status:"failed",last_error:message.slice(0,1000)}).eq("id",ledgerId);
+    await supabase.from("payment_webhook_events").update({processing_status:"failed",last_error:message.slice(0,1000)}).eq("id",ledgerId).eq("processing_token",claimToken);
     console.error("Invoice payment webhook processing failed",{eventId:event.id,eventType:event.type,paymentId,accountId,message});
     return NextResponse.json({error:"Invoice payment processing failed."},{status:500});
   }
@@ -342,7 +361,7 @@ export async function POST(request: Request) {
 
   if([
     "checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.async_payment_failed","checkout.session.expired",
-    "payment_intent.processing","payment_intent.requires_action","payment_intent.payment_failed","payment_intent.succeeded",
+    "payment_intent.processing","payment_intent.requires_action","payment_intent.payment_failed","payment_intent.succeeded","payment_intent.canceled",
   ].includes(event.type)){
     const response=await processInvoicePaymentEvent(event,rawBody,stripe,supabase);
     if(response)return response;
