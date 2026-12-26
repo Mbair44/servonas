@@ -1,9 +1,10 @@
-export type BookingPushSnapshot={notificationType?:"booking_payment_received";businessName?:string;customerName?:string|null;bookingReference?:string|number|null;eventDate?:string|null;startsAt?:string|null;timeZone?:string|null;items?:{name?:string;quantity?:number}[];package?:unknown;serviceName?:string|null;totalCents?:number|null;amountCents?:number|null;currency?:string};
+export type BookingPushSnapshot={notificationType?:"booking_payment_received"|"booking_payment_authorized";businessName?:string;customerName?:string|null;bookingReference?:string|number|null;eventDate?:string|null;startsAt?:string|null;timeZone?:string|null;items?:{name?:string;quantity?:number}[];package?:unknown;serviceName?:string|null;totalCents?:number|null;amountCents?:number|null;currency?:string};
 export type BookingPushContext={businessId:string;bookingId:string|null;serviceJobId:string|null;snapshot:BookingPushSnapshot;financial:boolean;privacy:boolean};
 export function bookingPushData(c:BookingPushContext){
- return {type:"booking_confirmed",version:1,businessId:c.businessId,...(c.bookingId?{bookingId:c.bookingId}:{serviceJobId:c.serviceJobId})};
+ return {type:c.snapshot.notificationType==="booking_payment_authorized"?"booking_payment_authorized":"booking_confirmed",version:1,businessId:c.businessId,...(c.bookingId?{bookingId:c.bookingId}:{serviceJobId:c.serviceJobId})};
 }
 export function formatBookingPush(c:BookingPushContext){
+ if(c.snapshot.notificationType==="booking_payment_authorized")return {title:"Automatic payment authorized",body:"A customer authorized automatic payment. Open the booking to review.",data:bookingPushData(c)};
  if(c.snapshot.notificationType==="booking_payment_received"){
   const s=c.snapshot,title=`Payment received — ${s.businessName||"Your workspace"}`;
   let amount="";

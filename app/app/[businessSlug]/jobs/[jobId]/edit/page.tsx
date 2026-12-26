@@ -39,7 +39,7 @@ export default async function EditJob({ params }: { params: Promise<{ businessSl
   const canComplete=job.status!=="completed"&&workflowTransitions(job.status as JobStatus,enforced).includes("completed");
   const [equipment,canDefer]=canComplete?await Promise.all([
     jobReturnContext(supabase,business.id,jobId),
-    completionCollectionAvailable(business.id,jobId,role),
+    completionCollectionAvailable(business.id,jobId,role,supabase),
   ]):[null,false];
   const completion=canComplete?{
     manifest:equipment?.returned?undefined:equipment?.manifest,

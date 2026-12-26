@@ -1,0 +1,50 @@
+name: Coordinated financial integrity split validation
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.head_ref == 'codex/financial-integrity-p0-published' || github.head_ref == 'codex/financial-integrity-136-published'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install PostgreSQL 17
+        run: sudo apt-get update && sudo apt-get install -y postgresql-17
+      - name: Typecheck
+        if: always()
+        run: pnpm exec tsc --noEmit
+      - name: Lint
+        if: always()
+        run: pnpm lint
+      - name: Full test suite and baseline comparison
+        if: always()
+        env:
+          PGLITE_TEST_ROOT: ${{ github.workspace }}/node_modules/@electric-sql/pglite
+          PGLITE_RUNTIME: ${{ github.workspace }}/node_modules/@electric-sql/pglite/dist/index.js
+          PG_BIN_DIR: /usr/lib/postgresql/17/bin
+          RUN_POSTGRES_INTEGRATION: "1"
+        run: |
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          mkdir -p test-results
+          set +e
+          BASELINE_RESULTS_PATH=test-results/baseline-aware-results.json pnpm exec node scripts/run-baseline-aware-tests.mjs > test-results/full-test-output.log 2>&1
+          echo "runner_status=$?"
+          pnpm exec node scripts/compare-test-baseline.mjs ci/issue-101-baseline.json test-results/baseline-aware-results.json
+      - name: Disposable coordinated migration rehearsal
+        if: always()
+        env:
+          POSTGRES_BIN: /usr/lib/postgresql/17/bin
+        run: bash scripts/rehearse-financial-integrity-local.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: financial-integrity-results
+          path: test-results/

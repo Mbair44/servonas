@@ -6,11 +6,12 @@ import type {Workspace,MobileFinancialDashboard} from "@servonas/shared";
 const workspace={id:"a",displayName:"A",membershipRole:"owner",technicianEligible:false,availableCapabilities:["operational_dashboard","financial_dashboard"]} as Workspace;
 const layout=defaultLayout([...widgets]).map(w=>w.id==="financial"?{...w,visible:true}:w);
 const data={schemaVersion:1,available:true,currency:"USD"} as MobileFinancialDashboard;
-test("only currently authorized owners and admins with the widget enabled fetch",()=>{
+test("only currently authorized workspace capabilities with the widget enabled fetch",()=>{
  assert.equal(financialDashboardEnabled(workspace,layout,[...widgets]),true);
  assert.equal(financialDashboardEnabled({...workspace,membershipRole:"admin"},layout,[...widgets]),true);
- for(const membershipRole of ["manager","staff"] as const)
-  assert.equal(financialDashboardEnabled({...workspace,membershipRole},layout,[...widgets]),false);
+ assert.equal(financialDashboardEnabled({...workspace,membershipRole:"manager"},layout,[...widgets]),true);
+ assert.equal(financialDashboardEnabled({...workspace,membershipRole:"manager",availableCapabilities:["operational_dashboard"]},layout,[...widgets]),false);
+ assert.equal(financialDashboardEnabled({...workspace,membershipRole:"staff"},layout,[...widgets]),false);
  assert.equal(financialDashboardEnabled(workspace,defaultLayout([...widgets]),[...widgets]),false);
  assert.equal(financialDashboardEnabled(workspace,layout,widgets.filter(w=>w!=="financial")),false);
 });

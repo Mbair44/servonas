@@ -2,14 +2,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { formatCents } from "@/lib/financial/priceBook";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../WorkspaceNav";
 import CopyLinkButton from "@/components/CopyLinkButton";
 import {MapLocationLink} from "@/components/MapLocationLink";
 import { convertEstimateToInvoice, convertEstimateToJob, duplicateEstimate, resendEstimateEmail, reviseEstimate, sendEstimate, voidEstimate } from "../actions";
 
 export default async function EstimateDetail({ params, searchParams }: { params:Promise<{businessSlug:string;estimateId:string}>; searchParams:Promise<{success?:string;error?:string;publicLink?:string}> }) {
-  const {businessSlug,estimateId}=await params; const q=await searchParams; const {supabase,business,role}=await requireWorkspace(businessSlug);
+  const {businessSlug,estimateId}=await params; const q=await searchParams; const {supabase,business,role}=await requireFinancialWorkspace(businessSlug);
   const [{data:estimate},{data:lines},{data:fees},{data:events},{data:delivery}] = await Promise.all([
     supabase.from("estimates").select("*,customers!estimates_customer_fk(first_name,last_name,company_name,email),service_locations!estimates_location_fk(location_name,street_address,city,state,postal_code),jobs!estimates_job_fk(id,job_number,title)").eq("id",estimateId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle(),
     supabase.from("estimate_line_items").select("*").eq("estimate_id",estimateId).eq("business_id",business.id).order("sort_order"),

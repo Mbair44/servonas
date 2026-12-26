@@ -2,14 +2,14 @@ import Link from "next/link";
 import EstimateForm from "@/components/EstimateForm";
 import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { normalizeLandscapeShapes, type LandscapeShape } from "@/lib/landscapingMeasurements";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../WorkspaceNav";
 import { createEstimate, type EstimateLineDraft } from "../actions";
 
 export default async function NewEstimate({ params, searchParams }: { params: Promise<{ businessSlug: string }>; searchParams: Promise<{ measurementId?: string }> }) {
   const { businessSlug } = await params;
   const { measurementId } = await searchParams;
-  const { supabase, business, role } = await requireWorkspace(businessSlug);
+  const { supabase, business, role } = await requireFinancialWorkspace(businessSlug);
   if (!canManageCustomers(role)) return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile}/><section className="epic3-content"><div className="workspace-notice error">Permission denied.</div></section></main>;
   const measurementRequest = business.industry_profile === "lawn_care" && measurementId
     ? supabase.from("landscaping_property_measurements").select("id,name,customer_id,service_location_id,shapes").eq("business_id", business.id).eq("id", measurementId).maybeSingle()

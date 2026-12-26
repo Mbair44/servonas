@@ -35,7 +35,9 @@ export default async function Workspace({ params, searchParams }: {
 }) {
   const { businessSlug } = await params;
   const query = await searchParams;
-  const { supabase, user, business, role, entitlementSummary } = await requireWorkspace(businessSlug);
+  const { supabase, user, business, role, entitlementSummary, isPlatformAdmin } = await requireWorkspace(businessSlug);
+  const {data:financialDecision,error:financialDecisionError}=await supabase.rpc("financial_authorization",{p_business_id:business.id});
+  const financialAccess=isPlatformAdmin || (!financialDecisionError && financialDecision?.ordinary===true);
   const setupPreferences=role==="owner"||role==="admin"
     ?await supabase.from("personalized_workspace_setup").select("goals,choice_made,task_states,version,dashboard_dismissed_at").eq("business_id",business.id).maybeSingle()
     :null;
@@ -86,7 +88,7 @@ export default async function Workspace({ params, searchParams }: {
     console.error("Executive dashboard query failed", { jobsCode: jobsError?.code, customersCode: customersError?.code, businessId: business.id });
     throw new Error("Dashboard metrics could not be loaded.");
   }
-  const {data:financial,error:financialError}=canManageFinancials(role)?await financialDb.rpc("financial_dashboard_summary",{p_business_id:business.id,p_as_of:today}):{data:null,error:null};
+  const {data:financial,error:financialError}=financialAccess?await financialDb.rpc("financial_dashboard_summary",{p_business_id:business.id,p_as_of:today}):{data:null,error:null};
   if(financialError)console.error("Financial dashboard summary failed",{code:financialError.code,message:financialError.message,details:financialError.details,hint:financialError.hint,businessId:business.id});
   const money=(key:string)=>Number((financial as Record<string,unknown>|null)?.[key]??0);
   const isPool=hasIndustryCapability(business.industry_profile,"poolWeatherScheduling");
@@ -133,11 +135,11 @@ export default async function Workspace({ params, searchParams }: {
     <section aria-labelledby="overview-heading"><h2 className="sr-only" id="overview-heading">Business overview</h2><div className="executive-kpis">
       <article className="executive-card kpi-card"><div className="card-icon blue" aria-hidden="true">↗</div><div><span>Jobs today</span><strong>{todayJobs.length}</strong></div><p>{scheduledToday} Scheduled · {progressingToday} In progress · {waitingToday} Waiting</p><Link href={`/app/${businessSlug}/dispatch?date=${today}`}>Open dispatch <span aria-hidden="true">→</span></Link></article>
       <article className="executive-card kpi-card"><div className="card-icon violet" aria-hidden="true">◫</div><div><span>This week</span><strong>{weekJobs.length} <small>jobs</small></strong></div><p>{remainingWeek} remaining on the schedule</p><Link href={`/app/${businessSlug}/schedule`}>View schedule <span aria-hidden="true">→</span></Link></article>
-      {canManageFinancials(role)&&<article className="executive-card kpi-card"><div className="card-icon green" aria-hidden="true">$</div><div><span>Payments this month</span><strong>{formatCents(money("payments_month_cents"))}</strong></div><p>{formatCents(money("payments_today_cents"))} received today</p><Link href={`/app/${businessSlug}/invoices`}>View invoices <span aria-hidden="true">→</span></Link></article>}
+      {financialAccess&&<article className="executive-card kpi-card"><div className="card-icon green" aria-hidden="true">$</div><div><span>Payments this month</span><strong>{formatCents(money("payments_month_cents"))}</strong></div><p>{formatCents(money("payments_today_cents"))} received today</p><Link href={`/app/${businessSlug}/invoices`}>View invoices <span aria-hidden="true">→</span></Link></article>}
       <article className="executive-card kpi-card"><div className="card-icon green" aria-hidden="true">◎</div><div><span>Customers</span><strong>{customers?.length ?? 0} <small>customers</small></strong></div><p>{newCustomers} new this week</p><Link href={`/app/${businessSlug}/customers`}>Manage customers <span aria-hidden="true">→</span></Link></article>
     </div></section>
 
-    {canManageFinancials(role)&&<SalesPerformance db={financialDb} businessId={business.id} businessSlug={businessSlug} today={today} query={query}/>}
+    {financialAccess&&<SalesPerformance db={financialDb} businessId={business.id} businessSlug={businessSlug} today={today} query={query}/>}
 
     {alerts.length > 0 && <section className="attention-alerts" aria-labelledby="attention-heading"><div className="section-heading"><div><span>Action center</span><h2 id="attention-heading">Needs attention</h2></div><p>Items that may need an office decision.</p></div><div>{alerts.map((alert) => <Link key={alert.label} href={alert.href}><strong>{alert.count}</strong><span>{alert.label}</span><b aria-hidden="true">→</b></Link>)}</div></section>}
 
@@ -164,7 +166,7 @@ export default async function Workspace({ params, searchParams }: {
     </section>
 
     <section aria-labelledby="operations-heading"><div className="section-heading"><div><span>Operations</span><h2 id="operations-heading">Work overview</h2></div></div><div className="operations-grid">
-    {canManageFinancials(role)&&[
+    {financialAccess&&[
         ["Pending bookings",pending,"Review bookings",`/app/${businessSlug}/jobs?status=pending`,"amber"],
         ["Unassigned jobs",unassigned,"Assign jobs",`/app/${businessSlug}/dispatch?date=${today}`,"red"],
         ["Jobs in progress",inProgress,"View field work",`/app/${businessSlug}/dispatch?date=${today}`,"blue"],

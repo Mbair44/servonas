@@ -1,3 +1,4 @@
+import {amendmentFinancialConsequences} from "./amendmentFinancialConsequences";
 import {randomUUID} from "node:crypto";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {calculateBookingTax} from "../bookingTax.ts";
@@ -175,9 +176,8 @@ export async function previewStandaloneRemoval(db:SupabaseClient,input:{
     removedTaxCents+=line.removedTaxCents;
   }
   const totalCents=original.totalCents-grossCents+discountCents-removedTaxCents;
-  if(totalCents<original.paidCents) throw new Error("This change would create an overpayment. Financial review is required.");
   const revised={subtotalCents:original.subtotalCents-grossCents,discountCents:original.discountCents-discountCents,
-    taxCents:original.taxCents-removedTaxCents,totalCents,balanceDueCents:totalCents-original.paidCents};
+    taxCents:original.taxCents-removedTaxCents,totalCents,balanceDueCents:Math.max(0,totalCents-original.paidCents)};
   let addition:Awaited<ReturnType<typeof previewPreservedPackageAmendment>>|null=null;
   if(input.additions?.length){
     if(!Number.isSafeInteger(input.discountBasisPoints))throw new Error("Discount authorization required.");
@@ -193,6 +193,13 @@ export async function previewStandaloneRemoval(db:SupabaseClient,input:{
     revised.balanceDueCents=revised.totalCents-original.paidCents+original.refundedCents;
     revisedTaxLines.push(...addition.deltaTaxLines);
   }
+  // Assess the combined replacement. A temporary removal can be below the
+  // amount collected even when the final replacement has no overpayment.
+  const consequences=amendmentFinancialConsequences({originalTotalCents:original.totalCents,
+    newTotalCents:revised.totalCents,amountPaidCents:original.paidCents,refundedCents:original.refundedCents});
+  if(consequences.eligibleRefundCents>0||revised.totalCents<consequences.netCollectedCents)
+    throw new Error("This change would create an overpayment. Financial review is required.");
+  revised.balanceDueCents=consequences.revisedUnpaidCents;
   let taxSnapshot={...booking.tax_snapshot,...(addition?{
     version:2,calculatedAt:addition.taxSnapshot.calculatedAt,calculationId:addition.taxSnapshot.calculationId,
     providerMetadata:addition.taxSnapshot.providerMetadata}:{}),lines:revisedTaxLines};

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { canManageFinancials } from "@/lib/access";
 import { marginPercent } from "@/lib/financial/priceBook";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { PriceBookGridManager } from "@/components/PriceBookGridManager";
 import { WorkspaceNav } from "../WorkspaceNav";
 import { setPriceBookItemArchived, updateCatalogService, updatePriceBookItem } from "./actions";
@@ -14,7 +14,7 @@ export default async function PriceBookPage({
 }) {
   const { businessSlug } = await params;
   const q = await searchParams;
-  const { supabase, business, role } = await requireWorkspace(businessSlug);
+  const { supabase, business, role } = await requireFinancialWorkspace(businessSlug);
   if (!canManageFinancials(role)) {
     return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile}/><section className="epic3-content"><div className="workspace-notice error">You do not have access to financial pricing.</div></section></main>;
   }

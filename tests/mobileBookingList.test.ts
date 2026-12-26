@@ -70,7 +70,7 @@ test("owner/admin and manager reads use tenant filters and distinct financial pr
   for(const role of ["owner","admin","manager"] as const){
     const f=fakeContext(role);
     const page=await readMobileBookingList(f.context,f.workspace,filters("range=all&q=123&operation=pickup&unassigned=true&limit=1"));
-    const select=f.calls.find(c=>c.table==="bookings"&&c.method==="select")!.args[0] as string;
+    const select=f.calls.find(c=>c.table===(role==="manager"?"operational_bookings":"jira127_financial_bookings")&&c.method==="select")!.args[0] as string;
     assert.equal(select.includes("amount_paid_cents"),role!=="manager");
     assert.ok(f.calls.some(c=>c.method==="eq"&&c.args[0]==="business_id"&&c.args[1]===id));
     assert.ok(f.calls.some(c=>c.method==="eq"&&c.args[0]==="op_filter.operation_type"&&c.args[1]==="pickup"));
@@ -95,7 +95,7 @@ test("revoked and cross-tenant users cannot resolve a workspace",()=>{
 test("production booking projections use item dates and customer names",async()=>{
   const f=fakeContext("owner",[]);
   await readMobileBookingList(f.context,f.workspace,filters("range=all&q=123"));
-  const selects=f.calls.filter(c=>c.table==="bookings"&&c.method==="select");
+  const selects=f.calls.filter(c=>c.table==="jira127_financial_bookings"&&c.method==="select");
   assert.ok(selects.length>=2);
   for(const call of selects){
     const projection=String(call.args[0]);

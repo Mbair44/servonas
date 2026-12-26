@@ -1,6 +1,6 @@
 "use server";
 import { randomUUID } from "node:crypto";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { canManageCustomers } from "@/lib/access";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { createBookingManageToken } from "@/lib/bookingManage/tokens";
@@ -11,8 +11,8 @@ import { revalidatePath } from "next/cache";
 
 const first = <T,>(value: T | T[] | null) => Array.isArray(value) ? value[0] ?? null : value;
 async function context(slug: string, jobId: string, includeReview: boolean) {
- const { supabase, business, role } = await requireWorkspace(slug);
- if (!canManageCustomers(role)) throw new Error("Not authorized");
+ const { supabase, business, role } = await requireFinancialWorkspace(slug);
+
  const { data: booking, error } = await supabase.from("bookings").select("id,customer_id,status,balance_due_cents,customers(first_name,phone_normalized,sms_consent_status)").eq("business_id", business.id).eq("job_id", jobId).maybeSingle();
  if (error || !booking) throw new Error("Booking not found.");
  if (!["confirmed", "paid", "completed"].includes(booking.status)) throw new Error("Balance follow-ups require a confirmed or completed booking. Use the deposit request for bookings awaiting a deposit.");

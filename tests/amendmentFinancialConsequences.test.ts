@@ -18,3 +18,10 @@ test("prior refunded funds cannot be offered again",()=>{
  const result=amendmentFinancialConsequences({originalTotalCents:10000,newTotalCents:7600,amountPaidCents:10000,refundedCents:1000});
  assert.equal(result.eligibleRefundCents,1400);
 });
+
+test("a replacement is assessed on its combined final total",()=>{
+ const removedTotal=7000,addedTotal=3500,paid=8000;
+ assert.equal(amendmentFinancialConsequences({originalTotalCents:10000,newTotalCents:removedTotal,amountPaidCents:paid,refundedCents:0}).eligibleRefundCents,1000);
+ const combined=amendmentFinancialConsequences({originalTotalCents:10000,newTotalCents:removedTotal+addedTotal,amountPaidCents:paid,refundedCents:0});
+ assert.equal(combined.eligibleRefundCents,0);assert.equal(combined.revisedUnpaidCents,2500);
+});

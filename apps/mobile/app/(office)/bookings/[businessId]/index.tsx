@@ -21,7 +21,7 @@ export default function Bookings(){
   if(state.phase!=="ready"||!state.userId||workspace?.id!==businessId||!workspace.availableCapabilities.includes("operational_dashboard"))
     return <SafeAreaView style={s.safe}><Text style={s.text}>Booking access is unavailable.</Text></SafeAreaView>;
   return <BookingWorkspace key={bookingViewKey(state.userId,businessId,workspace.membershipRole)} businessId={businessId} userId={state.userId}
-    role={workspace.membershipRole} name={workspace.displayName} financial={["owner","admin"].includes(workspace.membershipRole)&&workspace.availableCapabilities.includes("financial_dashboard")}/>;
+    role={workspace.membershipRole} name={workspace.displayName} financial={["owner","admin","manager"].includes(workspace.membershipRole)&&workspace.availableCapabilities.includes("financial_dashboard")}/>;
 }
 type Row={kind:"heading";key:string;date:string}|{kind:"booking";key:string;item:BookingListItem};
 function BookingWorkspace({businessId,userId,role,name,financial}:{businessId:string;userId:string;role:string;name:string;financial:boolean}){

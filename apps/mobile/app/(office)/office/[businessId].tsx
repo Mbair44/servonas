@@ -49,6 +49,7 @@ export default function OfficeHome(){
  </Screen></SafeAreaView>;
 }
 function OwnerContent({onAssign,userId,displayName,data,upcoming,upcomingLoading,upcomingError,onRetry,onJob,onCreate,onSchedule}:{onAssign?:(id:string)=>void;userId:string;displayName?:string|null;data:NonNullable<ReturnType<typeof ownerManagerHome> extends Promise<infer T>?T:never>;upcoming?:Awaited<ReturnType<typeof mobileDashboardBookings>>;upcomingLoading:boolean;upcomingError:boolean;onRetry:()=>void;onJob:(id:string)=>void;onCreate:()=>void;onSchedule:(f:"today"|"pending"|"unassigned")=>void}){
+ const routerForFailures=useRouter();
  const eligible=useMemo(()=>eligibleWidgets(data.workspace),[data.workspace]);
  const {state,controller}=useDashboardPreferences(userId,data.workspace.id,eligible);
  const {retry}=useNavigation();
@@ -92,6 +93,7 @@ function OwnerContent({onAssign,userId,displayName,data,upcoming,upcomingLoading
  </View>:null;
  if(state.revoked)return <DashboardNotice title="Dashboard access changed" detail="Refresh your workspace access to continue." onRetry={()=>void retry()}/>;
  return <>{conflict}
+ {financialData&&canReadFinancials?<DashboardButton label="Payment failures" icon="alert" onPress={()=>routerForFailures.push({pathname:"/(office)/payment-failures/[businessId]" as never,params:{businessId:data.workspace.id}} as never)}/>:null}
  {draft?<DashboardEditor layout={readLayout(JSON.stringify(draft),effective)} onChange={setDraft} onDefault={()=>setDraft(defaultLayout(effective))} onCancel={()=>setDraft(null)} onSave={()=>void save()} saving={state.busy} error={state.error} conflict={!!state.conflict} dirty={JSON.stringify(readLayout(JSON.stringify(draft),effective))!==JSON.stringify(readLayout(JSON.stringify(state.layout),effective))}/>:
  <>
  {state.error?<Text accessibilityLiveRegion="polite">{state.error}</Text>:state.pending?<Text>Changes waiting to sync.</Text>:null}

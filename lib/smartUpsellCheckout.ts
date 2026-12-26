@@ -1,3 +1,4 @@
+import {legacyBookingAmendmentsAllowed,legacyAmendmentUnavailable} from "./bookingManage/legacyAmendmentPolicy";
 import {hashSmartUpsellToken,prepareSmartUpsellPricing,smartUpsellTokenIsUsable,type SmartUpsellStatus} from "./smartUpsells.ts";
 import {isRestrictedSmartUpsellTestOffer,restrictedSmartUpsellTestConfig} from "./smartUpsellRestrictedTest.ts";
 import {listSmartUpsellAlternatives} from "./smartUpsellAlternatives.ts";
@@ -5,10 +6,10 @@ import {sendSmartUpsellBusinessNotification} from "./communications/smartUpsellE
 type AdminDb=any;
 
 /** Both server-only switches are required. Production remains off unless both are explicitly true. */
-export const smartUpsellCheckoutPreparationEnabled=()=>process.env.SMART_UPSELL_CHECKOUT_PREPARATION_ENABLED==="true"&&process.env.SMART_UPSELL_FINANCIAL_RECONCILIATION_VALIDATED==="true";
+export const smartUpsellCheckoutPreparationEnabled=()=>legacyBookingAmendmentsAllowed()&&process.env.SMART_UPSELL_CHECKOUT_PREPARATION_ENABLED==="true"&&process.env.SMART_UPSELL_FINANCIAL_RECONCILIATION_VALIDATED==="true";
 export function smartUpsellCheckoutUnavailable(){return "This special offer is not available for online checkout yet. Please contact the business for help.";}
 export function smartUpsellOfferCanBeginCheckout(offer:{status:SmartUpsellStatus;expires_at:string|Date;discounted_price_cents:number;additional_delivery_fee_cents:number;tax_cents:number;deposit_cents:number;remaining_balance_increment_cents:number},now=new Date()){if(!["pending","sent","viewed","checkout_pending"].includes(offer.status))return false;if(new Date(offer.expires_at).getTime()<=now.getTime())return false;const total=Number(offer.discounted_price_cents)+Number(offer.additional_delivery_fee_cents)+Number(offer.tax_cents);return Number(offer.deposit_cents)+Number(offer.remaining_balance_increment_cents)===total;}
-export function assertSmartUpsellCheckoutGate(offer?:{business_id:string;booking_id:string;offer_metadata?:Record<string,unknown>|null}){if(!smartUpsellCheckoutPreparationEnabled()&&!(offer&&isRestrictedSmartUpsellTestOffer(offer)))throw new Error(smartUpsellCheckoutUnavailable());}
+export function assertSmartUpsellCheckoutGate(offer?:{business_id:string;booking_id:string;offer_metadata?:Record<string,unknown>|null}){if(!legacyBookingAmendmentsAllowed())legacyAmendmentUnavailable();if(!smartUpsellCheckoutPreparationEnabled()&&!(offer&&isRestrictedSmartUpsellTestOffer(offer)))throw new Error(smartUpsellCheckoutUnavailable());}
 export function calculateSmartUpsellTaxCents(input:{discountedPriceCents:number;taxEnabled:boolean;taxCalculationMethod:string|null;taxDisplayMode:string|null;taxRateBasisPoints:number;customerTaxExempt:boolean;itemTaxable:boolean|null|undefined}){
  if(input.taxCalculationMethod==="automatic")throw new Error("This offer requires address-aware tax reconciliation and cannot be checked out online.");
  if(typeof input.itemTaxable!=="boolean")throw new Error("This rental is missing its tax classification.");
@@ -21,6 +22,8 @@ export function calculateSmartUpsellTaxCents(input:{discountedPriceCents:number;
 export async function prepareSmartUpsellCheckout(db:AdminDb,input:{token:string;origin:string;inventoryItemId?:string|null;now?:Date}){
  const now=input.now??new Date(),tokenHash=hashSmartUpsellToken(input.token);
  const {data:loadedOffer,error:offerError}=await db.from("smart_upsell_offers").select("*").eq("token_hash",tokenHash).maybeSingle(); let offer=loadedOffer;
+ // Legacy checkout cannot commit a revision-bound amendment.
+ if(!legacyBookingAmendmentsAllowed())legacyAmendmentUnavailable();
  const resuming=offer?.status==="checkout_pending";
  if(offerError||!offer||!smartUpsellTokenIsUsable(offer,now)||(!resuming&&!smartUpsellOfferCanBeginCheckout(offer,now)))throw new Error("This special offer is no longer available.");
  const featuredInventoryItemId=String(offer.offer_metadata?.featured_inventory_item_id??offer.inventory_item_id),selectedInventoryItemId=input.inventoryItemId??offer.inventory_item_id,selectedAlternative=selectedInventoryItemId!==offer.inventory_item_id;

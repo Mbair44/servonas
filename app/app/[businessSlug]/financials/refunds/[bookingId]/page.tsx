@@ -3,7 +3,7 @@ import FinancialEvidenceSummary from "@/components/FinancialEvidenceSummary";
 import {refundActivity} from "@/lib/financial/refundActivity";
 import {notFound} from "next/navigation";
 import Link from "next/link";
-import {requireWorkspaceCapability} from "@/lib/workspace";
+import {requireFinancialAdministrationCapability} from "@/lib/workspace";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {formatCents} from "@/lib/financial/priceBook";
 import {refundableCents,canReviewRefunds} from "@/lib/financial/refundReview";
@@ -13,7 +13,7 @@ import {submitRefundReview} from "../actions";
 
 export default async function RefundReviewPage({params,searchParams}:{params:Promise<{businessSlug:string;bookingId:string}>;searchParams:Promise<{error?:string;saved?:string}>}){
  const {businessSlug,bookingId}=await params,q=await searchParams;
- const {business,role,isPlatformAdmin,supabase}=await requireWorkspaceCapability(businessSlug,"invoices");
+ const {business,role,isPlatformAdmin,supabase}=await requireFinancialAdministrationCapability(businessSlug,"invoices");
  if(!canReviewRefunds(role,isPlatformAdmin)||!/^[0-9a-f-]{36}$/i.test(bookingId))notFound();
  const {data:b,error}=await supabase.from("bookings").select("id,booking_number,tax_snapshot,tax_cents,total_cents").eq("business_id",business.id).eq("id",bookingId).maybeSingle();
  if(error||!b)notFound();

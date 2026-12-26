@@ -1,13 +1,13 @@
 import Link from "next/link";
 import PriceBookForm from "@/components/PriceBookForm";
 import { canManageFinancials as canManageCustomers } from "@/lib/access";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../WorkspaceNav";
 import { createPriceBookItem } from "../actions";
 
 export default async function NewPriceBookItem({ params }: { params: Promise<{ businessSlug: string }> }) {
   const { businessSlug } = await params;
-  const { supabase, business, role } = await requireWorkspace(businessSlug);
+  const { supabase, business, role } = await requireFinancialWorkspace(businessSlug);
   if (!canManageCustomers(role)) return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile}/><section className="epic3-content"><div className="workspace-notice error">You do not have permission to manage the price book.</div></section></main>;
   const [{ data: categories }, { data: services }] = await Promise.all([
     supabase.from("price_book_categories").select("id,name").eq("business_id", business.id).eq("is_deleted", false).eq("is_active", true).order("sort_order").order("name"),

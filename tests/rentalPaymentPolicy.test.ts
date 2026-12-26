@@ -44,7 +44,7 @@ test("checkout applies tenant payment policy before any reservation mutation and
   assert.match(checkout,/\.eq\("business_id",business\.id\)\.eq\("provider","stripe"\)/);
   assert.match(checkout,/await supabase\.from\("bookings"\)\.update\(\{ status: "expired" \}\)/);
   assert.match(webhook,/event\.type === "checkout\.session\.expired"/);
-  assert.match(webhook,/\.eq\("status", "pending_payment"\)/);
+  assert.match(webhook,/\.eq\("status",\s*"pending_payment"\)/);
   assert.match(webhook,/provider_event_id:event\.id/);
   assert.match(webhook,/if\(ledger\.duplicate\)return NextResponse\.json\(\{received:true,duplicate:true\}\)/);
   assert.match(webhook,/confirmed\.data\.business_id!==businessId/);

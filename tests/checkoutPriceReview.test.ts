@@ -24,8 +24,10 @@ test("direct rental deposit changes still require review",()=>{
 test("checkout presents the authoritative amount on a single payment action",async()=>{
  const {readFile}=await import("node:fs/promises");
  const client=await readFile(new URL("../components/PartyRentalBookingClient.tsx",import.meta.url),"utf8");
- assert.doesNotMatch(client,/Review final pricing/);
- assert.match(client,/Pay \u0024\{money\(updatedQuote\.depositCents\)\} & Reserve Now/);
- assert.match(client,/disabled=\{!updatedQuote\|\|!automaticQuote\.quote/);
+ const panel=await readFile(new URL("../components/CheckoutOrderPanel.tsx",import.meta.url),"utf8");
+ assert.match(panel,/const due=displayed\?displayed\.depositCents:null/);
+ assert.ok(panel.includes('Pay ${money(due)} & Reserve Now'));
+ assert.match(panel,/disabled=\{submitting\|\|updating\|\|\(!needsDetails&&!canSubmit\)\}/);
+ assert.match(client,/acceptedDepositCents:updatedQuote\?\.depositCents/);
  assert.match(client,/action:"quote"/);assert.match(client,/action:"submit"/);
 });

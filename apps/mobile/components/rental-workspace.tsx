@@ -1,6 +1,6 @@
 import {useState} from "react";
 import {Pressable,StyleSheet,Text,TextInput,View,useWindowDimensions} from "react-native";
-import {nextRentalAction,type JobDetailData,type MobileRentalDetail} from "@servonas/shared";
+import {operationalPaymentIndicator,nextRentalAction,type JobDetailData,type MobileRentalDetail} from "@servonas/shared";
 import {rentalActionLabel} from "../lib/rental-action-labels";
 import {bookingStatusLabel} from "../lib/presentation";
 import {bookingListLabel,bookingWindowLabel,rentalPeriodLabel} from "../lib/booking-list-state";
@@ -66,6 +66,14 @@ export function RentalWorkspace({detail,assigned,manifest,instructions,onContact
       {manifest?<Pressable accessibilityRole="button" accessibilityState={{expanded:equipmentOpen}} style={s.button} onPress={()=>setEquipmentOpen(v=>!v)}><Text style={s.accent}>{equipmentOpen?"Hide manifest":"View equipment manifest"}</Text></Pressable>:null}
     </View>
     {equipmentOpen&&manifest?<RentalManifest manifest={manifest}/>:null}
+    {detail.authorizationHistory?<View style={s.card}><Text style={s.heading}>Payment authorization</Text>
+      {!detail.authorizationHistory.length?<Text style={s.body}>Authorization not requested</Text>:detail.authorizationHistory.map((a,i)=><View key={i}>
+        <Text style={s.body}>{a.status} · {money(a.amountCents)}</Text>
+        <Text style={s.muted}>Requested {new Date(a.requestedAt).toLocaleString()}</Text>
+        {a.authorizedAt?<Text style={s.muted}>Authorized {new Date(a.authorizedAt).toLocaleString()}</Text>:null}
+        <Text style={s.muted}>Scheduled collection {new Date(a.chargeAt).toLocaleString()}</Text>
+      </View>)}</View>:null}
+    <View style={s.card}><Text style={s.heading}>Payment status</Text><Text style={s.body}>{operationalPaymentIndicator(detail.operationalPaymentState)}</Text>{detail.authorizedCollection?<Text style={s.body}>Authorized cash/check collection · {new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(detail.authorizedCollection.amountCents/100)}</Text>:null}</View>
     {detail.financial&&!assigned?<View style={s.card}><View style={s.row}><Text style={[s.heading,s.flex]}>Payment summary</Text>{detail.financial.status?<BookingBadge label={bookingListLabel(detail.financial.status)} tone={bookingTone(detail.financial.status)}/>:null}</View>
       <View style={s.balance}><Text style={s.muted}>Outstanding balance</Text><Text style={s.balanceAmount}>{money(detail.financial.balanceCents)}</Text></View><Text style={s.body}>Total · {money(detail.financial.totalCents)}</Text><Text style={s.body}>Collected · {money(detail.financial.paidCents)}</Text></View>:null}
   </>;

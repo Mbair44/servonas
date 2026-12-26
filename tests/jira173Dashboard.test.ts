@@ -8,7 +8,7 @@ const workspace=(role:Workspace["membershipRole"],caps:Workspace["availableCapab
 test("dashboard widgets require current workspace capabilities and financial role",()=>{
  assert.deepEqual(eligibleWidgets(workspace("staff",["assigned_jobs_read"])),[]);
  assert.deepEqual(eligibleWidgets(workspace("manager",["operational_dashboard"])),["operations","attention","upcoming","workforce"]);
- assert.ok(!eligibleWidgets(workspace("manager",["operational_dashboard","financial_dashboard"])).includes("financial"));
+ assert.ok(eligibleWidgets(workspace("manager",["operational_dashboard","financial_dashboard"])).includes("financial"));
  assert.ok(eligibleWidgets(workspace("admin",["operational_dashboard","financial_dashboard"])).includes("financial"));
 });
 test("layout restoration discards revoked, invalid and duplicate widgets",()=>{

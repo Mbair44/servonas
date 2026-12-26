@@ -1,3 +1,4 @@
+import {legacyBookingAmendmentsAllowed,legacyAmendmentUnavailable} from "./legacyAmendmentPolicy";
 import {addRentalItemsToBooking,type RentalItemAddition} from "@/lib/bookingManage/addRentalItems";
 import {stripeClient} from "@/lib/stripeConnect";
 import {persistPaymentAllocation,associatePaymentAllocationCheckout} from "@/lib/pricing/persistPaymentAllocation";
@@ -14,6 +15,8 @@ export function incrementalDepositCents(input:{newTotalCents:number;taxCents:num
 /** Server-only staging entrypoint. `pricingSnapshot` and `newTotals` must be produced
  * by the authoritative booking pricing service, never from browser values. */
 export async function stageBookingItemAmendment(db:AdminDb,input:{businessId:string;bookingId:string;items:RentalItemAddition[];pricingSnapshot:Record<string,unknown>;oldTotals:Record<string,unknown>;newTotals:Record<string,unknown>;depositPercent:number;amountPaidCents:number;idempotencyKey:string;expiresAt:Date;successUrl:string;cancelUrl:string;requiredPaymentCents?:number;stripeMetadata?:Record<string,string>;restrictedTestStripeAccountId?:string}){
+ // New changes must be proposed and committed through #39/#136.
+ if(!legacyBookingAmendmentsAllowed())legacyAmendmentUnavailable();
  const requiredPaymentCents=input.requiredPaymentCents??incrementalDepositCents({newTotalCents:Number(input.newTotals.total_cents??0),taxCents:Number(input.newTotals.tax_cents??0),amountPaidCents:input.amountPaidCents,depositPercent:input.depositPercent});
  if(!Number.isSafeInteger(requiredPaymentCents)||requiredPaymentCents<0)throw new Error("The required payment is invalid.");
  const {data:amendmentId,error:holdError}=await db.rpc("create_booking_item_amendment_hold",{p_business_id:input.businessId,p_booking_id:input.bookingId,p_requested_items:input.items,p_pricing_snapshot:input.pricingSnapshot,p_old_totals:input.oldTotals,p_new_totals:input.newTotals,p_required_payment_cents:requiredPaymentCents,p_idempotency_key:input.idempotencyKey,p_expires_at:input.expiresAt.toISOString()});
@@ -45,6 +48,8 @@ export async function applyPaidBookingItemAmendment(db:AdminDb,input:{amendmentI
  if(amendmentError||!amendment)throw new Error("Staged booking amendment was not found.");
  const smartOfferId=typeof amendment.pricing_snapshot?.smart_upsell_offer_id==="string"?amendment.pricing_snapshot.smart_upsell_offer_id:null;
  if(amendment.status==="applied")return {applied:false,duplicate:true};
+ // Unapplied paid holds require reconciliation through the amendment review process.
+ if(!legacyBookingAmendmentsAllowed())legacyAmendmentUnavailable();
  const now=new Date(),paidBeforeExpiry=Boolean(amendment.paid_at&&new Date(amendment.paid_at).getTime()<=new Date(amendment.expires_at).getTime()),expiredAtReconciliation=new Date(amendment.expires_at)<=now;
  if(amendment.status==="expired"||amendment.status==="cancelled"||(expiredAtReconciliation&&!paidBeforeExpiry))throw new Error("Staged booking amendment has expired.");
  if(!["pending_payment","payment_processing"].includes(amendment.status)&&!(amendment.status==="application_failed"&&paidBeforeExpiry))throw new Error("Staged booking amendment is not eligible for payment reconciliation.");

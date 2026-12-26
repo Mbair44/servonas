@@ -21,9 +21,14 @@ export function BookingPaymentAuthorizationControls({slug,bookingId,afterAmendme
   <h3>Payment authorization</h3>
   {state&&<p>{state.status}{state.date&&` · ${money(state.amount)} on or after ${new Date(state.date).toLocaleString()}`}</p>}
   {state?.deliveryStatus&&<p>{state.deliveryStatus}</p>}
+  {!!state?.history.length&&<details><summary>Authorization requests</summary>{state.history.map((h,index)=><p key={index}>
+   {h.status} · Requested {new Date(h.requestedAt).toLocaleString()} · {money(h.amountCents)}
+   {h.authorizedAt&&` · Authorized ${new Date(h.authorizedAt).toLocaleString()}`}
+   {h.chargeAt&&` · Collection ${new Date(h.chargeAt).toLocaleString()}`}
+  </p>)}</details>}
   {!!state?.events.length&&<details><summary>Authorization history</summary>{state.events.map(e=><p key={e.id}>
    {({payment_authorization_requested:"Authorization requested",payment_authorization_accepted:"Customer authorized payment",payment_collection_deferred:"Collection deferred"} as Record<string,string>)[e.change_type]} · {new Date(e.created_at).toLocaleString()}</p>)}</details>}
-  {state?.status!=="Paid in full"&&(!open?<button className="sv-button sv-secondary" onClick={()=>{key.current="";setNotice("");setFinished(false);setChoice("automatic");setOpen(true);}}>Request or resend authorization</button>:
+  {!["Paid in full","No payment required","Financial review required"].includes(state?.status??"")&&(!open?<button className="sv-button sv-secondary" onClick={()=>{key.current="";setNotice("");setFinished(false);setChoice("automatic");setOpen(true);}}>Request or resend authorization</button>:
    <div><p>Choose how to collect the remaining balance.</p>
     {([["automatic","Request automatic payment authorization"],["immediate","Request immediate payment"],["defer","Defer collection"]] as const).map(([v,label])=>
      <label key={v} style={{display:"flex",alignItems:"center",gap:"0.5rem",margin:"0.5rem 0"}}><input type="radio" style={{width:"auto",flex:"0 0 auto",margin:0}} name={afterAmendment?"amendment-collection":"booking-collection"} checked={choice===v} disabled={busy||finished||!!key.current} onChange={()=>setChoice(v)}/> {label}</label>)}

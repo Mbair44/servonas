@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { canManageFinancials } from "@/lib/access";
 import { formatCents } from "@/lib/financial/priceBook";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../WorkspaceNav";
 
 const statuses = [
@@ -44,7 +44,7 @@ export default async function EstimatesPage({
 }) {
   const { businessSlug } = await params;
   const q = await searchParams;
-  const { supabase, business, role } = await requireWorkspace(businessSlug);
+  const { supabase, business, role } = await requireFinancialWorkspace(businessSlug);
   const financialAccess = canManageFinancials(role);
   let query = supabase
     .from("estimates")

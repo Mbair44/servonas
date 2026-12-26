@@ -166,7 +166,17 @@ export async function createMobileAuthorizationContext(request: Request): Promis
     (employeesResult.data ?? []) as EmployeeRow[],
     user.id,
   );
+  await resolveMobileFinancialCapabilities(supabase,workspaces);
   return { accessToken, user, supabase, workspaces, techniciansByBusinessId };
+}
+
+/** Resolve each workspace independently on every authenticated request. */
+export async function resolveMobileFinancialCapabilities(supabase:SupabaseClient,workspaces:Workspace[]){
+  await Promise.all(workspaces.map(async workspace=>{
+    const {data,error}=await supabase.rpc("financial_authorization",{p_business_id:workspace.id});
+    workspace.availableCapabilities=workspace.availableCapabilities.filter((c:MobileCapability)=>c!=="financial_dashboard");
+    if(!error&&data?.ordinary===true)workspace.availableCapabilities.push("financial_dashboard");
+  }));
 }
 
 export function requireMobileWorkspace(context: MobileAuthorizationContext, businessId: string): Workspace {

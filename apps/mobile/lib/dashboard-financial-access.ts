@@ -2,7 +2,7 @@ import type {MobileFinancialDashboard,Workspace} from "@servonas/shared";
 import type {Layout,Widget} from "./dashboard-layout";
 
 export function financialDashboardEnabled(workspace:Workspace,layout:Layout,eligible:Widget[]){
- return ["owner","admin"].includes(workspace.membershipRole)&&workspace.availableCapabilities.includes("financial_dashboard")&&
+ return ["owner","admin","manager"].includes(workspace.membershipRole)&&workspace.availableCapabilities.includes("financial_dashboard")&&
   eligible.includes("financial")&&layout.some(w=>w.id==="financial"&&w.visible);
 }
 export function visibleFinancialDashboard(enabled:boolean,foregroundVerified:boolean,query:{

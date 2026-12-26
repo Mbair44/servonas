@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { parseCurrencyToCents, priceBookUnitTypes } from "@/lib/financial/priceBook";
 import { normalizeSkills, validateOnboardingService, type OnboardingServiceInput } from "@/lib/onboardingService";
-import { requireWorkspaceCapability } from "@/lib/workspace";
+import { requireFinancialWorkspaceCapability } from "@/lib/workspace";
 
 export type PriceBookActionState = { error?: string; fieldErrors?: Record<string, string>; values?: Record<string, string> };
 export type ServiceCatalogActionState = { error?: string; fieldErrors?: Record<string, string>; values?: Record<string, string> };
@@ -14,7 +14,7 @@ const valuesFrom = (formData: FormData) => Object.fromEntries(
   [...formData.entries()].filter(([, value]) => typeof value === "string"),
 ) as Record<string, string>;
 
-async function prepare(formData: FormData, context: Awaited<ReturnType<typeof requireWorkspaceCapability>>) {
+async function prepare(formData: FormData, context: Awaited<ReturnType<typeof requireFinancialWorkspaceCapability>>) {
   const values = valuesFrom(formData);
   const errors: Record<string, string> = {};
   const name = text(formData, "name");
@@ -56,7 +56,7 @@ async function prepare(formData: FormData, context: Awaited<ReturnType<typeof re
 }
 
 export async function createPriceBookItem(slug: string, _state: PriceBookActionState, formData: FormData): Promise<PriceBookActionState> {
-  const context = await requireWorkspaceCapability(slug,"estimates");
+  const context = await requireFinancialWorkspaceCapability(slug,"estimates");
   if (!canManageCustomers(context.role)) return { error: "You do not have permission to manage the price book.", values: valuesFrom(formData) };
   const prepared = await prepare(formData, context);
   if (!("payload" in prepared)) return { error: prepared.error, fieldErrors: prepared.errors, values: prepared.values };
@@ -72,7 +72,7 @@ export async function createPriceBookItem(slug: string, _state: PriceBookActionS
 }
 
 export async function updatePriceBookItem(slug: string, itemId: string, _state: PriceBookActionState, formData: FormData): Promise<PriceBookActionState> {
-  const context = await requireWorkspaceCapability(slug,"estimates");
+  const context = await requireFinancialWorkspaceCapability(slug,"estimates");
   if (!canManageCustomers(context.role)) return { error: "You do not have permission to manage the price book.", values: valuesFrom(formData) };
   const prepared = await prepare(formData, context);
   if (!("payload" in prepared)) return { error: prepared.error, fieldErrors: prepared.errors, values: prepared.values };
@@ -89,7 +89,7 @@ export async function updatePriceBookItem(slug: string, itemId: string, _state: 
 }
 
 export async function setPriceBookItemArchived(slug: string, itemId: string, archived: boolean) {
-  const { supabase, user, business, role } = await requireWorkspaceCapability(slug,"estimates");
+  const { supabase, user, business, role } = await requireFinancialWorkspaceCapability(slug,"estimates");
   if (!canManageCustomers(role)) redirect(`/app/${slug}/price-book?error=Permission+denied`);
   const { error } = await supabase.from("price_book_items").update({
     is_deleted: archived, is_active: !archived, updated_by: user.id,
@@ -103,7 +103,7 @@ export async function setPriceBookItemArchived(slug: string, itemId: string, arc
 }
 
 export async function duplicatePriceBookItem(slug: string, itemId: string) {
-  const { supabase, user, business, role } = await requireWorkspaceCapability(slug,"estimates");
+  const { supabase, user, business, role } = await requireFinancialWorkspaceCapability(slug,"estimates");
   if (!canManageCustomers(role)) redirect(`/app/${slug}/price-book?error=Permission+denied`);
   const { data: source } = await supabase.from("price_book_items").select("*").eq("id", itemId).eq("business_id", business.id).maybeSingle();
   if (!source) redirect(`/app/${slug}/price-book?error=Item+not+found`);
@@ -119,7 +119,7 @@ export async function duplicatePriceBookItem(slug: string, itemId: string) {
 }
 
 export async function updateCatalogService(slug: string, serviceId: string, _state: ServiceCatalogActionState, formData: FormData): Promise<ServiceCatalogActionState> {
-  const { supabase, user, business, role } = await requireWorkspaceCapability(slug, "estimates");
+  const { supabase, user, business, role } = await requireFinancialWorkspaceCapability(slug, "estimates");
   const values = valuesFrom(formData);
   if (!canManageCustomers(role)) return { error: "You do not have permission to manage services.", values };
   const service: OnboardingServiceInput = {
@@ -160,7 +160,7 @@ export async function updateCatalogService(slug: string, serviceId: string, _sta
 }
 
 export async function createPriceBookCategory(slug: string, formData: FormData) {
-  const { supabase, user, business, role } = await requireWorkspaceCapability(slug,"estimates");
+  const { supabase, user, business, role } = await requireFinancialWorkspaceCapability(slug,"estimates");
   if (!canManageCustomers(role)) redirect(`/app/${slug}/price-book/categories?error=Permission+denied`);
   const name = text(formData, "name");
   if (!name || name.length > 160) redirect(`/app/${slug}/price-book/categories?error=Enter+a+valid+category+name`);
@@ -174,7 +174,7 @@ export async function createPriceBookCategory(slug: string, formData: FormData) 
 }
 
 export async function updatePriceBookCategory(slug: string, categoryId: string, formData: FormData) {
-  const { supabase, user, business, role } = await requireWorkspaceCapability(slug,"estimates");
+  const { supabase, user, business, role } = await requireFinancialWorkspaceCapability(slug,"estimates");
   if (!canManageCustomers(role)) redirect(`/app/${slug}/price-book/categories?error=Permission+denied`);
   const name = text(formData, "name");
   const { error } = await supabase.from("price_book_categories").update({
@@ -188,7 +188,7 @@ export async function updatePriceBookCategory(slug: string, categoryId: string, 
 }
 
 export async function archivePriceBookCategory(slug: string, categoryId: string) {
-  const { supabase, user, business, role } = await requireWorkspaceCapability(slug,"estimates");
+  const { supabase, user, business, role } = await requireFinancialWorkspaceCapability(slug,"estimates");
   if (!canManageCustomers(role)) redirect(`/app/${slug}/price-book/categories?error=Permission+denied`);
   const { count } = await supabase.from("price_book_items").select("id", { count: "exact", head: true })
     .eq("business_id", business.id).eq("category_id", categoryId).eq("is_deleted", false).eq("is_active", true);

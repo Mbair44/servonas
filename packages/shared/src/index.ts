@@ -11,3 +11,5 @@ export * from "./mobile-api/rentalDetail.ts";
 export * from "./rental-next-action.ts";
 
 export * from "./mobile-api/technicianAssignment.ts";
+export * from "./operationalPaymentIndicator";
+export * from "./mobile-api/paymentFailures";

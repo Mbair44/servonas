@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import {planStandaloneRemoval} from "./packageRemovalPreview.ts";
 import {packageWebEditorEnabled} from "./packageAmendmentGate.ts";
 const input={
- item:{id:"item",inventory_item_id:"product",quantity:4,unit_price_cents:250},
+ item:{id:"item",inventory_item_id:"product",quantity:4,unit_price_cents:250,created_at:"2030-01-02T00:00:00Z"},
  direct:[{inventoryItemId:"product",quantity:4,unitPriceCents:250}],
  items:[{inventoryItemId:"product",quantity:4}],
  taxLines:[{id:"amendment:product",amountCents:700,discountCents:300,taxCents:0,taxable:false}],
- sources:[{id:"source",pricing_snapshot:{plan:{lines:[{inventoryItemId:"product",quantity:4,unitPriceCents:250}]},
+ allocations:[{booking_item_id:"item",quantity:4,allocated_rental_revenue_cents:1000,list_price_cents:1000}],
+ sources:[{id:"source",created_at:"2030-01-01T00:00:00Z",pricing_snapshot:{
+  plan:{lines:[{inventoryItemId:"product",quantity:4,unitPriceCents:250}]},
   deltaTaxLines:[{id:"amendment:product",taxCents:0,taxable:false}]}}],
  quantity:2,
 };

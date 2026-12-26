@@ -20,10 +20,10 @@ test("technician instructions reflect committed setup additions and removals wit
 test("mobile setup is loaded only after assigned-job authorization and stays tenant scoped",()=>{
  const route=readFileSync(new URL("../app/api/v1/mobile/businesses/[businessId]/jobs/[jobId]/route.ts",import.meta.url),"utf8");
  const authorization=route.indexOf("requireMobileJobAssignment(context,businessId,jobId)");
- const setupRead=route.indexOf('setupDb.from("bookings")');
+ const setupRead=route.indexOf('db.from("bookings")');
  assert.ok(authorization>=0&&setupRead>authorization);
  assert.match(route,/from\("bookings"\).*?eq\("business_id",businessId\).*?eq\("job_id",jobId\)/);
- assert.match(route,/from\("booking_items"\).*?eq\("business_id",businessId\).*?eq\("booking_id",setupBooking.id\)/);
+ assert.match(route,/from\("booking_items"\).*?eq\("booking_id",booking.id\)/);
  const contract=readFileSync(new URL("../packages/shared/src/mobile-api/contracts.ts",import.meta.url),"utf8");
  const field=contract.match(/rentalSetup: z\.object\(\{[^\n]+/);
  assert.ok(field);

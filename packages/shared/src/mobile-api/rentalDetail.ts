@@ -12,6 +12,11 @@ export const mobileRentalDetailSchema=z.object({
     assignedAction:z.object({operationId:uuidSchema,nextStatus:z.enum(["dispatched","en_route","arrived","in_progress","completed"])}).optional(),
     assignedOperationId:uuidSchema.optional(),
     checklist:z.array(z.object({key:z.string(),name:z.string(),quantity:z.number().int().positive(),verified:z.number().int().nonnegative().nullable(),damaged:z.number().int().nonnegative(),notes:z.string()})).optional()})),
+  operationalPaymentState:z.enum(["no_payment_required","fully_paid","payment_required_before_delivery","office_attention_required"]).optional(),
+  authorizationHistory:z.array(z.object({status:z.enum(["requested","authorized","revoked","expired"]),
+   requestedAt:z.string(),authorizedAt:z.string().nullable(),chargeAt:z.string(),expiresAt:z.string(),
+   amountCents:z.number().int().positive()})).max(20).optional(),
+  authorizedCollection:z.object({amountCents:z.number().int().positive(),methods:z.array(z.enum(["cash","check"])).max(2)}).optional(),
   financial:z.object({totalCents:z.number().int().nonnegative().nullable(),paidCents:z.number().int().nonnegative().nullable(),balanceCents:z.number().int().nonnegative().nullable(),status:z.enum(bookingPaymentStatuses).nullable()}).optional(),
 });
 export type MobileRentalDetail=z.infer<typeof mobileRentalDetailSchema>;

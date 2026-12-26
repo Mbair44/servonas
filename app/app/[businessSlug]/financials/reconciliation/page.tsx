@@ -3,7 +3,7 @@ import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {isMixedBookingSnapshot} from "@/lib/rentalBookingPresentation";
 import Link from "next/link";
 import {WorkspaceNav} from "../../WorkspaceNav";
-import {requireWorkspace} from "@/lib/workspace";
+import {requireFinancialWorkspace} from "@/lib/workspace";
 import {addDays,dateInTimeZone,zonedDateTimeToUtc} from "@/lib/bookingTime";
 import {formatCents} from "@/lib/financial/priceBook";
 import {reconcileBooking,reconciliationSummary,type ReconciliationBooking,type ReconciliationPayment} from "@/lib/financial/revenueReconciliation";
@@ -16,7 +16,7 @@ function rangeFor(period:Period,today:string,start?:string,end?:string){if(perio
 const relation=<T,>(value:T|T[]|null|undefined)=>Array.isArray(value)?value[0]??null:value;
 const customerName=(customer:any)=>[customer?.first_name,customer?.last_name].filter(Boolean).join(" ")||customer?.company_name||"Customer";
 export default async function RevenueReconciliationPage({params,searchParams}:{params:Promise<{businessSlug:string}>;searchParams:Promise<{period?:string;start?:string;end?:string;status?:string}>}){
- const {businessSlug}=await params,q=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug),today=dateInTimeZone(new Date(),business.timezone),period:Period=["today","last_7_days","this_month","last_month","custom"].includes(q.period??"")?q.period as Period:"this_month",range=rangeFor(period,today,q.start,q.end),from=zonedDateTimeToUtc(range.start,"00:00",business.timezone).toISOString(),through=zonedDateTimeToUtc(addDays(range.end,1),"00:00",business.timezone).toISOString();
+ const {businessSlug}=await params,q=await searchParams,{supabase,business,role}=await requireFinancialWorkspace(businessSlug),today=dateInTimeZone(new Date(),business.timezone),period:Period=["today","last_7_days","this_month","last_month","custom"].includes(q.period??"")?q.period as Period:"this_month",range=rangeFor(period,today,q.start,q.end),from=zonedDateTimeToUtc(range.start,"00:00",business.timezone).toISOString(),through=zonedDateTimeToUtc(addDays(range.end,1),"00:00",business.timezone).toISOString();
  const {data:bookings,error:bookingError}=await supabase.from("bookings").select("id,booking_number,status,total_cents,amount_paid_cents,refunded_cents,balance_due_cents,stripe_payment_intent_id,stripe_checkout_session_id,balance_charge_scheduled_for,created_at,job_id,customers(first_name,last_name,company_name),jobs!bookings_job_id_fkey(status,starts_at),booking_items(rental_date),booking_bundle_selections(bundle_snapshot)").eq("business_id",business.id).gte("created_at",from).lt("created_at",through).order("created_at",{ascending:false});
  const bookingRows=bookings??[],bookingIds=bookingRows.map((row:any)=>row.id),jobIds=bookingRows.map((row:any)=>row.job_id).filter(Boolean);
  const mixedIds=bookingRows.filter(row=>isMixedBookingSnapshot(row.booking_bundle_selections)).map(row=>row.id);

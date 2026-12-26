@@ -1,0 +1,28 @@
+# Jira #127 acceptance
+
+P0 · Owner Matthew Bair · Developer Codex · Independent QA Muse
+
+Phases 2 and 3 retain Matthew's local acceptance. Phase 4 has local candidate evidence below. Phase 5 release readiness and Phase 6 independent production acceptance remain open. No production acceptance or closure is recorded.
+
+| Gate | Local evidence | Remaining acceptance |
+|---|---|---|
+| Financial management and separate administration | #127 candidate SQL, authorization fixture | Independent catalog and route review |
+| Grant, revoke and existing sessions | Live identity, membership and permission checks; local concurrent grant/revoke | Authorized environment verification |
+| Collection | Synthetic partial, full, duplicate, overcollection, attribution, banned identity and revoked membership checks | Full-schema concurrent cash/card and end-to-end ledger acceptance |
+| Operational presentation | Existing Phase 3 fixture and native HTTP contract | Physical device acceptance and independent review |
+| Booking links and mutation boundaries | Prior Phase 2 evidence; restricted legacy swap remains blocked | Supported #136 replacement and #39 financial address contract |
+| Historical paid holds | Existing read-only classifier retained in Phase 2G evidence | Owner authorization for any historical reconciliation |
+| Release | Local candidate only | PostgREST effective grants, independent security review, release approval and Muse production acceptance |
+
+Preserved evidence includes [Phase 2 tracker](../jira127-phase2c-acceptance-tracker.md), [Phase 2G](../jira127-phase2g-compatibility.md) and [Phase 3](../jira127-phase3-completion.md). Closure requires Matthew's authorization and Muse acceptance.
+
+## Continued local evidence
+
+PostgREST 16.8 on loopback passed synthetic cross-tenant reads, direct field denial, same-token manager and collection revocation, partial cash, duplicate and overcollection checks, and final check settlement. Read-only SQL confirmed attribution and reconciled booking, invoice and job state. The final settlement exposed a generated-column guard defect, corrected in the existing local candidate. Independent catalog review, final migration rehearsal and Muse acceptance remain open. No production acceptance is recorded.
+
+## Final local validation
+
+The fresh full-chain loopback PostgREST rehearsal passed direct field denial, same-session grant/revocation, tenant isolation, collection replay, overcollection and ledger attribution. Independent review and production acceptance remain open. See [the local handoff](final-local-report.md).
+
+## Final draft review
+Local authorization and collection evidence is retained. The focused CI assertion repairs and synthetic Smart Upsell safety checks passed. Full split-tree CI and independent review remain open. No production acceptance or closure is recorded. See [PR readiness](pr-readiness.md).
