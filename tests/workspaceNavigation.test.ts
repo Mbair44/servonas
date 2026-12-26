@@ -21,6 +21,8 @@ test("navigation uses grouped labels without changing routes",()=>{
   ["Jobs","/app/acme/jobs"],
   ["Services & Pricing","/app/acme/price-book"],
   ["Invoices","/app/acme/invoices"],
+  ["Payment failures","/app/acme/financials/payment-failures"],
+  ["Revenue Reconciliation","/app/acme/financials/reconciliation"],
  ]);
  assert.deepEqual(workforce.children?.map(item=>[item.label,item.href]),[
   ["Team","/app/acme/team"],
@@ -82,4 +84,11 @@ test("Messages is a standalone navigation item for new and existing inbox links"
  for(const path of ["/app/acme/messages","/app/acme/customers/messages"]){assert.equal(routeIsActive(path,messages),true);assert.equal(activeNavigationGroup(path,items),undefined);}
  assert.equal(activeNavigationGroup("/app/acme/customers/123",items),"customers");
  assert.equal(activeNavigationGroup("/app/acme/marketing/smart-upsells",items),"marketing");
+});
+
+test("payment failure navigation requires financial access",()=>{
+ const links=(financialAccess:boolean)=>visibleNavigation(workspaceNavigation("acme",{financialAccess}))
+  .find(item=>item.id==="operations")?.children??[];
+ assert.equal(links(false).some(item=>item.id==="payment-failures"),false);
+ assert.equal(links(true).some(item=>item.id==="payment-failures"),true);
 });

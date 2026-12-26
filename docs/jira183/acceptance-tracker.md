@@ -1,97 +1,64 @@
 # Jira #183 acceptance tracker
 
-Formal acceptance remains **0/30**, pending Matthew Bair's review. The statuses
-below describe implementation evidence and do not constitute owner acceptance.
-The combined financial candidate covers Phases 2–4 and financial safeguards.
-Notification and dashboard features remain excluded.
+Formal acceptance remains **0/30** pending Matthew Bair's review. Statuses
+describe local implementation and evidence. They do not confer production
+acceptance. The financial foundation starts at `88cb8684`.
 
-| # | Criterion | Implementation | Evidence and remaining gate |
+| # | Criterion | Local status | Evidence and remaining gate |
 |---|---|---|---|
-| 1 | Display specific Stripe decline reason when available | Partial | Evidence persisted by `reconcileAutomaticFailure`; authorized display still needed. |
-| 2 | Persist intent ID, error and failure timestamp | Implemented | Failure reconciliation migration and classifier tests; provider timestamp remains null when unavailable. |
-| 3 | Insufficient funds | Implemented | `tests/jira183AutomaticPaymentOutcome.test.ts`, PostgreSQL fixture; real Stripe test-mode insufficient-funds lifecycle passed. |
-| 4 | Expired cards | Implemented | Classifier tests; real Stripe test-mode insufficient-funds lifecycle passed. |
-| 5 | Other definitive failures | Implemented | Classifier tests cover generic decline without inferring a specific reason. |
-| 6 | Reconcile payment, attempt and operation | Implemented | `reconcile_retired_automatic_payment`, `jira183_behavior.sql`; real Stripe test-mode failure and signed local replay passed. |
-| 7 | Release locks on authoritative failure | Implemented | Verified intent retirement and transactional reconciliation, PostgreSQL claim tests. |
-| 8 | Preserve uncertain locks | Implemented | Classifier and reconciliation tests; no time-based release. |
-| 9 | Original links recover completed balances | Partial | Original-link browser fixture and real test-mode hosted Checkout passed against synthetic tenant. |
-| 10 | Pay after definitive decline | Partial | Real test-mode hosted payment and signed local replay passed against disposable PostgreSQL. |
-| 11 | Different payment method | Partial | Real hosted Checkout with a new test card passed. Saved-method provider eligibility needs additional acceptance. |
-| 12 | Collect authoritative balance | Implemented | Revision and amount checks in checkout claim, stale and amendment race tests. |
-| 13 | Remove stale scheduled messaging | Implemented | Manage Booking browser fixture and recovery balance tests. |
-| 14 | Prevent concurrent collection | Partial | PostgreSQL checkout and amendment races passed. Provider/staff race coverage remains limited to local fixtures. |
-| 15 | Synchronize financial records and tax | Partial | Real test-mode hosted payment with invoice and job projection SQL tests passed. Tax replay tested separately with PGlite. |
-| 16 | Immediate authorized administrator push | Missing | Excluded from this candidate. |
-| 17 | Push deep link | Missing | Excluded from this candidate. |
-| 18 | Eligible automatic recovery SMS | Missing | Excluded from this candidate. |
-| 19 | Enforce SMS consent and opt-out | Missing | Existing consent policy unchanged; recovery dispatch acceptance remains. |
-| 20 | Exclude sensitive details from SMS | Missing | Recovery messaging remains excluded. |
-| 21 | Deduplicate push and SMS | Partial | Webhook leases and receipt dedupe tested; push/SMS incident identity remains. |
-| 22 | Authorized financial failure dashboard | Missing | Excluded from this candidate. |
-| 23 | Clear active failure alerts | Missing | Failure dashboard and alert lifecycle remain. |
-| 24 | Preserve failure, notification and recovery timeline | Partial | Failure evidence and receipt records retained; notification timeline remains. |
-| 25 | Full original regression with safeguards | Partial | Integrated test-mode hosted recovery passed with synthetic Job #139 data. Network code 51 remains a fixture assertion where not supplied by Stripe. |
-| 26 | Synchronize job payment status | Implemented | Projection migration and canonical SQL replay, including standalone booking test. |
-| 27 | Paid on web and native | Partial | Web browser and native HTTP projection tests pass with synthetic data; native device gate remains. |
-| 28 | Clear outstanding and failure warnings | Partial | Browser paid fixture, native HTTP projection and hosted payment reconciliation passed. |
-| 29 | Historical failure remains audit-only | Implemented | PostgreSQL projection excludes failed payments and preserves original deposit. |
-| 30 | Entire lifecycle without manual intervention or duplicates | Partial | Hosted test-mode payment and signed local replay passed. Separate receipt/tax tests passed; notification phases remain. |
+| 1 | Display specific decline reason | Implemented | Web and native failure views use provider codes; `jira183FailureDelivery.test.ts`. |
+| 2 | Persist intent, error and timestamp | Implemented | Phase 2 evidence migration and reconciliation; unavailable provider timestamps remain null. |
+| 3 | Insufficient funds | Implemented | Stripe test-mode hosted lifecycle and PostgreSQL fixture. |
+| 4 | Expired card | Implemented | Stripe test-mode classification and classifier tests. |
+| 5 | Other definitive failures | Implemented | Classifier tests preserve generic declines without inventing a reason. |
+| 6 | Reconcile payment, attempt and operation | Implemented | Phase 2 reconciliation and disposable PostgreSQL tests. |
+| 7 | Release safe locks | Implemented | Verified connected-account intent retirement and claim tests. |
+| 8 | Preserve uncertain locks | Implemented | Timeout, processing and authentication regression tests. |
+| 9 | Original links recover completed balances | Implemented | Hosted sandbox lifecycle and booking browser fixture. |
+| 10 | Pay after decline | Implemented | Hosted sandbox payment and signed local webhook replay. |
+| 11 | Different payment method | Implemented | Hosted test card recovery. Saved-method provider acceptance remains separate. |
+| 12 | Collect current balance | Implemented | PostgreSQL stale amount and amendment races. |
+| 13 | Clear obsolete scheduled messaging | Implemented | Booking recovery browser and balance tests. |
+| 14 | Prevent concurrent collection | Implemented | PostgreSQL shared claim and webhook race tests. |
+| 15 | Synchronize financial records | Implemented | Canonical payment, invoice, job projection and tax replay fixtures. |
+| 16 | Immediate authorized admin push | Implemented | Transactional incident, Expo sender and request fast path; stubbed provider and role checks. Real device gate remains. |
+| 17 | Deep link to affected booking | Implemented | Validated booking target parser and existing native navigation. Device cold-start gate remains. |
+| 18 | Eligible automatic recovery SMS | Implemented | Existing Twilio adapter, durable worker and secure additional Manage Booking link. Stubbed delivery only. |
+| 19 | Consent and opt-out | Implemented | Marketing evidence resolver tests and integrated worker suppression fixture. |
+| 20 | No sensitive decline details in SMS | Implemented | Exact recovery template test excludes provider details. |
+| 21 | Deduplicate push and SMS | Implemented | Unique incident/installation and incident/SMS indexes, concurrent claim and worker replay tests. |
+| 22 | Authorized failure dashboard | Implemented | Web view and native API/screen, tenant and role tests. |
+| 23 | Resolve active alerts | Implemented | Canonical payment replay resolves incidents in PostgreSQL. |
+| 24 | Preserve timeline | Implemented | Incident, delivery outcomes and resolution timestamps in web history. Provider delivery receipts remain a separate verification gate. |
+| 25 | Original regression safeguards | Partial | Synthetic Job 139 and sandbox hosted lifecycle pass. Network code 51 is synthetic when not returned by Stripe. |
+| 26 | Sync job payment status | Implemented | Canonical projection and payment replay tests. |
+| 27 | Paid on web and native | Partial | Browser, native HTTP and TypeScript pass. Native device acceptance remains. |
+| 28 | Clear outstanding warnings | Implemented | Paid projection and active incident resolution tests. |
+| 29 | Preserve historical failures | Implemented | Failed attempts retained, excluded from collected ledger and active balances. |
+| 30 | Entire lifecycle without duplicates | Partial | Stripe sandbox financial lifecycle and integrated stubbed notification worker pass separately. Real device delivery and production acceptance remain. |
 
-## Validation evidence
+## Executed validation
 
-* `bash scripts/test-jira183-postgres.sh` passed on disposable PostgreSQL 16.
-  It covers concurrent claims, stale amendment, tenant isolation, canonical
-  payment replay and the existing unique receipt index.
-* `tests/jira183WebhookHttp.test.ts` passed over local HTTP with actual Stripe
-  signature verification and synthetic PostgREST/Auth responses. Native job
-  projection, invalid credentials, cross-tenant denial and financial role
-  restrictions passed. This does not exercise real Supabase Auth or a device.
-* `tests/paymentReceiptEmail.test.ts` passed including concurrent receipt
-  claims with a simulated unique index and a stubbed delivery provider.
-* `tests/stripeTaxFinalPaymentSql.test.ts` passed using PGlite, including
-  replay after a posted tax job. No tax transaction was submitted to Stripe.
-* Full disposable Supabase migration replay passed with 554 normalized
-  migrations. Candidate PL/pgSQL functions passed `plpgsql_check` through
-  the local container socket. This replaces the timed-out host-port lint
-  connection. The public-schema scan completed with 658 functions checked,
-  26 errors, 40 warnings and zero skipped. These findings are outside the
-  candidate-specific gate and include potential static-analysis false positives.
-  They require separate triage and were not compared to a baseline.
-* Root and mobile TypeScript checks passed. A previous local Next build and
-  desktop/mobile browser fixture passed. No EAS or Vercel build was triggered.
-* Full suite: 2,984 passed, 87 failed, 15 skipped. Detached Phase 2 baseline:
-  2,966 passed, 98 failed, 15 skipped. Compare failing test names as described
-  below before release. Counts vary with timing and the suite remains red.
-* The approved connected sandbox account ending `k1V4SN` was verified as
-  test-mode, distinct from the platform account, and payment-ready. Real
-  Stripe test-mode classification covered expired cards, generic declines and
-  authentication requirements. The hosted Checkout run exercised a real
-  test-mode insufficient-funds decline, automatic reconciliation, a new
-  customer test-card payment and locally signed webhook retry and replay
-  against disposable PostgreSQL. No production records were used.
-* A second replay run verified one-time authorization and the paid projection
-  using the existing paid test session and a fresh synthetic fixture. This
-  resume path reconstructs prior failure evidence locally. Stripe delivery
-  to a publicly reachable webhook endpoint was not tested.
-* Invoice reconciliation passed against disposable PostgreSQL. Tax replay
-  passed separately with PGlite and receipt claims passed with a stubbed
-  delivery provider. No real tax transaction or receipt delivery was initiated.
-* Native API projection and authorization passed with local HTTP fixtures.
-  Native device acceptance remains outstanding.
+* `bash scripts/test-jira183-notifications-postgres.sh` passed. It uses
+  disposable PostgreSQL, the actual reconciliation functions, concurrent
+  claims, current-role checks, stubbed push/SMS, canonical payment replay,
+  automatic resolution and the read-only historical preview.
+* Local authenticated HTTP tests passed for native owner access, manager and
+  technician denial, cross-tenant denial and invalid credentials. The
+  PostgreSQL RPC also checks current workspace authority.
+* Stripe test-mode hosted Checkout and signed local webhook replay passed
+  using the approved connected account ending `k1V4SN`. No real customer
+  messages were sent. The notification worker used stubbed providers.
+* Root and mobile TypeScript checks passed. Full suite recorded 2,991 passed,
+  86 failed and 15 skipped. All 86 failing names also appeared in the
+  detached baseline. The navigation expectation was corrected and its
+  financial visibility test now passes. See [baseline failures](baseline-test-failures.md).
+* The prior full migration rehearsal passed 554 migrations. The current
+  full-chain rerun could not access the Docker socket. The new migration
+  passed the separate PostgreSQL test. See [lint findings](baseline-database-lint.md).
 
-## Approved sandbox association
+## Release gates
 
-Matthew designated the connected test account ending `k1V4SN` for the
-synthetic rental business. The disposable fixture maps it to
-`Jira 183 Synthetic Rental` through `business_payment_accounts`. This is a
-local test mapping and does not change Stripe account metadata or production
-tenant records. See [the sandbox runbook](stripe-sandbox-runbook.md).
-
-## Owner review
-
-Formal acceptance remains **0/30**. The combined financial candidate is ready
-for owner review, with production release blocked pending triage of the red
-suite and public-schema lint findings, native device acceptance, and the
-remaining notification/dashboard phases. No historical repair, deployment,
-production migration or real communication is authorized by this tracker.
+See [owner review](remaining-phases-owner-review.md) and
+[native device acceptance](native-device-acceptance.md). No production
+migration, deployment, historical repair or real communication is authorized.

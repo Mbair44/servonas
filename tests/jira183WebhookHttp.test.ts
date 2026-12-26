@@ -25,6 +25,9 @@ test("authenticated local webhook retries failed work and rejects competing clai
    if(url.pathname.endsWith("/job_assignments"))return reply(200,[{assignment_role:"primary"}]);
    if(url.pathname.endsWith("/jobs"))return reply(200,{id:job,business_id:business,job_number:139,title:"Fixture",description:null,status:"completed",priority:"normal",starts_at:null,ends_at:null,arrival_window_start:null,arrival_window_end:null,service_address:null,customers:null,services:null,service_locations:null});
    if(url.pathname.endsWith("/job_notes"))return reply(200,[]);
+   if(url.pathname.endsWith("/rpc/mobile_payment_failure_dashboard"))return reply(200,{
+    summary:{bookings:1,balanceCents:9250},failures:[{bookingId:other,jobId:job,reference:"139",
+     balanceCents:9250,reason:"Insufficient funds",verifiedAt:"2026-12-25T00:00:00Z"}],uncertain:[]});
    if(url.pathname.endsWith("/rpc/job_workflow_enforced"))return reply(200,false);
    if(url.pathname.endsWith("/rpc/technician_operational_payment_summary_v2"))return reply(200,{payment_state:paid?"fully_paid":"outstanding_balance",collection_authorized:false,authorized_amount_cents:0,permitted_methods:[]});
   }
@@ -88,6 +91,13 @@ test("authenticated local webhook retries failed work and rejects competing clai
    assert.equal((await get(`${business}/dashboard-financials`,"tech")).status,403);
    assert.equal((await get(`${business}/dashboard-financials`,"manager")).status,403);
    assert.equal((await get(path,"invalid")).status,401);
+   const failures=await get(`${business}/payment-failures`,"owner");
+   assert.equal(failures.status,200,await failures.clone().text());
+   assert.equal((await failures.json()).data.summary.balanceCents,9250);
+   assert.equal((await get(`${business}/payment-failures`,"manager")).status,403);
+   assert.equal((await get(`${business}/payment-failures`,"tech")).status,403);
+   assert.equal((await get(`${other}/payment-failures`,"owner")).status,403);
+   assert.equal((await get(`${business}/payment-failures`,"invalid")).status,401);
   });
  }finally{release();child.kill("SIGTERM");await new Promise<void>(r=>mock.close(()=>r()));}
 });

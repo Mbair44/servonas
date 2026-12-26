@@ -5,7 +5,8 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function parseBookingNotification(value:unknown):BookingNotificationTarget|null{
  if(!value||typeof value!=="object"||Array.isArray(value))return null;
  const v=value as Record<string,unknown>;
- if(v.type!=="booking_confirmed"||v.version!==1||typeof v.businessId!=="string"||!uuid.test(v.businessId))return null;
+ if(!["booking_confirmed","payment_failed"].includes(String(v.type))||v.version!==1||typeof v.businessId!=="string"||!uuid.test(v.businessId))return null;
+ if(v.type==="payment_failed"&&typeof v.bookingId!=="string")return null;
  const rental=typeof v.bookingId==="string"&&uuid.test(v.bookingId),service=typeof v.serviceJobId==="string"&&uuid.test(v.serviceJobId);
  if(rental===service||("bookingId" in v&&"serviceJobId" in v))return null;
  // Discard any unrecognized properties before storing or routing.

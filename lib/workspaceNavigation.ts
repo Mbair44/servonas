@@ -30,6 +30,7 @@ export function workspaceNavigation(slug:string,options:{poolService?:boolean;pa
    {id:"jobs",label:"Jobs",href:`${base}/jobs`},
    {id:"services",label:"Services & Pricing",href:`${base}/price-book`,visible:options.financialAccess===true},
    {id:"invoices",label:"Invoices",href:`${base}/invoices`,visible:options.financialAccess===true},
+   {id:"payment-failures",label:"Payment failures",href:`${base}/financials/payment-failures`,visible:options.financialAccess===true},
    {id:"reconciliation",label:"Revenue Reconciliation",href:`${base}/financials/reconciliation`,visible:options.financialAccess===true},
   ]},
   {id:"sales",label:"Sales",children:[

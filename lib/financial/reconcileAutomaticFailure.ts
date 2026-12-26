@@ -1,4 +1,5 @@
 import type Stripe from "stripe";
+import {schedulePaymentFailureDelivery} from "../paymentFailure/schedule";
 import {verifyAutomaticFailure} from "./automaticPaymentOutcome";
 
 type Db={rpc:(name:string,args:Record<string,unknown>)=>PromiseLike<{data:any;error:any}>};
@@ -29,5 +30,6 @@ export async function reconcileAutomaticFailure(db:Db,input:{
    classification:verified.classification.kind,event_id:input.eventId??null},
  });
  if(error||data!==true)throw new Error("Automatic failure reconciliation was not applied");
+ schedulePaymentFailureDelivery();
  return true;
 }
