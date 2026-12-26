@@ -11,6 +11,27 @@ for file in tests/fixtures/jira183_schema.sql supabase/migrations/20261226001333
  "${pgbin}/psql" -X -h "$tempdir" -d postgres -v ON_ERROR_STOP=1 -f "$file"
 done
 
+# Install the production booking aggregate trigger and candidate projection.
+psql_local=("${pgbin}/psql" -X -h "$tempdir" -d postgres -v ON_ERROR_STOP=1)
+"${psql_local[@]}" -f tests/fixtures/jira183_projection_schema.sql
+sed -n '/create or replace function public.reconcile_booking_after_payment()/,/for each row execute function public.reconcile_booking_after_payment();/p' supabase/migrations/20261206000200_permanent_rental_payment_ledger.sql > "$tempdir/aggregate.sql"
+"${psql_local[@]}" -f "$tempdir/aggregate.sql"
+"${psql_local[@]}" -f supabase/migrations/20261217060002_p0_checkout_collection_coordination.sql
+# Install the actual canonical payment RPC for the synthetic checkout replay.
+sed -n '/^create or replace function public.record_rental_stripe_payment(/,/^revoke all on function public.record_rental_stripe_payment(/p' supabase/migrations/20261206000200_permanent_rental_payment_ledger.sql > "$tempdir/record.sql"
+"${psql_local[@]}" -f "$tempdir/record.sql"
+"${psql_local[@]}" -f supabase/migrations/20261226003122_jira183_booking_payment_projection.sql
+"${psql_local[@]}" -f tests/fixtures/jira183_projection_behavior.sql
+"${psql_local[@]}" -c "update jobs set payment_status='partially_paid' where id='00000000-0000-0000-0000-000000000002';" >/dev/null
+"${psql_local[@]}" -v business_id=00000000-0000-0000-0000-000000000001 -At -f docs/jira183/job-payment-status-preview.sql > "$tempdir/preview.log"
+grep -q 'partially_paid|paid' "$tempdir/preview.log"
+"${psql_local[@]}" -c "update jobs set payment_status='paid' where id='00000000-0000-0000-0000-000000000002';" >/dev/null
+echo "PASS: read-only tenant preview"
+sed -n '/create or replace function public.technician_operational_payment_summary_v2/,/grant execute on function public.technician_operational_payment_summary_v2/p' supabase/migrations/20261212000100_jira127_operational_payment_summary_v2.sql > "$tempdir/native.sql"
+"${psql_local[@]}" -f "$tempdir/native.sql"
+"${psql_local[@]}" -f tests/fixtures/jira183_native_behavior.sql
+echo "PASS: synthetic recovery and job projection"
+
 # Two independent sessions contend for the same event. The second must see
 # the committed lease after the first transaction releases its row lock.
 psql_local=("${pgbin}/psql" -X -h "$tempdir" -d postgres -v ON_ERROR_STOP=1)
@@ -26,3 +47,37 @@ result=$("${psql_local[@]}" -Atc "select set_config('request.jwt.claim.role','se
 wait "$first"
 [[ "$result" == *busy ]] || { echo "Duplicate event claim: $result" >&2; exit 1; }
 echo "PASS: concurrent webhook claim"
+
+# Two independent checkout claims contend on the same booking lock.
+"${psql_local[@]}" -c "insert into bookings(id,business_id,status,total_cents,amount_paid_cents,balance_due_cents) values('00000000-0000-0000-0000-000000000009','00000000-0000-0000-0000-000000000001','completed',18500,9250,9250);" >/dev/null
+"${psql_local[@]}" -Atc "begin; select set_config('request.jwt.claim.role','service_role',true); select claim_jira183_booking_checkout('00000000-0000-0000-0000-000000000001',id,9250,'race-first',updated_at) from bookings where id='00000000-0000-0000-0000-000000000009'; select pg_sleep(2); commit;" > "$tempdir/checkout-first.log" &
+first=$!
+ready=0
+for attempt in {1..80}; do
+ if [[ $("${psql_local[@]}" -Atc "select count(*) from pg_stat_activity where wait_event='PgSleep'") == 1 ]]; then ready=1; break; fi
+ sleep 0.1
+done
+if [[ "$ready" != 1 ]]; then wait "$first"; echo "Checkout race did not start" >&2; exit 1; fi
+if "${psql_local[@]}" -Atc "select set_config('request.jwt.claim.role','service_role',false); select claim_jira183_booking_checkout('00000000-0000-0000-0000-000000000001',id,9250,'race-second',updated_at) from bookings where id='00000000-0000-0000-0000-000000000009';" > "$tempdir/checkout-second.log" 2>&1; then
+ wait "$first"; echo "Concurrent checkout incorrectly accepted" >&2; exit 1
+fi
+wait "$first"
+grep -q 'Checkout already active' "$tempdir/checkout-second.log"
+echo "PASS: concurrent checkout claim"
+
+# A committed amendment wins the shared lock before a stale customer claim.
+"${psql_local[@]}" -c "insert into bookings(id,business_id,status,total_cents,amount_paid_cents,balance_due_cents,updated_at) values('00000000-0000-0000-0000-000000000010','00000000-0000-0000-0000-000000000001','completed',18500,9250,9250,'2020-01-01Z');" >/dev/null
+"${psql_local[@]}" -Atc "begin; select lock_booking_financial_operations('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000010'); update bookings set total_cents=20000,balance_due_cents=10750,updated_at=now() where id='00000000-0000-0000-0000-000000000010'; select pg_sleep(2); commit;" > "$tempdir/amendment.log" &
+first=$!
+ready=0
+for attempt in {1..80}; do
+ if [[ $("${psql_local[@]}" -Atc "select count(*) from pg_stat_activity where wait_event='PgSleep'") == 1 ]]; then ready=1; break; fi
+ sleep 0.1
+done
+if [[ "$ready" != 1 ]]; then wait "$first"; echo "Amendment race did not start" >&2; exit 1; fi
+if "${psql_local[@]}" -Atc "select set_config('request.jwt.claim.role','service_role',false); select claim_jira183_booking_checkout('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000010',9250,'stale-amendment','2020-01-01Z');" > "$tempdir/amendment-claim.log" 2>&1; then
+ wait "$first"; echo "Stale amendment claim accepted" >&2; exit 1
+fi
+wait "$first"
+grep -q 'Booking obligation changed' "$tempdir/amendment-claim.log"
+echo "PASS: amendment versus stale checkout claim"

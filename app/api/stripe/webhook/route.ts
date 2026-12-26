@@ -382,8 +382,41 @@ export async function POST(request: Request) {
     }
     if (bookingId && eventSession.payment_status === "paid" && eventSession.metadata?.payment_kind==="customer_balance") {
       const businessId=eventSession.metadata?.business_id??null;if(!businessId)return NextResponse.json({received:true});
-      const ledger=await beginPaidRentalEvent(event,rawBody,supabase,bookingId,businessId);if(ledger.duplicate)return NextResponse.json({received:true,duplicate:true});
-      try{const accountId=typeof event.account==="string"?event.account:null;if(!accountId)throw new Error("Connected Stripe account is required.");const session=await stripe.checkout.sessions.retrieve(eventSession.id,{expand:["payment_intent.latest_charge"]},{stripeAccount:accountId});const intent=typeof session.payment_intent==="object"?session.payment_intent:null;if(!intent||intent.status!=="succeeded")throw new Error("Stripe payment was not successful.");const result=await fulfillCustomerBalanceCheckoutPayment(supabase,{businessId,bookingId,connectedAccountId:accountId,session,intent,source:"webhook"});const {error:claimError}=await supabase.from("p0_booking_checkout_claims").update({status:"paid",updated_at:new Date().toISOString()}).eq("business_id",businessId).eq("booking_id",bookingId).eq("session_id",session.id).eq("status","active");if(claimError)throw claimError;await supabase.from("payment_webhook_events").update({processing_status:"processed",processed_at:new Date().toISOString(),last_error:null,safe_metadata:{workflow:"customer_balance",booking_id:bookingId,business_id:businessId,checkout_session_id:session.id,payment_intent_id:intent.id,payment_id:result.paymentId,invoice_id:result.invoiceId}}).eq("id",ledger.id);return NextResponse.json({received:true});}catch(error){await supabase.from("payment_webhook_events").update({processing_status:"failed",last_error:error instanceof Error?error.message.slice(0,1000):"customer balance payment failed"}).eq("id",ledger.id);throw error;}
+      const accountId=typeof event.account==="string"?event.account:null;
+      if(!accountId)return NextResponse.json({error:"Connected account required."},{status:400});
+      const reference=`checkout:${eventSession.id}:${bookingId}`;
+      const {data:claims,error:claimError}=await supabase.rpc("claim_invoice_webhook_event",{
+        p_event:event.id,p_account:accountId,p_type:event.type,p_hash:await payloadHash(rawBody),p_payment:reference
+      });
+      const lease=claims?.[0];
+      if(claimError||!lease)return NextResponse.json({error:"Webhook claim unavailable."},{status:500});
+      if(lease.disposition==="done")return NextResponse.json({received:true,duplicate:true});
+      if(lease.disposition!=="claimed")return NextResponse.json({error:"Webhook processing in progress."},{status:503});
+      try{
+       const session=await stripe.checkout.sessions.retrieve(eventSession.id,{expand:["payment_intent.latest_charge"]},{stripeAccount:accountId});
+       const intent=typeof session.payment_intent==="object"?session.payment_intent:null;
+       if(!intent||intent.status!=="succeeded")throw new Error("Stripe payment was not successful.");
+       const [{data:account,error:accountError},{data:claim,error:lookupError}]=await Promise.all([
+        supabase.from("business_payment_accounts").select("business_id").eq("business_id",businessId).eq("provider","stripe").eq("provider_account_id",accountId).maybeSingle(),
+        supabase.from("p0_booking_checkout_claims").select("amount_cents,status").eq("business_id",businessId).eq("booking_id",bookingId).eq("session_id",session.id).in("status",["active","paid"]).maybeSingle()
+       ]);
+       if(accountError||lookupError||!account||!claim||session.metadata?.business_id!==businessId||
+        session.metadata?.booking_id!==bookingId||intent.amount_received!==Number(claim.amount_cents)||
+        session.amount_total!==Number(claim.amount_cents)||intent.currency!=="usd")
+        throw new Error("Customer balance account or checkout claim mismatch.");
+       const result=await fulfillCustomerBalanceCheckoutPayment(supabase,{businessId,bookingId,connectedAccountId:accountId,session,intent,source:"webhook"});
+       const {error:closeError}=await supabase.from("p0_booking_checkout_claims").update({status:"paid",updated_at:new Date().toISOString()}).eq("business_id",businessId).eq("booking_id",bookingId).eq("session_id",session.id).eq("status","active");
+       if(closeError)throw closeError;
+       const {error:finishError}=await supabase.from("payment_webhook_events").update({processing_status:"processed",processed_at:new Date().toISOString(),last_error:null,
+        safe_metadata:{workflow:"customer_balance",claim_reference:reference,booking_id:bookingId,business_id:businessId,checkout_session_id:session.id,payment_intent_id:intent.id,payment_id:result.paymentId,invoice_id:result.invoiceId}})
+        .eq("id",lease.event_id).eq("processing_token",lease.claim_token);
+       if(finishError)throw finishError;
+       return NextResponse.json({received:true});
+      }catch(error){
+       await supabase.from("payment_webhook_events").update({processing_status:"failed",last_error:error instanceof Error?error.message.slice(0,1000):"customer balance payment failed"})
+        .eq("id",lease.event_id).eq("processing_token",lease.claim_token);
+       return NextResponse.json({error:"Customer payment requires reconciliation."},{status:500});
+      }
     }
     if (bookingId && eventSession.payment_status === "paid") {
       let ledgerId:string|null=null,jobId:string|null=null,customerId:string|null=null,businessId=eventSession.metadata?.business_id??null,businessSlug:string|null=null;

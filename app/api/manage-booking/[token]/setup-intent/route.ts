@@ -1,3 +1,4 @@
+import {canReplaceScheduledCard} from "@/lib/bookingManage/scheduledCardConsent";
 import {assertLegacyBookingChange} from "@/lib/rentalBookingPresentation";
 import { NextResponse } from "next/server";
 import { resolveBookingManageToken } from "@/lib/bookingManage/tokens";
@@ -27,7 +28,9 @@ function unavailable(reason: string, message: string, status: number, details: D
   return NextResponse.json({ error: message, reason }, { status });
 }
 
-export async function POST(_: Request, { params }: { params: Promise<{ token: string }> }) {
+export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
+  const consent=await request.json().catch(()=>null);
+  if(consent?.authorizeScheduledCardReplacement!==true)return NextResponse.json({error:"Explicit scheduled payment consent is required."},{status:409});
   const { token } = await params;
   const access = await resolveBookingManageToken(token);
   const db = getSupabaseAdmin();
@@ -35,7 +38,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ token: st
  try{await assertLegacyBookingChange(db,access.business_id,access.booking_id);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Booking changes are unavailable."},{status:409});}
 
   const { data: booking, error: bookingError } = await db.from("bookings")
-    .select("id,business_id,status,total_cents,amount_paid_cents,refunded_cents,balance_due_cents,balance_charge_scheduled_for,stripe_customer_id,customer_id")
+    .select("id,business_id,status,total_cents,amount_paid_cents,refunded_cents,balance_due_cents,balance_charge_scheduled_for,stripe_customer_id,customer_id,updated_at,final_payment_authorized_at,final_payment_authorization_version")
     .eq("id", access.booking_id).eq("business_id", access.business_id).maybeSingle();
   if (bookingError) {
     console.error("Manage booking SetupIntent booking lookup failed", {
@@ -56,6 +59,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ token: st
     return unavailable("stripe_account_missing", "Online payment method updates are temporarily unavailable. Please contact us.", 503, { bookingId: booking.id, businessId: booking.business_id, bookingStatus: booking.status });
   }
 
+  if(!canReplaceScheduledCard(booking))return NextResponse.json({error:"Use the current authorization link to authorize scheduled payments."},{status:409});
   const scheduledAt = booking.balance_charge_scheduled_for ? new Date(booking.balance_charge_scheduled_for).getTime() : NaN;
   const details: Diagnostic = {
     bookingId: booking.id, businessId: booking.business_id, bookingStatus: booking.status,
@@ -90,7 +94,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ token: st
   try {
     const setupIntent = await stripeClient().setupIntents.create({
       customer: stripeCustomerId, usage: "off_session", payment_method_types: ["card"],
-      metadata: { booking_id: booking.id, business_id: booking.business_id, payment_kind: "scheduled_payment_method_update" },
+      metadata: { booking_id: booking.id, business_id: booking.business_id, payment_kind: "scheduled_payment_method_update", booking_revision:booking.updated_at, scheduled_consent:"true", amount_cents:String(booking.balance_due_cents) },
     }, { stripeAccount: account.provider_account_id });
     return NextResponse.json({ clientSecret: setupIntent.client_secret, connectedAccount: account.provider_account_id, publishableKey: process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY });
   } catch {
