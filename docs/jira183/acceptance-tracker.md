@@ -77,3 +77,25 @@ blocked until the Stripe sandbox lifecycle, public-schema lint findings, native 
 acceptance and remaining notification/dashboard phases are reviewed. No
 historical repair, deployment, production migration or real communication is
 authorized by this tracker.
+
+
+## Sandbox provisioning review
+
+Starting candidate `3f52c23e` was clean. Source-to-destination approval was
+requested for the specified existing test configuration. Read-only Stripe
+requests verified a test-mode balance and identified the configured billing
+account as the platform account. It is unsuitable for rental Connect testing.
+
+The sandbox listed three connected accounts. Two had active card payments,
+charges and payouts enabled, but neither had rental-purpose evidence or a
+business ID in its metadata. Their masked suffixes were `ewO717` and
+`k1V4SN`. The third had a business ID but charges, payouts and card payments
+were disabled. No account or business ID matched the tracked repository.
+Account labels alone did not establish a rental tenant association.
+
+No account was selected, no Jira test credentials were persisted or
+provisioned, and no test payment was initiated. The owner must identify an
+enabled connected test account and its synthetic rental business mapping before
+the provider lifecycle can run. The original provider gate remains open.
+Formal acceptance remains **0/30**. No production Stripe access, PR, merge,
+deployment or production data modification occurred.
