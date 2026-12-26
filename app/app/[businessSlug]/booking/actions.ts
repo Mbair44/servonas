@@ -1,6 +1,6 @@
 "use server";
 import {parseRentalDeliveryRuleForm} from "@/lib/rentalDeliveryRuleForm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath,revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireWorkspaceCapability } from "@/lib/workspace";
 import { canManageBusiness, canManageCustomers } from "@/lib/access";
@@ -139,15 +139,35 @@ export async function saveRentalDeliveryRule(slug:string,formData:FormData){
   const {data:other,error}=await query.limit(1);
   if(error||other?.length)redirect("/app/"+slug+"/booking/delivery?error=Another+active+rule+exists");
  }
+ if(id){
+  const {data,error}=await supabase.from("rental_delivery_rules").select("id,zone_overrides").eq("business_id",business.id).eq("id",id).maybeSingle();
+  if(error||!data)redirect("/app/"+slug+"/booking/delivery?error=Rental+delivery+rule+not+found");
+  values.zone_overrides={...(data?.zone_overrides??{}),...values.zone_overrides};
+ }
  const payload={...values,updated_at:new Date().toISOString()};
  const result=id
   ?await supabase.from("rental_delivery_rules").update(payload).eq("business_id",business.id).eq("id",id).select("id").single()
   :await supabase.from("rental_delivery_rules").insert({...payload,business_id:business.id}).select("id").single();
  if(result.error)redirect("/app/"+slug+"/booking/delivery?error=Rental+delivery+rule+could+not+be+saved");
+ revalidateTag("public-promotion-inventory");
  revalidatePath("/app/"+slug+"/booking/delivery");
  revalidatePath("/book/"+slug);
  redirect("/app/"+slug+"/booking/delivery?success=Rental+delivery+rule+updated");
 }
+export async function manageRentalDeliveryRule(slug:string,formData:FormData){
+ const {supabase,business,role}=await requireWorkspaceCapability(slug,"online_booking");
+ const path=`/app/${slug}/booking/delivery`;
+ if(!canManageBusiness(role))redirect(`${path}?error=Permission+denied`);
+ const id=text(formData,"ruleId"),operation=text(formData,"operation");
+ if(!id||!["deactivate","delete"].includes(operation)||(operation==="delete"&&!checked(formData,"confirmDelete")))redirect(`${path}?error=Invalid+rule+operation`);
+ const query=operation==="delete"?supabase.from("rental_delivery_rules").delete():supabase.from("rental_delivery_rules").update({active:false,updated_at:new Date().toISOString()});
+ const {data,error}=await query.eq("business_id",business.id).eq("id",id).select("id").maybeSingle();
+ if(error||!data)redirect(`${path}?error=Rental+delivery+rule+could+not+be+updated`);
+ revalidateTag("public-promotion-inventory");
+ revalidatePath(path);refresh(slug);
+ redirect(`${path}?success=Rental+delivery+rule+updated`);
+}
+
 export type RentalSetupSaveState={status:"idle"|"success"|"error";message?:string;savedAt?:number};
 export async function saveRentalSetupService(slug:string,_previous:RentalSetupSaveState,formData:FormData):Promise<RentalSetupSaveState>{
  const {supabase,business,role}=await requireWorkspaceCapability(slug,"online_booking");

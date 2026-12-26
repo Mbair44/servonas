@@ -8,12 +8,12 @@ import {mixedCheckoutPaymentAllocation} from "../lib/mixedCheckoutFinance.ts";
 
 test("Seating for 24 sends canonical deposit or full total to Stripe once",async()=>{
  const source=readFileSync(new URL("../lib/mixedCheckoutStripe.ts",import.meta.url),"utf8");
- for(const amount of [4500,9747]){
+ for(const [amount,total,tax] of [[4500,9747,747],[9747,9747,747],[3750,7915,415],[5000,10415,415]]){
   const state:any={booking_id:"booking",business_id:"tenant",quote_fingerprint:"fingerprint",
    account_id:"acct_fixture",stripe_key:"mixed-rental-checkout:booking",status:"ready",
    created_at:new Date().toISOString(),submitted_at:null,session_id:null,session_parameters:null,
-   accepted_quote:{currency:"USD",totalCents:9747,taxCents:747,depositCents:amount,
-    paymentAllocation:mixedCheckoutPaymentAllocation({totalCents:9747,taxCents:747,depositCents:amount})}};
+   accepted_quote:{currency:"USD",totalCents:total,taxCents:tax,depositCents:amount,
+    paymentAllocation:mixedCheckoutPaymentAllocation({totalCents:total,taxCents:tax,depositCents:amount})}};
   const db={
    from(table:string){
     const query:any={select:()=>query,eq:()=>query,

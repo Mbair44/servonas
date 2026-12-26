@@ -23,9 +23,9 @@ const secondPackageId="00000000-0000-4000-8000-000000000020";
 const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 
-export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:any[];seasonal?:boolean;discount?:boolean;discountCents?:number;taxLines?:Record<string,number>;depositPercent?:number;setupPricesByCategory?:Record<string,number>;setupMinimum?:number;allowPackageSetup?:boolean;deliveryError?:Error;deliveryRules?:any[];deliveryMiles?:number;deliveryBaseCents?:number}={}){
+export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:any[];seasonal?:boolean;discount?:boolean;discountCents?:number;taxLines?:Record<string,number>;depositPercent?:number;setupPricesByCategory?:Record<string,number>;setupMinimum?:number;allowPackageSetup?:boolean;deliveryError?:Error;deliveryRules?:any[];deliveryMiles?:number;deliveryBaseCents?:number;packagePriceCents?:number;singleComponent?:boolean;taxRateBasisPoints?:number}={}){
  const data:Record<string,unknown>={
-  business_billing_settings:{tax_enabled:Boolean(options.taxLines),tax_calculation_method:"automatic",default_tax_rate_basis_points:0,default_invoice_item_taxable:true,default_stripe_tax_code:"txcd_99999999",default_service_stripe_tax_code:"txcd_20020018",default_addon_stripe_tax_code:"txcd_99999999",default_delivery_stripe_tax_code:"txcd_10000000"},
+  business_billing_settings:{tax_enabled:Boolean(options.taxLines||options.taxRateBasisPoints),tax_calculation_method:"automatic",default_tax_rate_basis_points:0,default_invoice_item_taxable:true,default_stripe_tax_code:"txcd_99999999",default_service_stripe_tax_code:"txcd_20020018",default_addon_stripe_tax_code:"txcd_99999999",default_delivery_stripe_tax_code:"txcd_10000000"},
   booking_settings:{rental_deposit_percent:options.depositPercent??50},customers:null,
   delivery_fee_settings:{delivery_taxable:false,enabled:true},rental_delivery_rules:options.deliveryRules??[],
   rental_setup_service_settings:{enabled:true,allow_package_setup:options.allowPackageSetup??true,service_name:"Setup and teardown",minimum_charge_cents:options.setupMinimum??1500,prices_by_category:options.setupPricesByCategory??{Tables:300,Chairs:50},product_overrides:{}},
@@ -41,13 +41,13 @@ export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:a
  }} as any;
  const modules:Record<string,unknown>={
   "./publicRentalPackages":{loadPublicRentalPackages:async(_db:unknown,business:string,ids:string[])=>business===tenant?[
-   {card:{id:packageId,name:"Seating for 24"},items:[{inventoryItemId:table,quantity:4},{inventoryItemId:chair,quantity:24}],revision:"rev-seating-24",allowPromotions:true,priceForDate:()=>9000},
+   {card:{id:packageId,name:"Seating for 24"},items:options.singleComponent?[{inventoryItemId:table,quantity:1}]:[{inventoryItemId:table,quantity:4},{inventoryItemId:chair,quantity:24}],revision:"rev-seating-24",allowPromotions:true,priceForDate:()=>options.packagePriceCents??9000},
    {card:{id:secondPackageId,name:"Extra tables"},items:[{inventoryItemId:table,quantity:2}],revision:"rev-extra-tables",allowPromotions:true,priceForDate:()=>5000},
   ].filter(pkg=>ids.includes(pkg.card.id)):[]},
   "./mixedRentalCart":cart,
   "./packageAvailability":schedule,
   "./mobileRentalPreview":{previewMobileRentalAvailability:async()=>({available:true,conflicts:[],packageResources:[{required:1,available:1}]})},
-  "./rentalDatePricing":{resolveRentalItemPrices:async(_db:unknown,input:{rentalItemIds:string[]})=>new Map(input.rentalItemIds.map(id=>[id,{item:{name:id===table?"Tables":"Chairs",category:id===table?"Tables":"Chairs",is_taxable:Boolean(options.taxLines),category_id:null},finalRentalPriceCents:id===table?300:50,baseUnitPriceCents:id===table?300:50,totalUnitPriceCents:id===table?300:50}]))},
+  "./rentalDatePricing":{resolveRentalItemPrices:async(_db:unknown,input:{rentalItemIds:string[]})=>new Map(input.rentalItemIds.map(id=>[id,{item:{name:id===table?"Tables":"Chairs",category:id===table?"Tables":"Chairs",is_taxable:Boolean(options.taxLines||options.taxRateBasisPoints),category_id:null},finalRentalPriceCents:id===table?300:50,baseUnitPriceCents:id===table?300:50,totalUnitPriceCents:id===table?300:50}]))},
   "./electricalConfiguration":{loadElectricalSnapshot:async(_db:unknown,_tenant:string,equipment:any[],answer:string|null,generator?:any)=>{
    const device:DeviceSpec={kind:"blower",count:1,voltage:120,amps:5,startingAmps:10,runningWatts:600,startingWatts:1200};
    const snapshot=electricalSnapshot(equipment.map(e=>({id:e.inventoryItemId,profile:{state:options.powered&&e.inventoryItemId===chair?"powered":"nonpowered",devices:options.powered&&e.inventoryItemId===chair?[device]:[]}})),equipment,Boolean(generator),answer);
@@ -65,7 +65,7 @@ export function tenantFixture(options:{powered?:boolean;addons?:any[];banners?:a
   "./discounts":{validateRentalPromo:async()=>options.discount?{ok:true,discountCents:options.discountCents??1140,discountId:"fixture-coupon",snapshot:{appliesTo:"order"}}:null},
   "./promotionEligibility":{loadPromotionEligibility:async()=>({eligibleIds:new Set<string>()})},
   "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>{if(options.deliveryError)throw options.deliveryError;return {enabled:true,eligible:true,feeCents:options.deliveryBaseCents??0,distanceMiles:options.deliveryMiles??15,zoneBoundariesMiles:[20,30,40,50,75]};}},
-  "./bookingTaxProvider":{bookingTaxProvider:()=>async(lines:any[])=>({calculationId:"fixture-tax",lines:lines.map(line=>({id:line.id,taxCents:options.taxLines?.[line.id]??0}))})},"./mixedCheckoutFinance":finance,"./checkoutOrderSummary":orderSummary,
+  "./bookingTaxProvider":{bookingTaxProvider:()=>async(lines:any[])=>({calculationId:"fixture-tax",lines:lines.map(line=>({id:line.id,taxCents:options.taxRateBasisPoints===undefined?(options.taxLines?.[line.id]??0):Math.round(line.amountCents*options.taxRateBasisPoints/10000)}))})},"./mixedCheckoutFinance":finance,"./checkoutOrderSummary":orderSummary,
   "./stripeTaxCodes":{...stripeTaxCodes,resolveRentalStripeTaxCode:()=>({taxCode:"txcd_99999999"})},
   "./rentalSetupService":setup,
   "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>true,setupServicePerProductSelectionEnabledForBusiness:()=>true},

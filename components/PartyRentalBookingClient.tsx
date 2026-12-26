@@ -752,9 +752,11 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
 
  const [pricingFields,setPricingFields]=useState<Record<string,string>>({});
  const pricingKeyRef=useRef<string|null>(null);
+ const addressWasComplete=useRef(false);
  function capturePricingFields(form:HTMLFormElement){
   const data=new FormData(form),fields:Record<string,string>={};
   for(const name of ["firstName","lastName","email","phone","address","city","zipCode","googlePlaceId"])fields[name]=String(data.get(name)??"").trim();
+  if(["address","city","zipCode"].every(name=>fields[name])&&(!googleMapsApiKey||fields.googlePlaceId))addressWasComplete.current=true;
   setPricingFields(current=>JSON.stringify(current)===JSON.stringify(fields)?current:fields);
  }
  useEffect(()=>{if(showCheckout&&checkoutRef.current)capturePricingFields(checkoutRef.current);},[showCheckout]);
@@ -789,7 +791,6 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
  useLayoutEffect(()=>{
   if(previousPricingKey.current!==pricingKey){
    previousPricingKey.current=pricingKey;
-   clearCheckoutAgreement();
    checkoutQuoteEpoch.current+=1;
    setUpdatedQuote(null);setConfirmedTotal(null);
   }
@@ -944,7 +945,7 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
    <button type="button" className="button secondary" onClick={backToRentals}>Keep Shopping</button>
    </div>
    <CheckoutOrderPanel preview={preview} quote={automaticQuote.quote===updatedQuote?updatedQuote:null} updating={automaticQuote.updating}
-    onlinePaymentsReady={onlinePaymentsReady} submitting={submitting} needsDetails={!requiredFieldsComplete}
+    onlinePaymentsReady={onlinePaymentsReady} submitting={submitting} needsDetails={!requiredFieldsComplete&&(!addressWasComplete.current||(["address","city","zipCode"].every(name=>pricingFields[name])&&(!googleMapsApiKey||Boolean(pricingFields.googlePlaceId))))}
     canSubmit={Boolean(canAuthorizeDeliveryQuote({ready:pricingReady,quote:updatedQuote,currentQuote:automaticQuote.quote,acceptedTermsKey:acceptedTermsKey.current,now:Date.now()})&&checkoutAgreementAccepted&&(!date||datePriceStatus==="ready")&&date&&startTime&&(selected.length||packageCartActive)&&!setupPricingPending&&cartConflicts.length===0)}
     onGuide={()=>checkoutRef.current?.reportValidity()}
     onPay={()=>{trackBookingFunnel(businessSlug,"payment_cta_clicked",{metadata:{date}});checkoutRef.current?.requestSubmit();}}/>

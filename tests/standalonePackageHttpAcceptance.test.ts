@@ -1,4 +1,5 @@
 import test from "node:test";
+import {verifyCheckoutDeliveryAddress} from "../lib/checkoutDeliveryAddress";
 import {PGlite} from "@electric-sql/pglite";
 import {execFileSync} from "node:child_process";
 import assert from "node:assert/strict";
@@ -18,7 +19,7 @@ const table="00000000-0000-4000-8000-000000000003";
 const chair="00000000-0000-4000-8000-000000000004";
 const nodeRequire=createRequire(import.meta.url);
 
-async function executeStandaloneHttpAcceptance(options:{rpcHandler?:(name:string,params:any)=>Promise<any>;discount?:boolean;discountCents?:number;selectedSetupProductIds?:string[];taxLines?:Record<string,number>;depositPercent?:number;selections?:any[];expected?:{total:number;deposit:number;balance:number};setupPricesByCategory?:Record<string,number>;setupMinimum?:number;expectedTax?:{lines:any[];subtotal:number;total:number};packageComponentCategory?:string;date?:string}={}){
+async function executeStandaloneHttpAcceptance(options:{rpcHandler?:(name:string,params:any)=>Promise<any>;discount?:boolean;discountCents?:number;selectedSetupProductIds?:string[];taxLines?:Record<string,number>;depositPercent?:number;selections?:any[];expected?:{total:number;deposit:number;balance:number};setupPricesByCategory?:Record<string,number>;setupMinimum?:number;expectedTax?:{lines:any[];subtotal:number;total:number};packageComponentCategory?:string;date?:string;addressCase?:"wrong_city"|"wrong_zip"|"wrong_street"|"invalid_place"}={}){
  const previousGate=process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED,previousIds=process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS,previousCheckout=process.env.SETUP_SERVICE_CHECKOUT_ENABLED;
  process.env.SETUP_SERVICE_PER_PRODUCT_ENABLED="true";process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=tenant;process.env.SETUP_SERVICE_CHECKOUT_ENABLED="true";
  const isMixed=Boolean(options.selections&&options.selections.length>1);
@@ -35,7 +36,7 @@ async function executeStandaloneHttpAcceptance(options:{rpcHandler?:(name:string
   rpc:async(name:string,params:any)=>{bookingRpcPayloads.push({name,params});if(options.rpcHandler)return options.rpcHandler(name,params);if(name==="finalize_mixed_checkout_with_confirmation_event")return {data:"finalized",error:null};return {data:{status:params?.p_quote?.depositCents===0?"invoice_later":"pending_payment",booking_id:"booking-http-fixture"},error:null};}
  };
  function chain(data:unknown){const q:any={};for(const method of ["select","eq","ilike","in","limit","order","maybeSingle","single"])q[method]=()=>q;q.then=(resolve:(value:unknown)=>unknown)=>Promise.resolve(resolve({data,error:null}));return q;}
- const destination={streetAddress:"123 Main",city:"Mesa",state:"AZ",postalCode:"85201",country:"US",formattedAddress:"123 Main, Mesa, AZ 85201"};
+ const destination={streetAddress:"123 Main",city:"Mesa",state:"AZ",postalCode:"85201",country:"US",formattedAddress:"123 Main, Mesa, AZ 85201",unit:"",latitude:33,longitude:-112};
  const selectedSetupProductIds=options.selectedSetupProductIds??[table,chair];
  const selections=options.selections??[{kind:"package",id:packageId,quantity:1}];
  const date=options.date??"2031-07-11";
@@ -57,7 +58,8 @@ async function executeStandaloneHttpAcceptance(options:{rpcHandler?:(name:string
  const identity=issueMixedCheckoutIdentity(secret,{businessId:tenant,verifiedCheckoutSessionId:sessionId,expiresAt},{window,quote,account:configuredPercent===0?null:"acct_fixture"});
  const modules:Record<string,unknown>={
   "@/lib/website-builder/booking-server":{verifyLiveWebsiteBooking:async()=>false},
-  "@/lib/checkoutGooglePlace":{verifyCheckoutPlace:async()=>destination},
+  "@/lib/checkoutDeliveryAddress":{verifyCheckoutDeliveryAddress:(business:string,entered:any,place:unknown)=>
+   verifyCheckoutDeliveryAddress(business,entered,place,{verifyPlace:async(_business,id)=>id==="fixture-place"?destination:null})},
   "@/lib/checkoutTiming":{CheckoutTiming},
   "@/lib/checkoutTaxNotification":{notifyCheckoutTaxReview:async()=>({status:"sent"})},
   "next/server":{NextResponse:{json:(value:unknown,init?:ResponseInit)=>{
@@ -84,10 +86,18 @@ async function executeStandaloneHttpAcceptance(options:{rpcHandler?:(name:string
  };
  const exports:any={};const source=readFileSync(new URL("../app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts",import.meta.url),"utf8");
  runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,{exports,require:(name:string)=>name==="node:crypto"?nodeRequire("node:crypto"):(name in modules?modules[name]:(()=>{throw Error(`Unexpected route dependency: ${name}`)})()),process:{env:{MIXED_CHECKOUT_IDENTITY_SECRET:secret,STRIPE_SECRET_KEY:"test",NEXT_PUBLIC_SITE_URL:"https://fixture.test"}},URL,Request,Response,console});
- const payload={action:"submit",selections:window.selections,start:date+"T09:00",end:date+"T17:00",email:window.email,firstName:window.firstName,lastName:window.lastName,phone:window.phone,destination,promoCode:options.discount?"SAVE10":undefined,setupSelected:selectedSetupProductIds.length>0,setupProductIds:selectedSetupProductIds,identity,expiresAt,agreementAccepted:true};
+ const payload={action:"submit",selections:window.selections,start:date+"T09:00",end:date+"T17:00",email:window.email,firstName:window.firstName,lastName:window.lastName,phone:window.phone,googlePlaceId:options.addressCase==="invalid_place"?"invalid":"fixture-place",destination:{...destination,...(options.addressCase==="wrong_city"?{city:"Chandler"}:options.addressCase==="wrong_zip"?{postalCode:"00000"}:options.addressCase==="wrong_street"?{streetAddress:"456 Other"}:{})},promoCode:options.discount?"SAVE10":undefined,setupSelected:selectedSetupProductIds.length>0,setupProductIds:selectedSetupProductIds,identity,expiresAt,agreementAccepted:true};
  const quoteRequest=new Request("https://fixture.test/api/public-booking/fixture/mixed-cart/checkout",{method:"POST",headers:{"content-type":"application/json",cookie:`servonas-mixed-checkout=${sessionId}`},body:JSON.stringify({...payload,action:"quote",agreementAccepted:false})});
  const quoteResponse=await exports.POST(quoteRequest,{params:Promise.resolve({businessSlug:"fixture"})});
  const quoted=await quoteResponse.json();
+ if(options.addressCase){
+  assert.equal(quoteResponse.status,400,JSON.stringify(quoted));
+  const rejected=await exports.POST(new Request("https://fixture.test/api/public-booking/fixture/mixed-cart/checkout",{
+   method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)
+  }),{params:Promise.resolve({businessSlug:"fixture"})});
+  assert.equal(rejected.status,400);assert.equal(bookingRpcPayloads.length,0);assert.equal(paymentRequests.length,0);
+  return;
+ }
  assert.equal(quoteResponse.status,200,JSON.stringify(quoted));
  assert.equal(quoted.quote.totalCents,expected.total);
  assert.equal(bookingRpcPayloads.length,0);assert.equal(paymentRequests.length,0);
@@ -115,6 +125,11 @@ async function executeStandaloneHttpAcceptance(options:{rpcHandler?:(name:string
  if(previousIds===undefined)delete process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS;else process.env.SETUP_SERVICE_PER_PRODUCT_BUSINESS_IDS=previousIds;
  if(previousCheckout===undefined)delete process.env.SETUP_SERVICE_CHECKOUT_ENABLED;else process.env.SETUP_SERVICE_CHECKOUT_ENABLED=previousCheckout;
 }
+
+test("checkout rejects mismatched and unverified synthetic addresses before reservation",async()=>{
+ for(const addressCase of ["wrong_city","wrong_zip","wrong_street","invalid_place"] as const)
+  await executeStandaloneHttpAcceptance({addressCase});
+});
 
 test("standalone package HTTP route accepts the signed quote and initializes payment",async()=>{
  await executeStandaloneHttpAcceptance();

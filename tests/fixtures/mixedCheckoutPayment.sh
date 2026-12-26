@@ -80,3 +80,44 @@ for day in 06 13 20 27; do
 done
 full_receipt="$(q "$(seating_request 200 2027-03-06 9747 747)")"
 eq "${full_receipt#*:}" ready 'full payment includes all tax'
+
+# Jira 38 owner-approved amounts through the real guarded reservation RPC.
+jira38_pkg=85000000-0000-4000-8000-000000000001
+jira38_group=85000000-0000-4000-8000-000000000002
+sql -qc "insert into rental_bundles(id,business_id,name,slug,status,weekday_price_cents,weekend_price_cents)
+ values('$jira38_pkg','$tenant','Jira 38 fixture','jira38-fixture','published',5000,5000);
+ insert into rental_bundle_groups(id,bundle_id,business_id,name,selection_mode,min_selections,max_selections)
+ values('$jira38_group','$jira38_pkg','$tenant','Table','fixed',1,1);
+ insert into rental_bundle_group_items(group_id,business_id,inventory_item_id,quantity)
+ values('$jira38_group','$tenant','$table_id',1)"
+jira38_revision="$(q "select updated_at from rental_bundles where id='$jira38_pkg'")"
+jira38_request(){
+ local key="$1" day="$2" city="$3" fee="$4" total="$5" deposit="$6" balance="$7"
+ printf "set role service_role; select booking_id||':'||status from accept_mixed_checkout_quote(
+ '$tenant','85000000-0000-4000-8000-%012d',
+ jsonb_build_object('rentalDate','%s','rentalEndDate','%s','startTime','09:00','endTime','17:00',
+ 'firstName','Fixture','lastName','Customer','email','fixture@example.test','phone','5551234567',
+ 'address','1 Main','city','%s','zipCode','85201'),
+ jsonb_build_object('businessId','$tenant','currency','USD',
+ 'schedule',jsonb_build_object('eventDate','%s','pickupDate','%s','eventStartTime','09:00','pickupTime','17:00'),
+ 'lines',jsonb_build_array(jsonb_build_object('kind','package','id','$jira38_pkg','quantity',1,'unitPriceCents',5000,'revision','$jira38_revision')),
+ 'subtotalCents',5000,'discountCents',0,'deliveryFeeCents',%s,'taxCents',415,'totalCents',%s,
+ 'depositCents',%s,'remainingBalanceCents',%s,
+ 'snapshot',jsonb_build_object('settings',jsonb_build_object('displayMode','exclusive'),
+ 'lines',jsonb_build_array(jsonb_build_object('taxCents',415),jsonb_build_object('taxCents',0))),
+ 'paymentAllocation',jsonb_build_object('flow','public_rental_checkout','currency','USD',
+ 'expectedPaymentCents',%s,'taxSplitStatus','available','eligibleTaxCents',0,'eligibleChargeCents',%s)),
+ 'acct_fixture');" "$key" "$day" "$day" "$city" "$day" "$day" "$fee" "$total" "$deposit" "$balance" "$deposit" "$deposit"
+}
+for spec in '301 2034-05-06 Gilbert 2500 7915 3750 4165' '302 2034-05-07 Chandler 2500 7915 3750 4165' \
+            '303 2034-05-08 Mesa 5000 10415 5000 5415' '304 2034-05-09 Queen_Creek 5000 10415 5000 5415'; do
+ read -r key day city fee total deposit balance <<<"$spec"
+ request="$(jira38_request "$key" "$day" "$city" "$fee" "$total" "$deposit" "$balance")"
+ receipt="$(q "$request")"; booking_id="${receipt%:*}"
+ eq "${receipt#*:}" ready "Jira 38 $city ready"
+ eq "$(q "$request")" "$receipt" "Jira 38 $city replay"
+ eq "$(q "select concat_ws(':',subtotal_cents,delivery_fee_cents,tax_cents,total_cents,deposit_cents,balance_due_cents) from bookings where id='$booking_id'")" \
+  "5000:$fee:415:$total:$deposit:$balance" "Jira 38 $city financial record"
+ eq "$(q "select accepted_quote#>>'{paymentAllocation,eligibleTaxCents}' from mixed_checkout_payment_state where booking_id='$booking_id'")" 0 "Jira 38 $city deposit excludes tax"
+done
+echo 'Jira 38 financial PostgreSQL fixture passed.'

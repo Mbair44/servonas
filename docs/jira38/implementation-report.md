@@ -1,96 +1,35 @@
-# Jira #38 Phase 2/3 implementation report
+# Jira #38 Phase 4B local release blocker remediation
 
-## Scope and decision
+P1. Candidate branch codex/jira38-delivery-remediation, based on d28bd19c79cb17d6caf3acb0769ea12c77cc6177. The containing commit is the review candidate. Formal production acceptance remains 0/20. Jira #186 is excluded.
 
-P1. Candidate is isolated on branch `codex/jira38-delivery-remediation`, based on production commit `3bf0114e367355abb70de4fabe38418cbc0f1ff1`. The containing commit is the review candidate. No push, PR, merge, deployment, production SQL execution, configuration change, customer communication or payment was performed.
+## Changes
 
-**GO for Matthew's code review. NO-GO for release** until Matthew authorizes release, the tenant correction is separately approved, and Muse independently verifies production behavior. Formal acceptance remains **0/20**. Jira #186 is excluded.
+The HTTP fixture now invokes the real address verifier with synthetic provider evidence and tests mismatched and unverified addresses. Browser tests exercise dependent field clearing, renewed consent and incomplete-address eligibility. Consent survives a refresh only when the terms key remains unchanged; address edits always clear it. The submission test harness now supplies current quote and consent state.
 
-## Cause and decisions
+The rule editor and management actions were reconciled from the concurrent branch. See integration-report.md. Blank general overrides persist as null, explicit zero remains free, and mileage boundaries resolve before the general override. Individual and package checkout independently validate the destination and use the shared pricing resolver.
 
-The prior save action interpreted a blank general fee as zero. The prior form offered an empty input with an inherit placeholder, and the action only treated the literal string `inherit` as null. This establishes a path that could save the observed zero. It does not identify who saved the production value or prove which historical submission caused it.
+## Financial fixtures
 
-Checkout supplied a city to a map keyed by mileage limits. A city could not match the numeric keys, leaving the general zero in effect. The old final fallback could also turn a missing quote into zero. The server recomputed the same incorrect policy, so agreement of totals alone could not detect the error.
+The owner-approved $50 rental, 8.3% tax, non-taxable delivery and 50% pre-tax deposit scenarios produce Gilbert/Chandler $25 delivery, $4.15 tax, $79.15 total, $37.50 deposit and $41.65 balance. Mesa/Queen Creek produce $50 delivery, $4.15 tax, $104.15 total, $50 deposit and $54.15 balance. Synthetic authoritative quotes, signed acceptance, simulated Stripe amounts and disposable PostgreSQL booking RPC records are checked. Existing PR #1242 fixtures remain enabled.
 
-The new resolver uses a single charge for the cart. Applicable zone override takes precedence over general override and base pricing. Null inherits, and zero is an explicit free price. Missing or invalid required pricing blocks checkout. Explicitly disabled base delivery may be free. Active rule categories scope the rule to matching cart categories, and mixed carts outside that scope use the tenant base rate. Duplicate active rules block checkout. Zone keys must match configured mileage boundaries. Distance is the same rounded distance used by the base quote.
+## Validation
 
-## Changed files
+- Frozen lockfile dependency installation succeeded with scripts disabled.
+- Targeted TypeScript tests: 161/161 passed, including HTTP, finance, save/edit/clear/reload and SQL review-script tests.
+- Full TypeScript validation: passed with no diagnostics.
+- Native PostgreSQL harness passed with rental recovery, mixed package reservation and mixed checkout payment enabled. It exercises PR #1242 RPC guards and the new financial records.
+- Browser validation: 26/26 passed across desktop and mobile layouts using local Chrome and WebKit harnesses. WebKit emitted local access-control console messages during intercepted API requests; assertions passed.
+- Three separate source-text assertions fail identically on the unchanged production baseline and candidate. The tests and their assertions remain unchanged. Both runs passed 7/10.
+  - checkoutPriceReview: checkout presents the authoritative amount on a single payment action
+  - rentalCheckoutAgreement: checkout presents an add-on-aware payment summary and snapshots tenant policies
+  - rentalPaymentPolicy: checkout applies tenant payment policy before any reservation mutation and preserves recovery paths
 
-| File | Change |
-|---|---|
-| `lib/rentalDeliveryPricing.ts` | Shared precedence, category scope, mileage resolution and fail-closed validation |
-| `lib/deliveryQuote.ts` | Return mileage boundaries with the read-only quote |
-| `lib/rentalDeliveryRuleForm.ts` | Parse explicit inherit, free and custom values |
-| `app/app/[businessSlug]/booking/actions.ts` | Scoped insert/update in saveRentalDeliveryRule, permission and active-rule checks |
-| `app/app/[businessSlug]/booking/delivery/page.tsx` | Edit and reload saved rule values and explicit fee modes |
-| `app/api/checkout/route.ts` | Verify address, resolve fee, enforce minimum, bind policy and snapshot effective fee |
-| `lib/mixedCheckoutQuote.ts` | Same policy for packages and mixed carts, including discounted minimum |
-| `lib/mixedCheckoutIdentity.ts` | Bind resolved policy to signed acceptance |
-| `app/api/public-booking/[businessSlug]/mixed-cart/checkout/route.ts` | Independently verify current destination |
-| `app/api/public-booking/[businessSlug]/delivery-quote/route.ts` | Read-only preview and missing-settings failure |
-| `lib/checkoutDeliveryAddress.ts` | Compare provider-verified address to submitted fields |
-| `lib/checkoutDeliveryState.ts` | Shared field invalidation and consent eligibility |
-| `components/PartyRentalBookingClient.tsx` | Clear dependent address fields and consent, block stale quote submission |
+## Database and release
 
-Synthetic tests are in `tests/jira38DeliveryRemediation.test.ts`, `tests/jira38DeliveryRuleSave.test.ts` and the updated booking tax, mixed finance and mixed tenant fixtures.
+No migration is required. The existing nullable override and JSONB zone fields suffice. Review csb-general-override-review-only.sql and configuration-release-and-rollback.md separately. The script ends in ROLLBACK and has been tested only against isolated synthetic PostgreSQL data. No production SQL was executed.
 
-## Database and configuration
+Deploy the application first only after authorization, verify all serving instances, then separately authorize the tenant correction. Invalidate the public cache or wait for expiry and verify fresh quotes. The existing general zero can still mask fees where no zone override applies until corrected. Stop rollout on discrepancies. Roll back application under approval and separately review any configuration rollback, which can reintroduce the defect. Preserve historical obligations and ledger entries.
 
-No schema migration is required. Existing nullable `delivery_fee_override_cents` and JSONB `zone_overrides` support the change. No historical bookings or obligations are rewritten.
+## Decision
 
-Separately review `docs/jira38/csb-general-override-review-only.sql`. It scopes the proposed change to the confirmed tenant and rule, checks the expected current values, sets only the general override to null and updates the timestamp. The script ends in ROLLBACK and has not been executed. It requires separate authorization and review before any future production use. Preserve the $40 minimum and zone values. The correction should follow deployment and verification of the new resolver.
-
-## Address and acceptance
-
-Street edits clear city, ZIP, Place ID and the pending quote. Suggested-address city or ZIP edits invalidate the selection and clear the dependent field. Manual entry permits completion of city and ZIP and requires server verification. A new selection clears agreement acceptance and invalidates pending quote state. Reserve requires a current, unexpired quote and matching accepted terms. The server verifies the current address independently and recalculates pricing before reservation.
-
-## Financial safeguards
-
-The existing tax, payment allocation, reservation, inventory and permanent ledger implementations remain in place. The $40 furniture-only minimum is checked before and after discounts. Delivery taxability remains tenant configured, with CSB non-taxable. Percentage deposits exclude sales tax. The PR #1242 taxable package reconciliation and PR #1243 minimum guidance remain in the candidate baseline. Signed quote identity binds the effective fee and pricing source. No refund, charge or historical repricing is proposed.
-
-## Local validation
-
-The focused combined run executed 170 tests, with 167 passing and 3 failing. The three failures are existing source-text assertions reproduced on the unmodified baseline. They expect the former checkout summary component or payment route formatting. The baseline failures were verified in a clean archive of the production commit.
-
-Full TypeScript checking returned exit 2 with 34 lines of diagnostics, identical to the clean baseline. Missing local dependencies include PGlite and mobile packages. Dependency installation could not complete offline or through the restricted registry. No changed-file diagnostics were reported. A production build and browser-based Muse QA remain unverified.
-
-Synthetic scenarios use supplied mileage distances, not live geocoding. Gilbert and Chandler at 15–19 miles produce $25, and Mesa and Queen Creek at 25–29 miles produce $50. Direct, package and mixed fixtures exercise the shared resolver. Save-action tests use an in-memory tenant-scoped database fixture. No live payment provider or production database was used.
-
-## Release and rollback
-
-After Matthew approves implementation and the baseline failures and dependency limitations are reviewed, run the full CI suite and independent Muse staging QA. Obtain separate release authorization. Deploy the candidate through the approved release process, verify resolver behavior, then obtain separate authorization for the tenant correction. Confirm the stored values and fresh quotes with read-only checks. Muse must independently verify production quote and consent behavior without payment operations before formal acceptance.
-
-If verification fails, stop rollout and seek approval for the appropriate rollback. Revert the application to the prior approved deployment. If the configuration was changed, separately review whether restoring the previous value would reintroduce undercharging. Keep affected booking unavailable through an authorized operational action if safe pricing cannot be established. Never rewrite historical financial records as part of rollback.
-
-## Owner decisions
-
-Matthew must review the candidate and decide whether to authorize release. The tenant correction requires separate approval after checking current rule values. Confirm the intended precedence and category scope for any other tenant before expanding rollout. Historical losses remain unverified and require separate evidence before any customer or financial action.
-
-## Acceptance tracker
-
-Local evidence is synthetic and does not constitute formal production acceptance. The numbered items below are a proposed mapping of the requested criteria for owner and Muse review.
-
-| # | Criterion | Local evidence | Formal |
-|---|---|---|---|
-| 1 | Blank general override saves null | Save action and parser tests | Pending |
-| 2 | Explicit free saves zero | Save action tests | Pending |
-| 3 | Custom fee saves cents | Save action tests | Pending |
-| 4 | Edit and clear reload correctly | Save action and mode tests | Pending |
-| 5 | Zone null and zero remain distinct | Parser and resolver tests | Pending |
-| 6 | Mileage boundaries resolve | Resolver boundary tests | Pending |
-| 7 | Gilbert and Chandler synthetic fees | Resolver fixtures | Pending |
-| 8 | Mesa and Queen Creek synthetic fees | Resolver fixtures | Pending |
-| 9 | Individual rental pricing | Checkout route fixture | Pending |
-| 10 | Furniture package pricing | Package fixture | Pending |
-| 11 | Inflatable and mixed policy | Classification and mixed fixtures | Pending |
-| 12 | Missing price blocks checkout | Resolver tests | Pending |
-| 13 | $40 furniture minimum | Resolver and discounted package tests | Pending |
-| 14 | Address invalidation | State tests | Pending |
-| 15 | Stale city and ZIP rejected | Address verification tests | Pending |
-| 16 | Consent and Reserve readiness | State and quote race tests | Pending |
-| 17 | Server revalidates current price | Checkout and signed quote fixtures | Pending |
-| 18 | Non-taxable delivery and deposit basis | Direct and mixed financial fixtures | Pending |
-| 19 | Package, inventory and ledger safeguards | Existing regression fixtures | Pending |
-| 20 | Tenant correction and production verification | SQL prepared for review only | Pending |
-
-Formal acceptance 0/20. Stop for Matthew's review.
+GO for PR creation after Matthew authorizes it, with the three baseline failures and integration decisions disclosed. NO-GO for production release pending separate authorization, configuration coordination and independent Muse production QA. No push, PR, merge, deployment, production write, payment or customer communication occurred. The authoritative register is acceptance-register.md. Local evidence is supplemental.

@@ -7,14 +7,18 @@ import * as formParser from "../lib/rentalDeliveryRuleForm";
 
 const id="27559910-5244-4c19-ba17-43e1ffb800a9";
 function fixture(){
+ const tags:string[]=[];
  const rows:any[]=[{id,business_id:"tenant",active:true,delivery_fee_override_cents:0,zone_overrides:{"20":2500}},
   {id:"other",business_id:"other",active:true,delivery_fee_override_cents:1234}];
  const db={from(){
   let filters:Array<(row:any)=>boolean>=[],payload:any,operation="select";
   const q:any={
-   select(){return q;},eq(key:string,value:unknown){filters.push(row=>row[key]===value);return q;},
+   select(){return q;},maybeSingle(){const found=rows.filter(row=>filters.every(f=>f(row)));
+    if(operation==="update"&&found.length===1)Object.assign(found[0],payload);
+    if(operation==="delete"&&found.length===1)rows.splice(rows.indexOf(found[0]),1);
+    return {data:found[0]??null,error:null};},eq(key:string,value:unknown){filters.push(row=>row[key]===value);return q;},
    neq(key:string,value:unknown){filters.push(row=>row[key]!==value);return q;},
-   limit(){return q;},update(value:unknown){operation="update";payload=value;return q;},
+   limit(){return q;},delete(){operation="delete";return q;},update(value:unknown){operation="update";payload=value;return q;},
    insert(value:unknown){operation="insert";payload=value;return q;},
    single(){
     if(operation==="insert"){const row={...payload,id:"new"};rows.push(row);return {data:row,error:null};}
@@ -27,7 +31,7 @@ function fixture(){
  }};
  const exports:any={};
  const modules:Record<string,unknown>={
-  "@/lib/rentalDeliveryRuleForm":formParser,"next/cache":{revalidatePath:()=>undefined},
+  "@/lib/rentalDeliveryRuleForm":formParser,"next/cache":{revalidatePath:()=>undefined,revalidateTag:(tag:string)=>tags.push(tag)},
   "next/navigation":{redirect:(path:string)=>{throw Error(path);}},
   "@/lib/workspace":{requireWorkspaceCapability:async()=>({supabase:db,business:{id:"tenant"},role:"owner"})},
   "@/lib/access":{canManageBusiness:()=>true},
@@ -36,7 +40,7 @@ function fixture(){
  const source=readFileSync(new URL("../app/app/[businessSlug]/booking/actions.ts",import.meta.url),"utf8");
  runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
   {exports,require:(name:string)=>{if(!(name in modules))throw Error(name);return modules[name];}});
- return {rows,save:exports.saveRentalDeliveryRule as (slug:string,form:FormData)=>Promise<void>};
+ return {rows,tags,manage:exports.manageRentalDeliveryRule as (slug:string,form:FormData)=>Promise<void>,save:exports.saveRentalDeliveryRule as (slug:string,form:FormData)=>Promise<void>};
 }
 function form(mode:string,amount=""){
  const f=new FormData();f.set("ruleId",id);f.set("active","on");f.set("minimumRentalSubtotal","40");
@@ -63,4 +67,16 @@ test("save action inserts blank inherited value and rejects foreign rule edits",
  const fresh=form("inherit");fresh.delete("ruleId");fresh.delete("active");
  await assert.rejects(save("tenant",fresh),/success=/);
  assert.equal(rows.at(-1).business_id,"tenant");assert.equal(rows.at(-1).delivery_fee_override_cents,null);
+});
+
+test("rule management deactivates and deletes only within tenant and invalidates public cache",async()=>{
+ const {rows,tags,manage,save}=fixture();
+ const f=new FormData();f.set("ruleId",id);f.set("operation","deactivate");
+ await assert.rejects(manage("tenant",f),/success=/);assert.equal(rows[0].active,false);
+ f.set("operation","delete");
+ await assert.rejects(manage("tenant",f),/error=/);
+ f.set("confirmDelete","on");await assert.rejects(manage("tenant",f),/success=/);
+ assert.equal(rows.length,1);assert.equal(rows[0].business_id,"other");
+ await assert.rejects(save("tenant",form("inherit")),/error=/);
+ assert.deepEqual(tags,["public-promotion-inventory","public-promotion-inventory"]);
 });
