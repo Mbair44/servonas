@@ -29,7 +29,7 @@ const text=(f:FormData,k:string)=>String(f.get(k)??"").trim();
 type DeliveryInventory={id:string;category?:string|null;rental_inventory_categories?:unknown};
 async function assistedDeliveryRule(db:NonNullable<ReturnType<typeof getSupabaseAdmin>>,businessId:string,
  inventory:DeliveryInventory[],items:{inventoryItemId:string;quantity:number}[],
- packages:{quantity:number;components:{inventoryItemId:string;quantity:number}[]}[],subtotal:number,city:string,distanceMiles?:number){
+ packages:{quantity:number;components:{inventoryItemId:string;quantity:number}[]}[],subtotal:number,city:string,distanceMiles?:number,overrideFurnitureMinimum=false){
  const category=(id:string)=>{
   const item=inventory.find(row=>row.id===id);
   const joined=item?.rental_inventory_categories as {name?:string}|null;
@@ -42,11 +42,11 @@ async function assistedDeliveryRule(db:NonNullable<ReturnType<typeof getSupabase
  if(error&&error.code!=="42P01")throw new Error("Rental delivery rules could not be verified.");
  const classification=classifyRentalDelivery(physical.map(item=>({kind:"rental",category:category(item.inventoryItemId),quantity:item.quantity})));
  const rule=rentalDeliveryRuleFromRows(data??[]);
- const result=evaluateRentalDeliveryRule(rule,{classification,rentalSubtotalCents:subtotal,pickup:false,zone:city});
+ const result=evaluateRentalDeliveryRule(rule,{classification,rentalSubtotalCents:subtotal,pickup:false,zone:city,overrideFurnitureMinimum});
  return result.eligible&&rule&&classification.kind==="furniture_only"
   ?{...result,feeCents:furnitureMileageOverride(rule,{classification,city,distanceMiles})}:result;
 }
-export async function previewAssistedDelivery(slug:string,placeId:string,entered?:{address:string;city:string;zip:string}, selection?:{items:{inventoryItemId:string;quantity:number;unitPriceCents:number}[];bundleId:string;date?:string;subtotalOverride?:number}){
+export async function previewAssistedDelivery(slug:string,placeId:string,entered?:{address:string;city:string;zip:string}, selection?:{items:{inventoryItemId:string;quantity:number;unitPriceCents:number}[];bundleId:string;date?:string;subtotalOverride?:number;overrideMinimumTotal?:boolean}){
  const {business,role}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role)||business.industry_profile!=="party_rental")return {error:"Not authorized."};
  const db=getSupabaseAdmin();if(!db)return {error:"Delivery calculation is unavailable."};
@@ -67,7 +67,7 @@ export async function previewAssistedDelivery(slug:string,placeId:string,entered
    if(selection.bundleId&&!packages.length)throw new Error("This package is no longer available.");
    const components=packages.map(pkg=>({quantity:1,components:pkg.items}));
    const subtotal=selection.subtotalOverride??selection.items.reduce((sum,item)=>sum+item.quantity*item.unitPriceCents,0)+(packages[0]?.priceForDate(selection.date??"")??0);
-   const rule=await assistedDeliveryRule(db,business.id,inventory??[],selection.items,components,subtotal,address.city,quote?.distanceMiles);
+   const rule=await assistedDeliveryRule(db,business.id,inventory??[],selection.items,components,subtotal,address.city,quote?.distanceMiles,selection.overrideMinimumTotal===true);
    if(!rule.eligible)return {error:rule.message};
    ruleFee=rule.feeCents;
   }
@@ -175,8 +175,9 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   const setupRule=setupSettings?.enabled?{enabled:true,name:String(setupSettings.service_name),description:setupSettings.service_description??null,minimumChargeCents:Number(setupSettings.minimum_charge_cents??0),pricesByCategory:setupSettings.prices_by_category??{},productOverrides:setupSettings.product_overrides??{}}:undefined;
   const setupQuote=quoteSetupServiceSelection(setupRule,{selectedProductIds:setupProductIds,equipment:pricedLines.map(line=>{const item=inventory!.find(row=>row.id===line.inventoryItemId)!;return {inventoryItemId:item.id,category:String(item.category??""),quantity:line.quantity};})});
   if(setupProductIds.length&&!setupQuote.selected)throw new Error("Setup and teardown is unavailable for the selected rentals.");
+  const overrideMinimumTotal=text(form,"overrideMinimumTotal")==="true";
   const deliveryRule=await assistedDeliveryRule(db,business.id,inventory??[],pricedLines,[],
-   rentalLines.reduce((sum,line)=>sum+line.amountCents,0),city,deliveryQuote?.distanceMiles);
+   rentalLines.reduce((sum,line)=>sum+line.amountCents,0),city,deliveryQuote?.distanceMiles,overrideMinimumTotal);
   if(!deliveryRule.eligible)throw new Error(deliveryRule.message);
   const discount=assistedMoneyCents(text(form,"discount")),delivery=deliveryRule.feeCents??resolveAssistedDeliveryAmount(deliveryQuote,()=>assistedMoneyCents(text(form,"delivery")));
   const setupClassification=setupQuote.selected?resolveStripeTaxClassification({component:"Setup and teardown",taxable:tax.setupClassification.taxable,defaultTaxable:tax.settings.defaultInvoiceItemTaxable,serviceTaxCode:tax.setupClassification.taxCode,serviceDefaultTaxCode:tax.defaultServiceTaxCode,automaticTax:tax.settings.taxEnabled&&tax.settings.calculationMethod==="automatic"&&!exempt,requireServiceCode:true}):null;
@@ -192,8 +193,9 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   zeroTotal=calculated.totalCents===0;
   if(discount!==calculated.discountCents||deposit>calculated.totalCents||(!zeroTotal&&deposit<=0))throw new Error("Check the discount and deposit amounts before continuing.");
   const {snapshot,...totals}=calculated;
+  if(overrideMinimumTotal)(snapshot as any).staffFurnitureMinimumOverride=true;
   if(setupQuote.selected&&setupRule)(snapshot as any).setupService=setupServiceSelectionSnapshot(setupRule,setupQuote);
-  const fingerprint=createHash("sha256").update(JSON.stringify({date,first,last,email,phone,address,city,zip,customerId,bundleId:selectedPackage?.card.id??null,pricedDirect,pricedPackage,pricedLines,staffAddons,setupProductIds,subtotalOverride,totals,deposit,settings:snapshot.settings,exempt,lines:snapshot.lines.map(line=>Object.fromEntries(Object.entries(line).filter(([key])=>key!=="providerDetails")))})).digest("hex");
+  const fingerprint=createHash("sha256").update(JSON.stringify({date,first,last,email,phone,address,city,zip,customerId,bundleId:selectedPackage?.card.id??null,pricedDirect,pricedPackage,pricedLines,staffAddons,setupProductIds,subtotalOverride,overrideMinimumTotal,totals,deposit,settings:snapshot.settings,exempt,lines:snapshot.lines.map(line=>Object.fromEntries(Object.entries(line).filter(([key])=>key!=="providerDetails")))})).digest("hex");
   if(text(form,"reviewedQuote")!==fingerprint)return {quote:{fingerprint,subtotalCents:totals.subtotalCents,taxCents:totals.taxCents,totalCents:totals.totalCents,depositCents:deposit,remainingBalanceCents:totals.totalCents-deposit}};
   const amounts={subtotal:totals.subtotalCents,discount,delivery,tax:totals.taxCents,deposit,staffAddons,subtotalOverride,taxSnapshot:bindTenantTaxLifecycle(snapshot,await loadTenantTaxEligibility(db,business.id)),setupService:setupQuote.selected&&setupRule?setupServiceSelectionSnapshot(setupRule,setupQuote):null,taxableSubtotalCents:totals.taxableSubtotalCents,quoteFingerprint:fingerprint};
   // The canonical rental reservation function predates phone-first assisted

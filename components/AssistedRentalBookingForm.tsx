@@ -29,6 +29,7 @@ export function AssistedRentalBookingForm({googleMapsApiKey,slug,items,packages=
  const addressRef=useRef<HTMLInputElement>(null),lookupVersion=useRef(0),automaticFee=useRef(false);
  const [placeId,setPlaceId]=useState(""),[deliveryStatus,setDeliveryStatus]=useState<"idle"|"loading"|"ready"|"error">("idle");
  const [addressNotice,setAddressNotice]=useState(""),[autoDelivery,setAutoDelivery]=useState(false);
+ const [overrideMinimumTotal,setOverrideMinimumTotal]=useState(false);
  const [ruleNotice,setRuleNotice]=useState(""),[ruleLoading,setRuleLoading]=useState(false);
  const clearAddressSelection=()=>{lookupVersion.current++;automaticFee.current=false;setPlaceId("");setDeliveryStatus("idle");setAddressNotice("");setAutoDelivery(false);setDelivery("0");setQuote(undefined);};
  const verifyAddress=async(id:string)=>{
@@ -84,7 +85,7 @@ export function AssistedRentalBookingForm({googleMapsApiKey,slug,items,packages=
   const rentalSubtotal=override&&!bundleId?assistedMoneyCents(subtotal):packagePrice+lines.reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0);
   totals=assistedRentalTotals(lines,{discount:assistedMoneyCents(discount),delivery:assistedMoneyCents(delivery),tax:0,deposit:0,subtotalOverride:rentalSubtotal+addonSubtotal});
  }catch{/* Invalid/incomplete input remains visible for correction, never submitted as zero. */}
- const deliverySelection=JSON.stringify({items:lines,bundleId,date:rentalDate,subtotalOverride:override&&!bundleId?(()=>{try{return assistedMoneyCents(subtotal);}catch{return undefined;}})():undefined});
+ const deliverySelection=JSON.stringify({items:lines,bundleId,date:rentalDate,overrideMinimumTotal,subtotalOverride:override&&!bundleId?(()=>{try{return assistedMoneyCents(subtotal);}catch{return undefined;}})():undefined});
  useEffect(()=>{
   if(!placeId){setRuleLoading(false);setRuleNotice("");return;}
   let cancelled=false;
@@ -146,6 +147,7 @@ export function AssistedRentalBookingForm({googleMapsApiKey,slug,items,packages=
   {!bundleId&&<label className="toggle-row"><input name="overrideSubtotal" type="checkbox" value="true" checked={override} onChange={e=>{setSubtotal(((totals?.itemSubtotal??0)/100).toFixed(2));setOverride(e.target.checked);}}/>Override subtotal</label>}
   <label>Discount<input required name="discount" type="number" min="0" step="0.01" value={discount} onChange={e=>setDiscount(e.target.value)}/></label>
   <label>Delivery<input required name="delivery" type="number" min="0" step="0.01" readOnly={autoDelivery||ruleLoading} value={delivery} onChange={e=>setDelivery(e.target.value)}/><small>{ruleLoading?"Calculating delivery…":ruleNotice||(autoDelivery?"Calculated from delivery settings and rental rules.":"Enter a fee if automatic delivery pricing is disabled.")}</small></label>
+  <label className="toggle-row"><input name="overrideMinimumTotal" type="checkbox" value="true" checked={overrideMinimumTotal} onChange={e=>setOverrideMinimumTotal(e.target.checked)}/>Override minimum total<small>Allow this manual booking below the furniture minimum. Delivery is still calculated.</small></label>
   <label>Tax<input readOnly value={quote?money(quote.taxCents):''}/></label>
   <label>Total<input readOnly value={quote?money(quote.totalCents):''}/></label>
   <label>Deposit due<input required={depositOverride} name="deposit" type="number" min="0" step="0.01" readOnly={!depositOverride} value={depositValue} onChange={e=>setDeposit(e.target.value)}/><small>{`${depositPercent}% before tax unless overridden. Tax is due with the final balance.`}</small></label>
