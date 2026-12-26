@@ -51,6 +51,8 @@ jobs:
           (
             cd "$RUNNER_TEMP/financial-main"
             pnpm install --frozen-lockfile
+            # Compare both source trees using the same test runner and module-mock support.
+            cp "$GITHUB_WORKSPACE/scripts/run-baseline-aware-tests.mjs" scripts/run-baseline-aware-tests.mjs
             export PGLITE_TEST_ROOT="$PWD/node_modules/@electric-sql/pglite"
             export PGLITE_RUNTIME="$PGLITE_TEST_ROOT/dist/index.js"
             BASELINE_RESULTS_PATH="$RUNNER_TEMP/main-results.json" pnpm exec node scripts/run-baseline-aware-tests.mjs > "$GITHUB_WORKSPACE/test-results/main.log" 2>&1 || true
@@ -78,3 +80,44 @@ jobs:
         with:
           name: financial-integrity-results
           path: test-results/
+
+  legacy-main-reproduction:
+    if: github.head_ref == 'codex/financial-integrity-p0-published'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [financial, bundle]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 98d88e603d38b45fcf211d586a2be9b7651c59d3
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install local PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y postgresql-client
+      - name: Reproduce historical failure on exact main
+        shell: bash
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 98d88e603d38b45fcf211d586a2be9b7651c59d3
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DATABASE_URL DB_URL
+          if [[ "$CHECK" == financial ]]; then
+            ruby -ryaml -e 'y=YAML.load_file(".github/workflows/phase1d-financial-validation.yml"); s=y.fetch("jobs").fetch("financial-validation").fetch("steps").find{|x|x["name"]=="Migration rehearsal"}; puts s.fetch("run")' > "$RUNNER_TEMP/replay.sh"
+            expected='relation "public.admin_users" does not exist'
+            # Match the historical workflow, without the candidate fixture fix.
+            bash -eo pipefail "$RUNNER_TEMP/replay.sh" > "$RUNNER_TEMP/replay.log" 2>&1 && result=0 || result=$?
+          else
+            expected='type "public.booking_amendment_financial_snapshots" does not exist'
+            bash scripts/test-jira39-production-bundle.sh > "$RUNNER_TEMP/replay.log" 2>&1 && result=0 || result=$?
+          fi
+          tail -100 "$RUNNER_TEMP/replay.log"
+          if [[ "$result" == 0 ]] || ! grep -Fq "$expected" "$RUNNER_TEMP/replay.log"; then
+            echo "Historical failure did not reproduce as expected"
+            exit 1
+          fi
+          echo "Confirmed expected historical failure on exact main."

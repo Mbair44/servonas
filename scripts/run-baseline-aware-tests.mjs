@@ -7,7 +7,8 @@ import {uniqueTestNames} from "./test-result-identities.mjs";
 const files=readdirSync("tests").filter(file=>file.endsWith(".test.ts")&&file!=="compareTestBaseline.test.ts").map(file=>`tests/${file}`).sort();
 const results=[];let infrastructure=[];let exitCode=0;
 const runFile=file=>new Promise(resolve=>{
- const child=spawn(process.execPath,["--import","tsx","--test","--test-reporter=tap",file],{env:{...process.env,CI:"true"}});
+ const mockFlags=/^tests\/jira171.*\.test\.ts$/.test(file)?["--experimental-test-module-mocks"]:[];
+ const child=spawn(process.execPath,[...mockFlags,"--import","tsx","--test","--test-reporter=tap",file],{env:{...process.env,CI:"true"}});
  let stdout="",stderr="";
  child.stdout.on("data",chunk=>stdout+=chunk);child.stderr.on("data",chunk=>stderr+=chunk);
  child.on("error",error=>resolve({file,output:`${stdout}${stderr}`,status:null,error}));

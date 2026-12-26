@@ -212,6 +212,9 @@ jobs:
           on conflict (id) do nothing;
           SQL
           test "$(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -print | sort | head -1)" = "$legacy_baseline"
+          # The historical platform-admin migrations require synthetic legacy
+          # relations in a fresh local database.
+          cp scripts/jira171_disposable_platform_admin_fixture.sql supabase/migrations/20261216183333_ci_jira171_platform_admin_fixture.sql
           ci_project_dir="$(mktemp -d)"
           cp -R supabase "$ci_project_dir/supabase"
           NORMALIZE_CI_MIGRATIONS_CLI=1 node scripts/normalize-ci-migrations.mjs "$ci_project_dir/supabase/migrations" "$ci_project_dir/normalized-migrations" "$ci_project_dir/jira126-migration-map.json"

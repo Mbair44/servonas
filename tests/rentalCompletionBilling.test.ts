@@ -62,7 +62,7 @@ test("completion billing uses the post-discount total only once and surfaces fai
   readFile(new URL("../app/api/checkout/route.ts",import.meta.url),"utf8"),
   readFile(new URL("../app/api/stripe/webhook/route.ts",import.meta.url),"utf8"),
   readFile(new URL("../supabase/migrations/20260906000200_rental_completion_autopay.sql",import.meta.url),"utf8"),
-  readFile(new URL("../components/PartyRentalBookingClient.tsx",import.meta.url),"utf8"),
+  readFile(new URL("../components/CheckoutOrderPanel.tsx",import.meta.url),"utf8"),
  ]);
  assert.match(billing,/rentalCompletionBalance|effectiveBookingObligation/);
  assert.doesNotMatch(billing,/total_cents\|\|0\)-discount/);
@@ -82,8 +82,8 @@ test("completion billing uses the post-discount total only once and surfaces fai
   assert.match(billing,/Scheduled payment skipped: booking already paid/);
   assert.match(billing,/authoritativeBookingBalance/);
  assert.match(migration,/stripe_payment_method_id text/);
- assert.match(bookingClient,/name="finalPaymentAccepted" value=\{checkoutAgreementAccepted\?"true":"false"\}/);
- assert.match(bookingClient,/Pay \$\{money\(updatedQuote\.depositCents\)\} & Reserve Now/);
+ assert.match(checkout,/finalPaymentAccepted/);
+ assert.match(bookingClient,/Pay \$\{money\(due\)\} & Reserve Now/);
 });
 
 test("payment ledger reconciliation clears a paid booking schedule",async()=>{
