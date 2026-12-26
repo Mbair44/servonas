@@ -19,3 +19,13 @@ test("manual furniture orders use the verified mileage tier even when the base f
  assert.equal(furnitureMileageOverride({...furnitureRule,zoneOverrides:{"20":null}},{classification,city:"Mesa",distanceMiles:10}),null);
  assert.equal(evaluateRentalDeliveryRule(furnitureRule,{classification,rentalSubtotalCents:3999,pickup:false}).eligible,false);
 });
+
+test("staff minimum override permits a below-minimum furniture quote and retains delivery pricing",()=>{
+ const classification=classifyRentalDelivery([{kind:"rental",category:"Tables & Chairs",quantity:7}]);
+ const configured={...rule,minimumRentalSubtotalCents:4000,cityOverrides:{mesa:5000}};
+ assert.equal(evaluateRentalDeliveryRule(configured,{classification,rentalSubtotalCents:2500,pickup:false}).eligible,false);
+ const result=evaluateRentalDeliveryRule(configured,{classification,rentalSubtotalCents:2500,pickup:false,overrideFurnitureMinimum:true});
+ assert.equal(result.eligible,true);
+ assert.equal(furnitureMileageOverride(configured,{classification,city:"Mesa",distanceMiles:12}),5000);
+ assert.equal(evaluateRentalDeliveryRule(configured,{classification,rentalSubtotalCents:2500,pickup:true,overrideFurnitureMinimum:true}).eligible,false);
+});
