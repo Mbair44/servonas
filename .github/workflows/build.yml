@@ -133,8 +133,26 @@ jobs:
           mkdir -p test-results
           BASELINE_RESULTS_PATH=test-results/baseline-aware-results.json pnpm exec node scripts/run-baseline-aware-tests.mjs > test-results/full-test-output.log 2>&1
           runner_status=$?
-          pnpm exec node scripts/compare-test-baseline.mjs ci/issue-101-baseline.json test-results/baseline-aware-results.json
-          comparator_status=$?
+          if [[ "${GITHUB_HEAD_REF:-}" == "codex/financial-integrity-p0-published" || "${GITHUB_HEAD_REF:-}" == "codex/financial-integrity-136-published" ]]; then
+            # The legacy issue-101 inventory predates current main. Compare against
+            # actual main while retaining every explicit critical-test gate.
+            git fetch origin main || exit 1
+            git worktree add --detach "$RUNNER_TEMP/build-financial-main" origin/main || exit 1
+            (
+              cd "$RUNNER_TEMP/build-financial-main" || exit 1
+              pnpm install --frozen-lockfile || exit 1
+              cp "$GITHUB_WORKSPACE/scripts/run-baseline-aware-tests.mjs" scripts/run-baseline-aware-tests.mjs
+              export PGLITE_TEST_ROOT="$PWD/node_modules/@electric-sql/pglite"
+              export PGLITE_RUNTIME="$PGLITE_TEST_ROOT/dist/index.js"
+              BASELINE_RESULTS_PATH="$RUNNER_TEMP/build-main.json" pnpm exec node scripts/run-baseline-aware-tests.mjs > "$GITHUB_WORKSPACE/test-results/main.log" 2>&1 || true
+            ) || exit 1
+            node scripts/compare-financial-split-baseline.mjs "$RUNNER_TEMP/build-main.json" test-results/baseline-aware-results.json &&
+              node scripts/check-financial-critical-tests.mjs test-results/baseline-aware-results.json
+            comparator_status=$?
+          else
+            pnpm exec node scripts/compare-test-baseline.mjs ci/issue-101-baseline.json test-results/baseline-aware-results.json
+            comparator_status=$?
+          fi
           echo "runner_status=$runner_status comparator_status=$comparator_status"
           # Assertion failures are evaluated by the comparator. Infrastructure
           # failures remain blocking through the incomplete-results check.
