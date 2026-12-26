@@ -6,7 +6,7 @@ import {BookingPaymentAuthorizationControls} from "./BookingPaymentAuthorization
 
 type Line={id:string;productId:string;name:string;quantity:number;unitPriceCents:number;imageUrl:string|null;removable:boolean};
 type Product={id:string;name:string;category:string;priceCents:number;imageUrl:string|null;allowQuantity:boolean;availableQuantity:number|null};
-type Editor={bookingNumber:number;lines:Line[];products:Product[];discountBasisPoints:number;totalCents:number;paidCents:number;balanceDueCents:number;taxCents:number};
+type Editor={reviewReasons?:string[];bookingNumber:number;lines:Line[];products:Product[];discountBasisPoints:number;totalCents:number;paidCents:number;balanceDueCents:number;taxCents:number};
 type Summary={addition?:{plan:{grossCents:number;discountCents:number}}|null;original:{totalCents:number;paidCents:number;taxCents:number};revised:{totalCents:number;balanceDueCents:number;taxCents:number};plan:{grossCents:number;discountCents:number}};
 type Preview={summary:Summary;displayedSummaryHash:string;amendmentId?:string;revisionId?:string};
 class AmendmentRequestError extends Error {
@@ -21,6 +21,7 @@ export function EditRentalItems({businessSlug,bookingId,authorizationAvailable=f
  const [adds,setAdds]=useState<Record<string,number>>({}),[removes,setRemoves]=useState<Record<string,number>>({});
  const [discountOK,setDiscountOK]=useState(false),[reason,setReason]=useState(""),[acceptance,setAcceptance]=useState(false),[acceptReason,setAcceptReason]=useState("");
  const [preview,setPreview]=useState<Preview|null>(null),[proposal,setProposal]=useState<Preview|null>(null),[accepted,setAccepted]=useState(false);
+ const [notifyCustomer,setNotifyCustomer]=useState(false);
  const [done,setDone]=useState(false),[uncertain,setUncertain]=useState(false);
  const key=useRef(""),dirty=Object.values(adds).some(Boolean)||Object.values(removes).some(Boolean);
  const base='/api/workspace/'+encodeURIComponent(businessSlug)+'/amendments/';
@@ -38,7 +39,7 @@ export function EditRentalItems({businessSlug,bookingId,authorizationAvailable=f
   }finally{clearTimeout(timer);}
  }
  function reset() {
-  setAdds({});setRemoves({});setPreview(null);setProposal(null);setAccepted(false);setDone(false);setUncertain(false);
+  setNotifyCustomer(false);setAdds({});setRemoves({});setPreview(null);setProposal(null);setAccepted(false);setDone(false);setUncertain(false);
   setDiscountOK(false);setReason("");setAcceptance(false);setAcceptReason("");setError("");setQuery("");setCategory("All");key.current="";
  }
  async function show() {
@@ -95,7 +96,7 @@ export function EditRentalItems({businessSlug,bookingId,authorizationAvailable=f
  async function commit() {
   if(!proposal||!accepted)return;setBusy(true);setError("");
   try{
-   const result=await post(removing?"package-removal-commit":"package-commit",{bookingId,amendmentId:proposal.amendmentId,revisionId:proposal.revisionId});
+   const result=await post(removing?"package-removal-commit":"package-commit",{bookingId,amendmentId:proposal.amendmentId,revisionId:proposal.revisionId,notifyCustomer});
    if(result.committed!==true)throw new Error("Commit could not be confirmed.");
    setUncertain(false);setDone(true);dialog.current?.close();setOpen(false);setData(null);router.refresh();
   }catch(e){
@@ -110,7 +111,7 @@ export function EditRentalItems({businessSlug,bookingId,authorizationAvailable=f
  }
  const categories=["All",...Array.from(new Set((data?.products??[]).map(p=>p.category).filter(Boolean))).sort()];
  const products=(data?.products??[]).filter(p=>(category==="All"||p.category===category)&&p.name.toLowerCase().includes(query.toLowerCase()));
- const locked=!!proposal||busy;
+ const locked=!!proposal||busy||Boolean(data?.reviewReasons?.length);
  return <>
   <button type="button" className="sv-button sv-secondary" onClick={show}>Edit Rental Items</button>
   {done&&!open&&<p role="status">Rental items updated. No payment was collected.</p>}
@@ -123,6 +124,8 @@ export function EditRentalItems({businessSlug,bookingId,authorizationAvailable=f
     {authorizationAvailable&&preview&&preview.summary.revised.balanceDueCents>preview.summary.original.totalCents-preview.summary.original.paidCents&&
      <BookingPaymentAuthorizationControls slug={businessSlug} bookingId={bookingId} afterAmendment/>}
     <button type="button" className="sv-button" onClick={close}>Done</button></div>:data&&<>
+    {Boolean(data.reviewReasons?.length)&&<div role="status" className={styles.note}>
+     <strong>Review required before editing</strong>{data.reviewReasons?.map(reason=><p key={reason}>{reason}</p>)}</div>}
     <p className={styles.note}>Package contents stay protected. Add, remove or replace independently priced items. Changes are saved only after confirmation.</p>
     <div className={styles.columns}><section><h3>Current rental items</h3>
      {data.lines.map(l=><article className={styles.row} key={l.id}>
@@ -158,12 +161,12 @@ export function EditRentalItems({businessSlug,bookingId,authorizationAvailable=f
      <input value={reason} disabled={busy} onChange={e=>{setReason(e.target.value);setPreview(null);key.current="";}} maxLength={1000}/></label>
      {(!removing||Object.keys(adds).length>0)&&data.discountBasisPoints>0&&<label className={styles.check}><input type="checkbox" checked={discountOK} onChange={e=>{setDiscountOK(e.target.checked);setPreview(null);}}/>
       I am authorized to extend the historical {(data.discountBasisPoints/100).toFixed(2)}% discount to additions.</label>}
-     {!preview&&<button type="button" className="sv-button sv-secondary" disabled={busy||!dirty||((removing||data.discountBasisPoints>0)&&!reason.trim())||((!removing||Object.keys(adds).length>0)&&data.discountBasisPoints>0&&!discountOK)} onClick={review}>Review changes</button>}
+     {!preview&&<button type="button" className="sv-button sv-secondary" disabled={locked||!dirty||((removing||data.discountBasisPoints>0)&&!reason.trim())||((!removing||Object.keys(adds).length>0)&&data.discountBasisPoints>0&&!discountOK)} onClick={review}>Review changes</button>}
      {preview&&<button type="button" className="sv-button" disabled={busy} onClick={saveProposal}>Save proposal</button>}</>}
     {proposal&&!accepted&&<><label className={styles.field}>How and when did the customer accept?<input value={acceptReason} onChange={e=>setAcceptReason(e.target.value)} maxLength={1000}/></label>
      <label className={styles.check}><input type="checkbox" checked={acceptance} onChange={e=>setAcceptance(e.target.checked)}/>The customer accepted these terms.</label>
      <button type="button" className="sv-button" disabled={busy||!acceptance||!acceptReason.trim()} onClick={recordAcceptance}>Record acceptance</button></>}
-    {accepted&&<><p>Saving clears previous automatic collection authorization. No charge or refund will be issued.</p>
+    {accepted&&<><label className={styles.check}><input type="checkbox" checked={notifyCustomer} disabled={busy} onChange={e=>setNotifyCustomer(e.target.checked)}/> Request an updated customer confirmation</label><p>Saving clears previous automatic collection authorization. No charge or refund will be issued.</p>
      <button type="button" className="sv-button" disabled={busy} onClick={commit}>{uncertain?"Verify / retry same amendment":"Confirm and save changes"}</button></>}
     </section>
    </>}

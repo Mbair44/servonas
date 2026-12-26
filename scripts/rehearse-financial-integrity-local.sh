@@ -215,4 +215,6 @@ for draft in false true; do
 done
 psql -X -v ON_ERROR_STOP=1 -f tests/fixtures/jira136-smart-upsell.sql > "$root/smart-upsell.log" 2>&1 || {
  tail -40 "$root/smart-upsell.log"; exit 1; }
-echo "FULL_CHAIN_DELIVERY_AND_UPSELL_PASS $root"
+psql -X -v ON_ERROR_STOP=1 -v confirmation_test=true -f tests/fixtures/jira136-full-schema.sql > "$root/confirmation.log" 2>&1 || {
+ tail -40 "$root/confirmation.log"; exit 1; }
+echo "FULL_CHAIN_DELIVERY_UPSELL_AND_CONFIRMATION_PASS $root"
