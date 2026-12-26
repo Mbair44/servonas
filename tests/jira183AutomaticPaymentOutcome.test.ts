@@ -84,3 +84,26 @@ test("failure to preserve evidence prevents retirement and lock release",async()
  await assert.rejects(()=>reconcileAutomaticFailure(db,{stripe,...input,occurredAt:null}));
  assert.equal(calls.length,1);
 });
+
+test("uncertain provider outcomes never reconcile or release a lock",async()=>{
+ for(const status of ["requires_action","processing","requires_confirmation","succeeded"]){
+  const {stripe,calls}=provider({...base,status,last_payment_error:null});
+  let writes=0;
+  const db={async rpc(){writes++;return {data:true,error:null};}};
+  assert.equal(await reconcileAutomaticFailure(db,{stripe,...input,occurredAt:null}),false);
+  assert.equal(writes,0);
+  assert.equal(calls.length,1);
+ }
+});
+
+test("a timeout followed by provider success never retires or records a decline",async()=>{
+ let reads=0,cancels=0,writes=0;
+ const stripe={paymentIntents:{
+  async retrieve(){if(++reads===1)throw Error("timeout");return {...base,status:"succeeded",last_payment_error:null};},
+  async cancel(){cancels++;throw Error("unexpected cancellation");}
+ }} as unknown as Stripe;
+ const db={async rpc(){writes++;return {data:true,error:null};}};
+ await assert.rejects(()=>reconcileAutomaticFailure(db,{stripe,...input,occurredAt:null}));
+ assert.equal(await reconcileAutomaticFailure(db,{stripe,...input,occurredAt:null}),false);
+ assert.equal(cancels,0);assert.equal(writes,0);
+});

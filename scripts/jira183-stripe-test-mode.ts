@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
 import {execFileSync} from "node:child_process";
 import {reconcileAutomaticFailure} from "../lib/financial/reconcileAutomaticFailure";
 
@@ -10,7 +11,7 @@ if(!key.startsWith("sk_test_")||!/^acct_[a-zA-Z0-9]+$/.test(account)||!psql||!so
  throw new Error("Dedicated test-mode credentials and disposable database required");
 const stripe=new Stripe(key);
 const business="00000000-0000-0000-0000-000000000001",booking="00000000-0000-0000-0000-000000000003";
-const job="00000000-0000-0000-0000-000000000002",payment="00000000-0000-0000-0000-000000000004";
+const job="00000000-0000-0000-0000-000000000002",payment=randomUUID();
 const literal=(v:unknown)=>v==null?"null":"'"+String(v).replaceAll("'","''")+"'";
 function sql(statement:string){
  return execFileSync(psql!,["-X","-qAt","-h",socket!,"-d","postgres","-v","ON_ERROR_STOP=1","-c",
@@ -22,6 +23,10 @@ const db={async rpc(name:string,args:Record<string,unknown>){
  return {data:sql("select public."+name+"("+fields.join(",")+")")==="t",error:null};
 }};
 async function main(){
+ const original="00000000-0000-0000-0000-000000000004";
+ sql("update payments set id="+literal(payment)+" where id="+literal(original));
+ sql("update payment_attempts set payment_id="+literal(payment)+" where payment_id="+literal(original));
+ sql("update completed_job_payment_operations set payment_id="+literal(payment)+" where payment_id="+literal(original));
  const opts={stripeAccount:account};
  const balance=await stripe.balance.retrieve({},opts);
  assert.equal(balance.livemode,false,"Refusing non-test connected account");

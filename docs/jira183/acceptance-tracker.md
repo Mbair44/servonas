@@ -9,19 +9,19 @@ Notification and dashboard features remain excluded.
 |---|---|---|---|
 | 1 | Display specific Stripe decline reason when available | Partial | Evidence persisted by `reconcileAutomaticFailure`; authorized display still needed. |
 | 2 | Persist intent ID, error and failure timestamp | Implemented | Failure reconciliation migration and classifier tests; provider timestamp remains null when unavailable. |
-| 3 | Insufficient funds | Implemented | `tests/jira183AutomaticPaymentOutcome.test.ts`, PostgreSQL fixture; real Stripe sandbox gate open. |
-| 4 | Expired cards | Implemented | Classifier tests; real Stripe sandbox gate open. |
+| 3 | Insufficient funds | Implemented | `tests/jira183AutomaticPaymentOutcome.test.ts`, PostgreSQL fixture; real Stripe test-mode insufficient-funds lifecycle passed. |
+| 4 | Expired cards | Implemented | Classifier tests; real Stripe test-mode insufficient-funds lifecycle passed. |
 | 5 | Other definitive failures | Implemented | Classifier tests cover generic decline without inferring a specific reason. |
-| 6 | Reconcile payment, attempt and operation | Implemented | `reconcile_retired_automatic_payment`, `jira183_behavior.sql`; provider integration gate open. |
+| 6 | Reconcile payment, attempt and operation | Implemented | `reconcile_retired_automatic_payment`, `jira183_behavior.sql`; real Stripe test-mode failure and signed local replay passed. |
 | 7 | Release locks on authoritative failure | Implemented | Verified intent retirement and transactional reconciliation, PostgreSQL claim tests. |
 | 8 | Preserve uncertain locks | Implemented | Classifier and reconciliation tests; no time-based release. |
-| 9 | Original links recover completed balances | Partial | Manage Booking browser fixture and claim tests; real checkout gate open. |
-| 10 | Pay after definitive decline | Partial | Synthetic recovery and canonical SQL replay; real checkout gate open. |
-| 11 | Different payment method | Partial | Pay route and browser fixture; real saved-card eligibility and checkout gate open. |
+| 9 | Original links recover completed balances | Partial | Original-link browser fixture and real test-mode hosted Checkout passed against synthetic tenant. |
+| 10 | Pay after definitive decline | Partial | Real test-mode hosted payment and signed local replay passed against disposable PostgreSQL. |
+| 11 | Different payment method | Partial | Real hosted Checkout with a new test card passed. Saved-method provider eligibility needs additional acceptance. |
 | 12 | Collect authoritative balance | Implemented | Revision and amount checks in checkout claim, stale and amendment race tests. |
 | 13 | Remove stale scheduled messaging | Implemented | Manage Booking browser fixture and recovery balance tests. |
-| 14 | Prevent concurrent collection | Partial | PostgreSQL checkout and amendment races; full provider/staff race acceptance remains. |
-| 15 | Synchronize financial records and tax | Partial | Canonical SQL replay and separate tax SQL tests; integrated provider/invoice lifecycle remains. |
+| 14 | Prevent concurrent collection | Partial | PostgreSQL checkout and amendment races passed. Provider/staff race coverage remains limited to local fixtures. |
+| 15 | Synchronize financial records and tax | Partial | Real test-mode hosted payment with invoice and job projection SQL tests passed. Tax replay tested separately with PGlite. |
 | 16 | Immediate authorized administrator push | Missing | Excluded from this candidate. |
 | 17 | Push deep link | Missing | Excluded from this candidate. |
 | 18 | Eligible automatic recovery SMS | Missing | Excluded from this candidate. |
@@ -31,12 +31,12 @@ Notification and dashboard features remain excluded.
 | 22 | Authorized financial failure dashboard | Missing | Excluded from this candidate. |
 | 23 | Clear active failure alerts | Missing | Failure dashboard and alert lifecycle remain. |
 | 24 | Preserve failure, notification and recovery timeline | Partial | Failure evidence and receipt records retained; notification timeline remains. |
-| 25 | Full original regression with safeguards | Partial | PostgreSQL, HTTP and browser fixtures pass separately; real Stripe lifecycle remains. |
+| 25 | Full original regression with safeguards | Partial | Integrated test-mode hosted recovery passed with synthetic Job #139 data. Network code 51 remains a fixture assertion where not supplied by Stripe. |
 | 26 | Synchronize job payment status | Implemented | Projection migration and canonical SQL replay, including standalone booking test. |
 | 27 | Paid on web and native | Partial | Web browser and native HTTP projection tests pass with synthetic data; native device gate remains. |
-| 28 | Clear outstanding and failure warnings | Partial | Browser paid fixture and native paid projection pass; integrated provider gate remains. |
+| 28 | Clear outstanding and failure warnings | Partial | Browser paid fixture, native HTTP projection and hosted payment reconciliation passed. |
 | 29 | Historical failure remains audit-only | Implemented | PostgreSQL projection excludes failed payments and preserves original deposit. |
-| 30 | Entire lifecycle without manual intervention or duplicates | Partial | Separate local SQL, HTTP, receipt and tax replay checks pass; integrated Stripe lifecycle and notification phases remain. |
+| 30 | Entire lifecycle without manual intervention or duplicates | Partial | Hosted test-mode payment and signed local replay passed. Separate receipt/tax tests passed; notification phases remain. |
 
 ## Validation evidence
 
@@ -60,42 +60,38 @@ Notification and dashboard features remain excluded.
   They require separate triage and were not compared to a baseline.
 * Root and mobile TypeScript checks passed. A previous local Next build and
   desktop/mobile browser fixture passed. No EAS or Vercel build was triggered.
-* Full suite: 2,982 passed, 87 failed, 15 skipped. Detached Phase 2 baseline:
-  2,966 passed, 98 failed, 15 skipped. All 87 failing candidate test names
-  appeared in the baseline run. Counts vary with timing, so the suite remains red.
-* `scripts/test-jira183-stripe-test-mode.sh --fixture-only` passed. The
-  opt-in provider test requires a dedicated Stripe sandbox secret and connected
-  account in `JIRA183_STRIPE_TEST_SECRET_KEY` and
-  `JIRA183_STRIPE_TEST_ACCOUNT_ID`. No real Stripe test-mode call was made.
-  The harness uses a direct test PaymentIntent for recovery, so hosted Checkout
-  browser submission and signed provider webhook delivery remain separate gates.
+* Full suite: 2,984 passed, 87 failed, 15 skipped. Detached Phase 2 baseline:
+  2,966 passed, 98 failed, 15 skipped. Compare failing test names as described
+  below before release. Counts vary with timing and the suite remains red.
+* The approved connected sandbox account ending `k1V4SN` was verified as
+  test-mode, distinct from the platform account, and payment-ready. Real
+  Stripe test-mode classification covered expired cards, generic declines and
+  authentication requirements. The hosted Checkout run exercised a real
+  test-mode insufficient-funds decline, automatic reconciliation, a new
+  customer test-card payment and locally signed webhook retry and replay
+  against disposable PostgreSQL. No production records were used.
+* A second replay run verified one-time authorization and the paid projection
+  using the existing paid test session and a fresh synthetic fixture. This
+  resume path reconstructs prior failure evidence locally. Stripe delivery
+  to a publicly reachable webhook endpoint was not tested.
+* Invoice reconciliation passed against disposable PostgreSQL. Tax replay
+  passed separately with PGlite and receipt claims passed with a stubbed
+  delivery provider. No real tax transaction or receipt delivery was initiated.
+* Native API projection and authorization passed with local HTTP fixtures.
+  Native device acceptance remains outstanding.
+
+## Approved sandbox association
+
+Matthew designated the connected test account ending `k1V4SN` for the
+synthetic rental business. The disposable fixture maps it to
+`Jira 183 Synthetic Rental` through `business_payment_accounts`. This is a
+local test mapping and does not change Stripe account metadata or production
+tenant records. See [the sandbox runbook](stripe-sandbox-runbook.md).
 
 ## Owner review
 
-Do not treat a passing fixture as formal acceptance. Keep production release
-blocked until the Stripe sandbox lifecycle, public-schema lint findings, native device
-acceptance and remaining notification/dashboard phases are reviewed. No
-historical repair, deployment, production migration or real communication is
-authorized by this tracker.
-
-
-## Sandbox provisioning review
-
-Starting candidate `3f52c23e` was clean. Source-to-destination approval was
-requested for the specified existing test configuration. Read-only Stripe
-requests verified a test-mode balance and identified the configured billing
-account as the platform account. It is unsuitable for rental Connect testing.
-
-The sandbox listed three connected accounts. Two had active card payments,
-charges and payouts enabled, but neither had rental-purpose evidence or a
-business ID in its metadata. Their masked suffixes were `ewO717` and
-`k1V4SN`. The third had a business ID but charges, payouts and card payments
-were disabled. No account or business ID matched the tracked repository.
-Account labels alone did not establish a rental tenant association.
-
-No account was selected, no Jira test credentials were persisted or
-provisioned, and no test payment was initiated. The owner must identify an
-enabled connected test account and its synthetic rental business mapping before
-the provider lifecycle can run. The original provider gate remains open.
-Formal acceptance remains **0/30**. No production Stripe access, PR, merge,
-deployment or production data modification occurred.
+Formal acceptance remains **0/30**. The combined financial candidate is ready
+for owner review, with production release blocked pending triage of the red
+suite and public-schema lint findings, native device acceptance, and the
+remaining notification/dashboard phases. No historical repair, deployment,
+production migration or real communication is authorized by this tracker.

@@ -102,3 +102,9 @@ grep -q 'duplicate key' "$tempdir/receipt-second.log"
 receipt_count=$("${psql_local[@]}" -Atc "select count(*) from financial_notification_events")
 [[ "$receipt_count" == 1 ]]
 echo "PASS: concurrent canonical receipt deduplication index"
+
+# Verify the invoice-backed path as well as direct rental payments.
+sed -n '/^create or replace function public.reconcile_invoice_online_payment(/,/^revoke all on function public.reconcile_invoice_online_payment(/p' supabase/migrations/20260724000700_epic_6_checkpoint_9_online_payments.sql > "$tempdir/invoice.sql"
+"${psql_local[@]}" -f "$tempdir/invoice.sql" >/dev/null
+"${psql_local[@]}" -f tests/fixtures/jira183_invoice_behavior.sql >/dev/null
+echo "PASS: invoice-backed payment and replay projection"
