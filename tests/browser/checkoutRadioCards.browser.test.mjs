@@ -96,7 +96,8 @@ test("power cards, single questions, pricing and payment across layouts and flow
    await group.waitFor();
    assert.equal(await group.count(),1);
    assert.equal(await page.locator(".promo-code-box").count(),1);
-   assert.equal(await page.getByRole("button",{name:/Add \$/}).count(),1); // generator is offered in the power cards only
+   assert.equal(await group.getByRole("radio",{name:/I need a generator/}).count(),1);
+   assert.equal(await page.getByRole("button",{name:/^Add Generator$/}).count(),0); // generator is offered in the power cards only
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,"horizontal overflow");
    const yes=group.getByRole("radio",{name:/Yes, I have power/});
    const gen=group.getByRole("radio",{name:/I need a generator/});
@@ -151,7 +152,7 @@ test("nonpowered equipment omits power questions and setup and accessories remai
    const setup=page.getByRole("checkbox",{name:/Setup and teardown/});
    assert.equal(await setup.count(),1);
    await setup.check();
-   await page.getByRole("button",{name:/Add \$5\.00/}).click();
+   await page.getByRole("button",{name:"Add Table covers",exact:true}).click();
    await fillContact(page);await waitQuote(page);
    assert.equal(quotes.at(-1).setupSelected,true);
    assert.equal(quotes.at(-1).customerCatalogAddons[0].catalogId,accessory.id);

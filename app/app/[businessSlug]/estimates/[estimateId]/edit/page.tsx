@@ -2,12 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import EstimateForm from "@/components/EstimateForm";
 import { canManageFinancials as canManageCustomers } from "@/lib/access";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../../WorkspaceNav";
 import { updateEstimate, type EstimateLineDraft } from "../../actions";
 
 export default async function EditEstimate({ params }: { params: Promise<{ businessSlug:string; estimateId:string }> }) {
-  const { businessSlug, estimateId } = await params; const { supabase,business,role }=await requireWorkspace(businessSlug);
+  const { businessSlug, estimateId } = await params; const { supabase,business,role }=await requireFinancialWorkspace(businessSlug);
   const [{data:estimate},{data:lines},{data:fees},{data:customers},{data:locations},{data:jobs},{data:priceItems},{data:taxRates}] = await Promise.all([
     supabase.from("estimates").select("*").eq("id",estimateId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle(),
     supabase.from("estimate_line_items").select("*").eq("estimate_id",estimateId).eq("business_id",business.id).order("sort_order"),

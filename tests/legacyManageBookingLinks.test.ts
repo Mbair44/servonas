@@ -12,7 +12,7 @@ function fixture(){
   booking_manage_tokens:[],completed_job_payment_operations:[{id:"op",business_id:"csb",job_id:"job",status:"quarantined"}]
  };
  const db={from(table:string){
-  let filters:Array<(r:any)=>boolean>=[],patch:any=null,insert:any=null;
+  const filters:Array<(r:any)=>boolean>=[]; let patch:any=null,insert:any=null;
   const q:any={
    select(){return q},eq(k:string,v:any){filters.push(r=>r[k]===v);return q},
    neq(k:string,v:any){filters.push(r=>r[k]!==v);return q},

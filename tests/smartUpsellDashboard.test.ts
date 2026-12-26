@@ -69,8 +69,8 @@ test("public offer views become persisted lifecycle events without exposing IDs"
  const source=fs.readFileSync("lib/smartUpsellOfferPage.ts","utf8");assert.match(source,/next_status:"viewed"/);assert.match(source,/if\(offer\.status==="sent"\)/);
 });
 
-test("activation requires independent server gates",()=>{
+test("activation stays disabled until revision-bound checkout is available",()=>{
  const prior={sms:process.env.SMART_UPSELL_AUTOMATED_SMS_ENABLED,checkout:process.env.SMART_UPSELL_CHECKOUT_PREPARATION_ENABLED,reconciled:process.env.SMART_UPSELL_FINANCIAL_RECONCILIATION_VALIDATED,admin:process.env.SMART_UPSELL_ADMIN_ACTIVATION_ENABLED};
- process.env.SMART_UPSELL_AUTOMATED_SMS_ENABLED="true";process.env.SMART_UPSELL_CHECKOUT_PREPARATION_ENABLED="true";process.env.SMART_UPSELL_FINANCIAL_RECONCILIATION_VALIDATED="true";delete process.env.SMART_UPSELL_ADMIN_ACTIVATION_ENABLED;assert.equal(smartUpsellActivationEnabled(),false);process.env.SMART_UPSELL_ADMIN_ACTIVATION_ENABLED="true";assert.equal(smartUpsellActivationEnabled(),true);
+ process.env.SMART_UPSELL_AUTOMATED_SMS_ENABLED="true";process.env.SMART_UPSELL_CHECKOUT_PREPARATION_ENABLED="true";process.env.SMART_UPSELL_FINANCIAL_RECONCILIATION_VALIDATED="true";delete process.env.SMART_UPSELL_ADMIN_ACTIVATION_ENABLED;assert.equal(smartUpsellActivationEnabled(),false);process.env.SMART_UPSELL_ADMIN_ACTIVATION_ENABLED="true";assert.equal(smartUpsellActivationEnabled(),false);
  for(const [key,value] of Object.entries(prior)){const envKey={sms:"SMART_UPSELL_AUTOMATED_SMS_ENABLED",checkout:"SMART_UPSELL_CHECKOUT_PREPARATION_ENABLED",reconciled:"SMART_UPSELL_FINANCIAL_RECONCILIATION_VALIDATED",admin:"SMART_UPSELL_ADMIN_ACTIVATION_ENABLED"}[key]!;if(value===undefined)delete process.env[envKey];else process.env[envKey]=value;}
 });

@@ -5,9 +5,9 @@ import {issueStaffManageLink} from "./staffLink";
 import {authorizationEnabled,createAuthorizationRequest} from "./paymentAuthorization";
 import {deliverBookingPaymentLink} from "./paymentAuthorizationNotification";
 
-async function authorized(slug:string,bookingId:string){
+async function authorized(slug:string,bookingId:string,requireEnabled=true){
  const {business,role,user}=await requireWorkspace(slug);
- if(!["owner","admin"].includes(role)||!authorizationEnabled(business.id))throw new Error("Not authorized.");
+ if(!["owner","admin"].includes(role)||(requireEnabled&&!authorizationEnabled(business.id)))throw new Error("Not authorized.");
  const db=getSupabaseAdmin();if(!db)throw new Error("Unavailable.");
  const {data:b,error}=await db.from("bookings").select("id,job_id,balance_due_cents,total_cents,amount_paid_cents,updated_at,final_payment_authorized_at,final_payment_authorization_version,balance_charge_scheduled_for")
   .eq("business_id",business.id).eq("id",bookingId).maybeSingle();
@@ -16,10 +16,12 @@ async function authorized(slug:string,bookingId:string){
 }
 export async function bookingAuthorizationStatus(slug:string,bookingId:string){
  try{
-  const {db,b,business}=await authorized(slug,bookingId);
-  const {data:a,error}=await db.from("booking_payment_authorizations").select("status,expires_at,amount_cents,charge_at,booking_revision,total_cents,paid_cents")
-   .eq("business_id",business.id).eq("booking_id",bookingId).order("created_at",{ascending:false}).limit(1).maybeSingle();
+  const {db,b,business}=await authorized(slug,bookingId,false);
+  const {data:a,error}=await db.from("booking_payment_authorizations").select("status,expires_at,amount_cents,charge_at,booking_revision,total_cents,paid_cents,created_at,authorized_at")
+   .eq("business_id",business.id).eq("booking_id",bookingId).order("created_at",{ascending:false}).limit(20);
   if(error)throw error;
+  const current=a?.[0];
+  const history=(a??[]).map(row=>({status:row.status,requestedAt:row.created_at,authorizedAt:row.authorized_at,chargeAt:row.charge_at,amountCents:row.amount_cents,expiresAt:row.expires_at}));
   const {data:delivery}=await db.from("booking_payment_request_deliveries").select("status,channel")
    .eq("business_id",business.id).eq("booking_id",bookingId).order("created_at",{ascending:false}).limit(1).maybeSingle();
   const deliveryStatus=delivery?.status==="uncertain"||delivery?.status==="sending"?"Delivery requires review":delivery?.status==="sent"?`Sent by ${delivery.channel}`:null;
@@ -27,13 +29,16 @@ export async function bookingAuthorizationStatus(slug:string,bookingId:string){
    .eq("business_id",business.id).eq("booking_id",bookingId)
    .in("change_type",["payment_authorization_requested","payment_authorization_accepted","payment_collection_deferred"])
    .order("created_at",{ascending:false}).limit(8);
-  const details={deliveryStatus,events:events??[]};
-  if(Number(b.balance_due_cents)<=0)return {status:"Paid in full",amount:0,date:null,...details};
-  if(b.final_payment_authorized_at&&b.final_payment_authorization_version==="jira136_reauth_v1"&&a?.status==="authorized"&&new Date(a.booking_revision).getTime()===new Date(b.updated_at).getTime()&&Number(a.amount_cents)===Number(b.balance_due_cents))
-   return {status:"Automatic payment authorized",amount:Number(a?.amount_cents??0),date:b.balance_charge_scheduled_for,...details};
-  if(a?.status==="requested"&&new Date(a.booking_revision).getTime()===new Date(b.updated_at).getTime())return {status:new Date(a.expires_at).getTime()>Date.now()?"Authorization requested":"Authorization expired",amount:Number(a.amount_cents),date:a.charge_at,...details};
+  const details={deliveryStatus,events:events??[],history};
+  const {data:projection}=await db.rpc("booking_job_payment_projection",{p_business:business.id,p_booking:bookingId});
+  if(b.total_cents===0&&b.balance_due_cents===0)return {status:"No payment required",amount:0,date:null,...details};
+  if(b.balance_due_cents===0)return {status:projection==="paid"?"Paid in full":"Financial review required",amount:0,date:null,...details};
+  if(b.balance_due_cents==null)return {status:"Financial review required",amount:0,date:null,...details};
+  if(b.final_payment_authorized_at&&b.final_payment_authorization_version==="jira136_reauth_v1"&&current?.status==="authorized"&&new Date(current.booking_revision).getTime()===new Date(b.updated_at).getTime()&&Number(current.amount_cents)===Number(b.balance_due_cents))
+   return {status:"Automatic payment authorized",amount:Number(current?.amount_cents??0),date:b.balance_charge_scheduled_for,...details};
+  if(current?.status==="requested"&&new Date(current.booking_revision).getTime()===new Date(b.updated_at).getTime())return {status:new Date(current.expires_at).getTime()>Date.now()?"Authorization requested":"Authorization expired",amount:Number(current.amount_cents),date:current.charge_at,...details};
   if(b.final_payment_authorized_at&&b.balance_charge_scheduled_for&&!b.final_payment_authorization_version?.startsWith("jira136_reauth"))
-   return {status:"Automatic payment authorized",amount:Number(b.balance_due_cents),date:b.balance_charge_scheduled_for,...details};
+   return {status:"Financial review required",amount:0,date:null,...details};
   return {status:"Manual payment required",amount:Number(b.balance_due_cents),date:null,...details};
  }catch{return null;}
 }

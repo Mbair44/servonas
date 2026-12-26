@@ -3,7 +3,7 @@ import Link from "next/link";
 import {notFound} from "next/navigation";
 import {WorkspaceNav} from "../../../WorkspaceNav";
 import {MixedBookingLines} from "@/components/MixedBookingLines";
-import {requireWorkspaceCapability} from "@/lib/workspace";
+import {requireFinancialWorkspaceCapability} from "@/lib/workspace";
 import {resolveMixedRecovery} from "../actions";
 import {canManageBusiness,canManageFinancials as canManageCustomers} from "@/lib/access";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
@@ -13,7 +13,7 @@ import {publicMoney} from "@/lib/publicBookingNumbers";
 export default async function MixedBookingDetails({params,searchParams}:{params:Promise<{businessSlug:string;bookingId:string}>;searchParams:Promise<{recoveryError?:string}>}){
  const {businessSlug,bookingId}=await params;
  const {recoveryError}=await searchParams;
- const {business,role,supabase}=await requireWorkspaceCapability(businessSlug,"invoices");
+ const {business,role,supabase}=await requireFinancialWorkspaceCapability(businessSlug,"invoices");
  if(!canManageCustomers(role))notFound();
  const {data:booking}=await supabase.from("bookings")
   .select("booking_number,status,total_cents,subtotal_cents,tax_cents,discount_cents,delivery_fee_cents,amount_paid_cents,refunded_cents,balance_due_cents,delivery_address,delivery_city,delivery_state,delivery_zip,event_start_time,event_end_time,tax_snapshot,booking_items(rental_date,inventory_item_id,item_name_snapshot,inventory_items(name)),booking_bundle_selections(rental_subtotal_cents,bundle_snapshot,selection_snapshot)")

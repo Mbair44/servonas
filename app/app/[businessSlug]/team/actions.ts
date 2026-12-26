@@ -426,3 +426,15 @@ export async function setEmployeeCollectionPermission(businessSlug: string, form
   revalidatePath(`/app/${businessSlug}/team`);
   redirect(`/app/${businessSlug}/team/${employeeId}?success=${encodeURIComponent(enabled ? "Cash/check collection permission enabled." : "Cash/check collection permission disabled.")}`);
 }
+
+export async function setEmployeeFinancialPermission(businessSlug:string, employeeId:string, formData:FormData) {
+  const {supabase,business}=await (await import("@/lib/workspace")).requireFinancialAdministration(businessSlug);
+  const enabled=formData.get("enabled")==="true";
+  const {error}=await supabase.rpc("set_employee_financial_permission",{
+    p_business_id:business.id,p_employee_id:employeeId,p_enabled:enabled,
+  });
+  if(error)redirect(`/app/${encodeURIComponent(businessSlug)}/team/${encodeURIComponent(employeeId)}?error=${encodeURIComponent("Financial permission could not be changed.")}`);
+  revalidatePath(`/app/${businessSlug}/team/${employeeId}`);
+  revalidatePath(`/app/${businessSlug}`,"layout");
+  redirect(`/app/${encodeURIComponent(businessSlug)}/team/${encodeURIComponent(employeeId)}?success=${encodeURIComponent("Financial permission updated.")}`);
+}

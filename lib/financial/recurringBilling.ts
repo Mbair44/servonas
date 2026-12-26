@@ -1,3 +1,4 @@
+import {reconcileAutomaticFailure} from "./reconcileAutomaticFailure";
 import {bookingPaymentNeedsReview} from "@/lib/bookingManage/paymentSafety";
 import {isMixedBookingSnapshot,loadRentalBundlePresentation} from "@/lib/rentalBookingPresentation";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
@@ -272,7 +273,14 @@ async function runCompletedJobBilling(jobId:string,options:CompletionBillingOpti
   },{stripeAccount:account.provider_account_id,idempotencyKey:attemptKey});
   providerIntentId=intent.id;
   await associatePaymentAllocationIntent(db,{allocationId:allocation?.id??null,businessId:invoice.business_id,paymentIntentId:intent.id});
-  const status=intent.status==="succeeded"?"succeeded":intent.status==="canceled"?"canceled":intent.status==="processing"?"processing":"requires_action";
+  if(intent.status==="requires_payment_method"||intent.status==="canceled"){
+   const reconciled=await reconcileAutomaticFailure(db,{stripe:stripeClient(),businessId:invoice.business_id,
+    accountId:account.provider_account_id,paymentId:payment.id,intentId:intent.id,
+    amountCents:collectibleAmount,currency:invoice.currency,occurredAt:null});
+   if(reconciled)return {ok:true,invoiceId,action:"payment_failed",error:"payment_declined"};
+   throw new Error("Automatic payment outcome requires reconciliation");
+  }
+  const status=intent.status==="succeeded"?"succeeded":intent.status==="processing"?"processing":"requires_action";
   const {error:reconcileError}=await db.rpc("reconcile_invoice_online_payment",{
    p_business_id:invoice.business_id,p_payment_id:payment.id,p_status:status,
    p_payment_intent_id:intent.id,p_charge_id:null,p_payment_method_type:"card",p_receipt_url:null,
@@ -293,6 +301,19 @@ async function runCompletedJobBilling(jobId:string,options:CompletionBillingOpti
   return{ok:true,invoiceId,action:"payment_failed"};
  }catch(error){
   const detail=stripeProviderError(error);
+  // A Stripe error may carry the intent even when create() throws. Retrieve
+  // it in the owning account before retiring it or releasing any blocker.
+  const raw=error as {payment_intent?:{id?:string}|string;raw?:{payment_intent?:{id?:string}|string}};
+  const ref=raw?.payment_intent??raw?.raw?.payment_intent;
+  const candidate=providerIntentId??(typeof ref==="string"?ref:ref?.id);
+  if(candidate){
+   try{
+    const reconciled=await reconcileAutomaticFailure(db,{stripe:stripeClient(),businessId:invoice.business_id,
+     accountId:account.provider_account_id,paymentId:payment.id,intentId:candidate,
+     amountCents:collectibleAmount,currency:invoice.currency,occurredAt:null});
+    if(reconciled)return {ok:true,invoiceId,action:"payment_failed",error:"payment_declined"};
+   }catch{/* Preserve quarantine if provider evidence or the transaction is unavailable. */}
+  }
   // A timeout or process failure is not evidence that Stripe declined the card.
   // Keep the same payment identity and require verified provider reconciliation.
   if(providerIntentId){

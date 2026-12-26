@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { canManageFinancials as canManageCustomers } from "@/lib/access";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../WorkspaceNav";
 import { archivePriceBookCategory, createPriceBookCategory, updatePriceBookCategory } from "../actions";
 
@@ -12,7 +12,7 @@ export default async function PriceBookCategories({
 }) {
   const { businessSlug } = await params;
   const q = await searchParams;
-  const { supabase, business, role } = await requireWorkspace(businessSlug);
+  const { supabase, business, role } = await requireFinancialWorkspace(businessSlug);
   const { data: categories, error } = await supabase.from("price_book_categories")
     .select("id,name,description,is_active,is_deleted,sort_order,price_book_items(id,is_active,is_deleted)")
     .eq("business_id", business.id).order("sort_order").order("name");

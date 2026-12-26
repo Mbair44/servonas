@@ -39,13 +39,13 @@ test("tax calculation uses an explicit item classification and fails closed when
  assert.match(checkout,/select\("id,business_id,active,is_taxable"\)/);
 });
 
-test("automated SMS requires checkout readiness as well as the SMS gate",()=>{
+test("automated SMS stays disabled until revision-bound checkout is available",()=>{
  const keys=["SMART_UPSELL_AUTOMATED_SMS_ENABLED","SMART_UPSELL_CHECKOUT_PREPARATION_ENABLED","SMART_UPSELL_FINANCIAL_RECONCILIATION_VALIDATED"] as const;
  const prior=Object.fromEntries(keys.map(key=>[key,process.env[key]]));
  process.env.SMART_UPSELL_AUTOMATED_SMS_ENABLED="true";delete process.env.SMART_UPSELL_CHECKOUT_PREPARATION_ENABLED;delete process.env.SMART_UPSELL_FINANCIAL_RECONCILIATION_VALIDATED;
  assert.equal(smartUpsellAutomationReady(),false);
  process.env.SMART_UPSELL_CHECKOUT_PREPARATION_ENABLED="true";process.env.SMART_UPSELL_FINANCIAL_RECONCILIATION_VALIDATED="true";
- assert.equal(smartUpsellAutomationReady(),true);
+ assert.equal(smartUpsellAutomationReady(),false);
  for(const key of keys){if(prior[key]===undefined)delete process.env[key];else process.env[key]=prior[key];}
  assert.match(sms,/if\(!smartUpsellAutomationReady\(\)\)/);
  assert.match(sms,/Checkout validation gate is unavailable; SMS was not sent/);

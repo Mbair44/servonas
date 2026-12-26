@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ServiceCatalogForm } from "@/components/ServiceCatalogForm";
 import { canManageFinancials as canManageCustomers } from "@/lib/access";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../../WorkspaceNav";
 import { updateCatalogService } from "../../actions";
 
@@ -14,7 +14,7 @@ export default async function EditCatalogService({
 }) {
   const { businessSlug, serviceId } = await params;
   const q = await searchParams;
-  const { supabase, business, role } = await requireWorkspace(businessSlug);
+  const { supabase, business, role } = await requireFinancialWorkspace(businessSlug);
   const { data: service } = await supabase.from("services")
     .select("id,name,description,duration_minutes,price_amount,price_label,recurring_allowed,required_skills,active")
     .eq("id", serviceId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();

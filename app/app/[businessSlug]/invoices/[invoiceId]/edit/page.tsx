@@ -3,13 +3,13 @@ import { notFound } from "next/navigation";
 import EstimateForm from "@/components/EstimateForm";
 import { canManageFinancials as canManageCustomers } from "@/lib/access";
 import { stripePaymentsReady } from "@/lib/stripeConnect";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireFinancialWorkspace } from "@/lib/workspace";
 import { WorkspaceNav } from "../../../WorkspaceNav";
 import type { EstimateLineDraft } from "../../../estimates/actions";
 import { updateInvoice } from "../../actions";
 
 export default async function EditInvoice({params}:{params:Promise<{businessSlug:string;invoiceId:string}>}){
-  const {businessSlug,invoiceId}=await params,{supabase,business,role}=await requireWorkspace(businessSlug);
+  const {businessSlug,invoiceId}=await params,{supabase,business,role}=await requireFinancialWorkspace(businessSlug);
   const [{data:invoice},{data:lines},{data:fees},{data:customers},{data:locations},{data:jobs},{data:priceItems},{data:billingSettings},{data:paymentAccount}]=await Promise.all([
     supabase.from("invoices").select("*").eq("id",invoiceId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle(),
     supabase.from("invoice_line_items").select("*").eq("invoice_id",invoiceId).eq("business_id",business.id).order("sort_order"),

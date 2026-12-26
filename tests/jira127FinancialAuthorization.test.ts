@@ -40,9 +40,9 @@ test("financial routes use owner/admin financial authorization", async () => {
   const invoicePage = await read("app/app/[businessSlug]/invoices/page.tsx");
   const invoiceActions = await read("app/app/[businessSlug]/invoices/actions.ts");
   const customerPage = await read("app/app/[businessSlug]/customers/[customerId]/page.tsx");
-  assert.match(invoicePage, /canManageFinancials/);
-  assert.match(invoiceActions, /canManageFinancials/);
-  assert.match(customerPage, /financialReader=canManageFinancials/);
+  assert.match(invoicePage, /requireFinancialWorkspace\(businessSlug\)/);
+  assert.match(invoiceActions, /requireFinancialWorkspaceCapability/);
+  assert.match(customerPage, /financialReader=await resolveWorkspaceFinancialAccess/);
   assert.match(customerPage, /financialReader\?supabase\.from\("invoices"/);
   assert.match(customerPage, /financialReader\?"id,job_number,title/);
   assert.doesNotMatch(customerPage, /supabase\.from\("customers"\)\.select\("\*"\)/);
@@ -68,7 +68,8 @@ test("v2 payment contract fails closed and is integrated into native mobile", as
   assert.match(migration, /coalesce\(v_state,'financial_state_unavailable'\)/);
   assert.match(mobileRoute, /technician_operational_payment_summary_v2/);
   assert.match(mobileContract, /collectionAuthorized/);
-  assert.match(mobileScreen, /Unable to verify payment/);
+  assert.match(mobileScreen, /operationalPaymentIndicator/);
+  assert.match(await read("packages/shared/src/operationalPaymentIndicator.ts"), /Contact office before completing delivery/);
 });
 
 test("RLS boundary removes manager financial policies and preserves owner/admin policies", async () => {

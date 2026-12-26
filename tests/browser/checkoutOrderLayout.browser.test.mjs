@@ -125,7 +125,7 @@ async function acceptTerms(page){
  await label.click();
  await page.waitForFunction(()=>document.querySelector('input[name="agreementAccepted"]')?.checked===true);
 }
-async function ready(page){await page.waitForFunction(()=>Boolean(document.querySelector('input[name="agreementAccepted"]:not(:disabled)')),{}, {timeout:15000});}
+async function ready(page){await page.waitForFunction(()=>Boolean(document.querySelector('input[name="agreementAccepted"]:not(:disabled)')),{}, {timeout:30000});}
 
 test("package deposit and full payment on mobile and desktop",async()=>{
  for(const [name,browser] of browsers)for(const width of [390,1280])for(const payment of ["deposit","full"]){

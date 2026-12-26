@@ -1,6 +1,6 @@
 import Link from "next/link";
 import {WorkspaceNav} from "../WorkspaceNav";
-import {requireWorkspace} from "@/lib/workspace";
+import {requireWorkspace,resolveWorkspaceFinancialAccess} from "@/lib/workspace";
 import {canManageCustomers} from "@/lib/access";
 import {jobPriorities,jobStatuses} from "@/lib/jobValidation";
 import {AddJobDrawer} from "@/components/AddJobDrawer";
@@ -13,8 +13,10 @@ const initials=(value:string)=>value.split(/\s+/).map(part=>part[0]).join("").sl
 const label=(value:string)=>value.replaceAll("_"," ").replace(/\b\w/g,letter=>letter.toUpperCase());
 
 export default async function Jobs({params,searchParams}:{params:Promise<{businessSlug:string}>;searchParams:Promise<Record<string,string|undefined>>}){
- const {businessSlug}=await params,query=await searchParams,{supabase,business,role}=await requireWorkspace(businessSlug);
- let jobsQuery=supabase.from("jobs").select("id,job_number,title,status,priority,starts_at,total_amount,created_at,assigned_technician_id,is_return_visit,return_visit_for_job_id,return_visit_reason,customers!jobs_customer_tenant_fk(first_name,last_name,company_name),service_locations!jobs_service_location_tenant_fk(location_name,street_address,city,state),services!jobs_service_tenant_fk(name)")
+ const {businessSlug}=await params,query=await searchParams,workspace=await requireWorkspace(businessSlug);
+ const {supabase,business,role}=workspace;
+ const financialAccess=await resolveWorkspaceFinancialAccess(workspace);
+ let jobsQuery=supabase.from("jobs").select("id,job_number,title,status,priority,starts_at,created_at,assigned_technician_id,is_return_visit,return_visit_for_job_id,return_visit_reason,customers!jobs_customer_tenant_fk(first_name,last_name,company_name),service_locations!jobs_service_location_tenant_fk(location_name,street_address,city,state),services!jobs_service_tenant_fk(name)")
   .eq("business_id",business.id).eq("is_deleted",false);
  if(query.status&&query.status!=="all")jobsQuery=jobsQuery.eq("status",query.status);
  if(query.priority&&query.priority!=="all")jobsQuery=jobsQuery.eq("priority",query.priority);
@@ -43,8 +45,13 @@ export default async function Jobs({params,searchParams}:{params:Promise<{busine
   throw new Error("Jobs could not be loaded.");
  }
 
+ const {data:financialRows,error:financialError}=financialAccess
+  ?await supabase.from("jira127_financial_jobs").select("id,total_amount").eq("business_id",business.id)
+  :{data:[],error:null};
+ if(financialError) throw new Error("Job financial totals could not be loaded.");
+ const totals=new Map((financialRows??[]).map(row=>[row.id,Number(row.total_amount)]));
  const requestedSort=query.sort==="status"?"status":query.sort==="newest"?"newest":query.sort==="scheduled"?"scheduled":query.sort;
- const sort=(sortKeys as readonly string[]).includes(requestedSort??"")?requestedSort as JobSort:"scheduled";
+ const sort=(requestedSort!=="total"||financialAccess)&&(sortKeys as readonly string[]).includes(requestedSort??"")?requestedSort as JobSort:"scheduled";
  const direction=query.direction==="desc"?"desc":query.direction==="asc"?"asc":sort==="newest"?"desc":"asc";
  const technicianName=(id:string|null)=>technicians?.find(item=>item.id===id)?.preferred_name??"";
  const customerName=(job:NonNullable<typeof jobs>[number])=>{const customer=relation(job.customers);return customer?.company_name||[customer?.first_name,customer?.last_name].filter(Boolean).join(" ")||"No customer";};
@@ -56,7 +63,7 @@ export default async function Jobs({params,searchParams}:{params:Promise<{busine
    if(sort==="status")return job.status;
    if(sort==="technician")return technicianName(job.assigned_technician_id)||"\uffff";
    if(sort==="scheduled")return job.starts_at?new Date(job.starts_at).getTime():Number.MAX_SAFE_INTEGER;
-   if(sort==="total")return Number(job.total_amount??0);
+   if(sort==="total")return Number(totals.get(job.id)??0);
    if(sort==="newest")return new Date(job.created_at).getTime();
    return Number(job.job_number);
   };
@@ -116,7 +123,7 @@ export default async function Jobs({params,searchParams}:{params:Promise<{busine
     </form>
 
     <div className="jobs-table" role="table" aria-label="Jobs">
-     <div className="jobs-table-head" role="row">{sortHeader("job","Job")}{sortHeader("customer","Customer")}{sortHeader("status","Status")}{sortHeader("technician","Technician")}{sortHeader("scheduled","Scheduled")}{sortHeader("total","Total")}</div>
+     <div className="jobs-table-head" role="row">{sortHeader("job","Job")}{sortHeader("customer","Customer")}{sortHeader("status","Status")}{sortHeader("technician","Technician")}{sortHeader("scheduled","Scheduled")}{financialAccess&&sortHeader("total","Total")}</div>
      {visible.length?visible.map(job=>{
       const customer=relation(job.customers),location=relation(job.service_locations),service=relation(job.services),technician=technicians?.find(item=>item.id===job.assigned_technician_id);
       const customerName=customer?.company_name||[customer?.first_name,customer?.last_name].filter(Boolean).join(" ")||"No customer";
@@ -126,7 +133,7 @@ export default async function Jobs({params,searchParams}:{params:Promise<{busine
        <span role="cell"><em className={`job-status ${job.status}`}>{label(job.status)}</em><small className={`job-priority ${job.priority}`}>{label(job.priority)}</small></span>
        <span role="cell">{technician?.preferred_name||<b className="jobs-unassigned">Unassigned</b>}</span>
        <time role="cell" dateTime={job.starts_at??undefined}>{formatDate(job.starts_at)}</time>
-       <strong role="cell">{money(job.total_amount)}</strong>
+       {financialAccess&&<strong role="cell">{money(totals.get(job.id)??null)}</strong>}
       </Link>;
      }):<div className="dashboard-empty"><strong>No matching jobs.</strong><p>Adjust the filters or create a new job.</p></div>}
     </div>
@@ -140,7 +147,7 @@ export default async function Jobs({params,searchParams}:{params:Promise<{busine
     <section className="customer-drawer-summary" aria-label="Job summary">
      <div><span>Scheduled</span><strong>{formatDate(selected.starts_at)}</strong></div>
      <div><span>Technician</span><strong>{selectedTechnician?.preferred_name||"Unassigned"}</strong></div>
-     <div><span>Total</span><strong>{money(selected.total_amount)}</strong></div>
+     {financialAccess&&<div><span>Total</span><strong>{money(totals.get(selected.id)??null)}</strong></div>}
      <Link href={`${base}/${selected.id}`}>View full job record <span aria-hidden="true">→</span></Link>
     </section>
     <nav aria-label="Job detail sections"><span className="active">Overview</span><Link href={`${base}/${selected.id}`}>Full details</Link></nav>
@@ -151,7 +158,7 @@ export default async function Jobs({params,searchParams}:{params:Promise<{busine
      <div><dt>Technician</dt><dd>{selectedTechnician?.preferred_name||"Unassigned"}</dd></div>
      <div><dt>Priority</dt><dd>{label(selected.priority)}</dd></div>
      <div><dt>Visit type</dt><dd>{selected.is_return_visit?"Return visit":"Original visit"}</dd></div>
-     <div><dt>Total</dt><dd>{money(selected.total_amount)}</dd></div>
+     {financialAccess&&<div><dt>Total</dt><dd>{money(totals.get(selected.id)??null)}</dd></div>}
     </dl>
     {selected.is_return_visit&&<section className="return-visit-summary"><h3>Return visit</h3><p>{selected.return_visit_reason||"No return reason recorded."}</p>{selected.return_visit_for_job_id&&<Link href={`${base}/${selected.return_visit_for_job_id}`}>View original job →</Link>}</section>}<section><h3>Service location</h3>{selectedLocation?<p><strong>{selectedLocation.location_name}</strong><br/>{selectedLocation.street_address}<br/>{selectedLocation.city}, {selectedLocation.state}</p>:<p>No saved service location.</p>}</section>
     <section className="jobs-detail-actions"><h3>Quick actions</h3><Link className="sv-button" href={`${base}/${selected.id}`}>Open job</Link>{canEdit&&<Link className="employee-quick-action" href={`${base}/${selected.id}/edit`}>Edit job</Link>}</section>

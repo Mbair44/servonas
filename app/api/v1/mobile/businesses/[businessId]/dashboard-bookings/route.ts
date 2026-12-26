@@ -10,7 +10,7 @@ export async function GET(request:Request,{params}:{params:Promise<{businessId:s
   const {businessId}=await params,context=await createMobileAuthorizationContext(request);
   requireOffice(requireMobileWorkspace(context,businessId));
   const business=await mobileBusiness(context,businessId);
-  const {data,error}=await context.supabase.from("bookings")
+  const {data,error}=await context.supabase.from("operational_bookings")
    .select("id,booking_number,status,rental_starts_at,job_id,customer_id")
    .eq("business_id",businessId).gte("rental_starts_at",new Date().toISOString())
    .in("status",["pending_payment","paid","confirmed"])

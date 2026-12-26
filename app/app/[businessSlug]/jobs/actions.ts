@@ -17,7 +17,7 @@ import {compareJobEditSchedule,type JobScheduleSnapshot} from "@/lib/jobs/editSc
 import { checkChangedJobSchedule, validateTechnicianAssignmentConflict } from "@/lib/jobScheduling";
 import { jobPriorities, jobStatuses, nonNegativeMoney, paymentStatuses, validateJobTimes } from "@/lib/jobValidation";
 import { canTransitionJob, type JobStatus } from "@/lib/jobStatusTransitions";
-import { requireWorkspaceCapability } from "@/lib/workspace";
+import { requireWorkspaceCapability, requireFinancialWorkspaceCapability } from "@/lib/workspace";
 import {applyAssistedBookingAttribution} from "@/lib/assistedBookingAttribution";
 import {jobMarketingSource} from "@/lib/jobMarketingSource";
 import {confirmJobReturn,jobReturnContext,recordJobReturnReport} from "@/lib/jobs/rentalReturn";
@@ -253,6 +253,12 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
       return {error:error instanceof Error?error.message:"Equipment verification could not be loaded.",values};
     }
   }
+  // A replacement changes the agreed booking and must use a revision-bound amendment.
+  const bookingItemId=text(formData,"bookingItemId"),replacementInventoryItemId=text(formData,"rentalInventoryItemId");
+  const currentBookingItem=linkedBookingForPricing?.booking_items?.find((item:{id:string;inventory_item_id:string})=>item.id===bookingItemId);
+  if(bookingItemId&&replacementInventoryItemId&&(!currentBookingItem||currentBookingItem.inventory_item_id!==replacementInventoryItemId)){
+    return {error:"Rental replacements require a booking amendment with an updated financial revision.",fieldErrors:{rentalInventoryItemId:"Use the booking amendment workflow."},values};
+  }
   const editablePayload = statusChanged ? { ...payload, status: owned.status } : payload;
   // Linked rental bookings retain their agreed financial snapshot during a job
   // reschedule. The database trigger owns availability, reservation movement,
@@ -285,16 +291,6 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
       const timeParts=(value:string|null)=>value?new Intl.DateTimeFormat("en-GB",{timeZone:business.timezone??"America/Phoenix",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(value)):null;
       const {error:bookingScheduleError}=await supabase.from("bookings").update({event_start_time:timeParts(payload.starts_at),event_end_time:timeParts(payload.ends_at)}).eq("id",booking.id).eq("business_id",business.id);
       if(bookingScheduleError)return{error:"The job was saved, but its booking schedule could not be updated.",values};
-    }
-  }
-  const bookingItemId=text(formData,"bookingItemId"),replacementInventoryItemId=text(formData,"rentalInventoryItemId");
-  const currentBookingItem = linkedBookingForPricing?.booking_items?.find((item:{id:string;inventory_item_id:string})=>item.id===bookingItemId);
-  if(bookingItemId&&replacementInventoryItemId&&currentBookingItem?.inventory_item_id!==replacementInventoryItemId){
-    const {error:rentalSwapError}=await supabase.rpc("swap_booking_rental_item",{p_business_id:business.id,p_job_id:jobId,p_booking_item_id:bookingItemId,p_new_inventory_item_id:replacementInventoryItemId});
-    if(rentalSwapError){
-      console.error("Booked rental item swap failed",{code:rentalSwapError.code,message:rentalSwapError.message,businessId:business.id,jobId,bookingItemId});
-      const unavailable=/already reserved|blocked|multi_day|max_days|quantity/i.test(rentalSwapError.message??"");
-      return{error:unavailable?"The replacement rental is not available for this booking’s date and time. The original rental remains reserved.":"The job price was saved, but the rental item could not be changed. The original rental remains reserved.",fieldErrors:{rentalInventoryItemId:unavailable?"Choose another available rental.":"The rental could not be changed."},values};
     }
   }
   const selectedTechnicians = prepared.technicianIds ?? [];
@@ -503,7 +499,7 @@ export async function saveRentalManifestProgress(slug: string, jobId: string, fo
 }
 
 export async function saveJobAddon(slug:string,jobId:string,formData:FormData){
- const {supabase,business,role}=await requireWorkspaceCapability(slug,"job_management");
+ const {supabase,business,role}=await requireFinancialWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
  if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
  const addonId=text(formData,"addonId")||null,catalogId=text(formData,"catalogId")||null,name=text(formData,"name"),description=text(formData,"description"),quantity=Number(text(formData,"quantity")||"1"),unitPrice=parseJobAddonPriceCents(formData.get("unitPrice")),isTaxable=formData.get("isTaxable")==="on";
@@ -514,7 +510,7 @@ export async function saveJobAddon(slug:string,jobId:string,formData:FormData){
 }
 
 export async function removeJobAddon(slug:string,jobId:string,formData:FormData){
- const {supabase,business,role}=await requireWorkspaceCapability(slug,"job_management");
+ const {supabase,business,role}=await requireFinancialWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
  if(await isMixedBookingJob(supabase,business.id,jobId))redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent(mixedBookingChangeMessage)}`);
  const addonId=text(formData,"addonId");if(!addonId)redirect(`/app/${slug}/jobs/${jobId}?error=Add-on+not+found`);
@@ -524,7 +520,7 @@ export async function removeJobAddon(slug:string,jobId:string,formData:FormData)
 }
 
 export async function saveJobAddonCatalog(slug:string,jobId:string,formData:FormData){
- const {supabase,business,role}=await requireWorkspaceCapability(slug,"job_management");
+ const {supabase,business,role}=await requireFinancialWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
  const name=text(formData,"name"),description=text(formData,"description"),price=parseJobAddonPriceCents(formData.get("unitPrice")),taxable=formData.get("isTaxable")==="on",taxCode=text(formData,"taxCode")||null;
  if(!name||price===null)redirect(`/app/${slug}/jobs/${jobId}?error=${encodeURIComponent("Enter a name and a valid default price.")}`);
@@ -547,7 +543,7 @@ export async function overrideBookingDeliveryFee(slug:string,jobId:string,formDa
 
 
 export async function chargeCompletedJobCardOnFile(slug:string,jobId:string){
- const {supabase,business,role}=await requireWorkspaceCapability(slug,"invoices");
+ const {supabase,business,role}=await requireFinancialWorkspaceCapability(slug,"invoices");
  if(!canManageFinancials(role))redirect(`/app/${slug}/jobs/${jobId}?error=Permission+denied`);
  const {data:job}=await supabase.from("jobs").select("id,status").eq("id",jobId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle();
  if(!job||job.status!=="completed")redirect(`/app/${slug}/jobs/${jobId}?error=Only+completed+jobs+can+be+charged`);

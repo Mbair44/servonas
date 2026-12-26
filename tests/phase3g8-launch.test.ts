@@ -62,7 +62,7 @@ test("signup checks the pause before creating an identity; login stays available
 });
 
 test("invited signup requires the matching active invitation token",async()=>{
- let row:any={email:"invite@example.test",expires_at:"2099-01-01T00:00:00Z",accepted_at:null,revoked_at:null};
+ const row:any={email:"invite@example.test",expires_at:"2099-01-01T00:00:00Z",accepted_at:null,revoked_at:null};
  const db={from(){const q:any={select(){return q},eq(_column:string,token:string){assert.equal(token,"secret");return q},
   async maybeSingle(){return {data:row,error:null}}};return q}};
  const check=(next:string,email="invite@example.test")=>validInvitedSignup(next,email,db as any);

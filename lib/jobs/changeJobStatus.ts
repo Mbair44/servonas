@@ -1,7 +1,7 @@
 import {scheduleBookingPush} from "@/lib/bookingPush/schedule";
 import {validateAppointmentConfirmationSchedule} from "@/lib/bookingPush/appointmentOffer";
 import {completionCollectionAvailable} from "@/lib/financial/completionCollectionAvailability";
-import {canManageFinancials} from "@/lib/access";
+import {canUseFinancialControls} from "@/lib/financial/actionAuthorization";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { JobNotificationService } from "@/lib/communications/jobNotificationService";
@@ -45,7 +45,8 @@ export async function changeJobStatusWorkflow(input: ChangeJobStatusInput): Prom
   if (!jobStatuses.includes(input.status as JobStatus)) {
     throw new JobStatusWorkflowError("INVALID_STATUS", "Invalid status.");
   }
-  if(input.collectPayment!==undefined&&(input.status!=="completed"||!canManageFinancials(input.actorRole)))
+  const financial=input.status==="completed"&&await canUseFinancialControls(input.supabase,input.businessId,input.actorRole);
+  if(input.collectPayment!==undefined&&(input.status!=="completed"||!financial))
     throw new JobStatusWorkflowError("INVALID_STATUS","Payment controls require financial permission.");
   const status = input.status as JobStatus;
   const { data: currentJob, error: currentError } = await input.supabase
@@ -116,8 +117,7 @@ export async function changeJobStatusWorkflow(input: ChangeJobStatusInput): Prom
   }
   if (status === "completed") {
     await Promise.allSettled([JobNotificationService.jobCompleted(input.jobId), JobNotificationService.reviewRequest(input.jobId)]);
-    const financial=canManageFinancials(input.actorRole);
-    const chargeAvailable=financial&&await completionCollectionAvailable(input.businessId,input.jobId,input.actorRole!);
+    const chargeAvailable=financial&&await completionCollectionAvailable(input.businessId,input.jobId,input.actorRole,input.supabase);
     const billing = await processCompletedJobBilling(input.jobId,financial&&input.collectPayment===false
       ?{completionCollection:"defer"}:financial&&(chargeAvailable||input.collectPayment===true)?{completionCollection:"charge"}:{});
     if (!billing.ok || ["payment_failed","unauthorized"].includes(billing.action??"")) {

@@ -39,7 +39,7 @@ test("confirmed service creation and transition schedule only after successful p
   assert.deepEqual(calls,["create_service_job_with_confirmation_origin"]);
   calls.length=0;fail=false;
   const {changeJobStatusWorkflow}=await import("../lib/jobs/changeJobStatus");
-  const jobDb={from:()=>({select:()=>({eq:()=>({eq:()=>({eq:()=>({maybeSingle:async()=>({data:{status:"pending"},error:null})})})})})})};
+  const jobDb={rpc:async(name:string)=>{assert.equal(name,"job_workflow_enforced");return {data:false,error:null};},from:()=>({select:()=>({eq:()=>({eq:()=>({eq:()=>({maybeSingle:async()=>({data:{status:"pending"},error:null})})})})})})};
   const transition={supabase:jobDb as never,businessId:"business",actorUserId:"actor",jobId:"job",status:"confirmed"};
   await changeJobStatusWorkflow(transition);
   assert.deepEqual(calls,["confirm_registered_service_job","schedule"]);

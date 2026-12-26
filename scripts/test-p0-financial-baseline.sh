@@ -14,12 +14,21 @@ files=(tests/criticalBookingReleaseGate.test.ts tests/assistedRentalItems.test.t
 run_gate() {
   local dir="$1" output="$2" status=0
   (cd "$dir" && node --import tsx --test --test-reporter=tap "${files[@]}") > "$output" 2>&1 || status=$?
-  [[ "$status" == 1 ]] || { echo "Unexpected test exit $status"; cat "$output"; return 1; }
-  grep '^not ok' "$output" | sed -E 's/^not ok [0-9]+ - //' | sort > "$output.failures"
-  [[ "$(wc -l < "$output.failures" | tr -d ' ')" == 7 ]] || { cat "$output.failures"; return 1; }
+  [[ "$status" == 0 || "$status" == 1 ]] || { cat "$output"; return 1; }
+  if grep -Eq '^not ok [0-9]+ - tests/.*\.test\.ts$' "$output"; then
+    echo "Test file failed to execute"; tail -80 "$output"; return 1
+  fi
+  grep '^not ok' "$output" | sed -E 's/^not ok [0-9]+ - //' | sort > "$output.failures" || true
+  echo "Gate $dir exit=$status"
 }
 run_gate "$tmp/base" "$tmp/base.tap"
 run_gate "$PWD" "$tmp/candidate.tap"
-diff -u "$tmp/base.tap.failures" "$tmp/candidate.tap.failures"
-echo 'PASS: the same seven financial gate failures occur on main and candidate'
+echo "Main failures:"
+cat "$tmp/base.tap.failures"
+echo "Candidate failures:"
 cat "$tmp/candidate.tap.failures"
+if [[ -s "$tmp/candidate.tap.failures" ]]; then
+  echo "The coordinated financial gate must pass."
+  exit 1
+fi
+echo 'PASS: coordinated financial gate passes; main results recorded above'

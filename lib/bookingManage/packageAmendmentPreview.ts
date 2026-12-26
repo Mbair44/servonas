@@ -11,6 +11,7 @@ type Request = {
   businessId: string; bookingId: string;
   additions: Array<{ inventoryItemId: string; quantity: number }>;
   authorizedDiscountBasisPoints: number; authorizationReference: string;
+  smartOffer?: {inventoryItemId:string;originalPriceCents:number;unitPriceCents:number};
 };
 
 /** Read-only server preview. The caller must authenticate an owner/admin before
@@ -102,9 +103,18 @@ export async function previewPreservedPackageAmendment(db: SupabaseClient, input
   const priceEvidence = {settings:pick(settings,settingKeys),items:ids.map(id=>({
     id,datePrice:prices.get(id)!.datePricingSnapshot,configuration:pick(prices.get(id)!.item,itemKeys)
   }))};
+  // Only the server-side Smart Upsell adapter supplies this offer. The
+  // commit contract independently checks the stored offer under lock.
+  if(input.smartOffer){
+    const offer=input.smartOffer, price=prices.get(offer.inventoryItemId);
+    if(ids.length!==1||input.additions[0].quantity!==1||ids[0]!==offer.inventoryItemId||
+      !price||price.finalRentalPriceCents!==offer.originalPriceCents||
+      !Number.isSafeInteger(offer.unitPriceCents)||offer.unitPriceCents<0||offer.unitPriceCents>offer.originalPriceCents)
+      throw new Error("The Smart Upsell catalog price changed.");
+  }
   const plan = planPackageAmendment({saved,discount:{basisPoints:input.authorizedDiscountBasisPoints,
     authorization:input.authorizationReference},additions:input.additions.map(x=>({
-      ...x,unitPriceCents:prices.get(x.inventoryItemId)!.finalRentalPriceCents
+      ...x,unitPriceCents:input.smartOffer?.unitPriceCents??prices.get(x.inventoryItemId)!.finalRentalPriceCents
     }))});
   // Validate the full booking's physical demand, including its package and
   // existing standalone reservations. Shared resource locks are held only for

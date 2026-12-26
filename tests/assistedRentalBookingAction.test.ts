@@ -7,6 +7,8 @@ import ts from 'typescript';
 import * as pricing from '../lib/assistedRentalItems.ts';
 import * as bundles from '../lib/rentalBundleResolver.ts';
 import * as bookingTax from '../lib/bookingTax.ts';
+import * as deliveryRules from '../lib/rentalDeliveryRules.ts';
+import * as deliveryAmount from '../lib/assistedDeliveryAmount.ts';
 const source=readFileSync(new URL('../app/app/[businessSlug]/assisted-booking/actions.ts',import.meta.url),'utf8');
 function fixture(fail=false){
  const calls:any[]=[],jobs:string[]=[],payments:string[]=[],messages:string[]=[];
@@ -15,6 +17,7 @@ function fixture(fail=false){
  const db={from:()=>query,rpc:async(name:string,args:any)=>{calls.push({name,args});return fail?{error:{message:'Castle is already reserved for that rental period.'}}:{data:{booking_id:'booking',booking_number:123}};}};
  const modules:Record<string,any>={
   '@/lib/rentalBundleResolver':bundles,
+  '@/lib/rentalDeliveryRules':deliveryRules,'@/lib/assistedDeliveryAmount':deliveryAmount,
   '@/lib/publicRentalPackages':{loadPublicRentalPackages:async()=>[{card:{id:'package',name:'Party package',weekdayCents:15000,weekendCents:15000},items:[{inventoryItemId:'a',quantity:1}],priceForDate:()=>15000}]},
   '@/lib/bookingPush/schedule':{scheduleBookingPush:()=>undefined},
   '@/lib/workspace':{requireWorkspaceCapability:async()=>({supabase:db,business:{id:'tenant',name:'Business',industry_profile:'party_rental'},role:'owner',user:{id:'staff'}})},

@@ -16,7 +16,10 @@ test("restricted test mode defaults off and requires exact server allowlist plus
 test("SMS disables the restricted test mode and checkout retains server validation",()=>{
  withTestConfig(()=>{process.env.SMART_UPSELL_AUTOMATED_SMS_ENABLED="true";assert.equal(restrictedSmartUpsellTestConfig(),null);});
  const checkout=read("lib/smartUpsellCheckout.ts"),staged=read("lib/bookingManage/stagedAmendments.ts"),action=read("app/app/[businessSlug]/marketing/smart-upsells/actions.ts"),route=read("app/api/smart-upsells/[token]/checkout/route.ts");
- assert.match(checkout,/isRestrictedSmartUpsellTestOffer/);assert.match(checkout,/restrictedTestStripeAccountId/);assert.match(staged,/sk_test_/);assert.match(staged,/Stripe test-mode connected account/);assert.match(action,/assertRestrictedSmartUpsellTestBooking/);assert.match(action,/restricted_test:true/);assert.doesNotMatch(action,/sendTenantTwilioMessage|send.*Email/);assert.match(route,/prepareSmartUpsellCheckout/);
+ assert.match(checkout,/isRestrictedSmartUpsellTestOffer/);assert.match(checkout,/restrictedTestStripeAccountId/);assert.match(staged,/sk_test_/);assert.match(staged,/Stripe test-mode connected account/);assert.match(action,/assertRestrictedSmartUpsellTestBooking/);assert.match(action,/restricted_test:true/);assert.doesNotMatch(action,/sendTenantTwilioMessage|send.*Email/);assert.match(route,/prepareRevisionSmartUpsellCheckout/);
+ const revision=read("lib/bookingManage/smartUpsellRevisionCheckout.ts");
+ assert.match(revision,/initial\.offer_metadata\?\.restricted_test===true\)throw/);
+ assert.ok(revision.indexOf("Restricted test offers require review")<revision.indexOf('db.rpc("stage_smart_upsell_revision"'));
 });
 
 test("restricted offers reuse the persisted hold, webhook, and amendment flow",()=>{

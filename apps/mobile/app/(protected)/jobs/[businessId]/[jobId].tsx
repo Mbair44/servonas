@@ -1,3 +1,4 @@
+import { operationalPaymentIndicator } from "@servonas/shared";
 import {createThemedStyles,useAppTheme} from "../../../../components/theme-provider";
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import {SafeAreaView} from "react-native-safe-area-context";
@@ -176,7 +177,7 @@ export default function JobDetail(){
     {!data.rentalManifest&&data.electrical?.length?<Section label="Electrical setup">{data.electrical.map((line,index)=><Text key={index} style={styles.detail}>{line}</Text>)}</Section>:null}
     {job.description?<Section label="Instructions"><Text style={styles.detail}>{job.description}</Text></Section>:null}
     <Section label="Assignment">{!assigned?<Pressable accessibilityRole="button" style={styles.messageButton} onPress={()=>setAssignment({jobId,target:"job"})}><Text style={styles.messageButtonText}>Assign technician</Text></Pressable>:null}<Text style={styles.detail}>{data.assignment.role==="primary"?"Primary technician":data.assignment.role==="helper"?"Helper technician":"Office access"}</Text><Text style={styles.muted}>{data.assignment.allowedActions.length?`Available actions: ${data.assignment.allowedActions.map(action=>action.replaceAll("_"," ")).join(", ")}.`:"Read-only details"}</Text></Section>
-    {!assigned&&["owner","admin"].includes(workspace?.membershipRole??"")?<Section label="Payment"><Text style={styles.detail}>{({no_payment_required:"No payment required",fully_paid:"Payment confirmed",outstanding_balance:"Outstanding balance",payment_required_before_delivery:"Payment required before delivery",office_attention_required:"Office attention required",financial_state_unavailable:"Unable to verify payment — Contact office"} as Record<string,string>)[data.payment.state]}</Text></Section>:null}</>}
+    {!rentalDetail&&data.payment&&<Section label="Payment"><Text style={styles.detail}>{operationalPaymentIndicator(data.payment.state)}</Text>{data.payment.collectionAuthorized&&data.payment.authorizedAmountCents>0?<Text style={styles.detail}>Authorized cash/check collection · {new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(data.payment.authorizedAmountCents/100)}</Text>:null}</Section>}</>}
     {!rentalDetail&&data.permittedStatusTransitions.includes("completed")&&
       <Section label="Completion"><Pressable accessibilityRole="button" style={styles.statusButton}
         disabled={returnPreview.isLoading||returnPreview.isError||statusMutation.isPending} onPress={()=>{if(returnPreview.data?.enabled){setSheetError(null);setSheetVisible(true);}else confirmStatus("completed");}}><Text style={styles.statusButtonText}>Complete Job</Text></Pressable></Section>}

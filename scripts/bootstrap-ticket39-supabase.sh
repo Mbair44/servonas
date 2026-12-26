@@ -150,6 +150,18 @@ for migration_path in "${temporary_migrations[@]}"; do
   done
   mv "$migration_path" "$remapped_path"
 done
+# The exact #39 bundle test applies its approved dependencies explicitly
+# after bootstrap. Later migrations depend on that bundle and belong to
+# the separate full-chain rehearsal.
+if [[ "${TICKET39_DEFER_LATER_MIGRATIONS:-0}" == 1 ]]; then
+  for migration in "$work_root"/supabase/migrations/*.sql; do
+    name="$(basename "$migration")"
+    if [[ "${name:0:14}" > "20261223160430" ]]; then
+      echo "Deferring from #39-only bootstrap: $name"
+      rm "$migration"
+    fi
+  done
+fi
 baseline="$work_root/supabase/migrations/20260722000000_legacy_epic_4_5_baseline.sql"
 {
   for foundation in \

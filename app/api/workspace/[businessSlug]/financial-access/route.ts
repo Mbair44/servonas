@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireWorkspace } from "@/lib/workspace";
-import { canManageFinancials } from "@/lib/access";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ businessSlug: string }> }) {
   const { businessSlug } = await params;
-  const { role } = await requireWorkspace(businessSlug);
-  return NextResponse.json({ allowed: canManageFinancials(role) }, { headers: { "cache-control": "private, no-store" } });
+  const { supabase, business, isPlatformAdmin } = await requireWorkspace(businessSlug);
+  const { data, error } = await supabase.rpc("financial_authorization", {p_business_id: business.id});
+  return NextResponse.json({ allowed: isPlatformAdmin || (!error && data?.ordinary === true) }, { headers: { "cache-control": "private, no-store" } });
 }

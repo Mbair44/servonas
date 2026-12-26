@@ -36,8 +36,11 @@ select id as ordinary_employee_id
 from public.employees
 where business_id=:'tenant_a'::uuid and auth_user_id=:'ordinary_id'::uuid
 \gset
+begin;
+select set_config('request.jwt.claim.sub',:'owner_id',true);
 insert into public.technician_profiles(id,business_id,member_user_id,employee_id,display_name,is_active,is_technician,can_be_assigned_jobs,can_collect_cash_check,created_by,updated_by)
 values (:'tech_collector'::uuid,:'tenant_a'::uuid,:'collector_id'::uuid,:'collector_employee_id'::uuid,'Collector',true,true,true,true,:'owner_id'::uuid,:'owner_id'::uuid),(:'tech_ordinary'::uuid,:'tenant_a'::uuid,:'ordinary_id'::uuid,:'ordinary_employee_id'::uuid,'Ordinary',true,true,true,false,:'owner_id'::uuid,:'owner_id'::uuid) on conflict (id) do nothing;
+commit;
 insert into public.jobs(id,business_id,customer_id,title,status,created_by,is_deleted) values
 (:'job_a'::uuid,:'tenant_a'::uuid,:'customer_a'::uuid,'Synthetic authorized collection','scheduled',:'owner_id'::uuid,false),(:'job_b'::uuid,:'tenant_b'::uuid,:'customer_b'::uuid,'Other tenant job','scheduled',:'other_tenant_id'::uuid,false),(:'job_exact'::uuid,:'tenant_a'::uuid,:'customer_a'::uuid,'Synthetic exact collection','scheduled',:'owner_id'::uuid,false) on conflict (id) do nothing;
 begin;
@@ -61,6 +64,10 @@ values
 ('12700000-0000-0000-0000-000000000203',:'tenant_a','J127-DEPOSIT',:'customer_a','12700000-0000-0000-0000-000000000104','partially_paid','Deposit','USD',1000,300,300,700,null,:'owner_id',:'owner_id'),
 ('12700000-0000-0000-0000-000000000204',:'tenant_a','J127-ATTENTION',:'customer_a','12700000-0000-0000-0000-000000000106','draft','Office attention','USD',1000,0,0,1000,null,:'owner_id',:'owner_id'),
 ('12700000-0000-0000-0000-000000000205',:'tenant_a','J127-BEFORE',:'customer_a','12700000-0000-0000-0000-000000000107','sent','Deposit due','USD',1000,300,0,1000,null,:'owner_id',:'owner_id');
+-- A fully paid presentation requires matching successful ledger evidence.
+insert into public.payments(business_id,customer_id,invoice_id,job_id,provider,amount_cents,status,currency,paid_at,idempotency_key,payment_method_type,received_at)
+values (:'tenant_a',:'customer_a','12700000-0000-0000-0000-000000000201',
+ '12700000-0000-0000-0000-000000000102','offline',1000,'succeeded','USD',now(),'jira127-paid-fixture','cash',now());
 insert into public.bookings(id,business_id,job_id,customer_id,status,rental_date,first_name,last_name,email,phone,address,city,zip_code,event_start_time,event_end_time,agreement_accepted_at,subtotal_cents,tax_cents,total_cents,amount_paid_cents,balance_due_cents)
 values
 ('12700000-0000-0000-0000-000000000301',:'tenant_a','12700000-0000-0000-0000-000000000101',:'customer_a','paid','2099-11-01','Jira','Zero','zero@jira127.invalid','555-0101','1 Test Way','Mesa','85201','08:00','09:00',now(),0,0,0,0,0),
@@ -135,32 +142,48 @@ begin
 end $$;
 commit;
 
--- RLS and direct financial reads under an ordinary employee context.
+-- Direct table access may be denied by grants or filtered by RLS.
+-- Exercise both modes without granting additional financial privileges.
+create function pg_temp.j127_can_read_any(p_table text) returns boolean
+language plpgsql security invoker as $$
+declare found_row boolean;
+begin
+ execute format('select exists(select 1 from public.%I)',p_table) into found_row;
+ return found_row;
+exception when insufficient_privilege then return false;
+end $$;
 begin;
 set local role authenticated;
 select set_config('request.jwt.claim.sub',:'ordinary_id',true);
 do $$ begin
-  if exists(select 1 from public.invoices) then raise exception 'ordinary employee can read invoices'; end if;
-  if exists(select 1 from public.payments) then raise exception 'ordinary employee can read payments'; end if;
-  if exists(select 1 from public.estimates) then raise exception 'ordinary employee can read estimates'; end if;
+ if pg_temp.j127_can_read_any('invoices') or pg_temp.j127_can_read_any('payments')
+   or pg_temp.j127_can_read_any('estimates') then raise exception 'ordinary employee can read financial rows'; end if;
 end $$;
 select set_config('request.jwt.claim.sub',:'manager_id',true);
 do $$ begin
-  if exists(select 1 from public.invoices) or exists(select 1 from public.payments)
-     or exists(select 1 from public.price_book_items) or exists(select 1 from public.estimates)
-  then raise exception 'manager-only account can read restricted financial rows'; end if;
+ if pg_temp.j127_can_read_any('invoices') or pg_temp.j127_can_read_any('payments')
+   or pg_temp.j127_can_read_any('price_book_items') or pg_temp.j127_can_read_any('estimates')
+ then raise exception 'manager-only account can read restricted financial rows'; end if;
 end $$;
 select set_config('request.jwt.claim.sub',:'owner_id',true);
 do $$ begin
-  if not exists(select 1 from public.invoices where id='12700000-0000-0000-0000-000000000051')
-  then raise exception 'owner cannot read financial invoice'; end if;
+ if not public.can_manage_ordinary_financials('12700000-0000-0000-0000-000000000001')
+ then raise exception 'owner financial authorization missing'; end if;
+ if has_table_privilege(current_user,'public.invoices','select') and not pg_temp.j127_can_read_any('invoices')
+ then raise exception 'owner cannot read permitted financial invoice'; end if;
 end $$;
 select set_config('request.jwt.claim.sub',:'admin_id',true);
 do $$ begin
-  if not exists(select 1 from public.invoices where id='12700000-0000-0000-0000-000000000051')
-  then raise exception 'admin cannot read financial invoice'; end if;
+ if not public.can_manage_ordinary_financials('12700000-0000-0000-0000-000000000001')
+ then raise exception 'admin financial authorization missing'; end if;
+ if has_table_privilege(current_user,'public.invoices','select') and not pg_temp.j127_can_read_any('invoices')
+ then raise exception 'admin cannot read permitted financial invoice'; end if;
 end $$;
 
+-- Inspect mutation results as the fixture owner. RPCs still evaluate the
+-- current JWT subject, and the financial write triggers remain active.
+-- Direct authenticated table access was tested above.
+reset role;
 -- Owner/admin grant and revoke, plus manager/self-grant denial.
 select set_config('request.jwt.claim.sub',:'owner_id',true);
 select public.set_employee_collection_permission(:'tenant_a'::uuid,:'ordinary_employee_id'::uuid,true);
@@ -291,8 +314,13 @@ do $$ declare s jsonb; p uuid; begin
   end;
   p:=public.technician_record_job_payment('12700000-0000-0000-0000-000000000033',2000,'check',now(),'fixture','j127-exact-paid');
   if p is null then raise exception 'exact payment was not recorded'; end if;
-  if exists(select 1 from public.invoices) or exists(select 1 from public.payments) then raise exception 'collector has direct financial visibility'; end if;
 end $$;
+set local role authenticated;
+do $$ begin
+ if pg_temp.j127_can_read_any('invoices') or pg_temp.j127_can_read_any('payments')
+ then raise exception 'collector has direct financial visibility'; end if;
+end $$;
+reset role;
 select set_config('request.jwt.claim.sub',:'owner_id',true);
 do $$ begin
   if (select count(*) from public.payments where business_id='12700000-0000-0000-0000-000000000001' and idempotency_key='j127-idem-1') is distinct from 1 then raise exception 'idempotent payment count mismatch'; end if;

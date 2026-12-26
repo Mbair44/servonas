@@ -1,0 +1,123 @@
+name: Coordinated financial integrity split validation
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.head_ref == 'codex/financial-integrity-p0-published' || github.head_ref == 'codex/financial-integrity-136-published'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install PostgreSQL 17
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ca-certificates curl gnupg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor | sudo tee /usr/share/keyrings/postgresql.gpg >/dev/null
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] http://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y postgresql-17
+      - name: Typecheck
+        if: always()
+        run: pnpm exec tsc --noEmit
+      - name: Lint
+        if: always()
+        run: pnpm lint
+      - name: Compare full suite against current main
+        if: always()
+        env:
+          PGLITE_TEST_ROOT: ${{ github.workspace }}/node_modules/@electric-sql/pglite
+          PGLITE_RUNTIME: ${{ github.workspace }}/node_modules/@electric-sql/pglite/dist/index.js
+          PG_BIN_DIR: /usr/lib/postgresql/17/bin
+          RUN_POSTGRES_INTEGRATION: "1"
+        shell: bash
+        run: |
+          set -o pipefail
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          mkdir -p test-results
+          BASELINE_RESULTS_PATH="$PWD/test-results/candidate.json" pnpm exec node scripts/run-baseline-aware-tests.mjs > test-results/candidate.log 2>&1 || true
+          git fetch origin main
+          git worktree add --detach "$RUNNER_TEMP/financial-main" origin/main
+          (
+            cd "$RUNNER_TEMP/financial-main"
+            pnpm install --frozen-lockfile
+            # Compare both source trees using the same test runner and module-mock support.
+            cp "$GITHUB_WORKSPACE/scripts/run-baseline-aware-tests.mjs" scripts/run-baseline-aware-tests.mjs
+            export PGLITE_TEST_ROOT="$PWD/node_modules/@electric-sql/pglite"
+            export PGLITE_RUNTIME="$PGLITE_TEST_ROOT/dist/index.js"
+            BASELINE_RESULTS_PATH="$RUNNER_TEMP/main-results.json" pnpm exec node scripts/run-baseline-aware-tests.mjs > "$GITHUB_WORKSPACE/test-results/main.log" 2>&1 || true
+          )
+          cp "$RUNNER_TEMP/main-results.json" test-results/main.json
+          node scripts/compare-financial-split-baseline.mjs test-results/main.json test-results/candidate.json | tee test-results/comparison.json
+      - name: Compare browser regressions with current main
+        if: always()
+        shell: bash
+        run: |
+          pnpm exec playwright-core install --with-deps chrome webkit
+          export CHECKOUT_REQUIRE_BROWSERS=1
+          set +e
+          node --test --test-reporter=tap tests/browser/*.browser.test.mjs > test-results/candidate-browser.tap 2>&1
+          (cd "$RUNNER_TEMP/financial-main" && node --test --test-reporter=tap tests/browser/*.browser.test.mjs > "$GITHUB_WORKSPACE/test-results/main-browser.tap" 2>&1)
+          set -eo pipefail
+          node scripts/compare-financial-browser-baseline.mjs test-results/main-browser.tap test-results/candidate-browser.tap | tee test-results/browser-comparison.json
+      - name: Disposable coordinated migration rehearsal
+        if: always()
+        env:
+          POSTGRES_BIN: /usr/lib/postgresql/17/bin
+        run: bash scripts/rehearse-financial-integrity-local.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: financial-integrity-results
+          path: test-results/
+
+  legacy-main-reproduction:
+    if: github.head_ref == 'codex/financial-integrity-p0-published'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [financial, bundle]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 98d88e603d38b45fcf211d586a2be9b7651c59d3
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install local PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y postgresql-client
+      - name: Reproduce historical failure on exact main
+        shell: bash
+        env:
+          CHECK: ${{ matrix.check }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 98d88e603d38b45fcf211d586a2be9b7651c59d3
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD DATABASE_URL DB_URL
+          if [[ "$CHECK" == financial ]]; then
+            ruby -ryaml -e 'y=YAML.load_file(".github/workflows/phase1d-financial-validation.yml"); s=y.fetch("jobs").fetch("financial-validation").fetch("steps").find{|x|x["name"]=="Migration rehearsal"}; puts s.fetch("run")' > "$RUNNER_TEMP/replay.sh"
+            expected='relation "public.admin_users" does not exist'
+            # Match the historical workflow, without the candidate fixture fix.
+            bash -eo pipefail "$RUNNER_TEMP/replay.sh" > "$RUNNER_TEMP/replay.log" 2>&1 && result=0 || result=$?
+          else
+            expected='type "public.booking_amendment_financial_snapshots" does not exist'
+            bash scripts/test-jira39-production-bundle.sh > "$RUNNER_TEMP/replay.log" 2>&1 && result=0 || result=$?
+          fi
+          tail -100 "$RUNNER_TEMP/replay.log"
+          if [[ "$result" == 0 ]] || ! grep -Fq "$expected" "$RUNNER_TEMP/replay.log"; then
+            echo "Historical failure did not reproduce as expected"
+            exit 1
+          fi
+          echo "Confirmed expected historical failure on exact main."

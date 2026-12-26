@@ -9,7 +9,7 @@ export const widgetLabels:Record<Widget,string> = {
 };
 export function eligibleWidgets(workspace:Workspace):Widget[]{
  if(!workspace.availableCapabilities.includes("operational_dashboard"))return [];
- return widgets.filter(id=>id!=="financial"||(["owner","admin"].includes(workspace.membershipRole)&&workspace.availableCapabilities.includes("financial_dashboard")));
+ return widgets.filter(id=>id!=="financial"||(["owner","admin","manager"].includes(workspace.membershipRole)&&workspace.availableCapabilities.includes("financial_dashboard")));
 }
 export function defaultLayout(eligible:Widget[]):Layout{
  return eligible.map(id=>({id,visible:id==="operations"||id==="attention"||id==="upcoming"}));

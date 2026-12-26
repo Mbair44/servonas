@@ -2,7 +2,7 @@ import type {JobStatus} from "../jobStatusTransitions.ts";
 import {workflowEnforced,workflowTransitions} from "./workflowPolicy";
 import {jobReturnContext} from "./rentalReturn";
 import {JobNotificationService} from "../communications/jobNotificationService.ts";
-import {canManageFinancials} from "../access.ts";
+import {canUseFinancialControls} from "../financial/actionAuthorization";
 import {completionCollectionAvailable} from "../financial/completionCollectionAvailability.ts";
 import {processCompletedJobBilling} from "../financial/recurringBilling.ts";
 
@@ -19,7 +19,7 @@ export async function completeJobWorkflow(input:{supabase:any;businessId:string;
  const {data:updated,error:updateError}=await input.supabase.from("jobs").update({status:"completed",work_completed_at:new Date().toISOString(),updated_by:input.userId}).eq("id",job.id).eq("business_id",input.businessId).eq("status",job.status).eq("is_deleted",false).select("id").maybeSingle();
  if(updateError||!updated)throw new Error("The job status could not be updated.");
  await Promise.allSettled([JobNotificationService.jobCompleted(job.id),JobNotificationService.reviewRequest(job.id)]);
- const charge=Boolean(input.actorRole&&canManageFinancials(input.actorRole)&&await completionCollectionAvailable(input.businessId,job.id,input.actorRole));
+ const charge=Boolean(await canUseFinancialControls(input.supabase,input.businessId,input.actorRole)&&await completionCollectionAvailable(input.businessId,job.id,input.actorRole,input.supabase));
  const billing=await processCompletedJobBilling(job.id,charge?{completionCollection:"charge"}:{});
  if(!billing.ok||["payment_failed","unauthorized"].includes(billing.action??""))throw new Error("The job was completed, but its remaining payment needs office attention.");
  return{job:{...job,status:"completed"},alreadyCompleted:false,billing};

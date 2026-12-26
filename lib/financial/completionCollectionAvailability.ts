@@ -1,9 +1,10 @@
-import {canManageFinancials} from "@/lib/access";
+import type {SupabaseClient} from "@supabase/supabase-js";
+import {canUseFinancialControls} from "./actionAuthorization";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 
 /** A UI hint only. The payment claim rechecks authorization and balance. */
-export async function completionCollectionAvailable(businessId:string,jobId:string,role:string):Promise<boolean>{
- if(!canManageFinancials(role))return false;
+export async function completionCollectionAvailable(businessId:string,jobId:string,role:string|undefined,session:SupabaseClient):Promise<boolean>{
+ if(!await canUseFinancialControls(session,businessId,role))return false;
  const db=getSupabaseAdmin();
  if(!db)return false;
  const {data:booking,error}=await db.from("bookings").select("id,balance_due_cents,final_payment_authorized_at,stripe_customer_id,stripe_payment_method_id")

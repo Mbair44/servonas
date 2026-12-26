@@ -113,7 +113,7 @@ export function projectBookingListItem(row:any,financial:boolean,calendarWindow=
 }
 export async function readMobileBookingList(context:MobileAuthorizationContext,workspace:Workspace,filters:BookingListFilters){
   requireOffice(workspace);
-  const businessId=workspace.id,financial=["owner","admin"].includes(workspace.membershipRole)&&workspace.availableCapabilities.includes("financial_dashboard");
+  const businessId=workspace.id,financial=["owner","admin","manager"].includes(workspace.membershipRole)&&workspace.availableCapabilities.includes("financial_dashboard");
   if(filters.payment&&!financial)throw new MobileApiError("FORBIDDEN","Financial access is required.",403);
   const business=await mobileBusiness(context,businessId),range=bookingRange(filters,business.timezone);
   const scope=bookingCursorScope(filters,businessId,context.user.id,financial,business.timezone);
@@ -155,7 +155,7 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
     if(found.error)throw new MobileApiError("SERVICE_UNAVAILABLE","Custody review is unavailable.",503,true);
     const ids=(found.data??[]).map((r:any)=>r.id as string),pageIds=ids.slice(0,filters.limit);
     if(!pageIds.length)return {timezone:business.timezone,financialAccess:financial,items:[],nextCursor:null};
-    const details=await context.supabase.from("bookings").select(columns).eq("business_id",businessId).in("id",pageIds)
+    const details=await context.supabase.from(financial?"jira127_financial_bookings":"operational_bookings").select(columns).eq("business_id",businessId).in("id",pageIds)
       .eq("customer.business_id",businessId).eq("job.business_id",businessId).eq("items.inventory.business_id",businessId)
       .eq("operations.business_id",businessId).eq("operations.assignments.business_id",businessId).eq("operations.assignments.is_active",true);
     if(details.error||(details.data??[]).length!==pageIds.length)throw new MobileApiError("SERVICE_UNAVAILABLE","Custody review is unavailable.",503,true);
@@ -172,7 +172,7 @@ export async function readMobileBookingList(context:MobileAuthorizationContext,w
   }
   // Embedded relations are filtered by tenant as well as by their parent FK.
   function buildQuery(legacy:boolean){
-  let query:any=context.supabase.from("bookings").select(columns).eq("business_id",businessId)
+  let query:any=context.supabase.from(financial?"jira127_financial_bookings":"operational_bookings").select(columns).eq("business_id",businessId)
     .eq("customer.business_id",businessId).eq("job.business_id",businessId).eq("items.inventory.business_id",businessId)
     .eq("operations.business_id",businessId).eq("operations.assignments.business_id",businessId)
     .eq("operations.assignments.is_active",true);
