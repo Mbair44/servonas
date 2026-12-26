@@ -23,8 +23,30 @@ import {quoteSetupServiceSelection,setupServiceSelectionSnapshot} from "@/lib/re
 import {loadPublicRentalPackages} from "@/lib/publicRentalPackages";
 import {allocateBundleRevenue} from "@/lib/rentalBundleResolver";
 
+import {classifyRentalDelivery,evaluateRentalDeliveryRule,furnitureMileageOverride,rentalDeliveryRuleFromRows} from "@/lib/rentalDeliveryRules";
+
 const text=(f:FormData,k:string)=>String(f.get(k)??"").trim();
-export async function previewAssistedDelivery(slug:string,placeId:string,entered?:{address:string;city:string;zip:string}){
+type DeliveryInventory={id:string;category?:string|null;rental_inventory_categories?:unknown};
+async function assistedDeliveryRule(db:NonNullable<ReturnType<typeof getSupabaseAdmin>>,businessId:string,
+ inventory:DeliveryInventory[],items:{inventoryItemId:string;quantity:number}[],
+ packages:{quantity:number;components:{inventoryItemId:string;quantity:number}[]}[],subtotal:number,city:string,distanceMiles?:number){
+ const category=(id:string)=>{
+  const item=inventory.find(row=>row.id===id);
+  const joined=item?.rental_inventory_categories as {name?:string}|null;
+  return joined?.name||item?.category||null;
+ };
+ const physical=[...items,...packages.flatMap(pkg=>pkg.components.map(part=>({
+  inventoryItemId:part.inventoryItemId,quantity:part.quantity*pkg.quantity
+ })))];
+ const {data,error}=await db.from("rental_delivery_rules").select("*").eq("business_id",businessId).eq("active",true);
+ if(error&&error.code!=="42P01")throw new Error("Rental delivery rules could not be verified.");
+ const classification=classifyRentalDelivery(physical.map(item=>({kind:"rental",category:category(item.inventoryItemId),quantity:item.quantity})));
+ const rule=rentalDeliveryRuleFromRows(data??[]);
+ const result=evaluateRentalDeliveryRule(rule,{classification,rentalSubtotalCents:subtotal,pickup:false,zone:city});
+ return result.eligible&&rule&&classification.kind==="furniture_only"
+  ?{...result,feeCents:furnitureMileageOverride(rule,{classification,city,distanceMiles})}:result;
+}
+export async function previewAssistedDelivery(slug:string,placeId:string,entered?:{address:string;city:string;zip:string}, selection?:{items:{inventoryItemId:string;quantity:number;unitPriceCents:number}[];bundleId:string;date?:string;subtotalOverride?:number}){
  const {business,role}=await requireWorkspaceCapability(slug,"job_management");
  if(!canManageCustomers(role)||business.industry_profile!=="party_rental")return {error:"Not authorized."};
  const db=getSupabaseAdmin();if(!db)return {error:"Delivery calculation is unavailable."};
@@ -37,7 +59,19 @@ export async function previewAssistedDelivery(slug:string,placeId:string,entered
   if(!address||!address.streetAddress||!address.city||!address.postalCode)return {error:"Choose a complete address from Google suggestions."};
   const quote=await quoteBusinessDelivery(db,business.id,address);
   if(quote&&!quote.eligible)return {error:quote.requiresQuote?"This address requires a custom delivery quote.":"This address is outside the delivery area."};
-  return {address,placeId,feeCents:quote?.feeCents??0,distanceMiles:quote?.distanceMiles,enabled:!!quote};
+  let ruleFee:number|null=null;
+  if(selection&&(selection.items.length||selection.bundleId)){
+   const {data:inventory,error}=await db.from("inventory_items").select("id,category,rental_inventory_categories(name)").eq("business_id",business.id).eq("active",true);
+   if(error)throw new Error("Rental inventory could not be loaded.");
+   const packages=selection.bundleId?await loadPublicRentalPackages(db,business.id,selection.bundleId):[];
+   if(selection.bundleId&&!packages.length)throw new Error("This package is no longer available.");
+   const components=packages.map(pkg=>({quantity:1,components:pkg.items}));
+   const subtotal=selection.subtotalOverride??selection.items.reduce((sum,item)=>sum+item.quantity*item.unitPriceCents,0)+(packages[0]?.priceForDate(selection.date??"")??0);
+   const rule=await assistedDeliveryRule(db,business.id,inventory??[],selection.items,components,subtotal,address.city,quote?.distanceMiles);
+   if(!rule.eligible)return {error:rule.message};
+   ruleFee=rule.feeCents;
+  }
+  return {address,placeId,feeCents:ruleFee??quote?.feeCents??0,distanceMiles:quote?.distanceMiles,enabled:ruleFee!==null||!!quote};
  }catch(error){return {error:deliveryQuoteMessage(error)};}
 }
 export async function createEmergencyAssistedBooking(slug:string,form:FormData):Promise<{error?:string;url?:string;quote?:{fingerprint:string;subtotalCents:number;taxCents:number;totalCents:number;depositCents:number;remainingBalanceCents:number}}>{
@@ -47,7 +81,7 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
  const db=getSupabaseAdmin();if(!db)return {error:"Booking service is unavailable."};
  let created:{booking_id:string;booking_number:number}|null=null,zeroTotal=false,creationMode="payment_link";
  try{
-  const {data:inventory,error:inventoryError}=await supabase.from("inventory_items").select("id,name,category,daily_price_cents,allow_quantity,stock_quantity,is_taxable,tax_code,rental_inventory_categories(tax_code)").eq("business_id",business.id).eq("active",true);
+  const {data:inventory,error:inventoryError}=await supabase.from("inventory_items").select("id,name,category,daily_price_cents,allow_quantity,stock_quantity,is_taxable,tax_code,rental_inventory_categories(name,tax_code)").eq("business_id",business.id).eq("active",true);
   if(inventoryError)throw new Error("Rental inventory could not be loaded.");
   const date=text(form,"rentalDate"),requestKey=text(form,"requestKey"),bundleId=text(form,"bundleId");
   creationMode=text(form,"creationMode")||"payment_link";
@@ -141,7 +175,10 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   const setupRule=setupSettings?.enabled?{enabled:true,name:String(setupSettings.service_name),description:setupSettings.service_description??null,minimumChargeCents:Number(setupSettings.minimum_charge_cents??0),pricesByCategory:setupSettings.prices_by_category??{},productOverrides:setupSettings.product_overrides??{}}:undefined;
   const setupQuote=quoteSetupServiceSelection(setupRule,{selectedProductIds:setupProductIds,equipment:pricedLines.map(line=>{const item=inventory!.find(row=>row.id===line.inventoryItemId)!;return {inventoryItemId:item.id,category:String(item.category??""),quantity:line.quantity};})});
   if(setupProductIds.length&&!setupQuote.selected)throw new Error("Setup and teardown is unavailable for the selected rentals.");
-  const discount=assistedMoneyCents(text(form,"discount")),delivery=resolveAssistedDeliveryAmount(deliveryQuote,()=>assistedMoneyCents(text(form,"delivery")));
+  const deliveryRule=await assistedDeliveryRule(db,business.id,inventory??[],pricedLines,[],
+   rentalLines.reduce((sum,line)=>sum+line.amountCents,0),city,deliveryQuote?.distanceMiles);
+  if(!deliveryRule.eligible)throw new Error(deliveryRule.message);
+  const discount=assistedMoneyCents(text(form,"discount")),delivery=deliveryRule.feeCents??resolveAssistedDeliveryAmount(deliveryQuote,()=>assistedMoneyCents(text(form,"delivery")));
   const setupClassification=setupQuote.selected?resolveStripeTaxClassification({component:"Setup and teardown",taxable:tax.setupClassification.taxable,defaultTaxable:tax.settings.defaultInvoiceItemTaxable,serviceTaxCode:tax.setupClassification.taxCode,serviceDefaultTaxCode:tax.defaultServiceTaxCode,automaticTax:tax.settings.taxEnabled&&tax.settings.calculationMethod==="automatic"&&!exempt,requireServiceCode:true}):null;
   const setupTaxLines=setupQuote.selected&&setupClassification?[...setupQuote.selectedProducts.map(product=>({id:`rental_setup_service:product:${product.inventoryItemId}`,amountCents:product.quantity*product.unitRateCents,taxable:setupClassification.taxable,taxCode:setupClassification.taxCode,discountEligible:true})),...(setupQuote.minimumChargeAdjustmentCents?[{id:"rental_setup_service:minimum",amountCents:setupQuote.minimumChargeAdjustmentCents,taxable:setupClassification.taxable,taxCode:setupClassification.taxCode,discountEligible:true}]:[])]:[];
   const deliveryClassification=resolveStripeTaxClassification({component:"Delivery",taxable:deliverySettings?.delivery_taxable??false,defaultTaxable:tax.settings.defaultInvoiceItemTaxable,deliveryDefaultTaxCode:tax.defaultDeliveryTaxCode,automaticTax:tax.settings.taxEnabled&&tax.settings.calculationMethod==="automatic"&&!exempt&&delivery>0});
