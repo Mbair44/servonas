@@ -34,7 +34,8 @@ export async function saveElectricalProfile(slug:string,id:string,data:FormData)
    const count=positiveInteger(d.count);
    if(!count)throw Error("Each device needs a positive count.");
    if(d.kind!==undefined&&d.kind!=="blower"&&d.kind!=="other")throw Error("Choose blower or other for the device kind.");
-   return {...(d.kind?{kind:d.kind as "blower"|"other"}:{}),count,voltage:positiveInteger(d.voltage),amps:optionalPositiveNumber(d.amps),runningWatts:positiveInteger(d.runningWatts),startingWatts:positiveInteger(d.startingWatts),startingAmps:optionalPositiveNumber(d.startingAmps)};
+   if(d.horsepower!=null&&d.kind!=="blower")throw Error("Horsepower requires a blower device.");
+   return {...(d.kind?{kind:d.kind as "blower"|"other"}:{}),count,...(d.kind==="blower"?{horsepower:optionalPositiveNumber(d.horsepower)}:{}),voltage:positiveInteger(d.voltage),amps:optionalPositiveNumber(d.amps),runningWatts:positiveInteger(d.runningWatts),startingWatts:positiveInteger(d.startingWatts),startingAmps:optionalPositiveNumber(d.startingAmps)};
   });
   if(state!=="powered"&&devices.length)throw Error("Device specifications require the powered state.");
   const {error}=await supabase.from("rental_power_profiles").upsert({business_id:business.id,inventory_item_id:id,state,devices,

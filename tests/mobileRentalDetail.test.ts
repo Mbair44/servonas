@@ -29,6 +29,17 @@ test("office roles receive independent operations and only authorized financial 
   assert.equal(rentalDetailFinancial(f.workspace,false),role!=="manager");
  }
 });
+test("office booking items are loaded after authorization even when user RLS hides them",async()=>{
+ const f=fixture("owner");
+ const officeDb={from(table:string){
+  if(table==="booking_items")throw new Error("User-scoped booking items are hidden by RLS");
+  return f.db.from(table);
+ }};
+ const context={...f.context,supabase:officeDb} as any;
+ const detail=await readMobileRentalDetail(context,business,"booking",bookingId,false,()=>f.db as any);
+ assert.deepEqual(detail?.equipment,[{name:"Slide",quantity:2}]);
+ assert.deepEqual(f.calls.find(c=>c.table==="booking_items")?.filters,[["booking_id",bookingId]]);
+});
 test("assigned technicians see only their operation and no financial or customer email/notes",async()=>{
  const f=fixture("staff"),d=await readMobileRentalDetail(f.context,business,"job",jobId,true,()=>f.db as any,async()=>null);
  assert.deepEqual(d?.operations.map(o=>o.type),["delivery"]);assert.equal(d?.financial,undefined);
@@ -45,7 +56,7 @@ test("cross-tenant, revoked assignment, and missing bookings fail closed",async(
  await assert.rejects(()=>readMobileRentalDetail(office.context,business,"booking",bookingId),(e:any)=>e.status===404);
 });
 test("completed and canceled bookings retain their authoritative status",async()=>{
- for(const status of ["completed","cancelled"]){const f=fixture("owner",true,status);assert.equal((await readMobileRentalDetail(f.context,business,"booking",bookingId))?.status,status);}
+ for(const status of ["completed","cancelled"]){const f=fixture("owner",true,status);assert.equal((await readMobileRentalDetail(f.context,business,"booking",bookingId,false,()=>f.db as any))?.status,status);}
 });
 test("assigned operation actions follow independent schedules and terminal states",()=>{
  assert.equal(nextAssignedOperationStatus("scheduled",true),"dispatched");

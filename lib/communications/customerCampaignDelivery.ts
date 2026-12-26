@@ -1,3 +1,4 @@
+import {resolveSmsConsent} from "./smsConsentResolution";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {canSendExactChannel,ExactChannelConsentError} from "@/lib/communications/exactChannelConsent";
 import {sendTenantTwilioMessage,TenantSmsError} from "@/lib/twilio/messageUsage";
@@ -45,7 +46,7 @@ export async function deliverCampaignRecipient(recipientId:string):Promise<Resul
   }
   const phone=customer.phone_normalized||customer.phone;
   if(!phone){await save(db,recipient.id,{status:"skipped",error_message:"Customer has no valid phone number."});return{ok:true,skipped:true};}
-  if(!await canSendExactChannel(db,{businessId:recipient.business_id,channel:"phone",value:phone,purpose:"marketing"})){await save(db,recipient.id,{status:"skipped",error_message:"Explicit marketing SMS consent is not recorded for this phone number."});return{ok:true,skipped:true};}
+  if(!(await resolveSmsConsent(db,{businessId:recipient.business_id,phone,customerId:recipient.customer_id,purpose:"marketing"})).allowed){await save(db,recipient.id,{status:"skipped",error_message:"Explicit marketing SMS consent is not recorded for this phone number."});return{ok:true,skipped:true};}
   if(process.env.SMS_DELIVERY_MODE!=="live"){await save(db,recipient.id,{status:"skipped",error_message:"SMS delivery is in stub mode; no message was sent."});return{ok:true,skipped:true};}
   const firstUrl=body.match(/https?:\/\/[^\s]+/)?.[0]??null;
   // Keep the business's authored URL visible; a generic Servonas tracking URL

@@ -1,3 +1,4 @@
+import {sendTenantTwilioMessage} from "@/lib/twilio/messageUsage";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { getTwilioCredentials } from "@/lib/communications/twilioCredentials";
 import {canSendExactChannel} from "@/lib/communications/exactChannelConsent";
@@ -33,7 +34,7 @@ async function customerBookingConfirmation(jobId: string, consent: boolean) {
   if (!supabase) return { ok: false, error: "Supabase is unavailable." };
   const { data: job, error: jobError } = await supabase
     .from("jobs")
-    .select("business_id,job_number,starts_at,status,service_address,businesses(name,timezone),services!jobs_service_tenant_fk(name),customers!jobs_customer_tenant_fk(first_name,phone,sms_consent_status)")
+    .select("business_id,customer_id,job_number,starts_at,status,service_address,businesses(name,timezone),services!jobs_service_tenant_fk(name),customers!jobs_customer_tenant_fk(first_name,phone,sms_consent_status)")
     .eq("id", jobId)
     .maybeSingle();
   if (jobError || !job) {
@@ -79,44 +80,16 @@ async function customerBookingConfirmation(jobId: string, consent: boolean) {
   }
   if (!live) return { ok: true, stubbed: true };
 
-  const twilio = getTwilioCredentials();
-  if (!twilio.configured) {
-    const message = "Live SMS mode is enabled, but Twilio is not configured.";
-    await supabase.from("job_communication_events").update({ status: "failed", error_message: message }).eq("id", eventResult.data.id);
-    console.error("Customer booking SMS delivery failed", { reason: "twilio_not_configured", jobId, eventId: eventResult.data.id });
-    return { ok: false, error: message };
-  }
   try {
-    const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${twilio.accountSid}/Messages.json`, {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${Buffer.from(`${twilio.username}:${twilio.password}`).toString("base64")}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({ To: to, From: twilio.from!, Body: body }),
-    });
-    const result = await response.json() as { sid?: string; code?: number; message?: string };
-    if (!response.ok || !result.sid) {
-      const message = result.message || "Twilio rejected the message.";
-      await supabase.from("job_communication_events").update({ status: "failed", error_message: message }).eq("id", eventResult.data.id);
-      console.error("Customer booking SMS delivery failed", {
-        provider: "twilio", providerCode: result.code, httpStatus: response.status,
-        reason: message, jobId, eventId: eventResult.data.id,
-      });
-      return { ok: false, error: message };
-    }
+    const result = await sendTenantTwilioMessage({businessId:job.business_id,customerId:job.customer_id,to,body,sourceType:"booking_confirmation",sourceId:eventResult.data.id});
     await supabase.from("job_communication_events").update({
-      status: "sent", provider_message_id: result.sid, sent_at: new Date().toISOString(), error_message: null,
-    }).eq("id", eventResult.data.id);
-    return { ok: true, messageId: result.sid };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "SMS request failed.";
-    await supabase.from("job_communication_events").update({ status: "failed", error_message: message }).eq("id", eventResult.data.id);
-    console.error("Customer booking SMS request failed", {
-      errorName: error instanceof Error ? error.name : "unknown", errorMessage: message,
-      jobId, eventId: eventResult.data.id,
-    });
-    return { ok: false, error: message };
+      status:"sent",provider_message_id:result.sid,sent_at:new Date().toISOString(),error_message:null
+    }).eq("id",eventResult.data.id);
+    return {ok:true,messageId:result.sid};
+  } catch(error) {
+    const message=error instanceof Error?error.message:"SMS request failed.";
+    await supabase.from("job_communication_events").update({status:"failed",error_message:message}).eq("id",eventResult.data.id);
+    return {ok:false,error:message};
   }
 }
 

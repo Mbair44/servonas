@@ -1,3 +1,4 @@
+import {bookingPaymentNeedsReview} from "@/lib/bookingManage/paymentSafety";
 import {isMixedBookingSnapshot,loadRentalBundlePresentation} from "@/lib/rentalBookingPresentation";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {generatePublicDocumentToken,publicDocumentTokenHash} from "@/lib/publicDocumentToken";
@@ -9,6 +10,7 @@ import {persistPaymentAllocation,associatePaymentAllocationIntent} from "@/lib/p
 import {combinedEligibleAllocation} from "@/lib/pricing/paymentAllocation";
 import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
 import {effectiveBookingObligation} from "@/lib/bookingManage/effectiveObligation";
+import {authorizationEnabled} from "@/lib/bookingManage/paymentAuthorizationPolicy";
 
 type CompletionResult={
   ok:boolean;
@@ -51,13 +53,20 @@ export async function processCompletedJobBilling(jobId:string,options:Completion
 async function runCompletedJobBilling(jobId:string,options:CompletionBillingOptions):Promise<CompletionResult>{
  const db=getSupabaseAdmin();
  if(!db)return{ok:false,error:"Supabase is unavailable."};
- const {data:scheduledBooking,error:bookingLookupError}=await db.from("bookings").select("id,business_id,balance_charge_scheduled_for,final_payment_authorized_at,balance_due_cents").eq("job_id",jobId).maybeSingle();
+ const {data:scheduledBooking,error:bookingLookupError}=await db.from("bookings").select("id,business_id,balance_charge_scheduled_for,final_payment_authorized_at,final_payment_authorization_version,balance_due_cents").eq("job_id",jobId).maybeSingle();
  if(bookingLookupError)return{ok:false,error:"booking_lookup_failed"};
  if(scheduledBooking&&isMixedBookingSnapshot(await loadRentalBundlePresentation(db,scheduledBooking.business_id,scheduledBooking.id))){
   if(options.forceAutoCharge)return {ok:false,error:"Mixed booking payments require review."};
   const result=await db.rpc("create_mixed_booking_invoice",{p_business:scheduledBooking.business_id,p_job:jobId});
   return result.error||!result.data?{ok:false,error:"Mixed booking invoicing requires review."}:{ok:true,invoiceId:String(result.data),action:"draft"};
  }
+ // Renewed consent authorizes collection only at or after the displayed date,
+ // even when staff completes the job or explicitly selects collection.
+ if(scheduledBooking?.final_payment_authorization_version==="jira136_reauth_v1"&&
+  !authorizationEnabled(scheduledBooking.business_id))return {ok:false,action:"unauthorized",error:"renewed_collection_disabled"};
+ if(scheduledBooking?.final_payment_authorization_version==="jira136_reauth_v1"&&
+  (!scheduledBooking.balance_charge_scheduled_for||new Date(scheduledBooking.balance_charge_scheduled_for).getTime()>Date.now()))
+  return {ok:true,action:"scheduled"};
  if(options.completionCollection!=="charge"&&!options.force&&scheduledBooking?.final_payment_authorized_at&&Number(scheduledBooking.balance_due_cents)>0&&scheduledBooking.balance_charge_scheduled_for&&new Date(scheduledBooking.balance_charge_scheduled_for).getTime()>Date.now())return{ok:true,action:"scheduled"};
  const {data:created,error:createError}=await db.rpc("create_completed_job_invoice",{p_job_id:jobId});
  if(createError){
@@ -74,6 +83,7 @@ async function runCompletedJobBilling(jobId:string,options:CompletionBillingOpti
   console.error("Completed-job billing invoice lookup failed",{jobId,invoiceId,code:invoiceError?.code});
   return{ok:false,invoiceId,error:"invoice_lookup_failed"};
  }
+ if(await bookingPaymentNeedsReview(db,invoice.business_id,jobId))return{ok:false,invoiceId,action:"payment_failed",error:"payment_operation_requires_reconciliation"};
  const {data:sourceJob}=await db.from("jobs").select("discount_snapshot").eq("id",jobId).eq("business_id",invoice.business_id).maybeSingle();
  if(sourceJob?.discount_snapshot){const {error:snapshotError}=await db.from("invoices").update({discount_snapshot:sourceJob.discount_snapshot}).eq("id",invoiceId).eq("status","draft");if(snapshotError)return {ok:false,invoiceId,error:"discount_snapshot_failed"};}
  const [{data:customerBilling},{data:businessBilling}]=await Promise.all([

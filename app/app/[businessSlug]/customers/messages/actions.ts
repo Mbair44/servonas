@@ -1,6 +1,7 @@
 "use server";
 import {requireCustomerMessagingWorkspace} from "@/lib/customerMessages/authorization";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
+import {SmsPreflightError} from "@/lib/twilio/smsSubmission";
 import {sendTenantTwilioMessage,TenantSmsError} from "@/lib/twilio/messageUsage";
 import {recoverHistoricalBookingTexts} from "@/lib/customerMessages/historyProvider";
 import {loadInbox,markConversationRead,replyToConversation} from "@/lib/customerMessages/service";
@@ -26,7 +27,7 @@ export async function prepareMessageMediaUpload(slug:string,input:{name:string;t
 export async function sendReply(slug:string,input:{key:string;body:string;requestId:string;attachmentIds?:string[];target?:{customerId:string;phone:string}}){
  const {db,businessId,userId}=await context(slug);
  try{return {message:await replyToConversation(db,businessId,{...input,attachmentOwnerId:userId},sendTenantTwilioMessage)};}
- catch(error){return {error:error instanceof TenantSmsError?`${error.message}${error.code?` (Twilio ${error.code})`:""}`:error instanceof Error?error.message:"Could not send this message."};}
+ catch(error){return {error:error instanceof SmsPreflightError?error.message:error instanceof TenantSmsError?`${error.message}${error.code?` (Twilio ${error.code})`:""}`:error instanceof Error?error.message:"Could not send this message."};}
 }
 
 export async function recoverMessageHistory(slug:string){

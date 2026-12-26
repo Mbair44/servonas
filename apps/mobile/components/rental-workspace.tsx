@@ -25,13 +25,29 @@ export function RentalWorkspace({detail,assigned,manifest,instructions,onContact
       {hours!==null&&hours>0?<Text style={s.muted}>Duration · {hours>=24?`${Math.floor(hours/24)}d ${hours%24}h`:`${hours}h`}</Text>:null}
       {assigned?<Text style={s.accent}>Assigned job</Text>:null}
       {!assigned&&nextRentalAction(detail.status,detail.operations)?<Text style={s.accent}>Next · {nextRentalAction(detail.status,detail.operations)!.label}</Text>:null}</View>
-    <View style={s.card}><Text style={s.heading}>Event location</Text>
+    <View style={s.card}><Text style={s.heading}>Customer info</Text>
+      <Text style={s.body}>{detail.customer.name}</Text>
+      {detail.customer.phone?<Pressable accessibilityRole="link" onPress={()=>onContact(`tel:${detail.customer.phone}`)}><Text style={s.accent}>{detail.customer.phone}</Text></Pressable>:<Text style={s.muted}>Phone number unavailable</Text>}
       {detail.address?<Pressable accessibilityRole="link" onPress={()=>onMap(detail.address!)} style={s.action}><DashboardIcon name="pin" color={c.blue}/><Text style={[s.body,s.flex]}>{detail.address}</Text><Text style={s.accent}>Navigate</Text></Pressable>:<Text style={s.muted}>Address unavailable</Text>}
       <View style={s.row}>{detail.customer.phone?<Pressable accessibilityRole="link" style={s.button} onPress={()=>onContact(`tel:${detail.customer.phone}`)}><Text style={s.accent}>Call customer</Text></Pressable>:null}
         {!assigned&&detail.customer.email?<Pressable accessibilityRole="link" style={s.button} onPress={()=>onContact(`mailto:${detail.customer.email}`)}><Text style={s.accent}>Email</Text></Pressable>:null}
         {onMessage?<Pressable accessibilityRole="button" style={s.button} onPress={onMessage}><Text style={s.accent}>Message</Text></Pressable>:null}</View>
     </View>
-    {(instructions||detail.notes)?<View style={s.card}><Text style={s.heading}>Instructions</Text><Text style={s.body}>{instructions||detail.notes}</Text></View>:null}
+    {(instructions||detail.notes||detail.equipment.length||detail.packages.length||detail.accessories.length||detail.blowerRequirements?.length)?<View style={s.card}>
+      <Text style={s.heading}>Instructions</Text>
+      {detail.equipment.length||detail.packages.length||detail.accessories.length?<>
+        <Text style={s.muted}>Rented items</Text>
+        {detail.packages.map((name,index)=><Text key={`package-${index}`} style={s.body}>Package · {name}</Text>)}
+        {detail.equipment.map((item,index)=><Text key={`equipment-${index}`} style={s.body}>{item.quantity} × {item.name}</Text>)}
+        {detail.accessories.map((item,index)=><Text key={`accessory-${index}`} style={s.body}>{item.quantity} × {item.name}</Text>)}
+      </>:null}
+      {detail.blowerRequirements?.length?<><Text style={s.muted}>Blowers</Text>
+        {detail.blowerRequirements.map((blower,index)=><Text key={`blower-${index}`} style={s.body}>
+          {blower.quantity!==null?`${blower.quantity} × `:""}{blower.horsepower!==null?`${blower.horsepower} HP blower`:"Blower size not configured"} · {blower.name}
+        </Text>)}
+      </>:null}
+      {instructions||detail.notes?<Text style={s.body}>{instructions||detail.notes}</Text>:null}
+    </View>:null}
     <Text accessibilityRole="header" style={s.heading}>{assigned?"Assigned operations":"Rental operations"}</Text>
     {detail.operations.length?detail.operations.map(op=><View key={op.type} style={s.card}>
       <View style={compact?s.compactHeader:s.row}><View style={s.row}><DashboardIcon name={op.type} color={op.type==="delivery"?c.blue:c.purple}/><Text style={s.heading}>{bookingListLabel(op.type)}</Text></View><Text style={s.accent}>{bookingListLabel(op.status)}</Text></View>

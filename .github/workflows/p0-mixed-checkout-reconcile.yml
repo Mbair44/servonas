@@ -1,0 +1,40 @@
+name: P0 mixed checkout reconciliation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/20261224161124_reconcile_mixed_checkout_deposit_allocation.sql'
+      - 'tests/fixtures/mixedCheckoutPayment.sh'
+      - 'scripts/test-assisted-rental-booking-v2.sh'
+      - 'tests/standalonePackageHttpAcceptance.test.ts'
+      - 'tests/mixedCheckoutStripeAmount.test.ts'
+      - 'tests/browser/checkoutOrderLayout.browser.test.mjs'
+      - '.github/workflows/p0-mixed-checkout-reconcile.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Canonical checkout regressions
+        run: |
+          node --import tsx --test tests/standalonePackageHttpAcceptance.test.ts tests/mixedCheckoutStripeAmount.test.ts tests/mixedCheckoutFinance.test.ts tests/mixedCheckoutPaymentRecovery.test.ts tests/mixedCheckoutFinalization.test.ts tests/mixedCheckoutTenantFixture.test.ts tests/bookingTaxCheckout.test.ts tests/publicCheckoutAllocation.test.ts
+      - name: Native reservation and allocation verification
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-16
+          bash scripts/test-assisted-rental-booking-v2.sh
+        env:
+          PG_BIN_DIR: /usr/lib/postgresql/16
+          TEST_RENTAL_RECOVERY: '1'
+          TEST_MIXED_PACKAGE_RESERVATION: '1'
+          TEST_MIXED_CHECKOUT_PAYMENT: '1'

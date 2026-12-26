@@ -16,13 +16,12 @@ async function api(businessId:string,method:"POST"|"DELETE",expoPushToken?:strin
  if(!response.ok)throw new Error("Notification registration could not be updated.");
 }
 export async function enableIncomingMessageNotifications(businessId:string):Promise<NotificationRegistration>{
- if(Platform.OS!=="ios"&&Platform.OS!=="android")return {kind:"unsupported",message:"Notifications are not available on this device."};
+ if(Platform.OS==="android")return {kind:"unsupported",message:"Notifications are unavailable on Android in this release."};
+ if(Platform.OS!=="ios")return {kind:"unsupported",message:"Notifications are not available on this device."};
  // Expo Go is deliberately not presented as production-push capable. Use a
  // development build or TestFlight build with an EAS project identifier.
  if(Constants.executionEnvironment==="storeClient")return {kind:"unsupported",message:"Use a Servonas development build or TestFlight to enable push notifications."};
  try{
- if(Platform.OS==="android"&&!await Notifications.getNotificationChannelAsync("default"))
-  await Notifications.setNotificationChannelAsync("default",{name:"Default",importance:Notifications.AndroidImportance.DEFAULT});
  const current=await Notifications.getPermissionsAsync();
  const permission=current.granted?current:await Notifications.requestPermissionsAsync();
  if(!permission.granted)return {kind:"denied",message:"Notification permission was not granted."};
@@ -35,6 +34,7 @@ export async function deactivateIncomingMessageNotifications(businessIds:string[
  await Promise.allSettled(businessIds.map((businessId)=>api(businessId,"DELETE")));
 }
 export function watchIncomingMessagePushToken(businessId:string){
+ if(Platform.OS!=="ios")return {remove:()=>{}};
  return Notifications.addPushTokenListener(()=>{
   const projectId=Constants.easConfig?.projectId??Constants.expoConfig?.extra?.eas?.projectId??process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
   if(projectId)void Notifications.getExpoPushTokenAsync({projectId}).then(token=>api(businessId,"POST",token.data)).catch(()=>undefined);

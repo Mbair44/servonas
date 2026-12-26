@@ -13,7 +13,7 @@ const first = <T,>(value: T | T[] | null) => Array.isArray(value) ? value[0] ?? 
 async function context(slug: string, jobId: string, includeReview: boolean) {
  const { supabase, business, role } = await requireWorkspace(slug);
  if (!canManageCustomers(role)) throw new Error("Not authorized");
- const { data: booking, error } = await supabase.from("bookings").select("id,status,balance_due_cents,customers(first_name,phone_normalized,sms_consent_status)").eq("business_id", business.id).eq("job_id", jobId).maybeSingle();
+ const { data: booking, error } = await supabase.from("bookings").select("id,customer_id,status,balance_due_cents,customers(first_name,phone_normalized,sms_consent_status)").eq("business_id", business.id).eq("job_id", jobId).maybeSingle();
  if (error || !booking) throw new Error("Booking not found.");
  if (!["confirmed", "paid", "completed"].includes(booking.status)) throw new Error("Balance follow-ups require a confirmed or completed booking. Use the deposit request for bookings awaiting a deposit.");
  const customer = first(booking.customers);
@@ -49,7 +49,7 @@ export async function sendBookingFollowUp(slug: string, jobId: string, includeRe
  let sid: string;
  try {
   const token = await createBookingManageToken(c.booking.id, c.business.id);
-  const sent = await sendTenantTwilioMessage({ businessId: c.business.id, to: c.phone, body: bookingFollowUpBody({ ...c.details, manageUrl: `${c.site}/manage-booking/${token}` }), sourceType: "rental_payment_request", sourceId: event.id });
+  const sent = await sendTenantTwilioMessage({ businessId: c.business.id, to: c.phone, customerId: c.booking.customer_id, body: bookingFollowUpBody({ ...c.details, manageUrl: `${c.site}/manage-booking/${token}` }), sourceType: "rental_payment_request", sourceId: event.id });
   sid = sent.sid;
  } catch (error) {
   if (error instanceof TenantSmsError && error.messageSid) sid = error.messageSid;

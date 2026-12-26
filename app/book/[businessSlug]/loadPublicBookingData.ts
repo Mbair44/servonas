@@ -1,4 +1,5 @@
 import {cache} from "react";
+import {rentalDeliveryRuleFromRows,type RentalDeliveryRule} from "@/lib/rentalDeliveryRules";
 import {loadPromotionEligibility,filterPromotionInventory} from "@/lib/promotionEligibility";
 import {loadPublicRentalPackages,type PublicRentalPackage} from "@/lib/publicRentalPackages";
 import {unstable_cache} from "next/cache";
@@ -66,6 +67,7 @@ async function queryPublicBookingData(businessSlug:string,promotionCode?:string,
     supabase.from("rental_item_upsells").select("source_item_id,suggested_item_id,sort_order").eq("business_id",settings.business_id).order("sort_order"),
     supabase.from("blocked_dates").select("inventory_item_id,blocked_date").eq("business_id",settings.business_id),
     supabase.from("rental_item_pricing_rules").select("rental_item_id,fixed_price_cents").eq("business_id",settings.business_id).eq("active",true),
+    supabase.from("rental_delivery_rules").select("*").eq("business_id",settings.business_id).eq("active",true),
     supabase.from("booking_blackouts").select("starts_at,ends_at").eq("business_id",settings.business_id)
       .lt("starts_at",zonedDateTimeToUtc(addDays(lastDate,1),"00:00",timezone).toISOString())
       .gt("ends_at",zonedDateTimeToUtc(firstDate,"00:00",timezone).toISOString()),
@@ -102,11 +104,14 @@ async function queryPublicBookingData(businessSlug:string,promotionCode?:string,
   const rentalResourceCapacity: Record<string,number> = {};
   let rentalUpsells: Record<string,string[]> = {};
   let rentalOnlinePaymentsReady = false;
+  let rentalMinimumRule:RentalDeliveryRule|undefined;
   let rentalPackages:PublicRentalPackage[]=[];
   const rentalBlockedDates: string[] = [];
   const rentalBlockedDatesByItem: Record<string,string[]> = {};
   if (isPartyRental) {
-    const [packagesResult,{data:paymentAccount},{data},{data:resourceItems},{data:requirements},{data:rentalCategories},{data:upsells},{data:itemBlockedDates},{data:dateRules,error:dateRulesError},{data:blackouts}]=await partyReads!;
+    const [packagesResult,{data:paymentAccount},{data},{data:resourceItems},{data:requirements},{data:rentalCategories},{data:upsells},{data:itemBlockedDates},{data:dateRules,error:dateRulesError},{data:deliveryRules,error:deliveryRulesError},{data:blackouts}]=await partyReads!;
+    if(deliveryRulesError)throw new Error("Rental delivery rules could not be loaded.");
+    rentalMinimumRule=rentalDeliveryRuleFromRows(deliveryRules);
     rentalPackages=packagesResult;
     rentalOnlinePaymentsReady=stripePaymentsReady(paymentAccount??{});
     const categoryOrder=new Map((rentalCategories??[]).map((row,index)=>[row.id,{rank:index,name:row.name}])),requirementsByListing=new Map<string,{inventoryItemId:string;quantityRequired:number}[]>();
@@ -142,7 +147,7 @@ async function queryPublicBookingData(businessSlug:string,promotionCode?:string,
     }
   }
   const metaPixelId=typeof websiteSettings?.meta_pixel_id==="string"&&/^[0-9]{8,24}$/.test(websiteSettings.meta_pixel_id.trim())?websiteSettings.meta_pixel_id.trim():null;
-  return {fullDayRentalMessage:websiteSettings?.full_day_rental_message,cancellationPolicy:websiteSettings,settings,services:services??[],schedule,businessName,businessPhone,bookingLogo,metaPixelId,metaPixelDefaultMeasurementEnabled:Boolean(websiteSettings?.meta_pixel_default_measurement_enabled),isPartyRental,rentalInventory,rentalPackages,rentalCapacity,rentalResourceCapacity,rentalUpsells,rentalOnlinePaymentsReady,rentalBlockedDates,rentalBlockedDatesByItem};
+  return {fullDayRentalMessage:websiteSettings?.full_day_rental_message,cancellationPolicy:websiteSettings,settings,services:services??[],schedule,businessName,businessPhone,bookingLogo,metaPixelId,metaPixelDefaultMeasurementEnabled:Boolean(websiteSettings?.meta_pixel_default_measurement_enabled),isPartyRental,rentalMinimumRule,rentalInventory,rentalPackages,rentalCapacity,rentalResourceCapacity,rentalUpsells,rentalOnlinePaymentsReady,rentalBlockedDates,rentalBlockedDatesByItem};
 }
 
 const loadCachedPublicBookingData=unstable_cache(queryPublicBookingData,["public-booking-page"],{revalidate:300,tags:["public-promotion-inventory"]});

@@ -1,6 +1,6 @@
 import {Stack,useRouter,useRootNavigationState} from "expo-router";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
-import {StatusBar} from "react-native";
+import {Platform,StatusBar} from "react-native";
 import {ThemeProvider,useAppTheme} from "../components/theme-provider";
 import {NavigationProvider} from "../components/navigation-provider";
 import {NotificationReadiness} from "../components/notification-readiness";
@@ -11,7 +11,7 @@ import {parseBookingNotification} from "@servonas/shared";
 import {supabase} from "../lib/supabase";
 import {rememberResponse} from "../lib/bookingNotification";
 import {parseMessageTarget,rememberMessage} from "../lib/messageNotification";
-Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowBanner:true,shouldShowList:true,shouldPlaySound:false,shouldSetBadge:false})});
+Notifications.setNotificationHandler({handleNotification:async()=>({shouldShowBanner:Platform.OS!=="android",shouldShowList:Platform.OS!=="android",shouldPlaySound:false,shouldSetBadge:false})});
 export default function RootLayout(){
  const [client]=useState(()=>new QueryClient({defaultOptions:{queries:{retry:1,staleTime:30_000}}}));
  return <QueryClientProvider client={client}><ThemeProvider><NavigationProvider><ThemedApp/></NavigationProvider></ThemeProvider></QueryClientProvider>;
@@ -25,6 +25,7 @@ function NotificationNavigation({children}:{children:React.ReactNode}){
  const router=useRouter(),navigation=useRootNavigationState(),queue=useRef(Promise.resolve());
  useEffect(()=>{
   if(!navigation?.key)return;
+  if(Platform.OS==="android"){setReady(true);return;}
   const open=(response:Notifications.NotificationResponse)=>{
    queue.current=queue.current.then(async()=>{
     const data=response.notification.request.content.data,id=response.notification.request.identifier;

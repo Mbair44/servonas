@@ -2,6 +2,7 @@ import {assertLegacyBookingChange} from "@/lib/rentalBookingPresentation";
 import { NextResponse } from "next/server";
 import { resolveBookingManageToken } from "@/lib/bookingManage/tokens";
 import { ensureBookingStripeCustomer } from "@/lib/bookingManage/stripeCustomer";
+import { authoritativeBookingBalance } from "@/lib/financial/rentalCompletionBalance";
 import { stripeClient } from "@/lib/stripeConnect";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
@@ -34,7 +35,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ token: st
  try{await assertLegacyBookingChange(db,access.business_id,access.booking_id);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Booking changes are unavailable."},{status:409});}
 
   const { data: booking, error: bookingError } = await db.from("bookings")
-    .select("id,business_id,status,balance_due_cents,balance_charge_scheduled_for,stripe_customer_id,customer_id")
+    .select("id,business_id,status,total_cents,amount_paid_cents,refunded_cents,balance_due_cents,balance_charge_scheduled_for,stripe_customer_id,customer_id")
     .eq("id", access.booking_id).eq("business_id", access.business_id).maybeSingle();
   if (bookingError) {
     console.error("Manage booking SetupIntent booking lookup failed", {
@@ -58,15 +59,13 @@ export async function POST(_: Request, { params }: { params: Promise<{ token: st
   const scheduledAt = booking.balance_charge_scheduled_for ? new Date(booking.balance_charge_scheduled_for).getTime() : NaN;
   const details: Diagnostic = {
     bookingId: booking.id, businessId: booking.business_id, bookingStatus: booking.status,
-    balancePositive: Number(booking.balance_due_cents) > 0,
+    balancePositive: authoritativeBookingBalance(booking.total_cents,booking.amount_paid_cents,booking.balance_due_cents) > 0,
     scheduleExists: Boolean(booking.balance_charge_scheduled_for), scheduleFuture: Number.isFinite(scheduledAt) && scheduledAt > Date.now(),
     connectedAccountExists: Boolean(account?.provider_account_id), chargesEnabled: Boolean(account?.charges_enabled),
     bookingStripeCustomerExists: Boolean(booking.stripe_customer_id),
   };
   if (!details.balancePositive) return unavailable("no_balance_due", "No balance is due.", 409, details);
   if (!payableStatuses.has(booking.status)) return unavailable("booking_not_payable", "This booking cannot update its scheduled payment method.", 409, details);
-  if (!details.scheduleExists) return unavailable("scheduled_charge_missing", "This booking has no scheduled payment to update.", 409, details);
-  if (!details.scheduleFuture) return unavailable("scheduled_charge_already_due", "This scheduled payment can no longer be updated online.", 409, details);
   if (!account) return unavailable("stripe_account_missing", "Online payment method updates are temporarily unavailable. Please contact us.", 503, details);
   if (!account.provider_account_id || !account.charges_enabled || !process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) return unavailable("stripe_account_not_ready", "Online payment method updates are temporarily unavailable. Please contact us.", 503, details);
 

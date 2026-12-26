@@ -72,6 +72,7 @@
     "android": {
       "package": "com.servonas.mobile",
       "blockedPermissions": [
+        "android.permission.POST_NOTIFICATIONS",
         "android.permission.ACCESS_BACKGROUND_LOCATION",
         "android.permission.FOREGROUND_SERVICE_LOCATION"
       ]

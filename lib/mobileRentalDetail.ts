@@ -4,6 +4,7 @@ import {getSupabaseAdmin} from "./supabaseAdmin";
 import {projectMobileRentalDetail} from "./bookingPush/mobileRentalDetail";
 import {bookingPayment} from "./mobileBookingList";
 import {readAuthorizedRentalManifest} from "./rentalEquipmentManifestServer";
+import {bookingBlowerInstructions} from "./bookingBlowerInstructions";
 
 export function rentalDetailFinancial(workspace:Pick<Workspace,"membershipRole"|"availableCapabilities">,assigned:boolean){
   return !assigned&&["owner","admin"].includes(workspace.membershipRole)&&workspace.availableCapabilities.includes("financial_dashboard");
@@ -42,12 +43,16 @@ export async function readMobileRentalDetail(context:MobileAuthorizationContext,
   if(result.error)throw unavailable();
   const booking=result.data as any;
   if(!booking){if(kind==="job")return null;throw missing();}
+  // booking_items has platform-admin-only RLS. Resolve it through the privileged
+  // client only after the workspace, assignment and tenant-scoped booking checks.
+  const itemDb=assigned?db:privilegedClient();
+  if(!itemDb)throw unavailable();
   const addonQuery=assigned?db.from("job_addons").select("name_snapshot,quantity,job_addon_catalog!inner(is_power_generator)")
     .eq("business_id",businessId).eq("booking_id",booking.id).eq("job_addon_catalog.business_id",businessId).eq("job_addon_catalog.is_power_generator",true):
     db.from("job_addons").select("name_snapshot,quantity").eq("business_id",businessId).eq("booking_id",booking.id);
   const [customer,items,bundle,operations,business,addons,banners]=await Promise.all([
     booking.customer_id?db.from("customers").select("first_name,last_name,company_name,phone"+(!assigned?",email":"")).eq("business_id",businessId).eq("id",booking.customer_id).maybeSingle():Promise.resolve({data:null,error:null}),
-    db.from("booking_items").select("quantity,rental_date,item_name_snapshot,inventory_items(name,business_id)").eq("booking_id",booking.id),
+    itemDb.from("booking_items").select("inventory_item_id,quantity,rental_date,item_name_snapshot,inventory_items(name,business_id,power_outlets_required)").eq("booking_id",booking.id),
     db.from("booking_bundle_selections").select("bundle_snapshot,selection_snapshot").eq("business_id",businessId).eq("booking_id",booking.id).maybeSingle(),
     db.from("rental_operations").select("id,operation_type,status,starts_at,ends_at,schedule_confirmed,assignments:rental_operation_assignments!rental_operation_assignments_tenant_fk(technician_id,is_active,technician:technician_profiles!rental_operation_assignments_technician_fk(display_name))").eq("business_id",businessId).eq("booking_id",booking.id).eq("assignments.business_id",businessId).eq("assignments.is_active",true),
     db.from("businesses").select("timezone").eq("id",businessId).maybeSingle(),
@@ -55,6 +60,11 @@ export async function readMobileRentalDetail(context:MobileAuthorizationContext,
     db.from("booking_themed_banner_reservations").select("name_snapshot,quantity").eq("business_id",businessId).eq("booking_id",booking.id),
   ]);
   if([customer,items,bundle,operations,business,addons,banners].some(r=>r.error))throw unavailable();
+  const itemIds=[...new Set((items.data??[]).map((i:any)=>i.inventory_item_id).filter(Boolean))] as string[];
+  const profiles=itemIds.length?await itemDb.from("rental_power_profiles").select("inventory_item_id,state,devices")
+    .eq("business_id",businessId).in("inventory_item_id",itemIds):{data:[],error:null};
+  if(profiles.error)throw unavailable();
+  const blowerRequirements=bookingBlowerInstructions((items.data??[]) as any[],(profiles.data??[]) as any[],businessId);
   const c=customer.data as any;
   const manifest=assigned?await manifestReader({businessId,jobId:id}):null;
   const base=projectMobileRentalDetail({id:booking.id,businessId,booking,financial:false,customer:c,items:(items.data??[]) as any[],bundle:bundle.data,timezone:business.data?.timezone??null});
@@ -73,6 +83,6 @@ export async function readMobileRentalDetail(context:MobileAuthorizationContext,
   return mobileRentalDetailSchema.parse({id:booking.id,jobId:booking.job_id??null,number:Number(booking.booking_number),status:booking.status,timezone:base.timezone,
     startsAt:booking.rental_starts_at??null,endsAt:booking.rental_ends_at??null,legacyDate:(items.data??[]).map((i:any)=>i.rental_date).filter(Boolean).sort()[0]??null,
     customer:{name:c?base.customerName.replace(/[,\s]+$/g,"").trim()||"Customer":"Customer",phone:text(c?.phone),...(!assigned?{email:text(c?.email)}:{})},address:base.deliveryAddress,
-    ...(!assigned?{notes:text(booking.notes)}:{}),equipment:base.items,packages:base.packages,accessories:[...lines(addons.data??[]),...lines(banners.data??[])],operations:ops,
+    ...(!assigned?{notes:text(booking.notes)}:{}),equipment:base.items,packages:base.packages,accessories:[...lines(addons.data??[]),...lines(banners.data??[])],blowerRequirements,operations:ops,
     ...(financial?{financial:{totalCents:cents(booking.total_cents),paidCents:cents(booking.amount_paid_cents),balanceCents:cents(booking.balance_due_cents),status:bookingPayment(booking)}}:{})});
 }

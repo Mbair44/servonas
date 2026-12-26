@@ -32,7 +32,8 @@ test("gateway submits zero, one and two attachments in requested order, includin
   if(path.endsWith("/twilio_phone_numbers"))return json([{phone_number_e164:"+16025550124",twilio_phone_number_sid:"PN"+"3".repeat(32)}]);
   if(path.endsWith("/rpc/get_twilio_subaccount_auth_token"))return json("fixture-token");
   if(path.endsWith("/customer_contact_channels"))return json([{consent_status:"express"}]);
-  if(path.endsWith("/customers"))return json([]);
+  if(path.endsWith("/customer_sms_consents"))return json([{customer_id:"customer",status:"express",evidence:{}}]);
+  if(path.endsWith("/customers"))return json([{id:"customer",phone:"+16025550123",phone_normalized:"+16025550123",secondary_phone:null,sms_consent_status:"express",sms_opted_out_at:null,is_deleted:false,merged_into_customer_id:null}]);
   if(path.endsWith("/customer_message_attachments"))return json(files.filter(file=>url.searchParams.get("id")?.includes(file.id)));
   if(path.includes("/storage/v1/object/customer-message-media/"))return new Response(Buffer.from([255,216,255,224,0,2,0,0,255,217]));
   if(path.includes("/storage/v1/object/sign/"))return json({signedURL:`/object/sign/${path.split("/object/sign/")[1]}?token=fixture`});
