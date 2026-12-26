@@ -62,3 +62,22 @@ acceptance. The financial foundation starts at `88cb8684`.
 See [owner review](remaining-phases-owner-review.md) and
 [native device acceptance](native-device-acceptance.md). No production
 migration, deployment, historical repair or real communication is authorized.
+
+## Final pre-release review
+
+See [the final readiness report](final-pre-release-readiness.md) and
+[the criterion-by-criterion review](preflight-acceptance.md) for current
+validation, unresolved gates and proposed reviewers. Formal acceptance remains
+**0/30**.
+
+Focused follow-up evidence is in [release findings](focused-release-findings.md),
+[baseline dispositions](focused-baseline-disposition.md),
+[30-point matrix](focused-acceptance-matrix.md) and
+[device preparation](focused-device-preparation.md).
+
+## Simplified owner review
+
+See [final PR readiness](final-pr-readiness.md), [30-point review](final-acceptance-matrix.md),
+[manual acceptance](manual-production-acceptance.md) and
+[dependency handoff](dependency-handoff.md). Formal acceptance remains **0/30**.
+No new preview infrastructure is proposed.
