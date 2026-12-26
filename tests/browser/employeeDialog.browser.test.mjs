@@ -100,6 +100,7 @@ for(const width of [375,390])test(`${width}px viewport keeps discard confirmatio
  await dialog.getByRole("textbox",{name:"First name"}).fill("Mobile");
  await dialog.getByRole("button",{name:"Cancel"}).click();
  const confirmation=dialog.getByRole("alertdialog",{name:"Discard employee changes?"});
+ await confirmation.waitFor({state:"visible"});
  const box=await confirmation.boundingBox();
  assert.ok(box&&box.x>=0&&box.x+box.width<=width+1);
  await confirmation.getByRole("button",{name:"Discard changes"}).click();
