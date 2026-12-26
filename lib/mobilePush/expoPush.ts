@@ -1,10 +1,12 @@
+import {androidBookingChannel} from "../../packages/shared/src/mobilePushPresentation";
 export type ExpoPushResult={kind:"accepted";ticketId:string}|{kind:"invalid_token";reason:string}|{kind:"temporary";reason:string}|{kind:"rejected";reason:string;details:Record<string,unknown>}|{kind:"uncertain";reason:string};
 type FetchLike=typeof fetch;
 export async function sendExpoPush(input:{token:string;title:string;body:string;data:Record<string,unknown>},request:FetchLike=fetch,timeoutMs=45_000):Promise<ExpoPushResult>{
  if(!/^(Exponent|Expo)PushToken\[[^\]]+\]$/.test(input.token))return {kind:"invalid_token",reason:"invalid_token_format"};
+ const channelId=androidBookingChannel(input.data);
  let response:Response;const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);
  try{
-  response=await request("https://exp.host/--/api/v2/push/send",{method:"POST",headers:{"content-type":"application/json",accept:"application/json"},body:JSON.stringify({to:input.token,title:input.title,body:input.body,sound:"default",data:input.data}),signal:controller.signal});
+  response=await request("https://exp.host/--/api/v2/push/send",{method:"POST",headers:{"content-type":"application/json",accept:"application/json"},body:JSON.stringify({to:input.token,title:input.title,body:input.body,sound:"default",...(channelId?{channelId}:{}),data:input.data}),signal:controller.signal});
   if(response.status>=500)return {kind:"uncertain",reason:`http_${response.status}`};
   if(response.status===429)return {kind:"temporary",reason:"http_429"};
   if(!response.ok)return {kind:"uncertain",reason:`http_${response.status}`};
