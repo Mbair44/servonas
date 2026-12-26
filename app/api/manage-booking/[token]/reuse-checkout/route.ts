@@ -20,6 +20,12 @@ export async function POST(_request:Request,{params}:{params:Promise<{token:stri
    read:access=>readCheckoutSnapshot(db,access.business_id,access.booking_id),
    retrieve:snapshot=>stripeClient().checkout.sessions.retrieve(snapshot.claim.session_id!,{expand:["payment_intent"]},{stripeAccount:snapshot.account})
   });
-  return "checkoutUrl" in result?reply({checkoutUrl:result.checkoutUrl}):reply({error:result.error},result.status);
- }catch{return reply({error:checkoutReviewMessage},503);}
+  if("checkoutUrl" in result)return reply({checkoutUrl:result.checkoutUrl});
+  // Only fixed reason codes are logged. Never log tokens, IDs, URLs or provider data.
+  console.warn("manage_checkout_reuse_rejected",{reason:result.reason});
+  return reply({error:result.error},result.status);
+ }catch{
+  console.warn("manage_checkout_reuse_rejected",{reason:"lookup_unavailable"});
+  return reply({error:checkoutReviewMessage},503);
+ }
 }

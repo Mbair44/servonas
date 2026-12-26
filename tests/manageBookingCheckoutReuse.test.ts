@@ -68,3 +68,27 @@ test("database lock failure stops before querying or retrieving",async()=>{
  const db={rpc:async()=>({error:{message:"locked"}})} as unknown as Parameters<typeof readCheckoutSnapshot>[0];
  assert.equal(await readCheckoutSnapshot(db,"tenant","booking"),null);
 });
+
+test("later operational timestamp permits only corroborated committed revision and matching Stripe checkout",()=>{
+ const s=snapshot();
+ s.booking.updated_at="2026-12-26T22:00:00Z";
+ assert.equal(verifiedExistingCheckout(s,session(),now),null);
+ const anchored={...s,booking:{...s.booking,subtotal_cents:13214,discount_cents:3964,tax_cents:768,
+  assisted_pricing_snapshot:{rentalAmendmentCurrent:{revisionId:"246bb7ec-a8c6-458d-be4c-7fdbb94249f1",
+   subtotalCents:13214,discountCents:3964,taxCents:768,totalCents:10018}}},
+  revisionEvidence:{revisionId:"246bb7ec-a8c6-458d-be4c-7fdbb94249f1",revisionCreatedAt:"2026-12-26T19:00:00Z",
+   adjustmentCreatedAt:"2026-12-26T19:01:00Z",taxVerified:true,noInterveningChanges:true}};
+ const stripeSession={...session(),metadata:{...session().metadata,total_cents:"10018"}} as Stripe.Checkout.Session;
+ assert.equal(verifiedExistingCheckout(anchored,stripeSession,now),stripeSession.url);
+ assert.equal(verifiedExistingCheckout(anchored,{...session(),amount_total:1},now),null);
+ for(const evidence of [
+  {...anchored.revisionEvidence,noInterveningChanges:false},
+  {...anchored.revisionEvidence,taxVerified:false},
+  {...anchored.revisionEvidence,revisionId:"other"},
+  {...anchored.revisionEvidence,adjustmentCreatedAt:"2026-12-26T22:00:00Z"},
+  {...anchored.revisionEvidence,revisionCreatedAt:"2026-12-26T22:00:00Z"}
+ ])assert.equal(verifiedExistingCheckout({...anchored,revisionEvidence:evidence},stripeSession,now),null);
+ assert.equal(verifiedExistingCheckout({...anchored,booking:{...anchored.booking,tax_cents:769}},stripeSession,now),null);
+ assert.equal(verifiedExistingCheckout({...anchored,blocked:true},stripeSession,now),null);
+ assert.equal(verifiedExistingCheckout(anchored,{...stripeSession,payment_status:"paid"},now),null);
+});
