@@ -30,7 +30,7 @@ test("synthetic completed booking displays recovery and clears scheduled messagi
   const url=`http://127.0.0.1:${port}/manage-booking/${"a".repeat(43)}`;
   let ready=false;for(let i=0;i<120;i++){try{if((await fetch(url)).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,500));}
   assert.ok(ready,"local Manage Booking page unavailable");
-  browser=await chromium.launch({executablePath:"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",headless:true});
+  browser=await chromium.launch({channel:"chrome",headless:true});
   for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
    const page=await browser.newPage({viewport});await page.goto(url);
    await page.getByRole("button",{name:"Pay $92.50 now"}).waitFor();
