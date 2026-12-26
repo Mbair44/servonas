@@ -166,6 +166,7 @@ export const mobileCustomerAddressSchema=z.object({id:uuidSchema,location_name:z
 
 /** Read-only employee time-clock state. Compensation and payroll data are intentionally excluded. */
 export const mobileTimekeepingDataSchema = z.object({
+  capturePunchLocation: z.boolean().optional(),
   enabled: z.boolean(),
   eligible: z.boolean(),
   timeZone: z.string().trim().min(1).max(100).nullable(),
@@ -438,3 +439,13 @@ export const dashboardTechniciansSchema=z.object({
  techniciansClockedIn:z.number().int().safe().nonnegative()
 }).strict();
 export const dashboardTechniciansResponseSchema=mobileSuccessEnvelopeSchema(dashboardTechniciansSchema);
+
+export const mobilePunchRequestSchema=z.object({
+  requestId:z.string().uuid(),
+  location:z.object({
+    latitude:z.number().finite().min(-90).max(90),
+    longitude:z.number().finite().min(-180).max(180),
+    accuracy:z.number().finite().nonnegative(),
+    timestamp:z.string().datetime({offset:true}),
+  }).strict().optional(),
+}).strict();

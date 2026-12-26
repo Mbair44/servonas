@@ -1,3 +1,4 @@
+import {capturePunchLocation} from "../../../lib/punch-location";
 import {StyleSheet,Text,View,SafeAreaView,ActivityIndicator,Alert,AppState,Pressable} from "react-native";
 import {createThemedStyles,useAppTheme} from "../../../components/theme-provider";
 import {useLocalSearchParams,useRouter} from "expo-router";
@@ -57,8 +58,8 @@ function TimeClockCard({businessId,userId,router,data,loading,error,onRefresh}:{
   refreshRef.current=onRefresh;
   useEffect(()=>{const interval=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(interval);},[]);
   const punch=useMutation({retry:false,mutationFn:async({operation,requestId}:{operation:PunchOperation;requestId:string;context:string})=>{
-    if(operation==="clock-in")return mobileClockIn(businessId,requestId);
-    if(operation==="clock-out")return mobileClockOut(businessId,requestId);
+    if(operation==="clock-in")return mobileClockIn(businessId,requestId,data?.capturePunchLocation?await capturePunchLocation():undefined);
+    if(operation==="clock-out")return mobileClockOut(businessId,requestId,data?.capturePunchLocation?await capturePunchLocation():undefined);
     if(operation==="start-break-paid")return mobileStartBreak(businessId,requestId,true);
     if(operation==="start-break-unpaid")return mobileStartBreak(businessId,requestId,false);
     return mobileEndBreak(businessId,requestId);

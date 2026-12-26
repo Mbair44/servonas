@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { classifyInvitationDelivery, invitationDeliveryMessage, type InvitationDeliveryOutcome } from "@/lib/invitationDelivery";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -128,15 +127,12 @@ async function deliverExistingUserInvitation({
 
 async function siteOrigin() {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-  const requestOrigin = (await headers()).get("origin");
-  const candidate = (configured || requestOrigin || "http://localhost:3000").replace(/\/$/, "");
-  try {
-    const url = new URL(candidate);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : "http://localhost:3000";
-  } catch {
-    console.error("Invitation site URL is invalid", { configured: Boolean(configured), hasRequestOrigin: Boolean(requestOrigin) });
-    return "http://localhost:3000";
+  const candidate = configured || (process.env.NODE_ENV === "production" ? "https://servonas.com" : "http://localhost:3000");
+  const url = new URL(candidate);
+  if (url.protocol !== "https:" && !(process.env.NODE_ENV !== "production" && url.hostname === "localhost" && url.protocol === "http:")) {
+    throw new Error("Invitation site URL must use HTTPS in production.");
   }
+  return url.origin;
 }
 
 async function deliverInvitation({

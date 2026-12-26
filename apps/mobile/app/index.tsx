@@ -133,10 +133,10 @@ export default function FoundationScreen() {
       })}</View> : <Text style={styles.body}>No office or technician experience is assigned to this workspace.</Text>}
       <Text style={styles.body}>{homeLabel}</Text>
       <Text style={styles.body}>Connection verified: {workspaces.length} workspace(s)</Text>
-      {["owner","admin","manager"].includes(workspace.membershipRole) && <Pressable accessibilityRole="button" onPress={()=>router.push({pathname:"/booking-settings/[businessId]" as never,params:{businessId:workspace.id}} as never)} style={styles.openDashboard}><Text style={styles.openDashboardText}>Booking notification settings</Text></Pressable>}
+      {Platform.OS!=="android" && ["owner","admin","manager"].includes(workspace.membershipRole) && <Pressable accessibilityRole="button" onPress={()=>router.push({pathname:"/booking-settings/[businessId]" as never,params:{businessId:workspace.id}} as never)} style={styles.openDashboard}><Text style={styles.openDashboardText}>Booking notification settings</Text></Pressable>}
       {experience && <Pressable accessibilityRole="button" onPress={openExperience} style={styles.openDashboard}><Text style={styles.openDashboardText}>Open {experience} home</Text></Pressable>}
       <Button title="Refresh" onPress={() => void retry()} />
-      <Button title="Enable incoming text notifications" onPress={async()=>{const result=await enableIncomingMessageNotifications(workspace.id);setNotificationMessage(result.kind==="registered"?"Incoming-text notifications enabled for this device.":result.message);}} />
+      {Platform.OS!=="android" && <Button title="Enable incoming text notifications" onPress={async()=>{const result=await enableIncomingMessageNotifications(workspace.id);setNotificationMessage(result.kind==="registered"?"Incoming-text notifications enabled for this device.":result.message);}} />}
       {notificationMessage&&<Text style={styles.body}>{notificationMessage}</Text>}
       <AppearanceSettings />
       <MobileDiagnostics />

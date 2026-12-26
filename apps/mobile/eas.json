@@ -18,6 +18,24 @@
       "channel": "production",
       "environment": "production",
       "autoIncrement": true
+    },
+    "play-internal": {
+      "distribution": "store",
+      "channel": "production",
+      "environment": "production",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      }
+    },
+    "apk-internal": {
+      "distribution": "internal",
+      "channel": "production",
+      "environment": "production",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "apk"
+      }
     }
   },
   "submit": {
