@@ -7,22 +7,44 @@ export const checkoutExpiredMessage="This checkout has expired. Please contact t
 
 type Booking = {
  id:string;business_id:string;job_id:string|null;status:string;updated_at:string;
- total_cents:number;amount_paid_cents:number|null;refunded_cents:number|null;
+ total_cents:number;subtotal_cents?:number;discount_cents?:number;tax_cents?:number;
+ assisted_pricing_snapshot?:{rentalAmendmentCurrent?:{revisionId?:string;subtotalCents?:number;discountCents?:number;taxCents?:number;totalCents?:number}};
+ amount_paid_cents:number|null;refunded_cents:number|null;
  balance_due_cents:number;payment_reconciliation_status:string|null;
 };
 type Claim={id:string;session_id:string|null;amount_cents:number;created_at:string};
-type Snapshot={booking:Booking;claim:Claim;account:string;blocked:boolean;gross:number;refunded:number};
+type RevisionEvidence={revisionId:string;revisionCreatedAt:string;adjustmentCreatedAt:string;taxVerified:boolean;noInterveningChanges:boolean};
+type Snapshot={booking:Booking;claim:Claim;account:string;blocked:boolean;gross:number;refunded:number;revisionEvidence?:RevisionEvidence|null};
 
-export function checkoutSnapshotEligible(s:Snapshot){
+// A booking timestamp also advances for operational updates. Only accept a later
+// timestamp when the committed financial revision and audit trail corroborate it.
+function corroboratedRevision(s:Snapshot,claimed:number){
+ const e=s.revisionEvidence,b=s.booking,a=b.assisted_pricing_snapshot?.rentalAmendmentCurrent;
+ return Boolean(e&&a&&e.taxVerified&&e.noInterveningChanges&&a.revisionId===e.revisionId&&
+  Number.isFinite(Date.parse(e.revisionCreatedAt))&&Date.parse(e.revisionCreatedAt)<=claimed&&
+  Number.isFinite(Date.parse(e.adjustmentCreatedAt))&&Date.parse(e.adjustmentCreatedAt)<=claimed&&
+  Number.isSafeInteger(a.subtotalCents)&&a.subtotalCents===b.subtotal_cents&&
+  Number.isSafeInteger(a.discountCents)&&a.discountCents===b.discount_cents&&
+  Number.isSafeInteger(a.taxCents)&&a.taxCents===b.tax_cents&&a.totalCents===b.total_cents);
+}
+
+export type CheckoutRejectionReason="booking_status"|"financial_review"|"balance_mismatch"|
+ "ledger_mismatch"|"revision_unverified"|"claim_unavailable";
+
+export function checkoutRejectionReason(s:Snapshot):CheckoutRejectionReason|null{
  const b=s.booking, amount=Number(s.claim.amount_cents);
  const updated=Date.parse(b.updated_at), claimed=Date.parse(s.claim.created_at);
- return !s.blocked&&["confirmed","paid","completed"].includes(b.status)&&
-  b.payment_reconciliation_status==="clear"&&Number.isSafeInteger(amount)&&amount>0&&
-  Number(b.balance_due_cents)===amount&&Number(b.total_cents)-s.gross+s.refunded===amount&&
-  Number(b.amount_paid_cents??0)===s.gross&&Number(b.refunded_cents??0)===s.refunded&&
-  Number.isFinite(updated)&&Number.isFinite(claimed)&&updated<=claimed&&
-  Boolean(s.claim.session_id&&s.account);
+ if(!["confirmed","paid","completed"].includes(b.status))return "booking_status";
+ if(s.blocked||b.payment_reconciliation_status!=="clear")return "financial_review";
+ if(!Number.isSafeInteger(amount)||amount<=0||Number(b.balance_due_cents)!==amount||
+    Number(b.total_cents)-s.gross+s.refunded!==amount)return "balance_mismatch";
+ if(Number(b.amount_paid_cents??0)!==s.gross||Number(b.refunded_cents??0)!==s.refunded)return "ledger_mismatch";
+ if(!Number.isFinite(updated)||!Number.isFinite(claimed)||(updated>claimed&&!corroboratedRevision(s,claimed)))
+  return "revision_unverified";
+ if(!s.claim.session_id||!s.account)return "claim_unavailable";
+ return null;
 }
+export function checkoutSnapshotEligible(s:Snapshot){return checkoutRejectionReason(s)===null;}
 
 export function verifiedExistingCheckout(s:Snapshot,session:Stripe.Checkout.Session,now=Date.now()){
  if(!checkoutSnapshotEligible(s))return null;
@@ -39,7 +61,7 @@ export async function readCheckoutSnapshot(db:SupabaseClient,business:string,boo
  const {error:lockError}=await db.rpc("lock_booking_financial_operations",{p_business_id:business,p_booking_id:bookingId});
  if(lockError)return null;
  const [br,cr,ar]=await Promise.all([
-  db.from("bookings").select("id,business_id,job_id,status,updated_at,total_cents,amount_paid_cents,refunded_cents,balance_due_cents,payment_reconciliation_status").eq("business_id",business).eq("id",bookingId).maybeSingle(),
+  db.from("bookings").select("id,business_id,job_id,status,updated_at,total_cents,subtotal_cents,discount_cents,tax_cents,assisted_pricing_snapshot,amount_paid_cents,refunded_cents,balance_due_cents,payment_reconciliation_status").eq("business_id",business).eq("id",bookingId).maybeSingle(),
   db.from("p0_booking_checkout_claims").select("id,session_id,amount_cents,created_at").eq("business_id",business).eq("booking_id",bookingId).eq("status","active").maybeSingle(),
   db.from("business_payment_accounts").select("provider_account_id,charges_enabled,onboarding_status,payouts_enabled").eq("business_id",business).eq("provider","stripe").maybeSingle()
  ]);
@@ -62,7 +84,31 @@ export async function readCheckoutSnapshot(db:SupabaseClient,business:string,boo
  const blocked=Boolean(ledger.error||refunds.error||deposits.error||operations.error||adjustments.error||amendments.error||paymentRefunds.error||
   payments.some(p=>["pending","processing","requires_action"].includes(p.status))||
   refunds.data?.length||deposits.data?.length||operations.data?.length||adjustments.data?.length||amendments.data?.length||paymentRefunds.data?.length);
- return {booking,claim,account:ar.data.provider_account_id,blocked,
+ let revisionEvidence:RevisionEvidence|null=null;
+ if(Date.parse(booking.updated_at)>Date.parse(claim.created_at)){
+  const revisionId=booking.assisted_pricing_snapshot?.rentalAmendmentCurrent?.revisionId;
+  if(revisionId&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(revisionId)){
+   const [revision,adjustment,audit]=await Promise.all([
+    db.from("booking_amendment_revisions").select("id,created_at").eq("business_id",business).eq("booking_id",bookingId)
+     .eq("status","committed").order("created_at",{ascending:false}).limit(1).maybeSingle(),
+    db.from("booking_amendment_financial_adjustments").select("created_at,tax_reconciliation_status")
+     .eq("business_id",business).eq("booking_id",bookingId).eq("revision_id",revisionId).maybeSingle(),
+    db.from("booking_change_audit").select("change_type,payment_reference,new_values")
+     .eq("business_id",business).eq("booking_id",bookingId).gt("created_at",claim.created_at).limit(101)
+   ]);
+   if(!revision.error&&!adjustment.error&&!audit.error&&revision.data?.id===revisionId&&adjustment.data){
+    const safeAudit=(row:{change_type:string;payment_reference:string|null;new_values:Record<string,unknown>})=>
+     ["payment_diagnostic_access","manage_link_generate","manage_link_copy"].includes(row.change_type)||
+     (row.change_type==="balance_payment_started"&&row.payment_reference===claim.session_id&&
+       Number(row.new_values?.amount_cents)===Number(claim.amount_cents));
+    revisionEvidence={revisionId,revisionCreatedAt:revision.data.created_at,adjustmentCreatedAt:adjustment.data.created_at,
+     taxVerified:adjustment.data.tax_reconciliation_status==="verified",
+     noInterveningChanges:(audit.data?.length??101)<101&&Boolean(audit.data?.every(safeAudit))&&
+      Boolean(audit.data?.some((row:{change_type:string})=>row.change_type==="balance_payment_started"))};
+   }
+  }
+ }
+ return {booking,claim,account:ar.data.provider_account_id,blocked,revisionEvidence,
   gross:settled.reduce((n,p)=>n+Number(p.amount_cents),0),
   refunded:settled.reduce((n,p)=>n+Number(p.refunded_amount_cents??0),0)};
 }

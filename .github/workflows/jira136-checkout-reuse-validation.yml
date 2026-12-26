@@ -1,0 +1,28 @@
+name: Jira 136 checkout reuse validation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'lib/bookingManage/**'
+      - 'app/api/manage-booking/**'
+      - 'tests/manageBooking*'
+      - '.github/workflows/jira136-checkout-reuse-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checkout-reuse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Checkout reuse and diagnostics regressions
+        run: node --import tsx --test tests/manageBookingCheckoutReuse.test.ts tests/manageBookingRevisionEvidence.test.ts tests/bookingPaymentDiagnostics.test.ts tests/bookingManageTokens.test.ts tests/customerBalancePaymentFulfillment.test.ts
+      - name: TypeScript
+        run: pnpm exec tsc --noEmit --incremental false
