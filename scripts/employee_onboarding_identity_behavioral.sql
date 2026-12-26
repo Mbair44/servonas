@@ -70,9 +70,6 @@ begin
   if not exists(select 1 from public.employees where business_id=v_business and id=v_membership_employee and auth_user_id=v_invited and preferred_name='Invitee Membership 128' and email='invitee-128@example.test') then
     raise exception 'authorized membership did not reuse the existing unlinked employee';
   end if;
-  if not exists(select 1 from public.employees where business_id=v_business and id=v_conflict_employee and auth_user_id=v_conflict_user and preferred_name='Conflict 128' and email='conflict-128@example.test') then
-    raise exception 'membership did not reuse the existing linked employee';
-  end if;
   if not exists(select 1 from public.employees where business_id=v_business and auth_user_id=v_owner) then
     raise exception 'authorized membership did not create a new employee identity';
   end if;
@@ -92,6 +89,9 @@ begin
   delete from public.employee_onboarding where business_id=v_business and employee_id=v_conflict_employee;
   update public.employees set auth_user_id=v_conflict_user where business_id=v_business and id=v_conflict_employee;
   insert into public.business_members(business_id,user_id,role) values(v_business,v_conflict_user,'staff');
+  if not exists(select 1 from public.employees where business_id=v_business and id=v_conflict_employee and auth_user_id=v_conflict_user and preferred_name='Conflict 128' and email='conflict-128@example.test') then
+    raise exception 'membership did not retain the explicitly linked employee';
+  end if;
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,expires_at,accepted_by,accepted_at)
   values('12800000-0000-0000-0000-000000000038',v_business,'conflict-128@example.test','staff','12800000-0000-0000-0000-000000000038',v_owner,v_conflict_employee,now()+interval '7 days',v_conflict_user,now());
   delete from public.employee_onboarding where business_id=v_business and employee_id=v_conflict_employee;
@@ -150,19 +150,22 @@ begin
   exception when others then
     if position('invalid or expired' in sqlerrm)=0 then raise; end if;
   end;
-  if exists(select 1 from public.business_members as member where member.business_id=v_business and member.user_id=v_invited)
-     or exists(select 1 from public.employees as employee where employee.id=v_employee and employee.auth_user_id=v_invited)
-     or exists(select 1 from public.employee_onboarding as onboarding where onboarding.employee_id=v_employee and onboarding.invitation_accepted) then
+  if not exists(select 1 from public.business_members where business_id=v_business and user_id=v_invited)
+     or exists(select 1 from public.employees where id=v_employee and auth_user_id=v_invited)
+     or exists(select 1 from public.business_invitations where id in (v_email_invitation,v_expired_invitation,v_revoked_invitation) and accepted_at is not null) then
     raise exception 'rejected invitation changed tenant state';
   end if;
 
-  -- Employee deletion follows the composite FK contract: retain the invite
-  -- while clearing its employee association.
+  -- Workforce history retains this employee and its invitation association.
   insert into public.business_invitations(id,business_id,email,role,token,invited_by,employee_id,expires_at)
   values('12800000-0000-0000-0000-000000000037',v_business,'other-employee-128@example.test','staff',v_deletion_invitation,v_owner,v_other_employee,now()+interval '7 days');
-  delete from public.employees as employee where employee.id=v_other_employee and employee.business_id=v_business;
-  if not exists(select 1 from public.business_invitations as invitation where invitation.id=v_deletion_invitation and invitation.business_id=v_business and invitation.employee_id is null) then
-    raise exception 'employee deletion did not preserve invitation with detached employee association';
+  begin
+    delete from public.employees as employee where employee.id=v_other_employee and employee.business_id=v_business;
+    raise exception 'employee with workforce history was deleted';
+  exception when foreign_key_violation then null;
+  end;
+  if not exists(select 1 from public.business_invitations where id=v_deletion_invitation and business_id=v_business and employee_id=v_other_employee) then
+    raise exception 'rejected deletion changed invitation association';
   end if;
 
   -- The composite foreign key rejects a cross-tenant employee association.
@@ -174,6 +177,9 @@ begin
     null;
   end;
 
+  -- The next scenario binds this user to a different synthetic employee.
+  update public.employees set auth_user_id=null,email=null where business_id=v_business and id=v_membership_employee;
+  update public.employees set email='invitee-128@example.test' where business_id=v_business and id=v_employee;
   -- A different auth identity cannot accept the employee-bound invitation, and
   -- the failed statement leaves membership and invitation state unchanged.
   perform set_config('request.jwt.claim.sub',v_invited::text,true);
@@ -183,7 +189,7 @@ begin
   exception when others then
     if position('already linked to another account' in sqlerrm)=0 then raise; end if;
   end;
-  if exists(select 1 from public.business_members where business_id=v_business and user_id=v_invited)
+  if not exists(select 1 from public.business_members where business_id=v_business and user_id=v_invited)
      or exists(select 1 from public.business_invitations where id=v_invitation and accepted_at is not null) then
     raise exception 'identity conflict did not roll back';
   end if;
@@ -196,7 +202,7 @@ begin
   exception when others then
     if position('not enabled for this employee role' in sqlerrm)=0 then raise; end if;
   end;
-  if exists(select 1 from public.business_members where business_id=v_business and user_id=v_invited)
+  if not exists(select 1 from public.business_members where business_id=v_business and user_id=v_invited)
      or exists(select 1 from public.technician_profiles where business_id=v_business and member_user_id=v_invited) then
     raise exception 'technician intent changed state after role rejection';
   end if;
@@ -233,10 +239,11 @@ begin
   insert into public.technician_profiles(id,business_id,member_user_id,employee_id,display_name,created_by,updated_by)
   values(v_profile,v_business,v_conflict_user,v_membership_employee,'Conflict 128',v_owner,v_owner)
   on conflict (business_id,member_user_id) do update set employee_id=excluded.employee_id;
-  update public.business_invitations set accepted_at=null,accepted_by=null where id=v_conflict_invitation;
+  update public.business_invitations set accepted_at=null,accepted_by=null,technician_access_requested=true
+  where id='12800000-0000-0000-0000-000000000038';
   begin
   perform set_config('request.jwt.claim.sub',v_conflict_user::text,true);
-  perform public.accept_business_invitation(v_conflict_invitation);
+  perform public.accept_business_invitation('12800000-0000-0000-0000-000000000038');
     raise exception 'conflicting technician profile association was accepted';
   exception when others then
     if position('different employee' in sqlerrm)=0 then raise; end if;

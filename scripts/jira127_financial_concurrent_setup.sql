@@ -37,9 +37,13 @@ from public.employees e
 where e.business_id=:'tenant_a' and e.auth_user_id=:'collector_id'
 on conflict (id) do nothing;
 insert into public.jobs(id,business_id,customer_id,title,status,created_by,is_deleted)
-values (:'job_a',:'tenant_a',:'customer_a','Synthetic authorized collection','scheduled',:'owner_id',false),
-       (:'job_b',:'tenant_b',:'customer_b','Other tenant job','scheduled',:'other_tenant_id',false)
+values (:'job_a',:'tenant_a',:'customer_a','Synthetic authorized collection','scheduled',:'owner_id',false)
 on conflict (id) do nothing;
+select set_config('request.jwt.claim.sub',:'other_tenant_id',true);
+insert into public.jobs(id,business_id,customer_id,title,status,created_by,is_deleted)
+values (:'job_b',:'tenant_b',:'customer_b','Other tenant job','scheduled',:'other_tenant_id',false)
+on conflict (id) do nothing;
+select set_config('request.jwt.claim.sub',:'owner_id',true);
 insert into public.invoices(id,business_id,invoice_number,customer_id,job_id,status,title,currency,grand_total_cents,amount_paid_cents,balance_due_cents,allow_partial_payments,minimum_partial_payment_cents,created_by,updated_by)
 values (:'invoice_partial',:'tenant_a','J127-CONCURRENT',:'customer_a',:'job_a','sent','Synthetic concurrent','USD',10000,0,10000,true,100,:'owner_id',:'owner_id')
 on conflict (id) do nothing;
