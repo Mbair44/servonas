@@ -1,4 +1,5 @@
 "use client";
+import {invalidateDeliveryFields,canAuthorizeDeliveryQuote} from "@/lib/checkoutDeliveryState";
 import {publicRentalMinimum} from "@/lib/publicRentalMinimum";
 import type {RentalDeliveryRule} from "@/lib/rentalDeliveryRules";
 import {getCatalogPrices,rememberCatalogPrices} from "@/lib/publicRentalCatalogPrices";
@@ -608,7 +609,7 @@ const selectedCount=selected.reduce((count,item)=>count+(quantities[item.id]??0)
   const started=performance.now();
   deliveryRequestController.current?.abort();
   const controller=new AbortController();deliveryRequestController.current=controller;
-  invalidateCheckoutQuote();const quoteEpoch=++deliveryRequestEpoch.current;
+  invalidateCheckoutQuote();clearCheckoutAgreement();setUpdatedQuote(null);const quoteEpoch=++deliveryRequestEpoch.current;
   setDeliveryStatus("calculating");setDeliveryError("");setDeliveryQuote(null);
   trackBookingFunnel(businessSlug,"delivery_address_entered",{metadata:{source:"google_places"}});
   trackBookingFunnel(businessSlug,"delivery_quote_requested",{metadata:{source:"google_places"}});
@@ -638,7 +639,19 @@ const selectedCount=selected.reduce((count,item)=>count+(quantities[item.id]??0)
    setDeliveryStatus("error");setDeliveryError(error instanceof Error?error.message:"Delivery could not be calculated.");
   }
  }
- useEffect(()=>{if(!googleMapsApiKey||!showCheckout)return;addressRef.current=document.querySelector<HTMLInputElement>('.rental-checkout input[name="address"]');cityRef.current=document.querySelector<HTMLInputElement>('.rental-checkout input[name="city"]');zipRef.current=document.querySelector<HTMLInputElement>('.rental-checkout input[name="zipCode"]');if(!addressRef.current)return;const hidden=document.createElement("input");hidden.type="hidden";hidden.name="googlePlaceId";addressRef.current.form?.appendChild(hidden);let attempts=0,timer:ReturnType<typeof setTimeout>|undefined;const clearSelection=()=>{deliveryRequestController.current?.abort();deliveryRequestEpoch.current+=1;invalidateCheckoutQuote();hidden.value="";setDeliveryQuote(null);setDeliveryStatus("idle");setDeliveryError("");};const initialize=()=>{const places=(window as typeof window&{google?:{maps?:{places?:{Autocomplete:new(input:HTMLInputElement,options:object)=>{addListener:(name:string,callback:()=>void)=>void;getPlace:()=>{place_id?:string;formatted_address?:string;address_components?:GoogleAddressComponent[]}}}}}}).google?.maps?.places;if(!places||!addressRef.current){if(++attempts<20)timer=setTimeout(initialize,150);else setAddressError("Google address suggestions could not be loaded. Please refresh and try again.");return;}const autocomplete=new places.Autocomplete(addressRef.current,{types:["address"],fields:["place_id","formatted_address","address_components"]});setAddressError("");const fields=[addressRef.current,cityRef.current,zipRef.current].filter((field):field is HTMLInputElement=>Boolean(field));fields.forEach(field=>field.addEventListener("input",clearSelection));autocomplete.addListener("place_changed",()=>{const place=autocomplete.getPlace();if(!place.place_id||!place.formatted_address)return;const selected=applyGooglePlaceSelection(place.place_id,parseGoogleAddressComponents(place.address_components,place.formatted_address));hidden.value=selected.placeId;cityEditedRef.current=false;zipEditedRef.current=false;if(addressRef.current)addressRef.current.value=selected.streetAddress||place.formatted_address;if(cityRef.current)cityRef.current.value=selected.city;if(zipRef.current)zipRef.current.value=selected.postalCode;trackBookingFunnel(businessSlug,"delivery_address_completed",{metadata:{source:"google_places"}});setAddressError("");if(checkoutRef.current)capturePricingFields(checkoutRef.current);void calculateDelivery(selected.placeId);});};if((window as typeof window&{google?:{maps?:{places?:unknown}}}).google?.maps?.places)initialize();else{const existing=document.querySelector<HTMLScriptElement>('script[data-servonas-google-places="true"]');if(existing)existing.addEventListener("load",initialize,{once:true});else{const script=document.createElement("script");script.src=`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(googleMapsApiKey)}&libraries=places`;script.async=true;script.defer=true;script.dataset.servonasGooglePlaces="true";script.addEventListener("load",initialize,{once:true});script.addEventListener("error",()=>setAddressError("Google address suggestions could not be loaded. Please refresh and try again."),{once:true});document.head.appendChild(script);}}return()=>{deliveryRequestController.current?.abort();hidden.remove();if(timer)clearTimeout(timer);[addressRef.current,cityRef.current,zipRef.current].filter((field):field is HTMLInputElement=>Boolean(field)).forEach(field=>field.removeEventListener("input",clearSelection));};},[businessSlug,googleMapsApiKey,showCheckout]);
+ useEffect(()=>{if(!googleMapsApiKey||!showCheckout)return;addressRef.current=document.querySelector<HTMLInputElement>('.rental-checkout input[name="address"]');cityRef.current=document.querySelector<HTMLInputElement>('.rental-checkout input[name="city"]');zipRef.current=document.querySelector<HTMLInputElement>('.rental-checkout input[name="zipCode"]');if(!addressRef.current)return;const hidden=document.createElement("input");hidden.type="hidden";hidden.name="googlePlaceId";addressRef.current.form?.appendChild(hidden);let attempts=0,timer:ReturnType<typeof setTimeout>|undefined;const clearSelection=(event:Event)=>{
+  const target=event.target;
+  deliveryRequestController.current?.abort();deliveryRequestEpoch.current+=1;invalidateCheckoutQuote();
+  const edited=target===addressRef.current?"address":target===cityRef.current?"city":"zipCode";
+  const fields=invalidateDeliveryFields({address:addressRef.current?.value??"",city:cityRef.current?.value??"",
+   zipCode:zipRef.current?.value??"",googlePlaceId:hidden.value},edited);
+  hidden.value=fields.googlePlaceId;
+  if(cityRef.current)cityRef.current.value=fields.city;
+  if(zipRef.current)zipRef.current.value=fields.zipCode;
+  setDeliveryQuote(null);setDeliveryStatus("idle");setDeliveryError("");
+  clearCheckoutAgreement();setUpdatedQuote(null);
+  if(checkoutRef.current)capturePricingFields(checkoutRef.current);
+ };const initialize=()=>{const places=(window as typeof window&{google?:{maps?:{places?:{Autocomplete:new(input:HTMLInputElement,options:object)=>{addListener:(name:string,callback:()=>void)=>void;getPlace:()=>{place_id?:string;formatted_address?:string;address_components?:GoogleAddressComponent[]}}}}}}).google?.maps?.places;if(!places||!addressRef.current){if(++attempts<20)timer=setTimeout(initialize,150);else setAddressError("Google address suggestions could not be loaded. Please refresh and try again.");return;}const autocomplete=new places.Autocomplete(addressRef.current,{types:["address"],fields:["place_id","formatted_address","address_components"]});setAddressError("");const fields=[addressRef.current,cityRef.current,zipRef.current].filter((field):field is HTMLInputElement=>Boolean(field));fields.forEach(field=>field.addEventListener("input",clearSelection));autocomplete.addListener("place_changed",()=>{const place=autocomplete.getPlace();if(!place.place_id||!place.formatted_address)return;const selected=applyGooglePlaceSelection(place.place_id,parseGoogleAddressComponents(place.address_components,place.formatted_address));hidden.value=selected.placeId;cityEditedRef.current=false;zipEditedRef.current=false;if(addressRef.current)addressRef.current.value=selected.streetAddress||place.formatted_address;if(cityRef.current)cityRef.current.value=selected.city;if(zipRef.current)zipRef.current.value=selected.postalCode;trackBookingFunnel(businessSlug,"delivery_address_completed",{metadata:{source:"google_places"}});setAddressError("");if(checkoutRef.current)capturePricingFields(checkoutRef.current);void calculateDelivery(selected.placeId);});};if((window as typeof window&{google?:{maps?:{places?:unknown}}}).google?.maps?.places)initialize();else{const existing=document.querySelector<HTMLScriptElement>('script[data-servonas-google-places="true"]');if(existing)existing.addEventListener("load",initialize,{once:true});else{const script=document.createElement("script");script.src=`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(googleMapsApiKey)}&libraries=places`;script.async=true;script.defer=true;script.dataset.servonasGooglePlaces="true";script.addEventListener("load",initialize,{once:true});script.addEventListener("error",()=>setAddressError("Google address suggestions could not be loaded. Please refresh and try again."),{once:true});document.head.appendChild(script);}}return()=>{deliveryRequestController.current?.abort();hidden.remove();if(timer)clearTimeout(timer);[addressRef.current,cityRef.current,zipRef.current].filter((field):field is HTMLInputElement=>Boolean(field)).forEach(field=>field.removeEventListener("input",clearSelection));};},[businessSlug,googleMapsApiKey,showCheckout]);
  const chooseStart=useCallback((value:string,baseDate=date,rangeEndOverride=endDate)=>{setStartTime(value);if(!value){setEndTime("");return;}if(!baseDate){setEndTime("");setBookingError("Choose a valid event date.");return;}setBookingError("");setEndDate(rangeEndOverride&&rangeEndOverride>=baseDate?rangeEndOverride:baseDate);setEndTime(fullDayEndTime);},[date,endDate]);
  function setQuantity(item:Item,value:number){
   const current=quantities[item.id]??0;
@@ -751,7 +764,7 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
  }
  const pricingReady=Boolean(showCheckout&&mixed.hydrated&&!mixed.changing&&accessoryReady&&
   !staleAddonSelections.length&&!staleBannerSelections.length&&!restrictedSetupSelection&&
-  packageCheckoutAmountsReady&&deliveryStatus!=="error"&&deliveryStatus!=="calculating"&&!promoPending&&
+  packageCheckoutAmountsReady&&(!googleMapsApiKey||(deliveryStatus==="ready"&&Boolean(deliveryQuote?.eligible)))&&deliveryStatus!=="error"&&deliveryStatus!=="calculating"&&!promoPending&&
   (!date||datePriceStatus==="ready")&&date&&endDate&&startTime&&(selected.length||packageCartActive)&&
   !setupPricingPending&&cartConflicts.length===0&&["email","address","city","zipCode",...(packageCartActive?["firstName","lastName","phone"]:[])].every(name=>pricingFields[name])&&
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pricingFields.email??"")&&(!googleMapsApiKey||Boolean(pricingFields.googlePlaceId))&&(!packageCartActive||packageCheckoutAllowed));
@@ -776,6 +789,7 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
  useLayoutEffect(()=>{
   if(previousPricingKey.current!==pricingKey){
    previousPricingKey.current=pricingKey;
+   clearCheckoutAgreement();
    checkoutQuoteEpoch.current+=1;
    setUpdatedQuote(null);setConfirmedTotal(null);
   }
@@ -789,7 +803,7 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
   }
  },[automaticQuote.quote,pricingKey]);
  async function completeBooking(data:FormData,addedItem?:Item){
-  if(!updatedQuote||updatedQuote!==automaticQuote.quote||pricingKeyRef.current!==pricingKey||updatedQuote.expiresAt<=Date.now()||acceptedTermsKey.current!==updatedQuote.consentTermsKey||!checkoutAgreementAccepted){clearCheckoutAgreement();automaticQuote.retry();setBookingError("Please wait for current pricing and authorize the updated amount.");return;}
+  if(!pricingReady||!updatedQuote||updatedQuote!==automaticQuote.quote||pricingKeyRef.current!==pricingKey||updatedQuote.expiresAt<=Date.now()||acceptedTermsKey.current!==updatedQuote.consentTermsKey||!checkoutAgreementAccepted){clearCheckoutAgreement();automaticQuote.retry();setBookingError("Please wait for current pricing and authorize the updated amount.");return;}
   if(!ensureCurrent()||handoffPending){setBookingError("Your booking changed. Review the latest selections before continuing.");return;}
   if(!accessoryReady){setBookingError("Wait for available options to be verified before continuing.");return;}
   if(hasUnresolvedAccessories(staleAddonSelections,staleBannerSelections)){setBookingError("Your booking changed after an accessory was selected. Remove or reselect each marked accessory before continuing.");return;}
@@ -847,7 +861,20 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
 
    </div>
   </section>
-  <form ref={checkoutRef} inert={submitting} aria-busy={submitting} onInvalidCapture={event=>positionFirstInvalidCheckoutField(event.currentTarget,event.target)} onInput={event=>{capturePricingFields(event.currentTarget);setRequiredFieldsComplete(checkoutRef.current?.matches(":valid")??false);trackCustomerInfoCompletion(event.currentTarget);}} onChange={event=>{capturePricingFields(event.currentTarget);setRequiredFieldsComplete(checkoutRef.current?.matches(":valid")??false);trackCustomerInfoCompletion(event.currentTarget);}} onSubmit={event=>{event.preventDefault();void submit(new FormData(event.currentTarget));}} className="form-card rental-checkout checkout-layout"><div className="checkout-fields">
+  <form ref={checkoutRef} inert={submitting} aria-busy={submitting} onInvalidCapture={event=>positionFirstInvalidCheckoutField(event.currentTarget,event.target)} onInput={event=>{
+   const target=event.target as HTMLInputElement;
+   if(["address","city","zipCode","googlePlaceId"].includes(target.name)){
+    clearCheckoutAgreement();setUpdatedQuote(null);invalidateCheckoutQuote();
+    if(!googleMapsApiKey){
+     const city=event.currentTarget.querySelector<HTMLInputElement>('input[name="city"]');
+     const zip=event.currentTarget.querySelector<HTMLInputElement>('input[name="zipCode"]');
+     const fields=target.name==="zipCode"?{city:city?.value??"",zipCode:zip?.value??""}:invalidateDeliveryFields({address:"",city:city?.value??"",zipCode:zip?.value??"",googlePlaceId:""},target.name);
+     if(city)city.value=fields.city;
+     if(zip)zip.value=fields.zipCode;
+     setDeliveryQuote(null);setDeliveryStatus("idle");
+    }
+   }
+   capturePricingFields(event.currentTarget);setRequiredFieldsComplete(checkoutRef.current?.matches(":valid")??false);trackCustomerInfoCompletion(event.currentTarget);}} onChange={event=>{capturePricingFields(event.currentTarget);setRequiredFieldsComplete(checkoutRef.current?.matches(":valid")??false);trackCustomerInfoCompletion(event.currentTarget);}} onSubmit={event=>{event.preventDefault();void submit(new FormData(event.currentTarget));}} className="form-card rental-checkout checkout-layout"><div className="checkout-fields">
   {staleAddonSelections.map(id=><p className="checkout-notice warning" role="alert" key={id}>{accessoryNames["addon:"+id]??"Previously selected add-on"} is no longer confirmed for this booking and is not included in the total. <button type="button" onClick={()=>updateDirectAddon(id,0)}>Remove selection</button> or choose it again if available.</p>)}
   {accessoryReady&&<CustomerCatalogAddonPicker addons={checkoutAddons} quantities={Object.fromEntries(Object.entries(customerAddonQuantities).filter(([id])=>!staleAddonSelections.includes(id)))}
    notice={customerAddonNotice} onChange={updateDirectAddon}/>}
@@ -918,7 +945,7 @@ function handleCartButtonClick(event:{preventDefault():void;stopPropagation():vo
    </div>
    <CheckoutOrderPanel preview={preview} quote={automaticQuote.quote===updatedQuote?updatedQuote:null} updating={automaticQuote.updating}
     onlinePaymentsReady={onlinePaymentsReady} submitting={submitting} needsDetails={!requiredFieldsComplete}
-    canSubmit={Boolean(updatedQuote&&automaticQuote.quote&&checkoutAgreementAccepted&&(!date||datePriceStatus==="ready")&&date&&startTime&&(selected.length||packageCartActive)&&!setupPricingPending&&cartConflicts.length===0)}
+    canSubmit={Boolean(canAuthorizeDeliveryQuote({ready:pricingReady,quote:updatedQuote,currentQuote:automaticQuote.quote,acceptedTermsKey:acceptedTermsKey.current,now:Date.now()})&&checkoutAgreementAccepted&&(!date||datePriceStatus==="ready")&&date&&startTime&&(selected.length||packageCartActive)&&!setupPricingPending&&cartConflicts.length===0)}
     onGuide={()=>checkoutRef.current?.reportValidity()}
     onPay={()=>{trackBookingFunnel(businessSlug,"payment_cta_clicked",{metadata:{date}});checkoutRef.current?.requestSubmit();}}/>
 </form>

@@ -6,6 +6,7 @@ import type {BookingTaxProvider} from "../lib/bookingTax.ts";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import ts from "typescript";
+import * as deliveryPricing from "../lib/rentalDeliveryPricing.ts";
 import * as deliveryRules from "../lib/rentalDeliveryRules.ts";
 import * as setupService from "../lib/rentalSetupService.ts";
 import * as finance from "../lib/mixedCheckoutFinance.ts";
@@ -116,7 +117,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
  const env:Record<string,string|undefined>={};
  const data:Record<string,unknown>={
   business_billing_settings:{tax_enabled:true,default_tax_rate_basis_points:1000},
-  booking_settings:{rental_deposit_percent:25},customers:null,delivery_fee_settings:{delivery_taxable:true},inventory_item_booking_options:[],rental_setup_service_settings:{enabled:true,allow_package_setup:true,service_name:"Furniture setup",minimum_charge_cents:1500,prices_by_category:{Tables:300,Chairs:50}},
+  booking_settings:{rental_deposit_percent:25},customers:null,delivery_fee_settings:{delivery_taxable:true,enabled:true},inventory_item_booking_options:[],rental_setup_service_settings:{enabled:true,allow_package_setup:true,service_name:"Furniture setup",minimum_charge_cents:1500,prices_by_category:{Tables:300,Chairs:50}},
   rental_inventory_categories:[{id:id(7),name:"Tables",tax_code:null},{id:id(8),name:"Chairs",tax_code:null}],
  };
  const db={from(table:string){
@@ -140,7 +141,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./electricalConfiguration":{loadElectricalSnapshot:async()=>({state:"unknown",items:[]}),publicElectricalSnapshot:(snapshot:unknown)=>snapshot},
   "./discounts":{validateRentalPromo:async()=>({ok:true,discountCents:500,discountId:"coupon",snapshot:{appliesTo:"selected_items"}})},
   "./promotionEligibility":{loadPromotionEligibility:async()=>({eligibleIds:new Set([house])})},
-  "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>({eligible:true,feeCents:2500})},
+  "./deliveryQuote":{quoteBusinessDeliveryReadOnly:async()=>({enabled:true,eligible:true,feeCents:2500})},
   "./bookingTaxProvider":{},"./mixedCheckoutFinance":finance,"./checkoutOrderSummary":orderSummary,
   "./stripeTaxCodes":{...stripeTaxCodes,resolveRentalStripeTaxCode:()=>({taxCode:null})},
   "./rentalSetupService":setupService,
@@ -148,6 +149,7 @@ test("server quote resolves tenant packages and eligible accessories and rejects
   "./setupCheckoutGate":{setupServiceCheckoutEnabledForBusiness:()=>env.SETUP_SERVICE_CHECKOUT_ENABLED==="true",setupServicePerProductSelectionEnabledForBusiness:()=>perProductSetup},
   "./packageSetupRestriction":packageSetupRestriction,
   "./rentalDeliveryRules":deliveryRules,
+  "./rentalDeliveryPricing":deliveryPricing,
   "./pricing/paymentAllocation":{combinedEligibleAllocation},
   "./financial/setupCheckoutAdapter":setupAdapter,
   "./checkoutObservability":checkoutObservability,
@@ -259,10 +261,10 @@ test("server quote resolves tenant packages and eligible accessories and rejects
  assert.equal(declined.totalCents,11500);
  assert.equal(declined.depositCents,5750);
  assert.equal(declined.remainingBalanceCents,5750);
- data.rental_delivery_rules={active:true,categories:[],minimum_rental_subtotal_cents:10000};
+ data.rental_delivery_rules=[{active:true,categories:[],minimum_rental_subtotal_cents:10000}];
  await assert.rejects(exports.quoteMixedCheckout!(db,context,{...selection,setupSelected:true}),/minimum rental order/);
  seasonalScenario=true;
- data.rental_delivery_rules={active:true,categories:[],minimum_rental_subtotal_cents:0};
+ data.rental_delivery_rules=[{active:true,categories:[],minimum_rental_subtotal_cents:0}];
  const seasonalRequest={...request,start:"2031-07-11T09:00",end:"2031-07-14T17:00",offer:"christmas",promoCode:undefined,selections:[{kind:"package",id:packageId,quantity:1}]};
  const seasonalQuote=await exports.quoteMixedCheckout!(db,context,seasonalRequest);
  assert.equal(seasonalQuote.lines[0].unitPriceCents,9000);

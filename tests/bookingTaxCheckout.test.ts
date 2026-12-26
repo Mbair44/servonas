@@ -1,3 +1,5 @@
+import {verifyCheckoutDeliveryAddress} from "../lib/checkoutDeliveryAddress";
+import * as deliveryPricing from "../lib/rentalDeliveryPricing";
 import test from 'node:test';
 import * as orderSummary from '../lib/checkoutOrderSummary.ts';
 import {CheckoutTiming} from '../lib/checkoutTiming.ts';
@@ -17,12 +19,12 @@ import {bindTenantTaxLifecycle} from '../lib/taxLifecycle/accepted.ts';
 
 // Execute the real route, replacing only I/O and unrelated rental pricing dependencies.
 
-function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false,persistenceFailure=false,orderWidePromo=false,customerAddon=false,christmas=false,setup=false}={}){
+function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false,persistenceFailure=false,orderWidePromo=false,customerAddon=false,christmas=false,setup=false,deliveryRule=null as any,deliveryMiles=15}={}){
  const diagnosticCalls:unknown[][]=[];
  const deliveryCalls:string[]=[];
  const rpcPayloads:Array<{name:string;args:any}>=[];
  const writes:Array<{table:string;value:Record<string,any>}>=[],payments:any[]=[],rpcCalls:string[]=[],providerLines:any[]=[];
- const rows:Record<string,any>={booking_settings:{business_id:'tenant',rental_deposit_percent:50,timezone:'America/Phoenix'},businesses:{id:'tenant',name:'Tenant',slug:'tenant'},business_website_settings:null,delivery_fee_settings:{enabled:true,delivery_taxable:false},booking_availability:[{start_time:'00:00',end_time:'23:59'}],booking_blackouts:[],business_payment_accounts:{provider_account_id:'acct_tenant'},inventory_items:[{id:'rental',business_id:'tenant',name:'Tables',category:'Tables',daily_price_cents:setup?9000:18500,stock_quantity:1,is_taxable:true}],inventory_item_booking_options:[],rental_setup_service_settings:setup?{enabled:true,service_name:'Setup and teardown',service_description:null,minimum_charge_cents:1500,prices_by_category:{Tables:2400},product_overrides:{},taxable:true,tax_code:null}:null,job_addon_catalog:customerAddon?[{id:'addon',business_id:'tenant',name:'Catalog add-on',description:null,default_unit_price_cents:15000,is_taxable:true,tax_code:null,max_customer_quantity:1,inventory_item_id:null,compatibility_required:false,customer_visible:true,visibility:'public_future'}]:[],job_addon_applicable_inventory_items:[],job_addon_compatible_inventory_items:[],business_billing_settings:{tax_enabled:true,tax_calculation_method:'automatic',tax_display_mode:'exclusive',default_tax_rate_basis_points:620,default_invoice_item_taxable:true,default_stripe_tax_code:'txcd_99999999',default_addon_stripe_tax_code:'txcd_99999999',default_service_stripe_tax_code:'txcd_10000000',default_delivery_stripe_tax_code:'txcd_10000000'},customers:{id:'customer',tax_exempt:false},bookings:{customer_id:'customer'},booking_items:[{id:'line',inventory_item_id:'rental',unit_price_cents:setup?9000:18500,date_pricing_snapshot:{dateAdjustedBasePriceCents:setup?9000:18500,originalBasePriceCents:setup?9000:18500}}]};
+ const rows:Record<string,any>={booking_settings:{business_id:'tenant',rental_deposit_percent:50,timezone:'America/Phoenix'},businesses:{id:'tenant',name:'Tenant',slug:'tenant'},business_website_settings:null,delivery_fee_settings:{enabled:true,delivery_taxable:false},rental_delivery_rules:deliveryRule?[deliveryRule]:[],booking_availability:[{start_time:'00:00',end_time:'23:59'}],booking_blackouts:[],business_payment_accounts:{provider_account_id:'acct_tenant'},inventory_items:[{id:'rental',business_id:'tenant',name:'Tables',category:'Tables',daily_price_cents:setup?9000:18500,stock_quantity:1,is_taxable:true}],inventory_item_booking_options:[],rental_setup_service_settings:setup?{enabled:true,service_name:'Setup and teardown',service_description:null,minimum_charge_cents:1500,prices_by_category:{Tables:2400},product_overrides:{},taxable:true,tax_code:null}:null,job_addon_catalog:customerAddon?[{id:'addon',business_id:'tenant',name:'Catalog add-on',description:null,default_unit_price_cents:15000,is_taxable:true,tax_code:null,max_customer_quantity:1,inventory_item_id:null,compatibility_required:false,customer_visible:true,visibility:'public_future'}]:[],job_addon_applicable_inventory_items:[],job_addon_compatible_inventory_items:[],business_billing_settings:{tax_enabled:true,tax_calculation_method:'automatic',tax_display_mode:'exclusive',default_tax_rate_basis_points:620,default_invoice_item_taxable:true,default_stripe_tax_code:'txcd_99999999',default_addon_stripe_tax_code:'txcd_99999999',default_service_stripe_tax_code:'txcd_10000000',default_delivery_stripe_tax_code:'txcd_10000000'},customers:{id:'customer',tax_exempt:false},bookings:{customer_id:'customer'},booking_items:[{id:'line',inventory_item_id:'rental',unit_price_cents:setup?9000:18500,date_pricing_snapshot:{dateAdjustedBasePriceCents:setup?9000:18500,originalBasePriceCents:setup?9000:18500}}]};
  const db={from(table:string){let value:Record<string,any>|undefined;const query:any={};for(const method of ['select','eq','ilike','in','match','lt','gt','limit','order','maybeSingle','single'])query[method]=()=>query;query.update=(v:Record<string,any>)=>{value=v;return query;};query.then=(resolve:(r:unknown)=>unknown)=>{if(value)writes.push({table,value});return Promise.resolve(resolve({data:value?null:rows[table],error:persistenceFailure&&value?.tax_snapshot&&table==='bookings'?{message:'write failed'}:null}));};return query;},async rpc(name:string,args:any){rpcCalls.push(name);rpcPayloads.push({name,args});return {data:name==='create_public_booking_quantities_timed'||name==='create_public_booking_with_customer_addons'?{booking_id:'new-booking',booking_number:123}:null,error:null};}};
  if(christmas){
   rows.businesses.id=rows.booking_settings.business_id=rows.inventory_items[0].business_id=holiday.COPPER_STATE_BOUNCE_BUSINESS_ID;
@@ -48,6 +50,9 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
   '@/lib/themedBannerEligibility':{loadBannerMatches:async()=>[]},
   '@/lib/electricalConfiguration':{loadElectricalSnapshot:async()=>({state:'unknown',items:[]}),saveBookingElectricalSnapshot:async()=>undefined},
   '@/lib/rentalDeliveryRules':deliveryRules,
+  '@/lib/rentalDeliveryPricing':deliveryPricing,
+  '@/lib/checkoutDeliveryAddress':{verifyCheckoutDeliveryAddress:(business:string,entered:any,place:unknown)=>
+   verifyCheckoutDeliveryAddress(business,entered,place,{verifyPlace:async()=>({streetAddress:'123 Main',city:'Mesa',postalCode:'85201',state:'AZ',country:'US',unit:'',formattedAddress:'123 Main',latitude:33,longitude:-112})})},
   '@/lib/rentalSetupService':setupService,
   '@/lib/setupCheckoutGate':{setupServiceCheckoutEnabledForBusiness:()=>setup,setupServicePerProductSelectionEnabledForBusiness:()=>setup},
   '@/app/api/public-booking/[businessSlug]/mixed-cart/checkout/route':{},
@@ -70,7 +75,7 @@ function checkoutFixture({payLater=false,providerFailure=false,inactiveTax=false
   '@/lib/rentalPricing':pricing,
   '@/lib/rentalOperators':{operatorCharge:()=>({chargeCents:0,selected:false})},
   '@/lib/discounts':{validateRentalPromo:async()=>({ok:true,discountCents:5000,code:'SAVE',snapshot:{appliesTo:orderWidePromo?'order':'selected_items'}})},
-  '@/lib/deliveryQuote':{quoteBusinessDelivery:async()=>{deliveryCalls.push("persist");return {eligible:true,feeCents:setup||christmas?0:10000,taxCents:0,snapshot:{rule:{taxable:false}}};},quoteBusinessDeliveryReadOnly:async()=>{deliveryCalls.push("read");return {eligible:true,feeCents:setup||christmas?0:10000,taxCents:0,snapshot:{rule:{taxable:false}}};},deliveryQuoteMessage:()=>''},
+  '@/lib/deliveryQuote':{quoteBusinessDelivery:async()=>{deliveryCalls.push("persist");return {enabled:true,eligible:true,distanceMiles:deliveryMiles,zoneBoundariesMiles:[20,30,40,50,75],feeCents:setup||christmas?0:10000,taxCents:0,snapshot:{rule:{taxable:false}}};},quoteBusinessDeliveryReadOnly:async()=>{deliveryCalls.push("read");return {enabled:true,eligible:true,distanceMiles:deliveryMiles,zoneBoundariesMiles:[20,30,40,50,75],feeCents:setup||christmas?0:10000,taxCents:0,snapshot:{rule:{taxable:false}}};},deliveryQuoteMessage:()=>''},
   '@/lib/checkoutQuoteToken':quoteTokens,
 
   '@/lib/bookingTime':{zonedDateTimeToUtc:(date:string,time:string)=>new Date(`${date}T${time}:00Z`)},
@@ -219,4 +224,19 @@ test('a newly quoted Phoenix delivery fee cannot be omitted by a stale accepted 
  assert.equal(review.totalCents,review.subtotalCents-review.discountCents+review.deliveryFeeCents+review.taxCents);
  assert.equal(review.remainingBalanceCents,review.totalCents-review.depositCents);
  assert.equal(f.rpcCalls.length,0);assert.equal(f.payments.length,0);
+});
+
+test("individual checkout applies mileage fee before non-taxable delivery and percentage deposit",async()=>{
+ const deliveryRule={id:"rule",active:true,categories:["Tables"],minimum_rental_subtotal_cents:4000,
+  delivery_fee_override_cents:0,zone_overrides:{"20":2500,"30":5000}};
+ for(const [deliveryMiles,expected] of [[15,2500],[25,5000]]){
+  const fixture=checkoutFixture({deliveryRule,deliveryMiles});
+  const response=await fixture.post({promoCode:""});const quote=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(quote.deliveryFeeCents,expected);
+  assert.equal(quote.taxCents,1480);
+  assert.equal(quote.depositCents,(18500+expected)/2);
+  assert.equal(quote.totalCents,18500+expected+1480);
+  assert.equal(fixture.rpcCalls.length,0);
+ }
 });

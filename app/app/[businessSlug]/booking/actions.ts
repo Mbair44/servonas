@@ -1,4 +1,5 @@
 "use server";
+import {parseRentalDeliveryRuleForm} from "@/lib/rentalDeliveryRuleForm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireWorkspaceCapability } from "@/lib/workspace";
@@ -122,7 +123,31 @@ export async function deleteTechnicianTimeOff(slug:string,formData:FormData){
  if(error){console.error("Technician time off removal failed",{code:error.code,businessId:business.id});redirect(`/app/${slug}/booking?error=Time+off+could+not+be+removed`);}
  revalidatePath(`/app/${slug}/booking`);redirect(`/app/${slug}/booking?success=Technician+time+off+removed`);
 }
-export async function saveRentalDeliveryRule(slug:string,formData:FormData){const {supabase,business,role}=await requireWorkspaceCapability(slug,"online_booking");if(!canManageBusiness(role))redirect(`/app/${slug}/booking/delivery?error=Permission+denied`);const minimum=Math.round(number(formData,"minimumRentalSubtotal",0)*100),override=text(formData,"deliveryFeeOverride");if(minimum<0||(override&&override!=="inherit"&&Number(override)<0))redirect(`/app/${slug}/booking/delivery?error=Invalid+rental+delivery+rule`);const {error}=await supabase.from("rental_delivery_rules").upsert({business_id:business.id,name:text(formData,"name")||"Rental delivery rule",active:checked(formData,"active"),categories:formData.getAll("category").map(String).filter(Boolean),minimum_rental_subtotal_cents:minimum,delivery_fee_override_cents:override==="inherit"?null:(override?Math.round(Number(override)*100):0),zone_overrides:Object.fromEntries([...formData.keys()].filter(key=>key.startsWith("zoneOverride_")).map(key=>{const zone=key.slice(13),mode=text(formData,key),fee=text(formData,`zoneFee_${zone}`);return [zone,mode==="inherit"?null:mode==="free"?0:Math.round(Math.max(0,Number(fee||0))*100)]})),updated_at:new Date().toISOString()},{onConflict:"id"});if(error)redirect(`/app/${slug}/booking/delivery?error=Rental+delivery+rule+could+not+be+saved`);revalidatePath(`/app/${slug}/booking/delivery`);redirect(`/app/${slug}/booking/delivery?success=Rental+delivery+rule+updated`);}
+export async function saveRentalDeliveryRule(slug:string,formData:FormData){
+ const {supabase,business,role}=await requireWorkspaceCapability(slug,"online_booking");
+ if(!canManageBusiness(role))redirect("/app/"+slug+"/booking/delivery?error=Permission+denied");
+ let values:ReturnType<typeof parseRentalDeliveryRuleForm>;
+ try{values=parseRentalDeliveryRuleForm(formData);}catch(error){
+  redirect("/app/"+slug+"/booking/delivery?error="+encodeURIComponent(error instanceof Error?error.message:"Invalid rule"));
+ }
+ const id=text(formData,"ruleId");
+ if(id&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
+  redirect("/app/"+slug+"/booking/delivery?error=Invalid+rule");
+ if(values.active){
+  let query=supabase.from("rental_delivery_rules").select("id").eq("business_id",business.id).eq("active",true);
+  if(id)query=query.neq("id",id);
+  const {data:other,error}=await query.limit(1);
+  if(error||other?.length)redirect("/app/"+slug+"/booking/delivery?error=Another+active+rule+exists");
+ }
+ const payload={...values,updated_at:new Date().toISOString()};
+ const result=id
+  ?await supabase.from("rental_delivery_rules").update(payload).eq("business_id",business.id).eq("id",id).select("id").single()
+  :await supabase.from("rental_delivery_rules").insert({...payload,business_id:business.id}).select("id").single();
+ if(result.error)redirect("/app/"+slug+"/booking/delivery?error=Rental+delivery+rule+could+not+be+saved");
+ revalidatePath("/app/"+slug+"/booking/delivery");
+ revalidatePath("/book/"+slug);
+ redirect("/app/"+slug+"/booking/delivery?success=Rental+delivery+rule+updated");
+}
 export type RentalSetupSaveState={status:"idle"|"success"|"error";message?:string;savedAt?:number};
 export async function saveRentalSetupService(slug:string,_previous:RentalSetupSaveState,formData:FormData):Promise<RentalSetupSaveState>{
  const {supabase,business,role}=await requireWorkspaceCapability(slug,"online_booking");

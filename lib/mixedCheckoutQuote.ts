@@ -14,7 +14,8 @@ import {bookingTaxProvider} from "./bookingTaxProvider";
 import type {BookingTaxProvider,BookingTaxLine} from "./bookingTax";
 import {calculateMixedCheckoutFinance,mixedCheckoutPaymentAllocation,mixedPackageTaxLines} from "./mixedCheckoutFinance";
 import {resolveRentalStripeTaxCode,resolveStripeTaxClassification,resolveCatalogAddonTaxClassification} from "./stripeTaxCodes";
-import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRow} from "./rentalDeliveryRules";
+import {resolveRentalDeliveryPricing} from "./rentalDeliveryPricing";
+import {classifyRentalDelivery,rentalDeliveryRuleFromRows} from "./rentalDeliveryRules";
 import {setupServiceCheckoutEnabledForBusiness,setupServicePerProductSelectionEnabledForBusiness} from "./setupCheckoutGate";
 import {packageSetupRestricted as isPackageSetupRestricted,PACKAGE_SETUP_UNAVAILABLE_MESSAGE} from "./packageSetupRestriction";
 import {attachSetupFinancialSnapshot} from "./financial/setupCheckoutAdapter";
@@ -106,7 +107,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   previewMobileRentalAvailability(db,businessId,{items:equipment,schedule,seasonalOffer:seasonalOffer?.code},true),
   db.from("business_billing_settings").select("tax_enabled,tax_calculation_method,tax_display_mode,default_tax_rate_basis_points,default_invoice_item_taxable,default_stripe_tax_code,default_addon_stripe_tax_code,default_service_stripe_tax_code,default_delivery_stripe_tax_code").eq("business_id",businessId).maybeSingle(),
   db.from("customers").select("id,tax_exempt").eq("business_id",businessId).eq("is_deleted",false).ilike("email",request.email.trim().replace(/[\\%_]/g,value=>"\\"+value)).maybeSingle(),
-  db.from("delivery_fee_settings").select("delivery_taxable").eq("business_id",businessId).maybeSingle(),
+  db.from("delivery_fee_settings").select("delivery_taxable,enabled").eq("business_id",businessId).maybeSingle(),
   db.from("booking_settings").select("rental_deposit_percent").eq("business_id",businessId).single(),
   db.from("inventory_item_booking_options").select("id").eq("business_id",businessId).eq("required",true).in("inventory_item_id",ids).limit(1),
   quoteBusinessDeliveryReadOnly(db,businessId,destination),
@@ -168,19 +169,20 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  const allLines=[...lines,...bannerLines];
  context.timing?.mark("before_delivery_policy");
  stage="delivery_policy";
- const deliveryFeeRule=await db.from("rental_delivery_rules").select("*").eq("business_id",businessId).eq("active",true).limit(1).maybeSingle();
- if(deliveryFeeRule.error&&deliveryFeeRule.error.code!=="42P01")throw Error("Rental delivery rules could not be verified.");
+ const deliveryFeeRule=await db.from("rental_delivery_rules").select("*").eq("business_id",businessId).eq("active",true);
+ if(deliveryFeeRule.error)throw Error("Rental delivery rules could not be verified.");
+ const rule=rentalDeliveryRuleFromRows(deliveryFeeRule.data??[]);
  const classification=classifyRentalDelivery(equipment.map(item=>({
-  kind:"rental",category:rentals.get(item.inventoryItemId)?.item.category,quantity:item.quantity,
+  kind:"rental",category:setupCategory(item.inventoryItemId),quantity:item.quantity,
  })));
- const ruleResult=evaluateRentalDeliveryRule(rentalDeliveryRuleFromRow(deliveryFeeRule.data),{
-  classification,
-  rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),pickup:false,zone:destination.city,
+ const ruleResult=resolveRentalDeliveryPricing(rule,{
+  classification,rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
+  pickup:false,base:delivery,explicitlyDisabled:deliverySettings.data?.enabled===false,
  });
  if(!ruleResult.eligible)throw Error(ruleResult.message);
  context.timing?.mark("before_promotion");
  stage="promotion";
- const deliveryFee=ruleResult.feeCents??delivery?.feeCents??0,code=request.promoCode?.trim();
+ const deliveryFee=ruleResult.feeCents,code=request.promoCode?.trim();
  if(code&&[...packages.values()].some(pkg=>!pkg.allowPromotions))throw Error("Promo codes do not apply to one or more selected packages.");
  const promo=code?await validateRentalPromo(db,{businessId,code,customerId:customer.data?.id,email:request.email,
   deliveryFeeCents:deliveryFee,items:lines.filter(line=>line.kind!=="addon").map(line=>({...line,rentalUnitPriceCents:line.unitPriceCents}))}):null;
@@ -227,6 +229,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   if(line.components)return mixedPackageTaxLines(line.id,amountCents,line.components.map(part=>({...part,...taxPart(part.inventoryItemId)})),discountEligible);
   return [{id:line.id,amountCents,...taxPart(line.id),discountEligible}];
  });
+ const rentalTaxLineIds=new Set(taxLines.filter(line=>!line.id.startsWith("addon:")&&!line.id.startsWith("banner:")).map(line=>line.id));
  const setupClassification=setupSettings&&request.setupSelected?resolveStripeTaxClassification({component:"Setup and teardown",taxable:setupSettings.taxable,defaultTaxable:taxableDefault,serviceTaxCode:setupSettings.tax_code,serviceDefaultTaxCode:billing.data?.default_service_stripe_tax_code,automaticTax:Boolean(billing.data?.tax_enabled)&&billing.data?.tax_calculation_method==="automatic"&&!customer.data?.tax_exempt,requireServiceCode:true}):null;
  if(perProductSetup?.selected&&setupClassification) {
   for(const product of perProductSetup.selectedProducts) taxLines.push({id:`rental_setup_service:product:${product.inventoryItemId}`,amountCents:product.quantity*product.unitRateCents,taxable:setupClassification.taxable,taxCode:setupClassification.taxCode,discountEligible:Boolean(orderPromo)});
@@ -244,6 +247,12 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
   settings,exempt:Boolean(customer.data?.tax_exempt),depositPercent,
   depositExcludedLineIds:request.setupSelected&&setupFee.eligible?new Set([setupModule.RENTAL_SETUP_SERVICE_ID,...taxLines.filter(line=>line.id.startsWith(`${setupModule.RENTAL_SETUP_SERVICE_ID}:`)).map(line=>line.id)]):undefined
  },context.taxProvider??bookingTaxProvider(context.connectedAccountId,{line1:destination.streetAddress,city:destination.city,state:destination.state,postal_code:destination.postalCode,country:destination.country},settings.displayMode,undefined,context.timing));
+ if(rule){
+  const discountedRentalSubtotal=tax.snapshot.lines.reduce((sum,line)=>sum+(rentalTaxLineIds.has(line.id)?line.amountCents:0),0);
+  const finalEligibility=resolveRentalDeliveryPricing(rule,{classification,rentalSubtotalCents:discountedRentalSubtotal,
+   pickup:false,base:delivery,explicitlyDisabled:deliverySettings.data?.enabled===false});
+  if(!finalEligibility.eligible)throw Error(finalEligibility.message);
+ }
  // The canonical tax calculation already excludes setup principal and tax from percentage deposits.
  const paymentQuote=tax;
  context.timing?.mark("before_financial_snapshot");
@@ -274,7 +283,7 @@ export async function quoteMixedCheckout(db:SupabaseClient,context:{
  });
  if(setupSnapshot?.selected&&setupSnapshot.feeCents>0)summaryLines.push({id:"setup",kind:"setup",name:setupSnapshot.name??"Setup and teardown",quantity:1,amountCents:setupSnapshot.feeCents});
  const orderSummary=checkoutOrderSummary(summaryLines,paymentQuote.subtotalCents,promo?.ok?promo.code??null:null,rentalPaymentModeFromDepositPercent(depositPercent));
- return {orderSummary,businessId,electrical,currency:"USD" as const,paymentMode:rentalPaymentModeFromDepositPercent(depositPercent),schedule,seasonalOffer:seasonalOffer?{id:seasonalOffer.id,code:seasonalOffer.code,deliveryDate:seasonalOffer.deliveryDate,pickupDate:seasonalOffer.pickupDate,pricingDate:seasonalOffer.pricingDate,includedDays:seasonalOffer.includedDays}:null,lines:allLines,equipment,delivery,discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...paymentQuote,
+ return {orderSummary,businessId,electrical,currency:"USD" as const,paymentMode:rentalPaymentModeFromDepositPercent(depositPercent),schedule,seasonalOffer:seasonalOffer?{id:seasonalOffer.id,code:seasonalOffer.code,deliveryDate:seasonalOffer.deliveryDate,pickupDate:seasonalOffer.pickupDate,pricingDate:seasonalOffer.pricingDate,includedDays:seasonalOffer.includedDays}:null,lines:allLines,equipment,delivery,deliveryPolicy:{source:ruleResult.source,zoneUpperMiles:ruleResult.zoneUpperMiles},discount:promo?.ok?promo.snapshot:null,setupService:setupSnapshot,...paymentQuote,
   addonSubtotalCents:allLines.filter(line=>line.kind==="addon"||line.kind==="banner").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
   rentalSubtotalCents:lines.filter(line=>line.kind!=="addon").reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0),
   paymentAllocation:mixedCheckoutPaymentAllocation(paymentQuote)};

@@ -39,7 +39,9 @@ import {rentalPowerRequirement} from "@/lib/rentalPower";
 import {rentalPublicPaymentPolicy,rentalPaymentModeFromDepositPercent} from "@/lib/rentalPaymentPolicy";
 import {persistPaymentAllocation,associatePaymentAllocationCheckout} from "@/lib/pricing/persistPaymentAllocation";
 import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
-import {classifyRentalDelivery,evaluateRentalDeliveryRule,rentalDeliveryRuleFromRows} from "@/lib/rentalDeliveryRules";
+import {resolveRentalDeliveryPricing} from "@/lib/rentalDeliveryPricing";
+import {verifyCheckoutDeliveryAddress} from "@/lib/checkoutDeliveryAddress";
+import {classifyRentalDelivery,rentalDeliveryRuleFromRows} from "@/lib/rentalDeliveryRules";
 import {calculateSetupServiceFee,groupSetupQuantities,readAcceptedRentalSetup,RENTAL_SETUP_SERVICE_ID} from "@/lib/rentalSetupService";
 import {POST as mixedCheckoutPost} from "@/app/api/public-booking/[businessSlug]/mixed-cart/checkout/route";
 import {setupServicePerProductSelectionEnabledForBusiness} from "@/lib/setupCheckoutGate";
@@ -187,19 +189,15 @@ export async function POST(request: Request) {
     if (!quoteOnly && body.agreementAccepted !== "true" && body.agreementAccepted !== true) return NextResponse.json({ error: "Please accept the rental agreement and safety rules." }, { status: 400 });
 
     let verifiedDestination:VerifiedGoogleAddress|null=null;
-    if(process.env.GOOGLE_MAPS_API_KEY&&process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY){
-      try{
-        const verified=hasText(body.googlePlaceId)?await timing.measure("address",()=>verifyCheckoutPlace(String(body.businessSlug??"checkout"),body.googlePlaceId!.trim())):null;
-        if(verified?.streetAddress&&verified.city&&verified.postalCode){
-          body.address=verified.streetAddress;
-          body.city=verified.city;
-          body.zipCode=verified.postalCode;
-          verifiedDestination=verified;
-        }
-      }catch(error){
-        console.warn("Checkout delivery address verification failed; continuing with customer-entered address",{reason:error instanceof Error?error.message:"unknown"});
-      }
+    try{
+      verifiedDestination=await timing.measure("address",()=>verifyCheckoutDeliveryAddress(String(body.businessSlug??"checkout"),body,body.googlePlaceId));
+    }catch{
+      return NextResponse.json({error:"Delivery address verification is temporarily unavailable."},{status:503});
     }
+    if(!verifiedDestination)return NextResponse.json({error:"Confirm the current delivery address before continuing."},{status:400});
+    body.address=verifiedDestination.streetAddress;
+    body.city=verifiedDestination.city;
+    body.zipCode=verifiedDestination.postalCode;
     timing.mark("address_validation");
     body.city=body.city!.trim().replace(/\s+/g," ").slice(0,120);
     const stripeKey = process.env.STRIPE_SECRET_KEY;
@@ -242,11 +240,13 @@ export async function POST(request: Request) {
     const policyAcknowledged=Boolean(cancellationPolicy?.cancellation_policy_enabled&&(body.cancellationPolicyAccepted===true||body.cancellationPolicyAccepted==="true"));
     timing.mark("tenant_and_policy");
     let deliveryQuote:DeliveryQuote|null=null;
+    let deliveryPricingDisabled=false;
     if(business){
       const {data:deliveryConfig,error:deliveryConfigError}=await supabase.from("delivery_fee_settings").select("enabled").eq("business_id",business.id).maybeSingle();
+      deliveryPricingDisabled=deliveryConfig?.enabled===false;
       if(deliveryConfigError)return NextResponse.json({error:"Delivery settings could not be verified. Please try again."},{status:503});
       if(deliveryConfig?.enabled){
-        if(!process.env.GOOGLE_MAPS_API_KEY||!process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY)return NextResponse.json({error:"Delivery address verification is temporarily unavailable. Please try again shortly."},{status:503,headers:{"cache-control":"no-store"}});
+        if(!process.env.GOOGLE_MAPS_API_KEY)return NextResponse.json({error:"Delivery address verification is temporarily unavailable. Please try again shortly."},{status:503,headers:{"cache-control":"no-store"}});
         if(!verifiedDestination)return NextResponse.json({error:"Choose a verified delivery address so we can calculate delivery before payment."},{status:400});
         try{deliveryQuote=await timing.measure("delivery",()=>(quoteOnly?quoteBusinessDeliveryReadOnly:quoteBusinessDelivery)(supabase,business.id,verifiedDestination!));}catch(error){console.error("Checkout delivery calculation failed",{businessId:business.id,operation:"authoritative_delivery_quote",errorCode:error instanceof Error?error.message:"unknown"});return NextResponse.json({error:deliveryQuoteMessage(error),code:"delivery_quote_unavailable"},{status:503});}
         if(deliveryQuote&&!deliveryQuote.eligible)return NextResponse.json({error:deliveryQuote.requiresQuote?"This address is outside our normal service area. Send us a request and we'll let you know if we can accommodate it.":"This address is outside the area available for online booking.",code:deliveryQuote.requiresQuote?"delivery_quote_required":"outside_service_area",delivery:deliveryQuote},{status:422});
@@ -410,16 +410,17 @@ export async function POST(request: Request) {
       taxLines.push(...setupProductLines);if(minimumAdjustment>0)taxLines.push({id:`${RENTAL_SETUP_SERVICE_ID}:minimum`,amountCents:minimumAdjustment,taxable:setupClassification.taxable,taxCode:setupClassification.taxCode,discountEligible:true});
     }
     const {data:deliveryRuleRows,error:deliveryRuleError}=await supabase.from("rental_delivery_rules").select("*").eq("business_id",business.id).eq("active",true).order("updated_at",{ascending:false});
-    if(deliveryRuleError&&deliveryRuleError.code!=="42P01")return NextResponse.json({error:"Rental delivery rules could not be verified."},{status:503});
+    if(deliveryRuleError)return NextResponse.json({error:"Rental delivery rules could not be verified."},{status:503});
     let deliveryRule;
     try{deliveryRule=rentalDeliveryRuleFromRows((Array.isArray(deliveryRuleRows)?deliveryRuleRows:deliveryRuleRows?[deliveryRuleRows]:[]) as any[]);}catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Rental delivery rules are ambiguous."},{status:503});}
-    const classification=classifyRentalDelivery(orderedItems.map(item=>({kind:"rental",category:item.category??(item.rental_inventory_categories as {name?:string}|null)?.name,quantity:item.quantity})));
-    let deliveryFeeOverride:number|null=null;
-    if(deliveryRule){
-      const evaluated=evaluateRentalDeliveryRule(deliveryRule,{classification,rentalSubtotalCents:pricedItems.reduce((sum,item)=>sum+(item.totalUnitPriceCents+item.optionAdjustmentCents+item.durationAdjustmentCents)*item.quantity+item.operator.chargeCents,0),pickup:false,zone:body.city});
-      if(!evaluated.eligible)return NextResponse.json({error:evaluated.message,code:"rental_delivery_minimum"},{status:422});
-      deliveryFeeOverride=evaluated.feeCents;
-    }
+    const classification=classifyRentalDelivery(orderedItems.map(item=>({kind:"rental",category:(item.rental_inventory_categories as {name?:string}|null)?.name??item.category,quantity:item.quantity})));
+    const deliveryResolution=resolveRentalDeliveryPricing(deliveryRule,{
+      classification,rentalSubtotalCents:pricedItems.reduce((sum,item)=>sum+(item.totalUnitPriceCents+item.optionAdjustmentCents+item.durationAdjustmentCents)*item.quantity+item.operator.chargeCents,0),
+      pickup:false,base:deliveryQuote,explicitlyDisabled:deliveryPricingDisabled,
+    });
+    if(!deliveryResolution.eligible)return NextResponse.json({error:deliveryResolution.message,
+      code:deliveryResolution.code==="minimum"?"rental_delivery_minimum":"delivery_quote_unavailable"},{status:deliveryResolution.code==="unavailable"?503:422});
+    const deliveryFeeOverride=deliveryResolution.feeCents;
     timing.mark("inventory_pricing_promo_setup");
     let taxCalculation;
     try{
@@ -427,7 +428,7 @@ export async function POST(request: Request) {
         lines:taxLines,
         discountCents:promo?.ok?promo.discountCents:0,
         discountIncludesDelivery:promo?.ok&&promo.snapshot.appliesTo==="order",
-        delivery:{id:"delivery",amountCents:deliveryFeeOverride??deliveryQuote?.feeCents??0,taxable:deliveryClassification.taxable,taxCode:deliveryClassification.taxCode},
+        delivery:{id:"delivery",amountCents:deliveryFeeOverride,taxable:deliveryClassification.taxable,taxCode:deliveryClassification.taxCode},
         settings:taxSettings,exempt:Boolean(taxCustomer?.tax_exempt),depositPercent:onlinePaymentsReady?depositPercent:0,
       },async lines=>{
         const enteredAddress=verifiedDestination?null:await timing.measure("tax_address",()=>resolveGoogleAddress({line1:body.address!,city:body.city!,region:"",postalCode:body.zipCode!,countryCode:"US"}));
@@ -462,7 +463,7 @@ export async function POST(request: Request) {
     if(deliveryRule){
       const rentalIds=new Set(rentalTaxLines.map(line=>line.id));
       const discountedRentalSubtotal=taxCalculation.snapshot.lines.reduce((sum,line)=>sum+(rentalIds.has(line.id)?line.amountCents:0),0);
-      const ruleResult=evaluateRentalDeliveryRule(deliveryRule,{classification,rentalSubtotalCents:discountedRentalSubtotal,pickup:false,zone:body.city});
+      const ruleResult=resolveRentalDeliveryPricing(deliveryRule,{classification,rentalSubtotalCents:discountedRentalSubtotal,pickup:false,base:deliveryQuote,explicitlyDisabled:deliveryPricingDisabled});
       if(!ruleResult.eligible)return NextResponse.json({error:ruleResult.message,code:"rental_delivery_minimum"},{status:422});
     }
     if(taxSettings.taxEnabled&&taxSettings.calculationMethod==="automatic"&&!taxCustomer?.tax_exempt)console.info("Checkout Stripe Tax line diagnostics",{businessId:business.id,operation:"automatic_booking_tax",accountId:paymentAccount?.provider_account_id??null,lines:bookingTaxLineDiagnostics({items:pricedItems,lines:rentalTaxLines.filter(line=>line.taxable&&line.amountCents>0),snapshots:taxCalculation.snapshot.lines})});
@@ -472,7 +473,7 @@ export async function POST(request: Request) {
     if(!quoteOnly&&!cancellationPolicy?.cancellation_policy_enabled&&onlinePaymentsReady&&depositCents>0&&body.depositAccepted!=="true"&&body.depositAccepted!==true)return NextResponse.json({error:"Please acknowledge the non-refundable deposit policy."},{status:400});
     if(!quoteOnly&&onlinePaymentsReady&&depositCents>0&&depositCents<totalCents&&body.finalPaymentAccepted!=="true"&&body.finalPaymentAccepted!==true)return NextResponse.json({error:"Please authorize the remaining balance to be charged after the job is completed."},{status:400});
     const deliveryTaxLine=taxCalculation.snapshot.lines.find(line=>line.id==="delivery")!;
-    const deliveryRuleSnapshot=deliveryQuote?{...deliveryQuote.snapshot.rule,taxable:deliveryTaxLine.taxable,taxCents:deliveryTaxLine.taxCents,taxRateBasisPoints:taxSettings.calculationMethod==="manual"?(taxSettings.taxEnabled&&!taxCustomer?.tax_exempt&&deliveryTaxLine.taxable?taxSettings.manualTaxRateBasisPoints:0):null,taxCalculationId:taxCalculation.snapshot.calculationId}:null;
+    const deliveryRuleSnapshot={...(deliveryQuote?.snapshot.rule??{}),rentalPricingSource:deliveryResolution.source,zoneUpperMiles:deliveryResolution.zoneUpperMiles,effectiveFeeCents:deliveryFeeOverride,rentalRuleId:deliveryRule?.id??null,taxable:deliveryTaxLine.taxable,taxCents:deliveryTaxLine.taxCents,taxRateBasisPoints:taxSettings.calculationMethod==="manual"?(taxSettings.taxEnabled&&!taxCustomer?.tax_exempt&&deliveryTaxLine.taxable?taxSettings.manualTaxRateBasisPoints:0):null,taxCalculationId:taxCalculation.snapshot.calculationId};
     if(setupResponded&&setupRule&&setupFee.eligible){
       const selectedSetupProducts=setupItems.map(item=>{const override=setupRule.productOverrides?.[item.id];const category=String(item.category??(item.rental_inventory_categories as {name?:string}|null)?.name??"");const rate=Object.hasOwn(setupRule.productOverrides??{},item.id)?override:(setupRule.pricesByCategory as Record<string,number>)[category];return {inventoryItemId:item.id,category,quantity:item.quantity,unitRateCents:Number(rate??0),pricingSource:Object.hasOwn(setupRule.productOverrides??{},item.id)?"product_override" as const:"category" as const,overrideMode:override===0?"complimentary" as const:Object.hasOwn(setupRule.productOverrides??{},item.id)?"custom" as const:"inherited" as const};}).filter(item=>item.unitRateCents>=0);
       const setupQuote={contractVersion:2 as const,serviceId:"rental_setup_service" as const,selected:setupSelected,eligible:true,selectedProducts:selectedSetupProducts,eligibleEquipmentQuantities:Object.fromEntries(selectedSetupProducts.map(item=>[item.inventoryItemId,item.quantity])),rawServiceSubtotalCents:selectedSetupProducts.reduce((sum,item)=>sum+item.quantity*item.unitRateCents,0),minimumChargeAdjustmentCents:Math.max(0,setupFee.feeCents-selectedSetupProducts.reduce((sum,item)=>sum+item.quantity*item.unitRateCents,0)),feeCents:setupSelected?setupFee.feeCents:0,selectionFingerprint:"checkout-accepted"};
@@ -497,6 +498,7 @@ export async function POST(request: Request) {
       items:requestedItems,options:body.options??[],operators:body.operators??[],
       addons:body.customerCatalogAddons??[],banners:body.themedBannerSelections??[],
       setup:[setupSelected,body.setupProductIds??null],power:body.powerNeed??null,promo:body.promoCode??"",
+      deliveryPolicy:[deliveryResolution.source,deliveryResolution.zoneUpperMiles],
       amounts:[subtotalCents,discountCents,deliveryFeeCents,taxCents,totalCents,depositCents,remainingBalanceCents],
       lines:taxCalculation.snapshot.lines.map(line=>[line.id,line.amountCents,line.taxCents,line.taxable,line.taxCode]),
       settings:taxSettings,paymentMode:rentalPaymentModeFromDepositPercent(depositPercent),

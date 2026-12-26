@@ -1,8 +1,8 @@
-import {after,NextResponse} from "next/server";
+import {NextResponse} from "next/server";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {verifyCheckoutPlace} from "@/lib/checkoutGooglePlace";
 import {CheckoutTiming} from "@/lib/checkoutTiming";
-import {deliveryQuoteMessage,quoteBusinessDelivery} from "@/lib/deliveryQuote";
+import {deliveryQuoteMessage,quoteBusinessDeliveryReadOnly} from "@/lib/deliveryQuote";
 
 export async function POST(request:Request,{params}:{params:Promise<{businessSlug:string}>}){
  const {businessSlug}=await params;
@@ -17,11 +17,12 @@ export async function POST(request:Request,{params}:{params:Promise<{businessSlu
   ]);
   if(!booking)return NextResponse.json({error:"This booking page is unavailable."},{status:404});
   if(!destination)return NextResponse.json({error:"We couldn't verify that delivery address. Choose an address suggestion and try again."},{status:400});
-  const [quote,rule]=await Promise.all([
-   timing.measure("delivery",()=>quoteBusinessDelivery(db,booking.business_id,destination,{timing,deferWrite:task=>after(task)})),
-   timing.measure("delivery_rules",()=>db.from("rental_delivery_rules").select("id").eq("business_id",booking.business_id).eq("active",true).limit(1).maybeSingle())
+  const [quote,rule,settings]=await Promise.all([
+   timing.measure("delivery",()=>quoteBusinessDeliveryReadOnly(db,booking.business_id,destination,{timing})),
+   timing.measure("delivery_rules",()=>db.from("rental_delivery_rules").select("id").eq("business_id",booking.business_id).eq("active",true).limit(1).maybeSingle()),
+   timing.measure("delivery_settings",()=>db.from("delivery_fee_settings").select("enabled").eq("business_id",booking.business_id).maybeSingle())
   ]);
-  if(rule.error&&rule.error.code!=="42P01")throw Error("delivery_settings_unavailable");
+  if(rule.error||settings.error||(!quote&&settings.data?.enabled!==false))throw Error("delivery_settings_unavailable");
   return NextResponse.json({...quote??{enabled:false,eligible:true,requiresQuote:false,feeCents:0,taxCents:0},
    requiresCartValidation:Boolean(rule.data)},{headers:{"Cache-Control":"no-store",...timing.headers()}});
  }catch(error){
