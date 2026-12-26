@@ -1,3 +1,4 @@
+import {processPendingUpdatedConfirmations} from "@/lib/bookingManage/updatedConfirmationWorker";
 import {NextResponse} from "next/server";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {sendInvoiceFinancialEmail} from "@/lib/communications/invoiceEmailService";
@@ -26,5 +27,8 @@ export async function GET(request:Request){
  let twilioUsage:{reconciliation?:unknown;billingPeriods?:unknown;error?:string}={};try{twilioUsage.reconciliation=await reconcileTenantMessageUsage(100);twilioUsage.billingPeriods=await calculateClosedMessagingPeriods();}catch(error){twilioUsage={error:"Twilio usage maintenance failed"};console.error("Twilio usage maintenance failed",{errorName:error instanceof Error?error.name:"unknown"});}
  const websiteManagement={snapshots:0,error:undefined as string|undefined};
  try{const {data:managed,error:managedError}=await db.from("business_website_management").select("business_id,enabled,monthly_cost_cents");if(managedError)throw managedError;const rows=(managed??[]).map(row=>({business_id:row.business_id,billing_period_start:`${today.slice(0,7)}-01`,managed:row.enabled,cost_cents:row.enabled?row.monthly_cost_cents:0,updated_at:new Date().toISOString()}));if(rows.length){const {error:snapshotError}=await db.from("business_website_management_periods").upsert(rows,{onConflict:"business_id,billing_period_start"});if(snapshotError)throw snapshotError;}websiteManagement.snapshots=rows.length;}catch(error){websiteManagement.error="Website management snapshot failed";console.error("Website management snapshot failed",{errorName:error instanceof Error?error.name:"unknown"});}
- return NextResponse.json({ok:true,processed,scheduledBalancesProcessed,expiredPaymentRequests:expirationError?0:Number(expiredPaymentRequests??0),revenueAttribution,twilioUsage,websiteManagement});
+ let updatedConfirmations=0;
+ try{updatedConfirmations=await processPendingUpdatedConfirmations(db);}
+ catch{console.error("Updated confirmation queue requires review");}
+ return NextResponse.json({ok:true,processed,updatedConfirmations,scheduledBalancesProcessed,expiredPaymentRequests:expirationError?0:Number(expiredPaymentRequests??0),revenueAttribution,twilioUsage,websiteManagement});
 }
