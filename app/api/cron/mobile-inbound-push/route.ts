@@ -1,3 +1,4 @@
+import {dispatchPaymentFailures} from "@/lib/paymentFailure/worker";
 import {dispatchBookingPushes,reconcileBookingPushReceipts} from "@/lib/bookingPush/worker";
 import {NextResponse} from "next/server";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
@@ -16,5 +17,7 @@ export async function GET(request:Request){
  let booking:Record<string,unknown>;
  try{const receipts=await reconcileBookingPushReceipts(db);const dispatch=await dispatchBookingPushes(db);booking={receipts,dispatch};}
  catch{booking={failed:true};}
- return NextResponse.json({...result,booking},{status:result.ok===true&&booking.failed!==true?200:500});
+ let paymentFailure:Record<string,unknown>;
+ try{paymentFailure=await dispatchPaymentFailures(db);}catch{paymentFailure={failed:true};}
+ return NextResponse.json({...result,booking,paymentFailure},{status:result.ok===true&&booking.failed!==true&&paymentFailure.failed!==true?200:500});
 }

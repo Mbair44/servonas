@@ -208,3 +208,8 @@ export const mobileAssignmentContext=(businessId:string,jobId:string,signal?:Abo
 export const mobileAssignmentAvailability=(businessId:string,jobId:string,target:AssignmentTarget,technicianId:string,signal?:AbortSignal)=>
   mobileGet(assignmentPath(businessId,jobId)+`?target=${target}&technicianId=${encodeURIComponent(technicianId)}`,assignmentAvailabilityResponse,signal);
 export const mobileSaveAssignment=(businessId:string,jobId:string,input:AssignmentRequest)=>mobilePost(assignmentPath(businessId,jobId),input,assignmentResultResponse);
+
+import {mobilePaymentFailuresResponseSchema,type MobilePaymentFailures} from "@servonas/shared";
+export async function mobilePaymentFailures(businessId:string,userId:string,signal?:AbortSignal):Promise<MobilePaymentFailures>{
+ return mobileGet(`/api/v1/mobile/businesses/${encodeURIComponent(businessId)}/payment-failures`,mobilePaymentFailuresResponseSchema,signal,userId);
+}

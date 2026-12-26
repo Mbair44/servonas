@@ -1,0 +1,91 @@
+# Baseline test failures
+
+The previous candidate run had 87 failing test names, all present in the detached Phase 2 baseline (98 failures). These are observed names, not proof that every underlying failure has the same cause. Counts varied across runs. The remaining-phases candidate corrected the navigation expectation and recorded 86 failures, all present in the same baseline. The list below preserves the prior 87-name run.
+
+- Jira 171 actual individual and seasonal rental checkout confirms once after pricing and inventory
+- Jira 171 appointment application acceptance and missed-call lifecycle
+- Jira 171 web and mobile service creation and estimate conversion reach the shared confirmation
+- Jira 171 zero dollar assisted booking action records the creator and schedules once
+- Servonas home-page visits and signup handoff enter the acquisition funnel
+- a changed draft during submission cannot redirect on an obsolete response
+- a full rental deposit is displayed as the total due now
+- a non-extendable catalog item cannot suppress valid Christmas prices
+- accepted terms go directly to Stripe and rapid duplicate submission is ignored
+- acquisition sessions are scoped to each industry landing funnel
+- action carries selected staff add-ons into the atomic booking request before the payment link
+- action sends all rentals and staff consent in one tenant-scoped atomic call before job/payment
+- assisted package and individual rentals share inventory and preserve separate prices
+- assisted package can be booked without individual rentals
+- availability failure returns item name without redirect or payment and preserves submitted data
+- blocked rental days still contribute to shared availability state for selected items
+- booking funnel page includes rental date demand calendar and inspector copy
+- booking funnel queries date ranges in the business timezone instead of raw UTC calendar boundaries
+- booking funnel reports most-clicked rental items from dedicated click events
+- both booking domains and custom checkout carry the fixed offer
+- both checkout layouts disclose the configured minimum and description before customer fields
+- both rendered checkout summaries include setup once for both setups
+- both rendered checkout summaries include setup once for tables or chairs
+- category landing pages reuse promotion styling and tenant branding only
+- changed server price is displayed without automatic retry or redirect
+- checkout applies tenant payment policy before any reservation mutation and preserves recovery paths
+- checkout exposes setup pricing and server-derived quote totals
+- checkout keeps the campaign marker and dated prices never use the catalog fallback
+- checkout presents an add-on-aware payment summary and snapshots tenant policies
+- checkout presents the authoritative amount on a single payment action
+- completion billing uses the post-discount total only once and surfaces failures
+- completion uses the shared workflow and preserves downstream behavior
+- confirmed service creation and transition schedule only after successful persistence
+- create-only assisted booking reserves through the same tenant RPC without payment or communication
+- critical booking release gate covers manual, public, and mobile paths
+- custom domains resolve published category pages instead of returning an early 404
+- custom-domain website route reuses cached public website data
+- delivery fee telemetry emits only pricing metadata and keys each presented price state
+- discounted Smart Upsell deposit and balance reconcile exactly
+- generator capacity considers startup, voltage, circuits and quantities
+- global marketing CTA changes do not alter signup implementation or tenant public routing
+- historical report-time regrouping reconciles actions, organic children and all totals without mutation
+- job detail resolves a verified dual-role assignment without granting office-only users technician actions
+- manage booking link controls retain a newly generated URL only in page memory
+- manifest pickup time prefers the confirmed pickup operation window
+- manual override preserves original fee and records an analytics event
+- marketing early-access CTAs no longer use the contact interest route
+- marketing funnel page preserves date controls plus requested dates and rental-item analytics
+- marketing landing and builder tracking are client-side, while milestones remain linked server-side
+- missing agreement never starts checkout
+- mobile booking route reuses locked reservation, tenant entitlement, and job creation services
+- mobile route authorizes workspace and assignment before loading privileged manifest
+- mobile setup is loaded only after assigned-job authorization and stays tenant scoped
+- native note composer keeps a request UUID through an explicit retry and invalidates only the current job
+- native screen retains actions and renders a safe unavailable state
+- navigation uses grouped labels without changing routes
+- party rental booking blocks empty checkout and uses a storefront-style party summary
+- party rental booking keeps one shared event-date state across browsing and reservation
+- party rental booking moves focus to the upsell primary action
+- party rental booking uses explicit reserve actions instead of auto-adding on date selection
+- party-rental homepage has accurate metadata and temporary early-access CTAs
+- past rental dates use each business's configured timezone
+- post-commit scheduler isolates provider failures and leaves recovery available
+- price-review warning renders only after the server reports a changed authoritative quote
+- pricing page presents early access without public price, offer, or trial promises
+- promotion code is carried from tenant booking routes through canonical checkout
+- public checkout shows the authoritative sales-tax amount with the payment summary
+- public party-rental catalog supports category and text filtering
+- public rental inventory and booking cards share the same white pricing footer
+- public service action records customer confirmations and preserves pending and replay
+- rendered checkout itemizes setup, explains deposit basis, and removes stale setup copy
+- rental availability narrows booking scans before loading booking items
+- rental checkout makes today's charge, remaining balance, and timing clear
+- rental checkout uses the calculated inventory power requirement without charging an unconfirmed generator
+- sales and revenue trend exposes persisted legend toggles, markers, and accessible tooltips
+- service and mixed application workflows commit one attributed event before dispatch
+- setup proposal route is owner/admin only and never calls commit or providers
+- shared business website renders junk-removal-specific quote-first sections
+- shared public delivery summary and mobile notice omit travel details
+- staged amendment deposit calculation remains deterministic
+- standalone package can request its authoritative quote without a preview deposit
+- tabs reflect authorized experiences and never open future surfaces
+- tenant managers and Servonas platform admins can see Sales Performance
+- uses an authoritative automatic-tax provider and never substitutes zero on failure
+- v2 mobile booking revalidates the authoritative quote before invoking the versioned RPC
+- web and mobile use one creation persistence workflow
+- widget ordering and permission filtering remain intact

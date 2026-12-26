@@ -59,6 +59,11 @@ test("final payment recognition covers deposits, partials, offline, amendments a
  await settle(12,1083);assert.equal(await count(12),0);
  await booking(8);await pay(80,8,1083);await db.query("update payments set refunded_amount_cents=100,status='partially_refunded' where id=$1",[uid(80)]);await settle(8,1083);assert.equal(await count(8),0);
  await db.query("update stripe_tax_lifecycle_jobs set status='posted',stripe_transaction_id='tax_2' where booking_id=$1 and kind='booking'",[uid(2)]);
+ // Replaying payment and booking updates after posting must retain the original tax transaction.
+ await db.query("update payments set status='succeeded' where id=$1",[uid(22)]);
+ await settle(2,1083);
+ const posted=(await db.query<{status:string;stripe_transaction_id:string}>("select status,stripe_transaction_id from stripe_tax_lifecycle_jobs where booking_id=$1 and kind='booking'",[uid(2)])).rows;
+ assert.deepEqual(posted,[{status:"posted",stripe_transaction_id:"tax_2"}]);
  await db.query("insert into payment_refunds values ($1,$2,$3,'succeeded',100)",[uid(90),business,uid(20)]);
  assert.equal(await count(2,"refund"),1);assert.equal(await count(2),1);
  await db.query("insert into payment_refunds values ($1,$2,$3,'pending',100)",[uid(91),business,uid(20)]);
