@@ -41,7 +41,7 @@ test("public service action records customer confirmations and preserves pending
    }catch(error){return {data:null,error:{message:String(error)}};}
   },
   from(table:string){
-   let operation="select",payload:any,filters:Record<string,any>={};
+   const filters:Record<string,any>={}; let operation="select",payload:any;
    const q:any={};
    for(const method of ["select","limit","order"])q[method]=()=>q;
    for(const method of ["eq","ilike","is","in"])q[method]=(key:string,value:any)=>{filters[key]=value;return q;};

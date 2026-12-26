@@ -33,14 +33,14 @@ function load(path:string){
 }
 for(const [path,entries] of Object.entries(actions)){
  test(`financial actions deny before effects in ${path}`,async()=>{
-  const module=load(path);
+  const loaded=load(path);
   for(const [name,kind] of Object.entries(entries)){
-   module.calls.length=0;
-   const action=module.exports[name] as (...args:unknown[])=>Promise<unknown>;
+   loaded.calls.length=0;
+   const action=loaded.exports[name] as (...args:unknown[])=>Promise<unknown>;
    assert.equal(typeof action,"function",name);
    const form=new FormData();
-   await assert.rejects(()=>action("tenant",form,form,form,form),error=>error===module.denied,name);
-   assert.deepEqual(module.calls,[kind],name);
+   await assert.rejects(()=>action("tenant",form,form,form,form),error=>error===loaded.denied,name);
+   assert.deepEqual(loaded.calls,[kind],name);
   }
  });
 }

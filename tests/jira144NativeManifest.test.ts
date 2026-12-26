@@ -5,10 +5,11 @@ import {runInNewContext} from "node:vm";
 import ts from "typescript";
 import * as operations from "../lib/electricalOperations.ts";
 import * as setupInstructions from "../lib/mobileRentalSetupInstructions.ts";
+import * as workflowPolicy from "../lib/jobs/workflowPolicy.ts";
 import * as jobResponseOptions from "../lib/mobileJobResponseOptions.ts";
 import {electricalSnapshot,type ElectricalSnapshot} from "../lib/electricalRequirements.ts";
 import {buildRentalEquipmentManifest} from "../lib/rentalEquipmentManifest.ts";
-import {jobDetailDataSchema} from "../packages/shared/src/index.ts";
+import {jobDetailDataSchema,employeeOperationalPaymentState} from "../packages/shared/src/index.ts";
 import * as auth from "../lib/mobileApi.ts";
 
 function moduleWith<T>(path:string,dependencies:Record<string,unknown>):T {
@@ -123,10 +124,11 @@ test("mobile route authorizes workspace and assignment before loading privileged
   techniciansByBusinessId:new Map([[business,{id:"tech"}]]),supabase:{from:makeQuery,rpc:async()=>({data:null})}};
  const route=moduleWith<typeof import("../app/api/v1/mobile/businesses/[businessId]/jobs/[jobId]/route.ts")>(
   "app/api/v1/mobile/businesses/[businessId]/jobs/[jobId]/route.ts",{
+   "@/lib/jobs/workflowPolicy":workflowPolicy,
    "@/lib/mobileJobResponseOptions":jobResponseOptions,
    "@/lib/financial/completionCollectionAvailability":{completionCollectionAvailable:async()=>false},
    "@/lib/mobileApi":{...auth,createMobileAuthorizationContext:async()=>context,newMobileRequestId:()=>"request"},
-   "@/lib/mobileRentalSetupInstructions":setupInstructions,"@/lib/mobileRentalManifest":{loadMobileRentalManifest:f.load},"@servonas/shared":{jobDetailDataSchema},
+   "@/lib/mobileRentalSetupInstructions":setupInstructions,"@/lib/mobileRentalManifest":{loadMobileRentalManifest:f.load},"@servonas/shared":{jobDetailDataSchema,employeeOperationalPaymentState},
    "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>null},"@/lib/electricalOperations":operations,
    "@/lib/jobStatusTransitions":{availableJobTransitions:()=>[]},
    "@/lib/mobileApiResponse":{mobileSuccess:(data:unknown)=>Response.json({data}),

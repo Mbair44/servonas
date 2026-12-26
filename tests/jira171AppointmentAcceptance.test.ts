@@ -64,7 +64,7 @@ test("Jira 171 appointment application acceptance and missed-call lifecycle",asy
   customers:[{id:customer,business_id:business,first_name:"Test",last_name:"Customer"}],jobs:[]
  };
  db.from=(table:string)=>{
-  let filters:((r:any)=>boolean)[]=[],mode="select",value:any,one=false,head=false;
+  const filters:((r:any)=>boolean)[]=[]; let mode="select",value:any,one=false,head=false;
   const chain:any={};
   chain.select=(_s?:string,opts?:any)=>{head=!!opts?.head;return chain;};
   chain.eq=(k:string,v:any)=>{filters.push(r=>r[k]===v);return chain;};
@@ -93,7 +93,7 @@ test("Jira 171 appointment application acceptance and missed-call lifecycle",asy
  process.env.SUPABASE_SERVICE_ROLE_KEY="fixture-secret";process.env.OPENAI_API_KEY="fixture";
  t.after(()=>{if(oldKey===undefined)delete process.env.SUPABASE_SERVICE_ROLE_KEY;else process.env.SUPABASE_SERVICE_ROLE_KEY=oldKey;
   if(oldOpen===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=oldOpen;});
- let aiConfirmed=true;
+ const aiConfirmed=true;
  t.mock.method(globalThis,"fetch",async()=>({ok:true,json:async()=>({choices:[{message:{content:JSON.stringify({
   reply:"Your booking is confirmed",customer_name:"Test Customer",service_address:"123 Main Phoenix AZ 85001",issue_summary:"Repair",
   urgency:"normal",requested_start_at:start.toISOString(),service_query:"Repair",booking_confirmed:aiConfirmed,qualified:true,lost:false})}}]})}) as any);

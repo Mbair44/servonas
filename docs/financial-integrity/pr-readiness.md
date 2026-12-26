@@ -64,3 +64,11 @@ Muse
 The replacement preview now assesses overpayment after combining removal and addition. It still rejects a final overpayment requiring financial review. Synthetic arithmetic tests cover a replacement whose intermediate removal would otherwise incorrectly trigger the overpayment guard.
 
 Final local focused results are 33/33 on the exact P0 tree and 41/41 on the coordinated tree. The fresh 556-file PostgreSQL rehearsal passed. Full CI on the exact split trees remains open. The historical 555-file and PostgREST evidence is retained.
+
+## Published draft validation
+
+Draft #1251 targets current main including the read-only diagnostics from #1250. Draft #1252 is stacked on #1251. The original local candidates remain preserved. Both branches disable Vercel Git deployments in repository configuration.
+
+The first split CI run exposed a missing native test dependency mock, test lint errors, a stale seven-failure gate assumption, and an unavailable PostgreSQL 17 package. The fixture and gate were corrected and the split workflow now installs PostgreSQL from PGDG and compares complete test results against current main. The comparison rejects new failures, lost passing coverage, and incomplete runs. Existing failures still require materiality review.
+
+Legacy workflow failures also included unnormalized historical migration chains, a Christmas pricing fixture, and browser checkout assertions. These require comparison with the unchanged main environment before any waiver. The normalized local rehearsal is retained as separate evidence. Merge and deployment remain NO-GO while material failures or unreviewed comparisons remain.

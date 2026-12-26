@@ -81,7 +81,7 @@ test("renewed collection cron requires its secret and explicit tenant rollout",a
 });
 
 test("completion billing respects renewed consent timing and idempotent claims",async()=>{
- let claim="claimed",version="jira136_reauth_v1",scheduled="2099-01-01T00:00:00Z",enabled=true;
+ let claim="claimed",enabled=true; const version="jira136_reauth_v1",scheduled="2099-01-01T00:00:00Z";
  const calls:string[]=[];
  const db={
   rpc:async(name:string)=>{calls.push(name);if(name==="claim_p0_completion_billing")return {data:claim,error:null};
