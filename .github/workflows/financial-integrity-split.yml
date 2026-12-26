@@ -57,6 +57,17 @@ jobs:
           )
           cp "$RUNNER_TEMP/main-results.json" test-results/main.json
           node scripts/compare-financial-split-baseline.mjs test-results/main.json test-results/candidate.json | tee test-results/comparison.json
+      - name: Compare browser regressions with current main
+        if: always()
+        shell: bash
+        run: |
+          pnpm exec playwright-core install --with-deps chrome webkit
+          export CHECKOUT_REQUIRE_BROWSERS=1
+          set +e
+          node --test --test-reporter=tap tests/browser/*.browser.test.mjs > test-results/candidate-browser.tap 2>&1
+          (cd "$RUNNER_TEMP/financial-main" && node --test --test-reporter=tap tests/browser/*.browser.test.mjs > "$GITHUB_WORKSPACE/test-results/main-browser.tap" 2>&1)
+          set -eo pipefail
+          node scripts/compare-financial-browser-baseline.mjs test-results/main-browser.tap test-results/candidate-browser.tap | tee test-results/browser-comparison.json
       - name: Disposable coordinated migration rehearsal
         if: always()
         env:
