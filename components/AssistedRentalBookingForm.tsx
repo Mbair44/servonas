@@ -26,10 +26,11 @@ export function AssistedRentalBookingForm({googleMapsApiKey,slug,items,packages=
  const [setupProductIds,setSetupProductIds]=useState<string[]>([]);
  const [error,setError]=useState(''),[pending,setPending]=useState(false);
  const [existingCustomer,setExistingCustomer]=useState(""),[customerDetails,setCustomerDetails]=useState<CustomerDetails>(blankCustomerDetails);
- const addressRef=useRef<HTMLInputElement>(null),lookupVersion=useRef(0);
+ const addressRef=useRef<HTMLInputElement>(null),lookupVersion=useRef(0),automaticFee=useRef(false);
  const [placeId,setPlaceId]=useState(""),[deliveryStatus,setDeliveryStatus]=useState<"idle"|"loading"|"ready"|"error">("idle");
  const [addressNotice,setAddressNotice]=useState(""),[autoDelivery,setAutoDelivery]=useState(false);
- const clearAddressSelection=()=>{lookupVersion.current++;setPlaceId("");setDeliveryStatus("idle");setAddressNotice("");setAutoDelivery(false);setDelivery("0");setQuote(undefined);};
+ const [ruleNotice,setRuleNotice]=useState(""),[ruleLoading,setRuleLoading]=useState(false);
+ const clearAddressSelection=()=>{lookupVersion.current++;automaticFee.current=false;setPlaceId("");setDeliveryStatus("idle");setAddressNotice("");setAutoDelivery(false);setDelivery("0");setQuote(undefined);};
  const verifyAddress=async(id:string)=>{
   setPlaceId(id);setQuote(undefined);setDeliveryStatus("loading");setAddressNotice("Verifying address and calculating delivery…");
   const version=++lookupVersion.current;
@@ -40,7 +41,7 @@ export function AssistedRentalBookingForm({googleMapsApiKey,slug,items,packages=
    const verified=result.address;
    setPlaceId(result.placeId);
    setCustomerDetails(current=>({...current,address:[verified.streetAddress,verified.unit].filter(Boolean).join(", "),city:verified.city,zip:verified.postalCode}));
-   setDelivery((result.feeCents/100).toFixed(2));setAutoDelivery(Boolean(result.enabled));setDeliveryStatus("ready");
+   automaticFee.current=Boolean(result.enabled);setDelivery((result.feeCents/100).toFixed(2));setAutoDelivery(Boolean(result.enabled));setDeliveryStatus("ready");
    setAddressNotice(result.enabled?`Address verified · ${result.distanceMiles} miles · delivery calculated.`:"Address verified. Delivery pricing is not enabled.");
   }catch{if(version===lookupVersion.current){setDeliveryStatus("error");setAddressNotice("Delivery could not be calculated. Try verifying again.");}}
  };
@@ -83,9 +84,27 @@ export function AssistedRentalBookingForm({googleMapsApiKey,slug,items,packages=
   const rentalSubtotal=override&&!bundleId?assistedMoneyCents(subtotal):packagePrice+lines.reduce((sum,line)=>sum+line.unitPriceCents*line.quantity,0);
   totals=assistedRentalTotals(lines,{discount:assistedMoneyCents(discount),delivery:assistedMoneyCents(delivery),tax:0,deposit:0,subtotalOverride:rentalSubtotal+addonSubtotal});
  }catch{/* Invalid/incomplete input remains visible for correction, never submitted as zero. */}
+ const deliverySelection=JSON.stringify({items:lines,bundleId,date:rentalDate,subtotalOverride:override&&!bundleId?(()=>{try{return assistedMoneyCents(subtotal);}catch{return undefined;}})():undefined});
+ useEffect(()=>{
+  if(!placeId){setRuleLoading(false);setRuleNotice("");return;}
+  let cancelled=false;
+  setRuleLoading(true);
+  const timer=setTimeout(async()=>{
+   try{
+    const result=await previewAssistedDelivery(slug,placeId,undefined,JSON.parse(deliverySelection));
+    if(cancelled)return;
+    if(result.error){setRuleNotice(result.error);return;}
+    setRuleNotice("");
+    if(result.feeCents!==undefined&&result.enabled){automaticFee.current=true;setDelivery((result.feeCents/100).toFixed(2));setAutoDelivery(true);}
+    else{if(automaticFee.current)setDelivery("0");automaticFee.current=false;setAutoDelivery(false);}
+   }catch{if(!cancelled)setRuleNotice("Delivery could not be calculated. Verify the address again.");}
+   finally{if(!cancelled)setRuleLoading(false);}
+  },300);
+  return ()=>{cancelled=true;clearTimeout(timer);};
+ },[slug,placeId,deliverySelection]);
  const zeroTotal=quote?.totalCents===0,depositValue=depositOverride?deposit:quote?(quote.depositCents/100).toFixed(2):'';
  return <form className="booking-settings-form" onChange={()=>setQuote(undefined)} onSubmit={async event=>{
-  event.preventDefault();if(submitting.current||deliveryStatus==="loading"||deliveryStatus==="error")return;
+  event.preventDefault();if(submitting.current||ruleLoading||ruleNotice||deliveryStatus==="loading"||deliveryStatus==="error")return;
   submitting.current=true;setPending(true);setError('');
   const form=new FormData(event.currentTarget,event.nativeEvent.submitter);let navigating=false;
   try{const result=await createEmergencyAssistedBooking(slug,form);if(result.error)setError(result.error);else if(result.quote)setQuote(result.quote);else if(result.url){navigating=true;router.push(result.url);return;}}
@@ -126,7 +145,7 @@ export function AssistedRentalBookingForm({googleMapsApiKey,slug,items,packages=
   <label>Rental subtotal<input name="subtotal" type="number" min="0" step="0.01" required readOnly={Boolean(bundleId)||!override} value={override&&!bundleId?subtotal:totals?((totals.subtotal-addonSubtotal)/100).toFixed(2):''} onChange={e=>setSubtotal(e.target.value)}/></label>
   {!bundleId&&<label className="toggle-row"><input name="overrideSubtotal" type="checkbox" value="true" checked={override} onChange={e=>{setSubtotal(((totals?.itemSubtotal??0)/100).toFixed(2));setOverride(e.target.checked);}}/>Override subtotal</label>}
   <label>Discount<input required name="discount" type="number" min="0" step="0.01" value={discount} onChange={e=>setDiscount(e.target.value)}/></label>
-  <label>Delivery<input required name="delivery" type="number" min="0" step="0.01" readOnly={autoDelivery} value={delivery} onChange={e=>setDelivery(e.target.value)}/><small>{autoDelivery?"Calculated from delivery settings.":"Enter a fee if automatic delivery pricing is disabled."}</small></label>
+  <label>Delivery<input required name="delivery" type="number" min="0" step="0.01" readOnly={autoDelivery||ruleLoading} value={delivery} onChange={e=>setDelivery(e.target.value)}/><small>{ruleLoading?"Calculating delivery…":ruleNotice||(autoDelivery?"Calculated from delivery settings and rental rules.":"Enter a fee if automatic delivery pricing is disabled.")}</small></label>
   <label>Tax<input readOnly value={quote?money(quote.taxCents):''}/></label>
   <label>Total<input readOnly value={quote?money(quote.totalCents):''}/></label>
   <label>Deposit due<input required={depositOverride} name="deposit" type="number" min="0" step="0.01" readOnly={!depositOverride} value={depositValue} onChange={e=>setDeposit(e.target.value)}/><small>{`${depositPercent}% before tax unless overridden. Tax is due with the final balance.`}</small></label>
@@ -134,9 +153,9 @@ export function AssistedRentalBookingForm({googleMapsApiKey,slug,items,packages=
   {quote&&<p className="wide">Quoted subtotal {money(quote.subtotalCents)} · Remaining balance {money(quote.remainingBalanceCents)}</p>}
   {error&&<p className="workspace-notice error wide" role="alert">{error}</p>}
   {quote&&<p className="wide">Create Booking records the full amount as unpaid. It does not collect payment or send a link, email, or text. No automatic collection is scheduled by this action. Any later collection requires the applicable booking terms and authorization.</p>}
-  {!quote?<button className="button" name="creationMode" value="payment_link" disabled={pending||deliveryStatus==="loading"||deliveryStatus==="error"||(!bundleId&&!lines.length)||rows.some(row=>!row.id)}>Review quote</button>:<>
-   <button className="button secondary" name="creationMode" value="create_only" disabled={pending||deliveryStatus==="loading"||deliveryStatus==="error"||(!bundleId&&!lines.length)||rows.some(row=>!row.id)}>{pending?"Creating…":"Create Booking — Unpaid"}</button>
-   <button className="button" name="creationMode" value="payment_link" disabled={pending||deliveryStatus==="loading"||deliveryStatus==="error"||(!bundleId&&!lines.length)||rows.some(row=>!row.id)}>{pending?"Checking booking…":zeroTotal?"Create & Confirm Booking":"Create & Send Payment Link"}</button>
+  {!quote?<button className="button" name="creationMode" value="payment_link" disabled={pending||ruleLoading||!!ruleNotice||deliveryStatus==="loading"||deliveryStatus==="error"||(!bundleId&&!lines.length)||rows.some(row=>!row.id)}>Review quote</button>:<>
+   <button className="button secondary" name="creationMode" value="create_only" disabled={pending||ruleLoading||!!ruleNotice||deliveryStatus==="loading"||deliveryStatus==="error"||(!bundleId&&!lines.length)||rows.some(row=>!row.id)}>{pending?"Creating…":"Create Booking — Unpaid"}</button>
+   <button className="button" name="creationMode" value="payment_link" disabled={pending||ruleLoading||!!ruleNotice||deliveryStatus==="loading"||deliveryStatus==="error"||(!bundleId&&!lines.length)||rows.some(row=>!row.id)}>{pending?"Checking booking…":zeroTotal?"Create & Confirm Booking":"Create & Send Payment Link"}</button>
   </>}
   <Link href={`/app/${slug}/jobs`}>Cancel</Link>
  </form>;
