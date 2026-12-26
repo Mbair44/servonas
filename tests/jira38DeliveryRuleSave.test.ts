@@ -11,7 +11,8 @@ function fixture(){
  const rows:any[]=[{id,business_id:"tenant",active:true,delivery_fee_override_cents:0,zone_overrides:{"20":2500}},
   {id:"other",business_id:"other",active:true,delivery_fee_override_cents:1234}];
  const db={from(){
-  let filters:Array<(row:any)=>boolean>=[],payload:any,operation="select";
+  const filters:Array<(row:any)=>boolean>=[];
+  let payload:any,operation="select";
   const q:any={
    select(){return q;},maybeSingle(){const found=rows.filter(row=>filters.every(f=>f(row)));
     if(operation==="update"&&found.length===1)Object.assign(found[0],payload);
