@@ -12,6 +12,7 @@
 \set invoice_partial '12700000-0000-0000-0000-000000000061'
 
 begin;
+select set_config('request.jwt.claim.sub',:'owner_id',true);
 insert into auth.users(id,aud,role,email,encrypted_password,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 values (:'owner_id','authenticated','authenticated','127-owner@jira127.invalid','x','{}','{}',now(),now()),
        (:'collector_id','authenticated','authenticated','127-collector@jira127.invalid','x','{}','{}',now(),now()),

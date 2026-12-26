@@ -106,6 +106,8 @@ begin
     raise exception 'Rejected pickup transition changed operation state';
   end if;
 
+  -- Parent-job mutation is performed by the tenant office owner.
+  perform set_config('request.jwt.claim.sub',v_user::text,true);
   -- The production completion guard rejects incomplete and excessive checklist observations.
   if exists(select 1 from public.booking_inventory_reservations where booking_id=v_booking)
      and public.rental_job_completion_ready(v_job) then raise exception 'Incomplete pickup was incorrectly ready'; end if;
@@ -129,6 +131,17 @@ begin
   on conflict (business_id,job_id,booking_id,phase,equipment_key) do update
     set equipment_quantity=excluded.equipment_quantity,quantity=excluded.quantity,updated_by=excluded.updated_by,updated_at=now();
   if not public.rental_pickup_checklist_ready(v_booking,v_job) then raise exception 'Full application-key pickup was not ready'; end if;
+  -- Parent reconciliation requires a valid operational lifecycle.
+  perform public.set_job_primary_technician(v_job,v_tech);
+  update public.jobs set status='dispatched' where id=v_job;
+  perform set_config('request.jwt.claim.sub',(select tp.member_user_id::text from public.technician_profiles tp where tp.id=v_tech),true);
+  for v_status in select unnest(array['en_route','arrived','in_progress']::text[]) loop
+    perform public.transition_assigned_job_status_v2(v_job,v_status,gen_random_uuid());
+  end loop;
+  perform set_config('request.jwt.claim.sub',v_user::text,true);
+  perform public.record_rental_return(v_business,v_job,gen_random_uuid(),
+    public.rental_return_context(v_business,v_job)->>'fingerprint','returned');
+  perform set_config('request.jwt.claim.sub',(select tp.member_user_id::text from public.technician_profiles tp where tp.id=v_tech),true);
   select public.transition_assigned_rental_operation_v1(v_pickup,'completed',gen_random_uuid()) into v_result;
   if not exists(select 1 from public.rental_operation_events where operation_id=v_pickup and to_status='completed') then raise exception 'Pickup lifecycle did not complete'; end if;
   select public.reconcile_rental_parent_after_operation_v1(v_pickup) into v_result;

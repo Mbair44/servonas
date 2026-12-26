@@ -326,6 +326,33 @@ begin
    where c.transaction_id=txid_current() and c.business_id=tenant and c.job_id=(new_data->>'id')::uuid
     and c.actor_id=auth.uid() and new_data->>'payment_status'=public.booking_job_payment_projection(c.business_id,c.booking_id))
  then return new; end if;
+ -- Operational completion generates immutable metrics from the completed
+ -- job. Permit only that derived record, matching its authoritative source
+ -- and assigned employee. Direct inserts still pass through the boundary.
+ if tg_table_name='workforce_metric_facts' and tg_op='INSERT' and pg_trigger_depth()>1 then
+  if exists(select 1 from public.jobs j
+   join public.technician_profiles t on t.business_id=j.business_id and t.id=j.assigned_technician_id
+   join public.employees e on e.business_id=j.business_id and e.id=t.employee_id
+   where j.business_id=tenant and j.id=(new_data->>'job_id')::uuid
+    and j.id=(new_data->>'source_id')::uuid and j.status='completed'
+    and e.id=(new_data->>'employee_id')::uuid
+    and e.preferred_name=new_data->>'employee_name_snapshot'
+    and j.job_number::text is not distinct from new_data->>'job_number_snapshot'
+    and j.title is not distinct from new_data->>'job_title_snapshot'
+    and new_data->>'source_type'='job' and auth.uid() is not null
+    and public.is_business_member(j.business_id)
+    and (public.has_business_role(j.business_id,array['owner','admin','manager'])
+      or public.is_active_primary_job_technician(j.business_id,j.id))
+    and ((new_data->>'metric_type'='job_completed' and new_data->>'amount_cents' is null
+      and (new_data->>'count_value')::bigint=1 and new_data->'metadata'='{"status":"completed"}'::jsonb)
+     or (new_data->>'metric_type'='service_duration' and new_data->>'amount_cents' is null
+      and j.work_started_at is not null and j.work_completed_at>=j.work_started_at
+      and (new_data->>'duration_seconds')::integer=extract(epoch from (j.work_completed_at-j.work_started_at))::integer)
+     or (new_data->>'metric_type'='revenue_generated' and new_data->>'currency'='USD'
+      and (new_data->>'amount_cents')::bigint=round(coalesce(j.total_amount,0)*100)::bigint
+      and new_data->'metadata'='{"recognition_basis":"completed_job_total"}'::jsonb)))
+  then return new; end if;
+ end if;
  if tg_table_name='workforce_metric_facts' and tg_op='INSERT' and pg_trigger_depth()>1 then
   if exists(select 1 from public.employee_collection_write_context c join public.payments p
     on p.business_id=c.business_id and p.job_id=c.job_id and p.recorded_by=c.actor_id and p.amount_cents=c.amount_cents

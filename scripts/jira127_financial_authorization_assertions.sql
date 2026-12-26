@@ -22,6 +22,12 @@ begin
   from pg_policies where schemaname='public' and tablename in ('invoices','invoice_line_items','payments','price_book_items','job_pricing_snapshots')
     and (policyname ilike '%assigned technician%' or policyname ilike '%assigned technicians%');
   if policies is not null then raise exception 'FAIL: assignment-based financial policy remains: %', policies; end if;
-  if not has_table_privilege('authenticated','public.invoices','select') then raise exception 'FAIL: expected table privilege inspection failed'; end if;
+  -- A deployment may restrict table SELECT and expose authorized RPCs instead.
+  -- Require row security and the restrictive financial boundary whenever
+  -- direct table access is available.
+  if not exists(select 1 from pg_class where oid='public.invoices'::regclass and relrowsecurity)
+    or not exists(select 1 from pg_policies where schemaname='public' and tablename='invoices'
+      and policyname='jira127_financial_boundary' and permissive='RESTRICTIVE')
+  then raise exception 'FAIL: invoice financial boundary missing'; end if;
   raise notice 'PASS: Jira #127 financial RPC, policy, and grant assertions';
 end $$;
