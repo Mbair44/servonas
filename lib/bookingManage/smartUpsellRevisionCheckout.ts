@@ -15,6 +15,8 @@ export async function prepareRevisionSmartUpsellCheckout(db:any,input:{token:str
  const {data:initial,error}=await db.from("smart_upsell_offers").select("*").eq("token_hash",hashSmartUpsellToken(input.token)).maybeSingle();
  if(error||!initial||!smartUpsellTokenIsUsable(initial)||!["pending","sent","viewed","checkout_pending"].includes(initial.status))
   throw Error("This offer is no longer available.");
+ // Restricted sandbox offers require a separately verified test-account contract.
+ if(initial.offer_metadata?.restricted_test===true)throw Error("Restricted test offers require review.");
  const {data:settings,error:settingsError}=await db.from("business_smart_upsell_settings").select("enabled").eq("business_id",initial.business_id).maybeSingle();
  if(settingsError||settings?.enabled!==true)throw Error("Online checkout is unavailable for this offer.");
  const storedFingerprint=smartUpsellQuoteFingerprint({inventoryItemId:initial.inventory_item_id,
