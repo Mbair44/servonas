@@ -1,3 +1,4 @@
+import {verifyCheckoutDeliveryAddress} from "@/lib/checkoutDeliveryAddress";
 import {verifyLiveWebsiteBooking} from "@/lib/website-builder/booking-server";
 import {CheckoutTiming} from "@/lib/checkoutTiming";
 import {NextResponse} from "next/server";
@@ -64,7 +65,10 @@ export async function POST(request: Request, {params}:{params:Promise<{businessS
   if(!entered.streetAddress||!entered.city||!entered.postalCode)return NextResponse.json({error:"Enter a complete delivery address."},{status:400});
   try {
     const placeId=typeof body.googlePlaceId==="string"?body.googlePlaceId.trim():"";
-    const verified=placeId&&process.env.GOOGLE_MAPS_API_KEY?await timing.measure("address",()=>verifyCheckoutPlace(businessSlug,placeId))??entered:entered;
+    const verified=await timing.measure("address",()=>verifyCheckoutDeliveryAddress(businessSlug,{
+   address:entered.streetAddress,city:entered.city,zipCode:entered.postalCode
+  },placeId));
+  if(!verified)return NextResponse.json({error:"Confirm the current delivery address before continuing."},{status:400});
     const {selections,start,end,promoCode,email,setupSelected,setupProductIds,options,operators,themedBanners,themedBannerSelections,additionalHours,overnight,offer}=body;
     let normalizedSetupProductIds=setupProductIds;
     if(typeof normalizedSetupProductIds==="string"){

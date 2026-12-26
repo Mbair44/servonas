@@ -186,10 +186,15 @@ test("itemization updates, stale payment is blocked, and contact and consent sur
    assert.equal(await page.locator('input[name="agreementAccepted"]').isChecked(),false);
    setDelay(1200);
    await page.locator('input[name="address"]').fill("456 Main Street");
-   await page.getByText("Updating pricing…",{exact:true}).first().waitFor();
+   assert.equal(await page.locator('input[name="agreementAccepted"]').isChecked(),false);
+   assert.equal(await page.locator('input[name="city"]').inputValue(),"");
+   assert.equal(await page.locator('input[name="zipCode"]').inputValue(),"");
    assert.equal(await page.getByRole("button",{name:/Reserve Now|Updating pricing/}).isDisabled(),true);
    assert.equal(await page.getByText("Total booking amount",{exact:true}).count(),0);
    assert.ok(await page.getByText("Table covers × 1",{exact:true}).isVisible());
+   await page.locator('input[name="city"]').fill("Mesa");
+   await page.locator('input[name="zipCode"]').fill("85201");
+   await page.getByText("Updating pricing…",{exact:true}).first().waitFor();
    await ready(page);
    assert.equal(await page.locator('input[name="firstName"]').inputValue(),"Alex");
    assert.ok(quotes.length>=3);

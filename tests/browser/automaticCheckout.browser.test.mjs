@@ -95,12 +95,19 @@ test("automatic checkout pricing and renewed consent across layouts and cart typ
    assert.equal(await page.getByRole("button",{name:/Pay \$54\.00 & Reserve Now/}).count(),1);
    await agreement.check();
    await page.locator('input[name="address"]').fill("456 Main Street");
+   assert.equal(await page.locator('input[name="city"]').inputValue(),"");
+   assert.equal(await page.locator('input[name="zipCode"]').inputValue(),"");
+   assert.equal(await agreement.isChecked(),false);
+   assert.equal(await page.getByRole("button",{name:/Reserve Now|Updating pricing/}).isDisabled(),true);
+   await page.locator('input[name="city"]').fill("Mesa");
+   await page.locator('input[name="zipCode"]').fill("85201");
    await page.waitForFunction(()=>!document.querySelector('input[name="agreementAccepted"]')?.disabled,{},{timeout:15000});
-   assert.equal(await agreement.isChecked(),true);
+   assert.equal(await agreement.isChecked(),false);
    assert.ok(quotes.length>=2);
    await agreement.check();
    await page.getByRole("button",{name:/Pay \$54\.00 & Reserve Now/}).evaluate(el=>{el.click();el.click();});
    await page.getByText("Pricing changed",{exact:false}).first().waitFor();
+   await page.waitForFunction(()=>document.querySelector('input[name="agreementAccepted"]')?.checked===false);
    assert.equal(submits.length,1);
    assert.equal(await agreement.isChecked(),false);
   }catch(error){throw Error(width+"px "+mode+": "+error.message);}
@@ -121,9 +128,12 @@ test("unrelated edits, rapid changes, recovery and expiration",async()=>{
   await agreement.check();
   control.failNext=true;
   for(const address of ["1 Main","12 Main","123 Main"])await page.locator('input[name="address"]').fill(address);
+  assert.equal(await agreement.isChecked(),false);
+  await page.locator('input[name="city"]').fill("Mesa");
+  await page.locator('input[name="zipCode"]').fill("85201");
   await page.getByRole("button",{name:"Retry pricing"}).waitFor();
   assert.equal(quotes.length,2);
-  assert.equal(await agreement.isChecked(),true);
+  assert.equal(await agreement.isChecked(),false);
   control.termsKey="terms-2";
   control.lifetime=2200;
   await page.getByRole("button",{name:"Retry pricing"}).click();

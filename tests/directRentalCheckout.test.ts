@@ -11,8 +11,8 @@ function fixture(){
  const requests:any[]=[],errors:string[]=[],redirects:string[]=[];
  let resolve!:(value:any)=>void;
  const pending=new Promise(r=>{resolve=r;});
- const quote={expiresAt:Date.now()+60000,quoteToken:"signed",totalCents:9000,depositCents:4500,remainingBalanceCents:4500};
- const context:any={total:9000,HTMLInputElement:class {},updatedQuote:quote,automaticQuote:{quote,retry:()=>{context.retries++;}},retries:0,pricingKey:"key",pricingKeyRef:{current:"key"},
+ const quote={expiresAt:Date.now()+60000,quoteToken:"signed",consentTermsKey:"terms",totalCents:9000,depositCents:4500,remainingBalanceCents:4500};
+ const context:any={pricingReady:true,checkoutAgreementAccepted:true,acceptedTermsKey:{current:"terms"},clearCheckoutAgreement:()=>{},total:9000,HTMLInputElement:class {},updatedQuote:quote,automaticQuote:{quote,retry:()=>{context.retries++;}},retries:0,pricingKey:"key",pricingKeyRef:{current:"key"},
   checkoutInFlight:{current:false},checkoutQuoteEpoch:{current:0},ensureCurrent:()=>true,handoffPending:false,
   accessoryReady:true,hasUnresolvedAccessories:()=>false,staleAddonSelections:[],staleBannerSelections:[],
   themedBannerSelections:{},themedBanners:[],customerAddonQuantities:{},customerCatalogAddons:[],
@@ -56,7 +56,7 @@ test("standalone package can request its authoritative quote without a preview d
  await f.submit();
  assert.equal(f.requests.length,0);
  const acceptance={identity:"signed-package",expiresAt:Date.now()+60000};
- const quote={expiresAt:acceptance.expiresAt,totalCents:9000,depositCents:4500,mixedAcceptance:acceptance};
+ const quote={expiresAt:acceptance.expiresAt,consentTermsKey:"terms",totalCents:9000,depositCents:4500,mixedAcceptance:acceptance};
  f.context.updatedQuote=quote;f.context.automaticQuote.quote=quote;
  const pending=f.submit();
  assert.equal(f.requests.length,1);
