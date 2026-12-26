@@ -190,5 +190,13 @@ applied=$(grep -c 'Applying migration ' "$ci_project_dir/start.log" || true)
 if [[ "${JIRA183_REPLAY_RESET:-false}" == "true" ]]; then
   pnpm dlx supabase@3.5.0 db reset --local --workdir "$ci_project_dir" >"$ci_project_dir/reset.log" 2>&1 || { tail -80 "$ci_project_dir/reset.log"; exit 1; }
 fi
-pnpm dlx supabase@3.5.0 db lint --local --workdir "$ci_project_dir" >"$ci_project_dir/lint.log" 2>&1 || { tail -60 "$ci_project_dir/lint.log"; exit 1; }
-echo "PASS: isolated full migration replay and database lint"
+# Inspect candidate functions over the container's local socket. This avoids
+# the CLI's host-port connection timeout on Docker Desktop.
+project_id=$(python3 - "$ci_project_dir/supabase/config.jsonc" <<'PYID'
+import re,sys
+print(re.search(r'"project_id":\s*"([^"]+)"',open(sys.argv[1]).read()).group(1))
+PYID
+)
+docker exec -i "supabase_db_${project_id}" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < tests/fixtures/jira183_plpgsql_lint.sql
+docker exec -i "supabase_db_${project_id}" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < tests/fixtures/jira183_public_plpgsql_lint.sql
+echo "PASS: isolated full migration replay and candidate PL/pgSQL lint; public lint findings reported above"

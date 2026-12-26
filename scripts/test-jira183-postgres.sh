@@ -81,3 +81,24 @@ fi
 wait "$first"
 grep -q 'Booking obligation changed' "$tempdir/amendment-claim.log"
 echo "PASS: amendment versus stale checkout claim"
+
+# Exercise the existing financial receipt uniqueness index with two sessions.
+"${psql_local[@]}" -c "create table financial_notification_events(invoice_id uuid,event_type text,payment_id uuid,refund_id uuid);" >/dev/null
+sed -n '/^create unique index if not exists financial_notification_dedupe/,+1p' supabase/migrations/20260724000900_epic_6_checkpoints_11_13_completion.sql > "$tempdir/receipt-index.sql"
+"${psql_local[@]}" -f "$tempdir/receipt-index.sql"
+"${psql_local[@]}" -Atc "begin; insert into financial_notification_events values('00000000-0000-0000-0000-000000000001','receipt_sent','00000000-0000-0000-0000-000000000002',null); select pg_sleep(2); commit;" > "$tempdir/receipt-first.log" &
+first=$!
+ready=0
+for attempt in {1..80}; do
+ if [[ $("${psql_local[@]}" -Atc "select count(*) from pg_stat_activity where wait_event='PgSleep'") == 1 ]]; then ready=1; break; fi
+ sleep 0.1
+done
+if [[ "$ready" != 1 ]]; then wait "$first"; echo "Receipt race did not start" >&2; exit 1; fi
+if "${psql_local[@]}" -c "insert into financial_notification_events values('00000000-0000-0000-0000-000000000001','receipt_sent','00000000-0000-0000-0000-000000000002',null);" > "$tempdir/receipt-second.log" 2>&1; then
+ wait "$first"; echo "Duplicate receipt accepted" >&2; exit 1
+fi
+wait "$first"
+grep -q 'duplicate key' "$tempdir/receipt-second.log"
+receipt_count=$("${psql_local[@]}" -Atc "select count(*) from financial_notification_events")
+[[ "$receipt_count" == 1 ]]
+echo "PASS: concurrent canonical receipt deduplication index"

@@ -25,7 +25,11 @@ async function serviceHarness(){
   if(table==="customer_billing_profiles")return {data:null,error:null};
   if(table==="payments")return {data:{amount_cents:5000,payment_method_type:"card",paid_at:input.paidAt},error:null};
   let rows=events.filter(r=>filters.every(f=>f(r)));
-  if(operation==="insert"){const row={id:`event-${events.length}`,...payload};events.push(row);rows=[row];}
+  if(operation==="insert"){
+   if(table==="financial_notification_events"&&events.some(r=>r.invoice_id===payload.invoice_id&&r.event_type===payload.event_type&&r.payment_id===payload.payment_id&&r.refund_id===payload.refund_id))
+    return {data:null,error:{code:"23505"}} as any;
+   const row={id:`event-${events.length}`,...payload};events.push(row);rows=[row];
+  }
   if(operation==="update")rows.forEach(r=>Object.assign(r,payload));
   return {data:single?rows[0]??null:rows,error:null};
  }return q;}};
@@ -53,4 +57,14 @@ test("old payment-received audits suppress another automatic receipt, explicit r
 test("failed payment retains its separate notification",async()=>{
  const h=await serviceHarness();await h.send("invoice","payment_failed",{paymentId:"payment-1"});
  assert.match(h.sent[0].body.subject,/Payment failed/);assert.doesNotMatch(h.sent[0].body.html,/You’re all paid up/);
+});
+
+test("concurrent successful payment notifications claim a single receipt",async()=>{
+ const h=await serviceHarness();
+ await Promise.all(["payment_succeeded","invoice_paid","receipt_sent","partial_payment"].map(event=>
+  h.send("invoice",event,{paymentId:"payment-race"})));
+ assert.equal(h.sent.length,1);
+ assert.equal(h.events.length,1);
+ assert.equal(h.events[0].status,"sent");
+ assert.equal(h.sent[0].headers["Idempotency-Key"],"financial-email-event-0");
 });

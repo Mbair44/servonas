@@ -247,3 +247,12 @@ native API session, or end-to-end tax and receipt delivery was executed.
 * `tests/fixtures/jira183_projection_schema.sql`
 * `tests/jira183RecoveryBalance.test.ts`
 * `tests/jira183WebhookHttp.test.ts`
+
+
+## Subsequent validation and owner review
+
+The current [30-point acceptance tracker](acceptance-tracker.md) records the
+latest evidence and remaining gates. Formal acceptance remains 0/30.
+The earlier validation notes describe the candidate at that point in time.
+The user has since authorized local work, GitHub pushes and PR creation for
+this ticket. Production changes and merging remain subject to separate approval.
