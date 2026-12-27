@@ -1,0 +1,32 @@
+name: Production acceptance corrections
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  corrections:
+    if: github.head_ref == 'codex/production-acceptance-corrections'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Web and native typecheck
+        run: |
+          pnpm exec tsc --noEmit
+          pnpm --dir mobile exec tsc --noEmit
+      - name: Affected regression tests
+        run: pnpm exec tsx --test tests/assistedRentalBookingAction.test.ts tests/assistedRentalBookingDatabase.test.ts tests/assistedRentalBookingV2.test.ts tests/assistedRentalItems.test.ts tests/assistedRentalPaymentTotal.test.ts tests/jira127Phase3PaymentPresentation.test.ts tests/jira136ConfirmationFailure.test.ts tests/jira136CoordinatedFinancialFixture.test.ts
+      - name: Disposable database rehearsal
+        env:
+          POSTGRES_BIN: /usr/lib/postgresql/16/bin
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-16
+          bash scripts/rehearse-financial-integrity-local.sh
