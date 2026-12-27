@@ -204,6 +204,15 @@ for path in Path(sys.argv[1]).glob("*.sql"):
         path.write_text(text.replace(old, "-- Vault interfaces supplied by disposable fixture."))
 PYVAULT
 for f in "$root"/normalized/*.sql; do
+ # The historical reconstruction lacks production-only legacy objects used
+ # by these security migrations. This opt-in mode tests the new correction
+ # contracts only. It cannot establish equivalence with production.
+ if [[ "${ACCEPTANCE_RECONSTRUCTION_ONLY:-0}" == 1 ]]; then
+  case "$(basename "$f")" in
+   20261227040444_*|20261227042107_*|20261227042320_*)
+    echo "SKIP production-only legacy security migration $(basename "$f")"; continue ;;
+  esac
+ fi
  echo "APPLY $(basename "$f")"
  psql -X -q -v ON_ERROR_STOP=1 -c 'set search_path=public,extensions' -f "$f" > "$root/last-migration.log" 2>&1 || {
   tail -30 "$root/last-migration.log"; exit 1; }
@@ -222,3 +231,9 @@ psql -X -v ON_ERROR_STOP=1 -f scripts/financial-integrity/collection-seed.sql > 
 psql -X -v ON_ERROR_STOP=1 -f scripts/financial-integrity/webhook-claim-test.sql > "$root/webhook-claim.log" 2>&1 || {
  tail -35 "$root/webhook-claim.log"; exit 1; }
 echo "PAID_RENTAL_CLAIM_REVIEW_PASS $root"
+
+psql -X -v ON_ERROR_STOP=1 -v confirmation_test=true -f tests/fixtures/jira136-full-schema.sql > "$root/confirmation.log" 2>&1 || {
+ tail -40 "$root/confirmation.log"; exit 1; }
+psql -X -v ON_ERROR_STOP=1 -f tests/fixtures/acceptance-authorization.sql > "$root/acceptance-authorization.log" 2>&1 || {
+ tail -40 "$root/acceptance-authorization.log"; exit 1; }
+echo "ACCEPTANCE_AUTHORIZATION_AND_CONFIRMATION_PASS $root"

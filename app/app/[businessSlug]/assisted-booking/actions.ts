@@ -2,7 +2,7 @@
 
 import {scheduleBookingPush} from "@/lib/bookingPush/schedule";
 import {bindTenantTaxLifecycle,loadTenantTaxEligibility} from "@/lib/taxLifecycle/accepted";
-import {requireWorkspaceCapability} from "@/lib/workspace";
+import {requireWorkspaceCapability,resolveWorkspaceFinancialAccess} from "@/lib/workspace";
 import {canManageCustomers} from "@/lib/access";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {ensureRentalBookingJob} from "@/lib/rentalBookingJob";
@@ -47,8 +47,9 @@ async function assistedDeliveryRule(db:NonNullable<ReturnType<typeof getSupabase
   ?{...result,feeCents:furnitureMileageOverride(rule,{classification,city,distanceMiles})}:result;
 }
 export async function previewAssistedDelivery(slug:string,placeId:string,entered?:{address:string;city:string;zip:string}, selection?:{items:{inventoryItemId:string;quantity:number;unitPriceCents:number}[];bundleId:string;date?:string;subtotalOverride?:number;overrideMinimumTotal?:boolean}){
- const {business,role}=await requireWorkspaceCapability(slug,"job_management");
- if(!canManageCustomers(role)||business.industry_profile!=="party_rental")return {error:"Not authorized."};
+ const workspace=await requireWorkspaceCapability(slug,"job_management");
+ const {business,role}=workspace;
+ if(!canManageCustomers(role)||!await resolveWorkspaceFinancialAccess(workspace)||business.industry_profile!=="party_rental")return {error:"Not authorized."};
  const db=getSupabaseAdmin();if(!db)return {error:"Delivery calculation is unavailable."};
  try{
   if(!placeId&&entered?.address&&entered.city&&entered.zip){
@@ -75,13 +76,25 @@ export async function previewAssistedDelivery(slug:string,placeId:string,entered
  }catch(error){return {error:deliveryQuoteMessage(error)};}
 }
 export async function createEmergencyAssistedBooking(slug:string,form:FormData):Promise<{error?:string;url?:string;quote?:{fingerprint:string;subtotalCents:number;taxCents:number;totalCents:number;depositCents:number;remainingBalanceCents:number}}>{
- const {supabase,business,role,user}=await requireWorkspaceCapability(slug,"job_management");
+ const workspace=await requireWorkspaceCapability(slug,"job_management");
+ const {supabase,business,role,user}=workspace;
+ const financialAccess=await resolveWorkspaceFinancialAccess(workspace);
  if(!canManageCustomers(role)||business.industry_profile!=="party_rental")return {error:"Not authorized."};
  // Elevated RPC is used only after workspace authorization and explicit tenant validation.
  const db=getSupabaseAdmin();if(!db)return {error:"Booking service is unavailable."};
  let created:{booking_id:string;booking_number:number}|null=null,zeroTotal=false,creationMode="payment_link";
  try{
-  const {data:inventory,error:inventoryError}=await supabase.from("inventory_items").select("id,name,category,daily_price_cents,allow_quantity,stock_quantity,is_taxable,tax_code,rental_inventory_categories(name,tax_code)").eq("business_id",business.id).eq("active",true);
+  if(!financialAccess){
+   // Operational booking creation never accepts prices, discounts, payment links,
+   // overrides, or communication consent from a restricted manager.
+   const clean=new FormData();
+   for(const key of ["firstName","lastName","email","phone","address","city","zip","googlePlaceId","rentalDate","requestKey","existingCustomer"])
+    if(form.has(key))clean.set(key,text(form,key));
+   clean.set("rentalItems",text(form,"rentalItems"));
+   clean.set("creationMode","create_only");clean.set("discount","0");clean.set("delivery","0");
+   form=clean;
+  }
+  const {data:inventory,error:inventoryError}=await db.from("inventory_items").select("id,name,category,daily_price_cents,allow_quantity,stock_quantity,is_taxable,tax_code,rental_inventory_categories(name,tax_code)").eq("business_id",business.id).eq("active",true);
   if(inventoryError)throw new Error("Rental inventory could not be loaded.");
   const date=text(form,"rentalDate"),requestKey=text(form,"requestKey"),bundleId=text(form,"bundleId");
   creationMode=text(form,"creationMode")||"payment_link";
@@ -92,8 +105,13 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
    selectedPackage=available[0]??null;
    if(!selectedPackage)throw new Error("This package is no longer available.");
   }
-  const requestedLines=JSON.parse(text(form,"rentalItems")||"[]") as AssistedRentalLine[];
+  let requestedLines=JSON.parse(text(form,"rentalItems")||"[]") as AssistedRentalLine[];
   if(!Array.isArray(requestedLines))throw new Error("Rental selections are invalid.");
+  if(!financialAccess)requestedLines=requestedLines.map(line=>{
+   const item=inventory?.find(i=>i.id===line?.inventoryItemId);
+   if(!item)throw new Error("A selected rental is no longer available.");
+   return {inventoryItemId:item.id,quantity:line.quantity,unitPriceCents:Number(item.daily_price_cents)};
+  });
   const directLines=requestedLines.length?normalizeAssistedRentalLines(requestedLines,inventory??[]):[];
   const packageLines=selectedPackage?normalizeAssistedRentalLines(selectedPackage.items.map(item=>({inventoryItemId:item.inventoryItemId,quantity:item.quantity,unitPriceCents:Number(inventory?.find(row=>row.id===item.inventoryItemId)?.daily_price_cents??0)})),inventory??[]):[];
   if(!directLines.length&&!packageLines.length)throw new Error("Choose at least one rental or package.");
@@ -113,7 +131,11 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
    first=customer.first_name??"";last=customer.last_name??"";email=customer.email??"";phone=customer.phone??"";
   }
   let address=text(form,"address"),city=text(form,"city"),zip=text(form,"zip");
-  const placeId=text(form,"googlePlaceId");
+  let placeId=text(form,"googlePlaceId");
+  if(!financialAccess&&!placeId){
+   const resolved=await resolveGoogleAddress({line1:address,city,region:"",postalCode:zip,countryCode:"US"});
+   if(resolved.status==="verified")placeId=resolved.providerPlaceId??"";
+  }
   const {data:deliveryConfig,error:deliveryConfigError}=await db.from("delivery_fee_settings").select("enabled").eq("business_id",business.id).maybeSingle();
   if(deliveryConfigError)throw new Error("Delivery settings could not be verified.");
   let deliveryQuote:Awaited<ReturnType<typeof quoteBusinessDelivery>>=null;
@@ -196,7 +218,8 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
   if(overrideMinimumTotal)(snapshot as any).staffFurnitureMinimumOverride=true;
   if(setupQuote.selected&&setupRule)(snapshot as any).setupService=setupServiceSelectionSnapshot(setupRule,setupQuote);
   const fingerprint=createHash("sha256").update(JSON.stringify({date,first,last,email,phone,address,city,zip,customerId,bundleId:selectedPackage?.card.id??null,pricedDirect,pricedPackage,pricedLines,staffAddons,setupProductIds,subtotalOverride,overrideMinimumTotal,totals,deposit,settings:snapshot.settings,exempt,lines:snapshot.lines.map(line=>Object.fromEntries(Object.entries(line).filter(([key])=>key!=="providerDetails")))})).digest("hex");
-  if(text(form,"reviewedQuote")!==fingerprint)return {quote:{fingerprint,subtotalCents:totals.subtotalCents,taxCents:totals.taxCents,totalCents:totals.totalCents,depositCents:deposit,remainingBalanceCents:totals.totalCents-deposit}};
+  if(financialAccess&&text(form,"reviewedQuote")!==fingerprint)return {quote:{fingerprint,subtotalCents:totals.subtotalCents,taxCents:totals.taxCents,totalCents:totals.totalCents,depositCents:deposit,remainingBalanceCents:totals.totalCents-deposit}};
+  if(!financialAccess&&zeroTotal)throw new Error("This booking requires office review.");
   const amounts={subtotal:totals.subtotalCents,discount,delivery,tax:totals.taxCents,deposit,staffAddons,subtotalOverride,taxSnapshot:bindTenantTaxLifecycle(snapshot,await loadTenantTaxEligibility(db,business.id)),setupService:setupQuote.selected&&setupRule?setupServiceSelectionSnapshot(setupRule,setupQuote):null,taxableSubtotalCents:totals.taxableSubtotalCents,quoteFingerprint:fingerprint};
   // The canonical rental reservation function predates phone-first assisted
   // bookings and requires an email. Supply a deterministic internal placeholder
@@ -227,7 +250,7 @@ export async function createEmergencyAssistedBooking(slug:string,form:FormData):
    const {error:customerError}=await db.from("customers").update({email:null}).eq("id",createdBooking.customer_id).eq("business_id",business.id).eq("email",reservationEmail);
    if(customerError)throw new Error("Booking customer could not be updated.");
   }
- }catch(error){return {error:error instanceof Error?error.message:"Booking could not be created."};}
+ }catch(error){return {error:!financialAccess?"Booking could not be created. Check availability and address, or contact the office.":error instanceof Error?error.message:"Booking could not be created."};}
  try{
   const jobId=await ensureRentalBookingJob(db,created.booking_id);
   if(creationMode==="create_only")return {url:`/app/${slug}/jobs?success=${encodeURIComponent(`Booking #${created.booking_number} created unpaid. No payment link or customer message was sent. Staff must arrange collection according to the booking terms.`)}`};

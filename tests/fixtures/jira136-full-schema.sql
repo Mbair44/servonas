@@ -1,5 +1,10 @@
 -- Run only on a disposable, fully migrated database. All records roll back.
 \set ON_ERROR_STOP on
+\if :{?confirmation_test}
+\else
+\set confirmation_test false
+\endif
+select set_config('jira136.fixture_confirmation', :'confirmation_test', false);
 \if :{?draft_invoice}
 \else
 \set draft_invoice false
@@ -164,9 +169,21 @@ begin
  exception when sqlstate 'ZX001' then null; end;
  if (select total_cents from bookings where id=pg_temp.f('booking'))<>4170 then
   raise exception 'Transaction rollback failed'; end if;
- result:=commit_preserved_package_amendment(pg_temp.f('business'),pg_temp.f('booking'),x.amendment_id,x.revision_id);
+ if current_setting('jira136.fixture_confirmation')='true' then
+  result:=commit_jira136_with_confirmation(pg_temp.f('business'),pg_temp.f('booking'),x.amendment_id,x.revision_id,pg_temp.f('actor'),true,'add');
+  if (select count(*) from booking_amendment_confirmation_outbox where business_id=pg_temp.f('business') and revision_id=x.revision_id and state='pending')<>1
+   then raise exception 'Confirmation not queued'; end if;
+ else
+  result:=commit_preserved_package_amendment(pg_temp.f('business'),pg_temp.f('booking'),x.amendment_id,x.revision_id);
+ end if;
  if not (result->>'committed')::boolean then raise exception 'Commit failed'; end if;
- result:=commit_preserved_package_amendment(pg_temp.f('business'),pg_temp.f('booking'),x.amendment_id,x.revision_id);
+ if current_setting('jira136.fixture_confirmation')='true' then
+  result:=commit_jira136_with_confirmation(pg_temp.f('business'),pg_temp.f('booking'),x.amendment_id,x.revision_id,pg_temp.f('actor'),true,'add');
+  if (select count(*) from booking_amendment_confirmation_outbox where business_id=pg_temp.f('business') and revision_id=x.revision_id)<>1
+   then raise exception 'Confirmation replay duplicated'; end if;
+ else
+  result:=commit_preserved_package_amendment(pg_temp.f('business'),pg_temp.f('booking'),x.amendment_id,x.revision_id);
+ end if;
  if not (result->>'idempotent')::boolean then raise exception 'Replay failed'; end if;
  if not exists(select 1 from bookings where id=pg_temp.f('booking') and total_cents=5686 and balance_due_cents=current_setting('jira136.fixture_balance')::integer
   and amount_paid_cents=current_setting('jira136.fixture_paid')::integer and final_payment_authorized_at is null and balance_charge_scheduled_for is null)

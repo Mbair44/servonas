@@ -1,3 +1,5 @@
+import {JobFinancialHistory} from "@/components/JobFinancialHistory";
+import {operationalPaymentIndicator} from "@servonas/shared";
 import {BookingPaymentDiagnostics} from "@/components/BookingPaymentDiagnostics";
 import {authorizationEnabled} from "@/lib/bookingManage/paymentAuthorization";
 import {BookingPaymentAuthorizationControls} from "@/components/BookingPaymentAuthorizationControls";
@@ -63,6 +65,8 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
   ]);
   if (error) console.error("Job detail query failed", { code: error.code, businessId: business.id, jobId });
   if (!job) notFound();
+  const {data:paymentSummary}=await supabase.rpc("technician_operational_payment_summary_v2",{p_job_id:jobId});
+  const paymentIndicator=operationalPaymentIndicator(paymentSummary?.payment_state);
   const {data:operationalBooking}=await supabase.from("bookings").select("id,rental_starts_at,rental_ends_at,booking_items(inventory_item_id,item_name_snapshot,quantity,inventory_items(id,name,category,power_outlets_required,power_instructions)),delivery_address,delivery_city,delivery_state,delivery_zip,sms_consent,sms_consent_recorded_at,sms_consent_source,status,power_outlets_required,power_requirements_unconfigured,power_instructions,power_selection,generator_coverage_confirmed,electrical_snapshot").eq("business_id",business.id).eq("job_id",jobId).maybeSingle()
 
   const [{data:addons},{data:addonCatalog},{data:rawRentalOperations}]=await Promise.all([
@@ -126,14 +130,20 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
       <article className="next-service"><div><i><CustomerActionIcon name="calendar"/></i><span><small>Scheduled</small><strong>{dateTime(job.starts_at)}</strong></span></div><p>{job.schedule_commitment==="flexible"?"Flexible appointment":"Set appointment"}</p></article>
       <article className="last-service"><div><i><CustomerActionIcon name="clock"/></i><span><small>Duration</small><strong>{job.estimated_duration_minutes?`${job.estimated_duration_minutes} min`:"—"}</strong></span></div><p>Estimated service time</p></article>
       <article className="job-metric-technician"><div><i><CustomerActionIcon name="customer"/></i><span><small>Technicians</small><strong className="job-assignee-summary">{assignedTechnicians.slice(0,3).map(item=><i key={item!.id} title={item!.preferred_name}>{item!.preferred_name.split(/\s+/).map((part:string)=>part[0]).join("").slice(0,2).toUpperCase()}</i>)}<span>{assignedTechnicians.map(item=>item?.preferred_name).join(", ")||"Unassigned"}</span></strong></span></div><p>{assignedTechnicians.length?`${assignedTechnicians.length} assigned`:"Needs assignment"}</p></article>
-      <article className="spent"><div><i><CustomerActionIcon name="chart"/></i><span><small>Job total</small><strong>{money(job.total_amount)}</strong></span></div><p>Service total</p></article>
-      <article className="balance"><div><i><CustomerActionIcon name="card"/></i><span><small>Payment</small><strong>{job.payment_status.replaceAll("_"," ")}</strong></span></div><p>{job.booking_source||"Direct booking"}</p></article>
+      {financialAccess&&<article className="spent"><div><i><CustomerActionIcon name="chart"/></i><span><small>Job total</small><strong>{money(job.total_amount)}</strong></span></div><p>Service total</p></article>}
+      <article className="balance"><div><i><CustomerActionIcon name="card"/></i><span><small>Payment</small><strong>{paymentIndicator}</strong></span></div><p>{job.booking_source||"Direct booking"}</p></article>
     </section>
 
-    <nav className="customer-record-tabs"><span>Overview</span><a href="#notes">Notes <b>{notes?.length??0}</b></a><a href="#photos">Photos <b>{photos.length}</b></a><a href="#activity">Activity <b>{history?.length??0}</b></a>{customer&&<Link href={`/app/${businessSlug}/customers/${customer.id}`}>Customer</Link>}<Link href={`/app/${businessSlug}/invoices/new?jobId=${jobId}`}>Invoice</Link></nav>
+    {financialAccess&&<JobFinancialHistory businessId={business.id} jobId={jobId}/>}
+    <nav className="customer-record-tabs"><span>Overview</span><a href="#notes">Notes <b>{notes?.length??0}</b></a><a href="#photos">Photos <b>{photos.length}</b></a><a href="#activity">Activity <b>{history?.length??0}</b></a>{customer&&<Link href={`/app/${businessSlug}/customers/${customer.id}`}>Customer</Link>}{financialAccess&&<Link href={`/app/${businessSlug}/invoices/new?jobId=${jobId}`}>Invoice</Link>}</nav>
 
-    {deliveryBooking&&["owner","admin"].includes(role)&&authorizationEnabled(business.id)&&
-      <BookingPaymentAuthorizationControls slug={businessSlug} bookingId={deliveryBooking.id}/>}
+    {deliveryBooking&&["owner","admin"].includes(role)&&
+      <BookingPaymentAuthorizationControls slug={businessSlug} bookingId={deliveryBooking.id} actionsEnabled={authorizationEnabled(business.id)}/>}
+    {deliveryBooking&&["owner","admin"].includes(role)&&!rentalEditorAvailable&&<section className="workspace-panel">
+      <h2>Rental item amendments</h2><p>{deliveryBooking.status!=="confirmed"||job.status!=="scheduled"
+       ?"This booking requires operational review before items can be edited."
+       :"The general rental editor is not enabled for this workspace. Review the authorized rollout settings before making changes."}</p>
+     </section>}
     {rentalEditorAvailable&&deliveryBooking&&<section className="workspace-panel">
        <div className="panel-title"><div><h2>Rental items</h2><p>Adjust eligible items before dispatch.</p></div>
        <EditRentalItems businessSlug={businessSlug} bookingId={deliveryBooking.id} authorizationAvailable={authorizationEnabled(business.id)}/></div>
@@ -162,7 +172,7 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
       {financialAccess&&deliveryBooking&&<BookingEquipmentProfitability db={supabase} businessId={business.id} bookingId={deliveryBooking.id} slug={businessSlug} jobId={jobId} canEdit={canEdit}/>}
       {financialAccess&&deliveryBooking&&deliveryBooking.delivery_pricing_method&&<section className="workspace-panel job-summary"><div className="panel-title"><div><h2>Delivery</h2><p>Saved from the customer&apos;s booking and protected from later settings changes.</p></div></div><dl><div><dt>Customer</dt><dd>{[deliveryBooking.delivery_address,deliveryBooking.delivery_city,deliveryBooking.delivery_state,deliveryBooking.delivery_zip].filter(Boolean).join(", ")}</dd></div><div><dt>Distance</dt><dd>{deliveryBooking.delivery_distance_miles} miles</dd></div>{deliveryBooking.delivery_pricing_method==="time_tiers"&&<div><dt>Drive time</dt><dd>{Math.ceil(Number((deliveryBooking.delivery_provider_metadata as {durationSeconds?:number}|null)?.durationSeconds??0)/60)} minutes (without live traffic)</dd></div>}<div><dt>Rule</dt><dd>{String((deliveryBooking.delivery_rule_snapshot as {type?:string}|null)?.type??deliveryBooking.delivery_pricing_method).replaceAll("_"," ")}</dd></div><div><dt>Calculated fee</dt><dd>{money(Number(deliveryBooking.delivery_fee_original_cents)/100)}</dd></div><div><dt>Applied fee</dt><dd><strong>{money(Number(deliveryBooking.delivery_fee_cents)/100)}</strong></dd></div></dl>{deliveryBooking.delivery_fee_overridden_at&&<p>Override: {deliveryBooking.delivery_fee_override_reason||"No reason provided"}</p>}{canEdit&&<details><summary>Override delivery fee</summary><form action={overrideBookingDeliveryFee.bind(null,businessSlug,jobId)} className="job-note-action"><label>Delivery fee<input name="deliveryFee" type="number" min="0" step="0.01" defaultValue={(Number(deliveryBooking.delivery_fee_cents)/100).toFixed(2)}/></label><label>Reason <small>Optional</small><input name="overrideReason" maxLength={500} placeholder="Repeat customer, school, special arrangement…"/></label><button className="sv-button sv-secondary">Save override</button></form></details>}</section>}
       <section className="workspace-panel job-summary"><div className="panel-title"><h2>Schedule &amp; billing</h2>{canEdit&&<Link href={`/app/${businessSlug}/jobs/${jobId}/edit`}>Edit</Link>}</div><dl><div><dt>Time commitment</dt><dd>{job.schedule_commitment==="flexible"?"Flexible during service day":"Set appointment time"}</dd></div><div><dt>Start</dt><dd>{dateTime(job.starts_at)}</dd></div><div><dt>End</dt><dd>{dateTime(job.ends_at)}</dd></div><div><dt>Arrival window</dt><dd>{job.arrival_window_start ? `${dateTime(job.arrival_window_start)} – ${dateTime(job.arrival_window_end)}` : "Not set"}</dd></div><div><dt>Duration</dt><dd>{job.estimated_duration_minutes ? `${job.estimated_duration_minutes} minutes` : "Not set"}</dd></div></dl>
-        {financialAccess&&<><h2>Price &amp; payment</h2><dl><div><dt>Subtotal</dt><dd>{money(job.subtotal)}</dd></div><div><dt>Tax</dt><dd>{money(job.tax_amount)}</dd></div><div><dt>Discount</dt><dd>−{money(job.discount_amount)}</dd></div><div><dt>Total</dt><dd><strong>{money(job.total_amount)}</strong></dd></div><div><dt>Payment</dt><dd>{job.payment_status.replaceAll("_", " ")}</dd></div><div><dt>Source</dt><dd>{job.booking_source || "Unknown"}</dd></div></dl></>}
+        {financialAccess&&<><h2>Price &amp; payment</h2><dl><div><dt>Subtotal</dt><dd>{money(job.subtotal)}</dd></div><div><dt>Tax</dt><dd>{money(job.tax_amount)}</dd></div><div><dt>Discount</dt><dd>−{money(job.discount_amount)}</dd></div><div><dt>Total</dt><dd><strong>{money(job.total_amount)}</strong></dd></div><div><dt>Payment</dt><dd>{paymentIndicator}</dd></div><div><dt>Source</dt><dd>{job.booking_source || "Unknown"}</dd></div></dl></>}
       </section>
       {operationalBooking&&operationalElectrical&&operationalElectrical.state!=="nonpowered"&&<section className="workspace-panel"><h2>Electrical setup</h2>
        <h3>Delivery and setup</h3><ul>{electricalOperations(operationalElectrical).map((line,index)=><li key={index}>{line}</li>)}</ul>

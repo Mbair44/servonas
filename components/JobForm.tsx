@@ -27,12 +27,12 @@ function JobSectionIcon({name}:{name:"details"|"schedule"|"billing"|"notes"}){
 }
 
 export default function JobForm({
-  id, action, customers, locations, services, technicians, priorJobs=[], rentalBookingItems=[], rentalInventory=[], job, submitLabel, defaultCustomerId = "", defaultStartAt="", source="dashboard", onCancel, rentalDatePricing, linkedRentalBooking=false, completion,
+  id, action, customers, locations, services, technicians, priorJobs=[], rentalBookingItems=[], rentalInventory=[], job, submitLabel, defaultCustomerId = "", defaultStartAt="", source="dashboard", onCancel, rentalDatePricing, linkedRentalBooking=false, hideBilling=false, completion,
 }: {
   id?:string;
   action: (state: JobActionState, formData: FormData) => Promise<JobActionState>;
   customers: Customer[]; locations: Location[]; services: Service[]; technicians: Technician[];priorJobs?:PriorJob[];rentalBookingItems?:RentalBookingItem[];rentalInventory?:RentalInventoryItem[];
-  job?: Job; submitLabel: string; defaultCustomerId?: string; defaultStartAt?:string;source?:string; onCancel?:()=>void; rentalDatePricing?:{slug:string;bookingId:string}; linkedRentalBooking?:boolean;
+  job?: Job; submitLabel: string; defaultCustomerId?: string; defaultStartAt?:string;source?:string; onCancel?:()=>void; rentalDatePricing?:{slug:string;bookingId:string}; linkedRentalBooking?:boolean; hideBilling?:boolean;
   completion?:CompletionEquipment & {reportAction:(form:FormData)=>void|Promise<void>};
 }) {
   const [state, formAction, pending] = useActionState(action, {});
@@ -212,7 +212,7 @@ export default function JobForm({
       <label className="wide job-return-visit"><input type="checkbox" name="isReturnVisit" checked={returnVisit} onChange={event=>setReturnVisit(event.target.checked)}/><span><strong>Mark as a return visit</strong><small>Use this for a callback or additional visit related to work already performed.</small></span></label>
       {returnVisit&&<><label className="wide">Original job <small>Optional</small><select name="returnVisitForJobId" value={value("returnVisitForJobId",String(job?.return_visit_for_job_id??""))} onChange={event=>updateValue("returnVisitForJobId",event.target.value)}><option value="">Not linked to a specific job</option>{priorJobs.filter(item=>item.customer_id===customerId&&item.id!==job?.id).map(item=><option key={item.id} value={item.id}>#{item.job_number} · {item.title}{item.starts_at?` · ${new Date(item.starts_at).toLocaleDateString()}`:""}</option>)}</select>{error("returnVisitForJobId")}</label><label className="wide">Return-visit reason <small>Optional</small><textarea name="returnVisitReason" rows={2} maxLength={1000} value={value("returnVisitReason",String(job?.return_visit_reason??""))} onChange={event=>updateValue("returnVisitReason",event.target.value)} placeholder="Warranty callback, issue continued, follow-up repair…"/></label></>}
     </div></fieldset>
-    <fieldset className="job-form-section job-billing-section"><legend><i><JobSectionIcon name="billing"/></i><span><strong>Billing</strong><small>Set the job value and payment status.</small></span></legend><div className="job-form-grid job-billing-grid">
+    {!hideBilling&&<fieldset className="job-form-section job-billing-section"><legend><i><JobSectionIcon name="billing"/></i><span><strong>Billing</strong><small>Set the job value and payment status.</small></span></legend><div className="job-form-grid job-billing-grid">
       {rentalBookingItems.length>0&&<><label>Booked rental<select name="bookingItemId" value={bookingItemId} onChange={event=>{const nextId=event.target.value,nextItem=rentalBookingItems.find(item=>item.id===nextId);setBookingItemId(nextId);setReplacementInventoryItemId(nextItem?.inventory_item_id??"");}}>{rentalBookingItems.map(item=><option key={item.id} value={item.id}>{item.name}{item.quantity>1?` × ${item.quantity}`:""}</option>)}</select></label><label>Replacement rental<select name="rentalInventoryItemId" value={replacementInventoryItemId} onChange={event=>setReplacementInventoryItemId(event.target.value)}>{rentalInventory.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select><small>The replacement must be available for this booking&apos;s existing rental period.</small>{error("rentalInventoryItemId")}</label></>}
       {billingLocked&&<div className="workspace-notice warning wide job-billing-locked" role="note"><strong>Pricing is locked to the original booking.</strong><span>Financial changes are not available through this editor. Update the date, notes, assignment, or other nonfinancial job details here.</span></div>}
       <label>Subtotal<input name="subtotal" type="number" min="0" step="0.01" value={subtotal} readOnly={billingLocked} onChange={event=>setSubtotal(event.target.value)}/></label>
@@ -221,7 +221,7 @@ export default function JobForm({
       <label>Discount<input name="discountAmount" type="number" min="0" step="0.01" value={discount} readOnly={billingLocked} onChange={event=>setDiscount(event.target.value)}/>{error("money")}</label>
       <div className="job-calculated-total"><span>Total</span><strong>{new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(total)}</strong></div>
       <label>Payment status{billingLocked&&<input type="hidden" name="paymentStatus" value={String(job?.payment_status ?? "unpaid")}/>}<select name="paymentStatus" disabled={billingLocked} value={value("paymentStatus", String(job?.payment_status ?? "unpaid"))} onChange={event=>updateValue("paymentStatus",event.target.value)}>{paymentStatuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}</select>{error("paymentStatus")}</label>
-    </div></fieldset>
+    </div></fieldset>}
     <fieldset className="job-form-section job-notes-section"><legend><i><JobSectionIcon name="notes"/></i><span><strong>Notes</strong><small>Record the scope and choose what the customer can see.</small></span></legend><div className="job-form-grid job-notes-grid">
       <label>Description<textarea name="description" rows={3} value={value("description", String(job?.description ?? ""))} onChange={event=>updateValue("description",event.target.value)} placeholder="What work will be done?"/></label>
       <label>Customer-visible notes<textarea name="customerNotes" rows={3} value={value("customerNotes", String(job?.customer_notes ?? ""))} onChange={event=>updateValue("customerNotes",event.target.value)} placeholder="What the customer will see"/></label>

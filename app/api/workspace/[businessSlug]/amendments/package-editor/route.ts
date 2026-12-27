@@ -1,3 +1,4 @@
+import {loadAmendmentReview} from "@/lib/bookingManage/amendmentReview";
 import {NextResponse} from "next/server";
 import {requireWorkspace} from "@/lib/workspace";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
@@ -14,6 +15,7 @@ export async function GET(request:Request,{params}:{params:Promise<{businessSlug
  if(!db||!bookingId||!uuid.test(bookingId))return NextResponse.json({error:"Invalid booking."},{status:400});
  try {
   const {booking,items,context}=await loadRemovalContext(db,business.id,bookingId);
+  const reviewReasons=await loadAmendmentReview(db,business.id,bookingId,booking.job_id);
   const {data:existingImages,error:imageError}=await db.from("inventory_items").select("id,image_url")
    .eq("business_id",business.id).in("id",[...new Set(items.map(x=>x.inventory_item_id))]);
   if(imageError)throw new Error("Rental item details are unavailable.");
@@ -72,7 +74,7 @@ export async function GET(request:Request,{params}:{params:Promise<{businessSlug
   const basis=subtotal>0?Math.round(discount*10000/subtotal):0;
   if(!Number.isSafeInteger(basis)||basis<0||basis>10000||Math.round(subtotal*basis/10000)!==discount)
    throw new Error("The historical discount requires review.");
-  return NextResponse.json({bookingId,bookingNumber:booking.booking_number,lines,products,discountBasisPoints:basis,
+  return NextResponse.json({reviewReasons,bookingId,bookingNumber:booking.booking_number,lines,products,discountBasisPoints:basis,
    totalCents:booking.total_cents,paidCents:booking.amount_paid_cents,balanceDueCents:booking.balance_due_cents,
    taxCents:booking.tax_cents},{headers:{"Cache-Control":"no-store"}});
  }catch(error){return NextResponse.json({error:error instanceof Error?error.message:"Editor unavailable."},{status:409});}
