@@ -26,3 +26,11 @@ The fresh full-chain loopback PostgREST rehearsal passed direct field denial, sa
 
 ## Final draft review
 Local authorization and collection evidence is retained. The focused CI assertion repairs and synthetic Smart Upsell safety checks passed. Full split-tree CI and independent review remain open. No production acceptance or closure is recorded. See [PR readiness](pr-readiness.md).
+
+## Production security correction and iOS acceptance — December 26, 2026 (Arizona)
+
+Matthew confirmed that the installed iOS application successfully opens bookings after the database permission correction. The reported “Booking unavailable or access has changed” regression is resolved for the tested iOS booking access path. This does not establish full native amendment or Android acceptance.
+
+Production migrations 20261227040444, 20261227042107 and 20261227042320 retain service-only legacy booking details, restrict privileged RPCs and restore scoped operational label reads. Synthetic owner, manager, employee and cross-tenant checks passed. Anonymous PostgREST denial and public booking page availability were verified. Financial snapshots remain restricted.
+
+Remaining acceptance and independent Muse review stay open. No ticket closure is recorded.

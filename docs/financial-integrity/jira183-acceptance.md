@@ -65,3 +65,7 @@ The amended balance recovery fixture and existing notification tests remain evid
 
 ## Final draft review
 The six focused baseline failures were investigated and corrected in the test assertions or fixture expectations, with 16/16 passing on the revised focused suite. Full CI on the split candidate and independent acceptance remain outstanding. Formal acceptance remains 0/30. See [PR readiness](pr-readiness.md).
+
+## Production security correction — December 26, 2026 (Arizona)
+
+The legacy RPC permission corrections preserve service-role payment and reconciliation execution. Local synthetic permission checks and production privilege checks passed. Matthew's iOS booking-open confirmation covers the separate booking access regression and does not establish payment recovery acceptance. Formal #183 acceptance remains open pending Muse verification, including actual notification delivery and recovery evidence. No real payment or customer communication was initiated.

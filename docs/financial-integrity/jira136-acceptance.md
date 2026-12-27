@@ -70,3 +70,11 @@ The revision-bound Smart Upsell and customer delivery contracts now pass disposa
 
 ## Final draft review
 Web and native editors can request an optional revision-specific confirmation. A disposable PostgreSQL opt-in/replay fixture and stubbed worker tests passed. Delivery remains disabled by default. Issued-invoice execution, refund handling, post-dispatch and partial-return custody, advanced package changes and physical acceptance remain open. New review guidance identifies unsupported invoice/custody/refund states without authorizing changes. All 34 original scenarios remain tracked. See [PR readiness](pr-readiness.md).
+
+## Production security correction and iOS acceptance — December 26, 2026 (Arizona)
+
+Matthew confirmed that the installed iOS application successfully opens bookings after the database permission correction. The reported “Booking unavailable or access has changed” regression is resolved for the tested iOS booking access path. This does not establish full native amendment or Android acceptance.
+
+Production migrations 20261227040444, 20261227042107 and 20261227042320 retain service-only legacy booking details, restrict privileged RPCs and restore scoped operational label reads. Synthetic owner, manager, employee and cross-tenant checks passed. Anonymous PostgREST denial and public booking page availability were verified. Financial snapshots remain restricted.
+
+Remaining acceptance and independent Muse review stay open. No ticket closure is recorded.
