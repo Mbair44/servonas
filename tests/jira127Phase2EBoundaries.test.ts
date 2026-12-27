@@ -62,6 +62,7 @@ test("renewed collection cron requires its secret and explicit tenant rollout",a
  const calls:string[]=[];
  const route=load("app/api/cron/booking-authorized-collection/route.ts",{
   "next/server":server,"@/lib/cronAuth":{isAuthorizedCronRequest},
+  "@/lib/releaseDrain":{withReleaseDrain:async(_request:Request,_worker:string,run:()=>Promise<Response>)=>run()},
   "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>{calls.push("client");return {
    from:()=>{throw Error("No scan when disabled");}
   };}},
@@ -124,6 +125,7 @@ test("authorized collection cron delegates only eligible tenant jobs to canonica
   lte:()=>q,gt:()=>q,limit:async()=>({data:[{bookings:{job_id:"job"}}],error:null})};
  const route=load("app/api/cron/booking-authorized-collection/route.ts",{
   "next/server":server,"@/lib/cronAuth":{isAuthorizedCronRequest},
+  "@/lib/releaseDrain":{withReleaseDrain:async(_request:Request,_worker:string,run:()=>Promise<Response>)=>run()},
   "@/lib/supabaseAdmin":{getSupabaseAdmin:()=>({from:(table:string)=>{assert.equal(table,"booking_payment_authorizations");return q;}})},
   "@/lib/financial/recurringBilling":{processCompletedJobBilling:async(...args:unknown[])=>{calls.push(args);return {action:"paid"};}},
  });
