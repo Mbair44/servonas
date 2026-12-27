@@ -20,13 +20,20 @@ jobs:
       - name: Web and native typecheck
         run: |
           pnpm exec tsc --noEmit
-          pnpm --dir mobile exec tsc --noEmit
+          pnpm exec tsc -p apps/mobile/tsconfig.json --noEmit
       - name: Affected regression tests
-        run: pnpm exec tsx --test tests/assistedRentalBookingAction.test.ts tests/assistedRentalBookingDatabase.test.ts tests/assistedRentalBookingV2.test.ts tests/assistedRentalItems.test.ts tests/assistedRentalPaymentTotal.test.ts tests/jira127Phase3PaymentPresentation.test.ts tests/jira136ConfirmationFailure.test.ts tests/jira136CoordinatedFinancialFixture.test.ts
+        if: always()
+        run: pnpm exec tsx --test tests/assistedRentalBookingAction.test.ts tests/assistedRentalBookingDatabase.test.ts tests/assistedRentalBookingV2.test.ts tests/assistedRentalItems.test.ts tests/assistedRentalPaymentTotal.test.ts tests/jira127Phase3PaymentPresentation.test.ts tests/jira136ConfirmationFailure.test.ts tests/jira136CoordinatedFinancialFixture.test.ts tests/productionAcceptanceContracts.test.ts tests/jira183AutomaticPaymentOutcome.test.ts tests/operationalPaymentSummary.test.ts lib/bookingManage/amendmentReview.test.ts lib/bookingManage/updatedConfirmation.test.ts
       - name: Disposable database rehearsal
+        if: always()
         env:
-          POSTGRES_BIN: /usr/lib/postgresql/16/bin
+          POSTGRES_BIN: /usr/lib/postgresql/17/bin
         run: |
           sudo apt-get update
-          sudo apt-get install -y postgresql-16
+          sudo apt-get install -y ca-certificates curl gnupg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor | sudo tee /usr/share/keyrings/postgresql.gpg >/dev/null
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] http://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y postgresql-17
           bash scripts/rehearse-financial-integrity-local.sh

@@ -192,6 +192,9 @@ on conflict (id) do nothing;
 SQL
 
 cp scripts/jira171_disposable_platform_admin_fixture.sql "$project/supabase/migrations/20261216183333_ci_jira171_platform_admin_fixture.sql"
+# ACL-only fixtures for legacy objects absent from the historical reconstruction.
+python3 scripts/acceptance-legacy-security-fixture.py "$project/supabase/migrations" > "$project/supabase/migrations/20261227040000_ci_legacy_security_fixture.sql"
+
 NORMALIZE_CI_MIGRATIONS_CLI=1 node scripts/normalize-ci-migrations.mjs "$project/supabase/migrations" "$root/normalized" "$root/migration-map.json"
 # Substitute only in disposable copies. Repository migrations are unchanged.
 python3 - "$root/normalized" <<'PYVAULT'
@@ -237,3 +240,7 @@ psql -X -v ON_ERROR_STOP=1 -v confirmation_test=true -f tests/fixtures/jira136-f
 psql -X -v ON_ERROR_STOP=1 -f tests/fixtures/acceptance-authorization.sql > "$root/acceptance-authorization.log" 2>&1 || {
  tail -40 "$root/acceptance-authorization.log"; exit 1; }
 echo "ACCEPTANCE_AUTHORIZATION_AND_CONFIRMATION_PASS $root"
+
+psql -X -v ON_ERROR_STOP=1 -f tests/fixtures/acceptance-dashboard-scope.sql > "$root/dashboard-scope.log" 2>&1 || {
+ tail -35 "$root/dashboard-scope.log"; exit 1; }
+echo "DASHBOARD_SCOPE_PASS $root"
