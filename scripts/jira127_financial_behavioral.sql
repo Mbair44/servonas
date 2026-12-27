@@ -56,7 +56,9 @@ values (:'invoice_partial'::uuid,:'tenant_a'::uuid,'J127-PARTIAL',:'customer_a':
 insert into public.jobs(id,business_id,customer_id,title,status,created_by,is_deleted)
 select ('12700000-0000-0000-0000-'||lpad(n::text,12,'0'))::uuid,:'tenant_a'::uuid,:'customer_a'::uuid,
        'Jira 127 payment state '||n,'scheduled',:'owner_id'::uuid,false
-from generate_series(101,108) n;
+from generate_series(101,109) n;
+-- A nonzero standalone job without an invoice or booking has insufficient evidence.
+update public.jobs set subtotal=1 where id='12700000-0000-0000-0000-000000000109';
 insert into public.invoices(id,business_id,invoice_number,customer_id,job_id,status,title,currency,grand_total_cents,deposit_required_cents,amount_paid_cents,balance_due_cents,paid_at,created_by,updated_by)
 values
 ('12700000-0000-0000-0000-000000000201',:'tenant_a','J127-PAID',:'customer_a','12700000-0000-0000-0000-000000000102','paid','Paid','USD',1000,0,1000,0,now(),:'owner_id',:'owner_id'),
@@ -128,10 +130,11 @@ begin
       ('12700000-0000-0000-0000-000000000102'::uuid,'fully_paid'),
       ('12700000-0000-0000-0000-000000000103'::uuid,'outstanding_balance'),
       ('12700000-0000-0000-0000-000000000104'::uuid,'outstanding_balance'),
-      ('12700000-0000-0000-0000-000000000105'::uuid,'financial_state_unavailable'),
+      ('12700000-0000-0000-0000-000000000105'::uuid,'no_payment_required'),
       ('12700000-0000-0000-0000-000000000106'::uuid,'office_attention_required'),
       ('12700000-0000-0000-0000-000000000107'::uuid,'payment_required_before_delivery'),
-      ('12700000-0000-0000-0000-000000000108'::uuid,'financial_state_unavailable')
+      ('12700000-0000-0000-0000-000000000108'::uuid,'financial_state_unavailable'),
+      ('12700000-0000-0000-0000-000000000109'::uuid,'financial_state_unavailable')
     ) states(id,expected)
   loop
     v_state:=public.technician_operational_payment_summary_v2(v_job)->>'payment_state';
