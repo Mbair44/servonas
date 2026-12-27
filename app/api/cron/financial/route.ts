@@ -1,10 +1,11 @@
+import {withReleaseDrain} from "@/lib/releaseDrain";
 import {NextResponse} from "next/server";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {sendInvoiceFinancialEmail} from "@/lib/communications/invoiceEmailService";
 import {calculateClosedMessagingPeriods,reconcileTenantMessageUsage} from "@/lib/twilio/messageUsage";
 import {isAuthorizedCronRequest} from "@/lib/cronAuth";
 export const runtime="nodejs";
-export async function GET(request:Request){
+async function runOriginal(request:Request){
  if(!isAuthorizedCronRequest(request))return NextResponse.json({error:"Unauthorized"},{status:401});
  const db=getSupabaseAdmin();if(!db)return NextResponse.json({error:"Unavailable"},{status:503});
  const revenueAttribution={inserted:0,issues:0,error:undefined as string|undefined};
@@ -28,3 +29,5 @@ export async function GET(request:Request){
  try{const {data:managed,error:managedError}=await db.from("business_website_management").select("business_id,enabled,monthly_cost_cents");if(managedError)throw managedError;const rows=(managed??[]).map(row=>({business_id:row.business_id,billing_period_start:`${today.slice(0,7)}-01`,managed:row.enabled,cost_cents:row.enabled?row.monthly_cost_cents:0,updated_at:new Date().toISOString()}));if(rows.length){const {error:snapshotError}=await db.from("business_website_management_periods").upsert(rows,{onConflict:"business_id,billing_period_start"});if(snapshotError)throw snapshotError;}websiteManagement.snapshots=rows.length;}catch(error){websiteManagement.error="Website management snapshot failed";console.error("Website management snapshot failed",{errorName:error instanceof Error?error.name:"unknown"});}
  return NextResponse.json({ok:true,processed,scheduledBalancesProcessed,expiredPaymentRequests:expirationError?0:Number(expiredPaymentRequests??0),revenueAttribution,twilioUsage,websiteManagement});
 }
+
+export async function GET(request:Request){return withReleaseDrain(request,"financial",()=>runOriginal(request))}
