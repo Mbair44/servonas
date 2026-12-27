@@ -216,3 +216,9 @@ done
 psql -X -v ON_ERROR_STOP=1 -f tests/fixtures/jira136-smart-upsell.sql > "$root/smart-upsell.log" 2>&1 || {
  tail -40 "$root/smart-upsell.log"; exit 1; }
 echo "FULL_CHAIN_DELIVERY_AND_UPSELL_PASS $root"
+# Synthetic paid-rental claims against the migrated disposable cluster.
+psql -X -v ON_ERROR_STOP=1 -f scripts/financial-integrity/collection-seed.sql > "$root/webhook-seed.log" 2>&1 || {
+ tail -35 "$root/webhook-seed.log"; exit 1; }
+psql -X -v ON_ERROR_STOP=1 -f scripts/financial-integrity/webhook-claim-test.sql > "$root/webhook-claim.log" 2>&1 || {
+ tail -35 "$root/webhook-claim.log"; exit 1; }
+echo "PAID_RENTAL_CLAIM_REVIEW_PASS $root"

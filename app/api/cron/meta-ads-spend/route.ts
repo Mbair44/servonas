@@ -1,10 +1,11 @@
+import {withReleaseDrain} from "@/lib/releaseDrain";
 import {NextResponse} from "next/server";
 import {syncMetaAdsPerformance} from "@/lib/metaAdsManagement";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {isAuthorizedCronRequest} from "@/lib/cronAuth";
 
 export const runtime="nodejs";
-export async function GET(request:Request){
+async function runOriginal(request:Request){
  if(!isAuthorizedCronRequest(request))return NextResponse.json({error:"Unauthorized"},{status:401});
  const db=getSupabaseAdmin();if(!db)return NextResponse.json({error:"Unavailable"},{status:503});
  const {data:connections,error:connectionError}=await db.from("business_ad_platform_connections").select("business_id").eq("provider","meta").not("external_account_id","is",null).not("status","in","(disconnected,authorization_expired)");
@@ -19,3 +20,5 @@ export async function GET(request:Request){
  if(failed)console.error("Meta Ads scheduled spend sync failures",{failed});
  return NextResponse.json({ok:failed===0,succeeded,failed});
 }
+
+export async function GET(request:Request){return withReleaseDrain(request,"meta-ads-spend",()=>runOriginal(request))}

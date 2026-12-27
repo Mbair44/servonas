@@ -1,10 +1,11 @@
+import {withReleaseDrain} from "@/lib/releaseDrain";
 import {NextResponse} from "next/server";
 import {isAuthorizedCronRequest} from "@/lib/cronAuth";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {processCompletedJobBilling} from "@/lib/financial/recurringBilling";
 
 export const runtime="nodejs";
-export async function GET(request:Request){
+async function runOriginal(request:Request){
  if(!isAuthorizedCronRequest(request))return NextResponse.json({error:"Unauthorized"},{status:401});
  // No work until explicitly enabled for a single tenant.
  const business=process.env.JIRA136_REAUTH_BUSINESS_ID,db=getSupabaseAdmin();
@@ -28,3 +29,5 @@ export async function GET(request:Request){
  }
  return NextResponse.json({processed,review});
 }
+
+export async function GET(request:Request){return withReleaseDrain(request,"booking-authorized-collection",()=>runOriginal(request))}

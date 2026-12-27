@@ -259,27 +259,17 @@ async function processInvoiceRefundEvent(event:Stripe.Event,rawBody:string,supab
 
 async function beginPaidRentalEvent(event:Stripe.Event,rawBody:string,supabase:AdminClient,bookingId:string,businessId:string|null){
  const accountId=typeof event.account==="string"?event.account:null;
- const inserted=await supabase.from("payment_webhook_events").insert({
-  provider:"stripe",provider_event_id:event.id,provider_account_id:accountId,event_type:event.type,
-  processing_status:"processing",attempt_count:1,payload_hash:await payloadHash(rawBody),
-  safe_metadata:{booking_id:bookingId,business_id:businessId,workflow:"rental_booking"},
- }).select("id,processing_status,attempt_count").single();
- if(!inserted.error&&inserted.data)return {id:inserted.data.id,duplicate:false};
- if(inserted.error?.code!=="23505")throw new PaidRentalWebhookError("Paid rental webhook ledger is unavailable.","webhook_ledger_insert","payment_webhook_events",400,sanitizedDatabaseError(inserted.error));
- const existing=await supabase.from("payment_webhook_events").select("id,processing_status,attempt_count").eq("provider","stripe").eq("provider_event_id",event.id).maybeSingle();
- requireDatabaseSuccess(existing.error,"webhook_ledger_lookup","payment_webhook_events");
- if(!existing.data)throw new PaidRentalWebhookError("Paid rental webhook ledger entry was not found.","webhook_ledger_lookup","payment_webhook_events");
- if(existing.data.processing_status==="processed")return {id:existing.data.id,duplicate:true};
- const retried=await supabase.from("payment_webhook_events").update({
-  processing_status:"processing",attempt_count:Number(existing.data.attempt_count??0)+1,last_error:null,
-  safe_metadata:{booking_id:bookingId,business_id:businessId,workflow:"rental_booking",retry:true},
- }).eq("id",existing.data.id);
- requireDatabaseSuccess(retried.error,"webhook_ledger_retry","payment_webhook_events");
- return {id:existing.data.id,duplicate:false};
+ const {data,error}=await supabase.rpc("claim_paid_rental_event",{
+  p_event:event.id,p_account:accountId,p_type:event.type,p_hash:await payloadHash(rawBody),p_booking:bookingId
+ });
+ const claim=data?.[0];
+ if(error||!claim)throw new PaidRentalWebhookError("Paid rental claim unavailable.","webhook_claim","payment_webhook_events");
+ return {id:claim.event_id as string,token:(claim.claim_token??"") as string,
+  duplicate:claim.disposition==="done",busy:claim.disposition!=="claimed"&&claim.disposition!=="done"};
 }
 
 async function recordPaidRentalFailure(input:{
- supabase:AdminClient;ledgerId:string|null;event:Stripe.Event;bookingId:string;businessId:string|null;businessSlug:string|null;
+ supabase:AdminClient;ledgerId:string|null;ledgerToken:string|null;event:Stripe.Event;bookingId:string;businessId:string|null;businessSlug:string|null;
  checkoutSessionId:string;paymentIntentId:string|null;customerId:string|null;jobId:string|null;error:unknown;
 }){
  const failure=input.error instanceof PaidRentalWebhookError?input.error:input.error instanceof RentalBookingJobPersistenceError
@@ -291,9 +281,9 @@ async function recordPaidRentalFailure(input:{
   customerId:input.customerId,jobId:input.jobId,failingOperation:failure.operation,downstreamResource:failure.resource,
   downstreamStatus:failure.downstreamStatus,downstreamResponse:failure.downstreamResponse,message:failure.message,retryState:"retryable",
  };
- if(input.ledgerId)await input.supabase.from("payment_webhook_events").update({
+ if(input.ledgerId&&input.ledgerToken)await input.supabase.from("payment_webhook_events").update({
   processing_status:"failed",last_error:failure.message.slice(0,1000),safe_metadata:{workflow:"rental_booking",...recovery},
- }).eq("id",input.ledgerId);
+ }).eq("id",input.ledgerId).eq("processing_token",input.ledgerToken);
  console.error("PAID BOOKING FAILED TO CREATE JOB",recovery);
  if(input.businessId){
   try{await createBusinessNotification({
@@ -381,6 +371,7 @@ export async function POST(request: Request) {
       if(!businessId||!amendmentId||!accountId)return NextResponse.json({error:"Checkout identity incomplete."},{status:400});
       const ledger=await beginPaidRentalEvent(event,rawBody,supabase,bookingId,businessId);
       if(ledger.duplicate)return NextResponse.json({received:true,duplicate:true});
+      if(ledger.busy)return NextResponse.json({error:"Webhook requires review or is processing."},{status:503});
       try{
         const session=await stripe.checkout.sessions.retrieve(eventSession.id,{
           expand:["payment_intent.latest_charge.balance_transaction","payment_intent.payment_method"]
@@ -411,22 +402,23 @@ export async function POST(request: Request) {
             offerId:session.metadata.offer_id,amendmentId,amountPaidCents:amount});
           if(!notification.ok)console.error("Smart Upsell business email requires review",{businessId,bookingId,amendmentId});
         }
-        const {error:finishError}=await supabase.from("payment_webhook_events").update({processing_status:"processed",
+        const {error:finishError,data:finishData}=await supabase.from("payment_webhook_events").update({processing_status:"processed",
           processed_at:new Date().toISOString(),last_error:null,safe_metadata:{workflow:"smart_upsell_revision",
-            booking_id:bookingId,business_id:businessId,amendment_id:amendmentId}}).eq("id",ledger.id);
-        if(finishError)throw new Error("Webhook completion requires reconciliation.");
+            booking_id:bookingId,business_id:businessId,amendment_id:amendmentId}}).eq("id",ledger.id).eq("processing_token",ledger.token).select("id").maybeSingle();
+        if(finishError||!finishData)throw new Error("Webhook completion requires reconciliation.");
         return NextResponse.json({received:true});
       }catch{
         await supabase.from("payment_webhook_events").update({processing_status:"failed",
           last_error:"Smart Upsell payment requires reconciliation.",safe_metadata:{workflow:"smart_upsell_revision",
-            booking_id:bookingId,business_id:businessId,amendment_id:amendmentId,recoverable:true}}).eq("id",ledger.id);
+            booking_id:bookingId,business_id:businessId,amendment_id:amendmentId,recoverable:true}}).eq("id",ledger.id).eq("processing_token",ledger.token);
         return NextResponse.json({error:"Paid amendment requires reconciliation."},{status:500});
       }
     }
     if(eventSession.metadata?.payment_kind==="booking_item_amendment"&&eventSession.metadata?.amendment_id&&bookingId&&eventSession.payment_status==="paid"){
       const businessId=eventSession.metadata.business_id??null;if(!businessId)return NextResponse.json({received:true});
       const ledger=await beginPaidRentalEvent(event,rawBody,supabase,bookingId,businessId);if(ledger.duplicate)return NextResponse.json({received:true,duplicate:true});
-      try{const session=await stripe.checkout.sessions.retrieve(eventSession.id,{},typeof event.account==="string"?{stripeAccount:event.account}:undefined);const paymentIntentId=typeof session.payment_intent==="string"?session.payment_intent:session.payment_intent?.id??null;const amendment=await applyPaidBookingItemAmendment(supabase,{amendmentId:eventSession.metadata.amendment_id,paymentReference:paymentIntentId,checkoutSessionId:session.id,amountPaidCents:Number(session.amount_total??0)});await supabase.from("payment_webhook_events").update({processing_status:"processed",processed_at:new Date().toISOString(),last_error:null,safe_metadata:{workflow:"booking_item_amendment",booking_id:bookingId,business_id:businessId,amendment_id:eventSession.metadata.amendment_id}}).eq("id",ledger.id);if(amendment.applied&&amendment.smartUpsell){const notification=await sendSmartUpsellBusinessNotification({...amendment.smartUpsell,amountPaidCents:Number(session.amount_total??0)});if(!notification.ok)console.error("Smart Upsell business notification email was not delivered",{bookingId,businessId,offerId:amendment.smartUpsell.offerId,error:notification.error});}return NextResponse.json({received:true});}catch(error){const message=error instanceof Error?error.message:"booking amendment application failed";await supabase.from("payment_webhook_events").update({processing_status:"failed",last_error:message.slice(0,1000),safe_metadata:{workflow:"booking_item_amendment",booking_id:bookingId,business_id:businessId,amendment_id:eventSession.metadata.amendment_id,recoverable:true}}).eq("id",ledger.id);console.error("PAID BOOKING AMENDMENT APPLICATION FAILED",{bookingId,businessId,amendmentId:eventSession.metadata.amendment_id,message});return NextResponse.json({error:"Paid amendment requires reconciliation.",code:"booking_amendment_application_failed"},{status:500});}
+      if(ledger.busy)return NextResponse.json({error:"Webhook requires review or is processing."},{status:503});
+      try{const session=await stripe.checkout.sessions.retrieve(eventSession.id,{},typeof event.account==="string"?{stripeAccount:event.account}:undefined);const paymentIntentId=typeof session.payment_intent==="string"?session.payment_intent:session.payment_intent?.id??null;const amendment=await applyPaidBookingItemAmendment(supabase,{amendmentId:eventSession.metadata.amendment_id,paymentReference:paymentIntentId,checkoutSessionId:session.id,amountPaidCents:Number(session.amount_total??0)});const completion=await supabase.from("payment_webhook_events").update({processing_status:"processed",processed_at:new Date().toISOString(),last_error:null,safe_metadata:{workflow:"booking_item_amendment",booking_id:bookingId,business_id:businessId,amendment_id:eventSession.metadata.amendment_id}}).eq("id",ledger.id).eq("processing_token",ledger.token).select("id").maybeSingle();if(completion.error||!completion.data)throw new Error("Webhook completion requires reconciliation.");if(amendment.applied&&amendment.smartUpsell){const notification=await sendSmartUpsellBusinessNotification({...amendment.smartUpsell,amountPaidCents:Number(session.amount_total??0)});if(!notification.ok)console.error("Smart Upsell business notification email was not delivered",{bookingId,businessId,offerId:amendment.smartUpsell.offerId,error:notification.error});}return NextResponse.json({received:true});}catch(error){const message=error instanceof Error?error.message:"booking amendment application failed";await supabase.from("payment_webhook_events").update({processing_status:"failed",last_error:message.slice(0,1000),safe_metadata:{workflow:"booking_item_amendment",booking_id:bookingId,business_id:businessId,amendment_id:eventSession.metadata.amendment_id,recoverable:true}}).eq("id",ledger.id).eq("processing_token",ledger.token);console.error("PAID BOOKING AMENDMENT APPLICATION FAILED",{bookingId,businessId,amendmentId:eventSession.metadata.amendment_id,message});return NextResponse.json({error:"Paid amendment requires reconciliation.",code:"booking_amendment_application_failed"},{status:500});}
     }
     if (bookingId && eventSession.payment_status === "paid" && eventSession.metadata?.payment_kind==="customer_balance") {
       const businessId=eventSession.metadata?.business_id??null;if(!businessId)return NextResponse.json({received:true});
@@ -467,12 +459,13 @@ export async function POST(request: Request) {
       }
     }
     if (bookingId && eventSession.payment_status === "paid") {
-      let ledgerId:string|null=null,jobId:string|null=null,customerId:string|null=null,businessId=eventSession.metadata?.business_id??null,businessSlug:string|null=null;
+      let ledgerId:string|null=null,ledgerToken:string|null=null,jobId:string|null=null,customerId:string|null=null,businessId=eventSession.metadata?.business_id??null,businessSlug:string|null=null;
       let paymentIntentId=typeof eventSession.payment_intent==="string"?eventSession.payment_intent:eventSession.payment_intent?.id??null;
       try{
         const ledger=await beginPaidRentalEvent(event,rawBody,supabase,bookingId,businessId);
-        ledgerId=ledger.id;
+        ledgerId=ledger.id;ledgerToken=ledger.token;
         if(ledger.duplicate)return NextResponse.json({received:true,duplicate:true});
+      if(ledger.busy)return NextResponse.json({error:"Webhook requires review or is processing."},{status:503});
         const session=await stripe.checkout.sessions.retrieve(eventSession.id,{
           expand:["discounts.promotion_code","discounts.coupon","payment_intent.payment_method","payment_intent.latest_charge.balance_transaction"],
         },typeof event.account==="string"?{stripeAccount:event.account}:undefined);
@@ -593,8 +586,8 @@ export async function POST(request: Request) {
         // only after the verified payment and booking have been fulfilled.
         const closed=await closeVerifiedCheckoutClaim(supabase,businessId,bookingId,session.id);
         requireDatabaseSuccess(closed.error,"close_checkout_claim","p0_booking_checkout_claims");
-        const processed=await supabase.from("payment_webhook_events").update({processing_status:"processed",processed_at:new Date().toISOString(),last_error:null,safe_metadata:{workflow:"rental_booking",business_id:businessId,business_slug:businessSlug,booking_id:bookingId,job_id:jobId,checkout_session_id:session.id,payment_intent_id:paymentIntentId,payment_status:"succeeded"}}).eq("id",ledgerId);
-        requireDatabaseSuccess(processed.error,"webhook_ledger_complete","payment_webhook_events");
+        const processed=await supabase.from("payment_webhook_events").update({processing_status:"processed",processed_at:new Date().toISOString(),last_error:null,safe_metadata:{workflow:"rental_booking",business_id:businessId,business_slug:businessSlug,booking_id:bookingId,job_id:jobId,checkout_session_id:session.id,payment_intent_id:paymentIntentId,payment_status:"succeeded"}}).eq("id",ledgerId).eq("processing_token",ledgerToken??"").select("id").maybeSingle();
+        requireDatabaseSuccess(processed.error,"webhook_ledger_complete","payment_webhook_events");if(!processed.data)throw new Error("Webhook completion requires reconciliation.");
         if(businessId)await supabase.from("business_notifications").update({status:"resolved",resolved_at:new Date().toISOString(),updated_at:new Date().toISOString(),metadata:{bookingId,jobId,retryState:"recovered"}}).eq("business_id",businessId).eq("dedupe_key",`paid-booking-job-failure:${bookingId}`);
         if(businessId)await Promise.allSettled([
           recordBookingFunnelEvent(supabase,{businessId,sessionId:session.metadata?.attribution_session_id,event:"booking_completed",eventKey:`${bookingId}:booking_completed`,bookingId,inventoryItemId:session.metadata?.inventory_item_ids?.split(",")[0]??null,metadata:{payment_mode:"stripe",item_count:Number(session.metadata?.item_count??0)},bookingTotalCents:finalTotalCents,amountPaidCents,currency:String(session.currency??"usd").toUpperCase()}),
@@ -608,7 +601,7 @@ export async function POST(request: Request) {
           if(paymentIntentId){const paymentIntent=await stripe.paymentIntents.retrieve(paymentIntentId,{expand:["latest_charge"]},typeof event.account==="string"?{stripeAccount:event.account}:undefined);const charge=typeof paymentIntent.latest_charge==="object"?paymentIntent.latest_charge as Stripe.Charge:null;if(charge?.receipt_url)await supabase.from("bookings").update({stripe_receipt_url:charge.receipt_url}).eq("id",bookingId);}
         }catch{console.error("Paid rental receipt URL lookup failed",{bookingId,businessId});}
       }catch(error){
-        await recordPaidRentalFailure({supabase,ledgerId,event,bookingId,businessId,businessSlug,checkoutSessionId:eventSession.id,paymentIntentId,customerId,jobId,error});
+        await recordPaidRentalFailure({supabase,ledgerId,ledgerToken,event,bookingId,businessId,businessSlug,checkoutSessionId:eventSession.id,paymentIntentId,customerId,jobId,error});
         return NextResponse.json({error:"Stripe confirmed payment, but Servonas could not finish the booking job. The event is safe to retry.",code:"paid_booking_fulfillment_failed"},{status:500});
       }
     }

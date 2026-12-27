@@ -1,3 +1,4 @@
+import {withReleaseDrain} from "@/lib/releaseDrain";
 import {processOnboardingReminders} from "@/lib/onboardingSupport/delivery";
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -12,7 +13,7 @@ function phoenixDate(offsetDays: number) {
   const date = new Date(Date.UTC(y, m - 1, d + offsetDays));
   return date.toISOString().slice(0, 10);
 }
-export async function GET(request: Request) {
+async function runOriginal(request:Request) {
   if (!isAuthorizedCronRequest(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const supabase = getSupabaseAdmin(); if (!supabase) return NextResponse.json({ error: "Supabase unavailable" }, { status: 503 });
   const tomorrow = phoenixDate(1), yesterday = phoenixDate(-1);
@@ -38,3 +39,5 @@ export async function GET(request: Request) {
   const onboarding=await processOnboardingReminders(supabase).catch(()=>({enabled:true,processed:0,error:true}));
   return NextResponse.json({ onboarding, tomorrow, yesterday, reminders: reminderResults, reviews: reviewResults,fleetRegistration });
 }
+
+export async function GET(request:Request){return withReleaseDrain(request,"messages",()=>runOriginal(request))}

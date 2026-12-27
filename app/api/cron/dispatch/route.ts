@@ -1,10 +1,11 @@
+import {withReleaseDrain} from "@/lib/releaseDrain";
 import {NextResponse} from "next/server";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {isAuthorizedCronRequest} from "@/lib/cronAuth";
 
 export const runtime="nodejs";
 
-export async function GET(request:Request){
+async function runOriginal(request:Request){
  if(!isAuthorizedCronRequest(request))return NextResponse.json({error:"Unauthorized"},{status:401});
  const db=getSupabaseAdmin();
  if(!db)return NextResponse.json({error:"Unavailable"},{status:503});
@@ -15,3 +16,5 @@ export async function GET(request:Request){
  }
  return NextResponse.json({ok:true,dispatched:Number(data??0)});
 }
+
+export async function GET(request:Request){return withReleaseDrain(request,"dispatch",()=>runOriginal(request))}
