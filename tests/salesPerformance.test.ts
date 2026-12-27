@@ -81,7 +81,9 @@ test("selected custom ranges can switch back to rolling charts",()=>{
 const migration=()=>readFile(new URL("../supabase/migrations/20260914000600_sales_performance.sql",import.meta.url),"utf8");
 test("tenant managers and Servonas platform admins can see Sales Performance",async()=>{
  const dashboard=await readFile(new URL("../app/app/[businessSlug]/page.tsx",import.meta.url),"utf8");
- assert.match(dashboard,/\["owner","admin","manager","platform_admin"\]\.includes\(role\).*<SalesPerformance/);
+ assert.match(dashboard,/financial_authorization/);
+ assert.match(dashboard,/financialAccess=isPlatformAdmin \|\| \(!financialDecisionError && financialDecision\?\.ordinary===true\)/);
+ assert.match(dashboard,/financialAccess&&<SalesPerformance/);
 });
 test("Sales Performance RPCs authorize the verified platform-admin server path",async()=>{
  const sql=await readFile(new URL("../supabase/migrations/20260915000150_platform_admin_sales_performance.sql",import.meta.url),"utf8");
@@ -175,7 +177,7 @@ test("revenue attribution ledger is append-only and reconciles outside payment f
 });
 test("sales and revenue trend exposes persisted legend toggles, markers, and accessible tooltips",async()=>{
  const chart=await readFile(new URL("../components/SalesRevenueTrend.tsx",import.meta.url),"utf8"),dashboard=await readFile(new URL("../components/SalesPerformance.tsx",import.meta.url),"utf8");
- assert.match(chart,/localStorage/);assert.match(chart,/showSales/);assert.match(chart,/showRevenue/);assert.match(chart,/Sales Booked/);assert.match(chart,/Revenue Collected/);assert.match(chart,/aria-pressed/);assert.match(chart,/chartPoint/);assert.match(chart,/chartTooltip/);assert.match(chart,/chartGrid/);assert.match(chart,/onPointerUp/);assert.match(chart,/formatCents\(visible\.sales\)/);assert.match(chart,/formatCents\(visible\.cents\)/);assert.match(dashboard,/Sales \(Booked\)/);assert.match(dashboard,/Sales &amp; Revenue Trend/);assert.match(dashboard,/compactRangeLabel/);assert.match(dashboard,/sales_performance_outstanding_as_of/);assert.match(dashboard,/monthlyAverageComparisons/);
+ assert.match(chart,/localStorage/);assert.match(chart,/showSales/);assert.match(chart,/showRevenue/);assert.match(chart,/Sales Booked/);assert.match(chart,/Revenue Collected/);assert.match(chart,/aria-pressed/);assert.match(chart,/chartPoint/);assert.match(chart,/chartTooltip/);assert.match(chart,/chartGrid/);assert.match(chart,/onPointerUp/);assert.match(chart,/formatCents\(visible\.sales\)/);assert.match(chart,/formatCents\(visible\.cents\)/);assert.match(dashboard,/booked sales and collected revenue/);assert.match(dashboard,/Sales &amp; Revenue Trend/);assert.match(dashboard,/compactRangeLabel/);assert.match(dashboard,/sales_performance_outstanding_as_of/);assert.match(dashboard,/monthlyAverageComparisons/);
 });
 test("zero receipts and fully refunded customers have a clean empty state",()=>{
  const result=customerCategoryMetrics([receipt(0)],selected);
