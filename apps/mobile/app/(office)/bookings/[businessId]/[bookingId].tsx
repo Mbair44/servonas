@@ -23,6 +23,7 @@ export default function BookingDetail(){
   if(detail.isError||!detail.data)return <SafeAreaView style={s.safe}><Screen>{back}<ErrorState message="Booking unavailable or access has changed." onRetry={()=>void detail.refetch()}/></Screen></SafeAreaView>;
   const d=detail.data, next=nextRentalAction(d.status,d.operations);
   return <SafeAreaView style={s.safe}><Screen>{back}<RentalWorkspace detail={d} assigned={false} onAssign={d.jobId?type=>setAssignment({jobId:d.jobId!,target:type}):undefined} onContact={open} onMap={address=>open(`https://maps.google.com/?q=${encodeURIComponent(address)}`)}/>
+    {process.env.EXPO_PUBLIC_JIRA136_NATIVE_EDITOR_ENABLED==="true"&&d.status==="confirmed"&&["owner","admin"].includes(workspace!.membershipRole)?<Pressable accessibilityRole="button" onPress={()=>router.push({pathname:"/(office)/bookings/[businessId]/[bookingId]/amend",params:{businessId,bookingId}} as never)} style={s.back}><Text style={s.link}>Edit rental items</Text></Pressable>:null}
     {!d.jobId?<Text style={s.link}>No linked job is available for this booking.</Text>:null}</Screen>
     <TechnicianAssignmentSheet entry={assignment} businessId={businessId} userId={state.userId??"pending"} onClose={()=>setAssignment(null)}/>
     {d.jobId?<RentalPrimaryAction label={next?.label??"Open linked job"} onPress={()=>router.push({pathname:"/(protected)/jobs/[businessId]/[jobId]",params:{businessId,jobId:d.jobId!}} as never)}/>:null}</SafeAreaView>;

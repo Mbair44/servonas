@@ -19,6 +19,8 @@ test("staff link and legacy swap entry points remain guarded",()=>{
  const actions=read("app/app/[businessSlug]/jobs/actions.ts");
  assert.match(links,/await requireFinancialWorkspace\(slug\)/);
  assert.match(followup,/await requireFinancialWorkspace\(slug\)/);
- assert.ok(actions.indexOf("Rental replacements require a booking amendment")<actions.indexOf('from("jobs").update({ ...editablePayload'));
+ const guard=actions.indexOf("Rental replacements require a booking amendment");
+ const update=actions.indexOf('from("jobs").update({ ...(financialAccess?editablePayload:operationalPayload)');
+ assert.ok(guard>=0&&update>guard);
  assert.doesNotMatch(actions,/rpc\("swap_booking_rental_item"/);
 });

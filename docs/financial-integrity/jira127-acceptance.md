@@ -34,3 +34,9 @@ Matthew confirmed that the installed iOS application successfully opens bookings
 Production migrations 20261227040444, 20261227042107 and 20261227042320 retain service-only legacy booking details, restrict privileged RPCs and restore scoped operational label reads. Synthetic owner, manager, employee and cross-tenant checks passed. Anonymous PostgREST denial and public booking page availability were verified. Financial snapshots remain restricted.
 
 Remaining acceptance and independent Muse review stay open. No ticket closure is recorded.
+
+## Consolidated correction review
+
+Reported Muse web subset 7 PASS / 6 FAIL / 3 BLOCKED (16 observations). Local corrections address financial outlook visibility, billing access, operational payment indicators, financial notification restrictions, authorized history and reconciliation. The exact Muse row mapping was not supplied. Grant/revoke, independent collection, cross-tenant/direct API, positive operational workflow and actual production totals remain controlled acceptance gates.
+
+Reported aggregate counts cannot be mapped to individual formal rows without Muse’s row-level results. Preserve earlier evidence and keep the ticket open. See [correction report](production-acceptance-corrections.md).

@@ -43,7 +43,7 @@ test("Jira 171 zero dollar assisted booking action records the creator and sched
   return c;
  }};
  const mm=(path:string,namedExports:Record<string,unknown>)=>mock.module(new URL("../"+path,import.meta.url),{namedExports});
- mm("lib/workspace.ts",{requireWorkspaceCapability:async()=>({supabase:db,business:{id:business,name:"Fixture",timezone:"UTC",industry_profile:"party_rental"},role:"owner",user:{id:actor}})});
+ mm("lib/workspace.ts",{resolveWorkspaceFinancialAccess:async()=>true,requireWorkspaceCapability:async()=>({supabase:db,business:{id:business,name:"Fixture",timezone:"UTC",industry_profile:"party_rental"},role:"owner",user:{id:actor}})});
  mm("lib/supabaseAdmin.ts",{getSupabaseAdmin:()=>db});
  mm("lib/bookingPush/schedule.ts",{scheduleBookingPush:()=>schedules.push(sql(`select count(*) from booking_confirmation_events where business_id='${business}'`))});
  mm("lib/automaticTaxPreview.ts",{loadAutomaticTaxPreviewConfiguration:async()=>({defaultTaxCode:null,settings:{taxEnabled:false,calculationMethod:"manual",manualTaxRateBasisPoints:0,displayMode:"exclusive",defaultInvoiceItemTaxable:false},provider:async()=>null})});

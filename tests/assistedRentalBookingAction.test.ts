@@ -10,7 +10,7 @@ import * as bookingTax from '../lib/bookingTax.ts';
 import * as deliveryRules from '../lib/rentalDeliveryRules.ts';
 import * as deliveryAmount from '../lib/assistedDeliveryAmount.ts';
 const source=readFileSync(new URL('../app/app/[businessSlug]/assisted-booking/actions.ts',import.meta.url),'utf8');
-function fixture(fail=false){
+function fixture(fail=false,financial=true){
  const calls:any[]=[],jobs:string[]=[],payments:string[]=[],messages:string[]=[];
  const items=[{id:'a',name:'Monsoon',daily_price_cents:22500,allow_quantity:true,stock_quantity:2},{id:'b',name:'Castle',daily_price_cents:18500,allow_quantity:false,stock_quantity:1},{id:'00000000-0000-4000-8000-000000000001',default_unit_price_cents:1000,is_taxable:false}];
  const query:any={select:()=>query,eq:()=>query,ilike:()=>query,maybeSingle:()=>query,then:(resolve:any)=>resolve({data:items,error:null})};
@@ -20,7 +20,8 @@ function fixture(fail=false){
   '@/lib/rentalDeliveryRules':deliveryRules,'@/lib/assistedDeliveryAmount':deliveryAmount,
   '@/lib/publicRentalPackages':{loadPublicRentalPackages:async()=>[{card:{id:'package',name:'Party package',weekdayCents:15000,weekendCents:15000},items:[{inventoryItemId:'a',quantity:1}],priceForDate:()=>15000}]},
   '@/lib/bookingPush/schedule':{scheduleBookingPush:()=>undefined},
-  '@/lib/workspace':{requireWorkspaceCapability:async()=>({supabase:db,business:{id:'tenant',name:'Business',industry_profile:'party_rental'},role:'owner',user:{id:'staff'}})},
+  '@/lib/googleAddress':{resolveGoogleAddress:async()=>({status:'unverified'}),verifyGooglePlace:async()=>null},
+  '@/lib/workspace':{resolveWorkspaceFinancialAccess:async()=>financial,requireWorkspaceCapability:async()=>({supabase:db,business:{id:'tenant',name:'Business',industry_profile:'party_rental'},role:'owner',user:{id:'staff'}})},
   '@/lib/access':{canManageCustomers:()=>true},'@/lib/supabaseAdmin':{getSupabaseAdmin:()=>db},
   '@/lib/rentalBookingJob':{ensureRentalBookingJob:async(_:unknown,id:string)=>jobs.push(id)},
   '@/lib/communications/rentalBookingConfirmationSms':{sendRentalBookingConfirmationSms:async()=>{messages.push('sms');}},
@@ -36,7 +37,7 @@ function fixture(fail=false){
   '@/lib/pricing/manualBookings':{claimManualBookingAllowance:async()=>({allowed:true,usageId:null,remaining:null}),finalizeManualBookingAllowance:async()=>undefined},
   '@/lib/rentalSetupService':{quoteSetupServiceSelection:()=>({selected:null,selectedProducts:[],rawServiceSubtotalCents:0,minimumChargeAdjustmentCents:0}),setupServiceSelectionSnapshot:()=>null},
  };
- const exports:any={};runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,Error,require:(id:string)=>id==='node:crypto'?{createHash}:modules[id]});
+ const exports:any={};runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,Error,FormData,require:(id:string)=>id==='node:crypto'?{createHash}:modules[id]});
  const form=new FormData();for(const [k,v] of Object.entries({rentalItems:JSON.stringify([{inventoryItemId:'a',quantity:1,unitPriceCents:22500},{inventoryItemId:'b',quantity:1,unitPriceCents:18500}]),discount:'50',delivery:'50',tax:'0',deposit:'205',rentalDate:'2035-01-01',requestKey:'request',firstName:'Test',lastName:'Customer',email:'test@example.com',phone:'555',address:'123 Main',city:'Mesa',zip:'85201',smsConsent:'true'}))form.set(k,v);
  return {calls,jobs,payments,messages,form,run:async()=>{const first=await exports.createEmergencyAssistedBooking('business',form);if(first.quote){form.set('reviewedQuote',first.quote.fingerprint);return exports.createEmergencyAssistedBooking('business',form);}return first;}};
 }
@@ -104,4 +105,15 @@ test('assisted package can be booked without individual rentals',async()=>{
  const f=fixture();f.form.set('bundleId','package');f.form.set('rentalItems','[]');
  const result=await f.run();assert.ok(result.url,JSON.stringify(result));
  assert.equal(f.calls[0].args.p_package_price_cents,15000);
+});
+
+test('restricted manager creates only an unpaid booking with canonical prices and no communications',async()=>{
+ const f=fixture(false,false);
+ f.form.set('creationMode','payment_link');f.form.set('overrideSubtotal','true');f.form.set('subtotal','0.01');
+ f.form.set('rentalItems',JSON.stringify([{inventoryItemId:'a',quantity:1,unitPriceCents:1}]));
+ const result=await f.run();
+ assert.ok(result.url,JSON.stringify(result));
+ assert.equal(f.calls[0].args.p_creation_mode,'create_only');
+ assert.equal(f.calls[0].args.p_items[0].unitPriceCents??f.calls[0].args.p_items[0].unit_price_cents,22500);
+ assert.deepEqual(f.payments,[]);assert.deepEqual(f.messages,[]);
 });

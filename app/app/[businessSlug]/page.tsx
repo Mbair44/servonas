@@ -43,7 +43,7 @@ export default async function Workspace({ params, searchParams }: {
     :null;
   // requireWorkspace has already authorized this platform administrator for the
   // tenant. Keep privileged financial reads server-only and tenant-scoped.
-  const financialDb=role==="platform_admin"?(getSupabaseAdmin()??supabase):supabase;
+  const financialDb=financialAccess?(getSupabaseAdmin()??supabase):supabase;
   const setup=setupPreferences?.data&&validGoals(setupPreferences.data.goals)?setupPreferences.data as SetupProgress&{dashboard_dismissed_at:string|null}:null;
   const readinessDb=(role==="owner"||role==="admin")?getSupabaseAdmin():null;
   const [readinessStatus,starterUsage]=readinessDb?await Promise.all([
@@ -166,7 +166,7 @@ export default async function Workspace({ params, searchParams }: {
     </section>
 
     <section aria-labelledby="operations-heading"><div className="section-heading"><div><span>Operations</span><h2 id="operations-heading">Work overview</h2></div></div><div className="operations-grid">
-    {financialAccess&&[
+    {[
         ["Pending bookings",pending,"Review bookings",`/app/${businessSlug}/jobs?status=pending`,"amber"],
         ["Unassigned jobs",unassigned,"Assign jobs",`/app/${businessSlug}/dispatch?date=${today}`,"red"],
         ["Jobs in progress",inProgress,"View field work",`/app/${businessSlug}/dispatch?date=${today}`,"blue"],
@@ -177,7 +177,8 @@ export default async function Workspace({ params, searchParams }: {
 
     <section className="executive-two-column lower">
       <article className="executive-card"><div className="section-heading compact"><div><span>Live feed</span><h2>Recent activity</h2></div></div><div className="executive-activity">{activity?.length ? activity.map((item) => <div key={item.id}><span aria-hidden="true">✓</span><p><strong>{item.summary}</strong><small>{relativeTime(item.created_at,nowMs)}</small></p></div>) : <div className="dashboard-empty"><span aria-hidden="true">✦</span><strong>No recent activity.</strong><p>As your business grows, activity will appear here.</p></div>}</div></article>
-      <article className="executive-card future-card"><div className="section-heading compact"><div><span>Financial outlook</span><h2>Billing and aging</h2></div><Link href={`/app/${businessSlug}/invoices`}>Invoices</Link></div><div className="future-grid">{[
+      {financialAccess&&financialError&&<p role="status">Financial outlook is temporarily unavailable.</p>}
+      {financialAccess&&!financialError&&<article className="executive-card future-card"><div className="section-heading compact"><div><span>Financial outlook</span><h2>Billing and aging</h2><p>Issued invoice balances only. Outstanding Revenue also includes eligible unbilled bookings.</p></div><Link href={`/app/${businessSlug}/invoices`}>Invoices</Link></div><div className="future-grid">{[
         ["Outstanding invoices",formatCents(money("outstanding_invoice_cents"))],["Overdue",formatCents(money("overdue_cents"))],
         ["Outstanding estimates",formatCents(money("outstanding_estimate_cents"))],["Average ticket",formatCents(money("average_ticket_cents"))],
         ["Draft estimates",String(money("draft_estimates"))],["Sent estimates",String(money("sent_estimates"))],
@@ -185,7 +186,7 @@ export default async function Workspace({ params, searchParams }: {
         ["Current",formatCents(money("aging_current_cents"))],["1–30 days",formatCents(money("aging_1_30_cents"))],
         ["31–60 days",formatCents(money("aging_31_60_cents"))],["61–90 days",formatCents(money("aging_61_90_cents"))],
         ["90+ days",formatCents(money("aging_90_plus_cents"))],["Refunds this month",formatCents(money("refunds_month_cents"))],
-      ].map(([label,value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div></article>
+      ].map(([label,value]) => <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div></article>}
     </section>
 
     {(setup||starterUsage||((role==="owner"||role==="admin")&&["growth","scale"].includes(entitlementSummary.entitlement?.entitlement_key??"")))&&<DashboardReadiness dismissAction={setDashboardDismissed.bind(null,businessSlug)} paidPlan={entitlementSummary.effectiveStatus==="active"&&

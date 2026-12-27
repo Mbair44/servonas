@@ -25,6 +25,8 @@ import {workflowEnforced,workflowTransitions} from "@/lib/jobs/workflowPolicy";
 import {validateEditCompletion} from "@/lib/jobs/editCompletion";
 import { changeJobStatusWorkflow, JobStatusWorkflowError } from "@/lib/jobs/changeJobStatus";
 import {createServiceJob} from "@/lib/jobs/createServiceJob";
+import {resolveWorkspaceFinancialAccess} from "@/lib/workspace";
+import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {preserveLinkedBookingFinancialSnapshot,restoreStoredPaymentStatus,validateLinkedBookingPricingMode} from "@/lib/linkedBookingFinancialProtection";
 import {saveAuthorizedRentalManifestProgress} from "@/lib/rentalEquipmentManifestServer";
 import {parseJobAddonPriceCents} from "@/lib/jobAddonPrice";
@@ -221,15 +223,27 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   const { supabase, user, business, role } = context;
   const values = valuesFrom(formData);
   if (!canManageCustomers(role)) return { error: "You do not have permission to edit jobs.", values };
-  const { data: owned } = await supabase.from("jobs").select("id,status,starts_at,ends_at,arrival_window_start,arrival_window_end,schedule_commitment,assigned_technician_id,subtotal,tax_amount,discount_amount,discount_snapshot,payment_status").eq("id", jobId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();
+  const financialAccess=await resolveWorkspaceFinancialAccess(context);
+  const jobDb=getSupabaseAdmin();
+  if(!jobDb)return {error:"Job editing is temporarily unavailable.",values};
+  const { data: owned } = await jobDb.from("jobs").select("id,status,starts_at,ends_at,arrival_window_start,arrival_window_end,schedule_commitment,assigned_technician_id,subtotal,tax_amount,discount_amount,discount_snapshot,payment_status").eq("id", jobId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();
   if (!owned) return { error: "Job not found.", values };
   if(await isMixedBookingJob(supabase,business.id,jobId))return {error:mixedBookingChangeMessage,values};
-  const { data: linkedBookingForPricing, error: linkedBookingLookupError } = await supabase.from("bookings").select("id,total_cents,discount_cents,amount_paid_cents,balance_due_cents,balance_charge_scheduled_for,booking_items(id,inventory_item_id)").eq("business_id", business.id).eq("job_id", jobId).maybeSingle();
+  const { data: linkedBookingForPricing, error: linkedBookingLookupError } = await jobDb.from("bookings").select("id,total_cents,discount_cents,amount_paid_cents,balance_due_cents,balance_charge_scheduled_for,booking_items(id,inventory_item_id)").eq("business_id", business.id).eq("job_id", jobId).maybeSingle();
   if (linkedBookingLookupError) {
     console.error("Linked booking lookup failed", { code: linkedBookingLookupError.code, businessId: business.id, jobId });
     return { error: "The booking could not be verified. No job or financial changes were applied.", values };
   }
-  const prepareFormData = linkedBookingForPricing ? restoreStoredPaymentStatus(formData, owned.payment_status) : formData;
+  const prepareFormData = linkedBookingForPricing || !financialAccess ? restoreStoredPaymentStatus(formData, owned.payment_status) : formData;
+  if(!financialAccess){
+    prepareFormData.set("subtotal",String(owned.subtotal??0));
+    prepareFormData.set("taxAmount",String(owned.tax_amount??0));
+    prepareFormData.set("discountAmount",String(owned.discount_amount??0));
+    prepareFormData.delete("promoCode");
+    prepareFormData.set("pricingMode","keep_original");
+    if(text(formData,"pricingMode") && text(formData,"pricingMode")!=="keep_original")
+      return {error:"Financial changes require an authorized amendment.",values};
+  }
   const {data: assignmentRows, error: assignmentLookupError} = await supabase.from("job_assignments")
     .select("technician_id,assignment_role,assigned_at").eq("business_id",business.id).eq("job_id",jobId).eq("is_active",true);
   if(assignmentLookupError)return {error:"The current job assignments could not be verified.",values};
@@ -237,13 +251,13 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
     ? [...assignmentRows].sort((a,b)=>a.assignment_role==="primary"?-1:b.assignment_role==="primary"?1:String(a.assigned_at).localeCompare(String(b.assigned_at))).map(row=>String(row.technician_id))
     : owned.assigned_technician_id ? [owned.assigned_technician_id] : [];
   const prepared = await prepareJob(prepareFormData, context, jobId, false, {job:owned,technicianIds:storedTechnicians});
-  if (!("payload" in prepared)) return { error: prepared.error, fieldErrors: prepared.errors, values: prepared.values, technicianIds: prepared.technicianIds };
+  if (!("payload" in prepared)) return { error: prepared.error, fieldErrors: prepared.errors, values: financialAccess?prepared.values:values, technicianIds: prepared.technicianIds };
   let payload = { ...prepared.payload! };
   const pricingMode = text(formData, "pricingMode") || "keep_original";
   const customPricingReason = text(formData, "customPricingReason");
   const pricingModeError = validateLinkedBookingPricingMode({ hasLinkedBooking: Boolean(linkedBookingForPricing), pricingMode, role, reason: customPricingReason });
   if (pricingModeError) return { error: pricingModeError, values };
-  if (linkedBookingForPricing) payload = preserveLinkedBookingFinancialSnapshot(payload, owned);
+  if (linkedBookingForPricing || !financialAccess) payload = preserveLinkedBookingFinancialSnapshot(payload, owned);
   const statusChanged = payload.status !== owned.status;
   if(statusChanged&&payload.status==="completed"){
     try{
@@ -263,7 +277,8 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   // Linked rental bookings retain their agreed financial snapshot during a job
   // reschedule. The database trigger owns availability, reservation movement,
   // and the immutable scheduling audit in the same transaction as this update.
-  const { error } = await supabase.from("jobs").update({ ...editablePayload, updated_by: user.id }).eq("id", jobId).eq("business_id", business.id);
+  const {subtotal:_subtotal,tax_amount:_tax,discount_amount:_discount,discount_snapshot:_snapshot,payment_status:_payment,...operationalPayload}=editablePayload;
+  const { error } = await supabase.from("jobs").update({ ...(financialAccess?editablePayload:operationalPayload), updated_by: user.id }).eq("id", jobId).eq("business_id", business.id);
   if (error) {
     console.error("Office job update failed", {
       code: error.code,

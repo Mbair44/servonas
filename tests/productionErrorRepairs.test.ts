@@ -6,7 +6,9 @@ const read=(path:string)=>readFile(new URL(`../${path}`,import.meta.url),"utf8")
 
 test("financial reporting preserves member access and uses validated server access for platform admins",async()=>{
  const [page,migration]=await Promise.all([read("app/app/[businessSlug]/page.tsx"),read("supabase/migrations/20260915000400_repair_sales_customer_metrics.sql")]);
- assert.match(page,/role==="platform_admin"\?\(getSupabaseAdmin\(\)\?\?supabase\):supabase/);
+ assert.match(page,/financialAccess=isPlatformAdmin \|\| \(!financialDecisionError && financialDecision\?\.ordinary===true\)/);
+ assert.match(page,/financialDb=financialAccess\?\(getSupabaseAdmin\(\)\?\?supabase\):supabase/);
+ assert.match(page,/financialAccess\?await financialDb\.rpc/);
  assert.match(page,/financialDb\.rpc\("financial_dashboard_summary",\{p_business_id:business\.id/);
  assert.match(migration,/auth\.role\(\)<>\'service_role\'.*has_business_role\(p_business_id,array\['owner','admin','manager'\]\).*is_servonas_platform_admin\(\)/s);
  assert.match(migration,/raise exception 'Financial dashboard denied' using errcode='42501'/);

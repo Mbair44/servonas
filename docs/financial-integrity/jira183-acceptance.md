@@ -69,3 +69,9 @@ The six focused baseline failures were investigated and corrected in the test as
 ## Production security correction — December 26, 2026 (Arizona)
 
 The legacy RPC permission corrections preserve service-role payment and reconciliation execution. Local synthetic permission checks and production privilege checks passed. Matthew's iOS booking-open confirmation covers the separate booking access regression and does not establish payment recovery acceptance. Formal #183 acceptance remains open pending Muse verification, including actual notification delivery and recovery evidence. No real payment or customer communication was initiated.
+
+## Consolidated correction review
+
+Reported Muse web subset 1 PASS / 5 FAIL / 4 BLOCKED (10 observations), separate from the original 30 criteria. Formal acceptance remains 0/30. Local history and uncertain-operation presentation corrections do not establish provider delivery or recovery acceptance. Verify definitive/uncertain classification, link generation, lock reconciliation, consent, deduplication, completed-job recovery and synchronized financial records with approved synthetic evidence.
+
+Reported aggregate counts cannot be mapped to individual formal rows without Muse’s row-level results. Preserve earlier evidence and keep the ticket open. See [correction report](production-acceptance-corrections.md).
