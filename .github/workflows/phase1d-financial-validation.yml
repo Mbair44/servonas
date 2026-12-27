@@ -215,6 +215,8 @@ jobs:
           # The historical platform-admin migrations require synthetic legacy
           # relations in a fresh local database.
           cp scripts/jira171_disposable_platform_admin_fixture.sql supabase/migrations/20261216183333_ci_jira171_platform_admin_fixture.sql
+          # Disposable ACL-only legacy objects for the security migrations.
+          python3 scripts/acceptance-legacy-security-fixture.py supabase/migrations > supabase/migrations/20261227040000_ci_legacy_security_fixture.sql
           ci_project_dir="$(mktemp -d)"
           cp -R supabase "$ci_project_dir/supabase"
           NORMALIZE_CI_MIGRATIONS_CLI=1 node scripts/normalize-ci-migrations.mjs "$ci_project_dir/supabase/migrations" "$ci_project_dir/normalized-migrations" "$ci_project_dir/jira126-migration-map.json"
