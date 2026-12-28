@@ -1,5 +1,25 @@
 # Final Muse corrections
 
+## Acceptance matrix — #127
+
+| Scenario | Candidate disposition | Remaining acceptance |
+| --- | --- | --- |
+| Restricted Billing, Members and help navigation | Permission-gated menu and workspace help | Verify owner, manager and employee navigation and direct routes |
+| Restricted financial notifications and controls | Server filtering and permission-gated controls | Verify revocation in an existing session and authorized owner visibility |
+| Paid, partial, unpaid, uncertain and zero-dollar indicators | Shared evidence projection with booking-only ledger fallback | Verify list and detail across roles using synthetic evidence |
+| Manager financial access | Existing Team employee control, default off | Synthetic grant and revoke, including existing session |
+| Independent cash/check permission | Separate employee control | Synthetic assigned collection, unauthorized denial and cross-tenant denial |
+
+## Acceptance matrix — #183
+
+| Scenario | Candidate disposition | Remaining acceptance |
+| --- | --- | --- |
+| Receivables and completed jobs | Authorized tenant-scoped reads and completed-balance filter | Verify against scoped financial evidence |
+| Successful-payment preferences | Hidden for restricted roles | Verify server authorization and existing preference preservation |
+| Failure history and quarantines | Preserve passing incident classification and quarantine exclusion | Verify recovered history and no collectible quarantine debt |
+| Job #95 | Preserve paid ledger and historical recovery | Read-only confirmation without a recovery link or charge |
+| Notifications and recovery | Existing consent, recipient authorization and deduplication retained | Synthetic opt-out, recipient revocation and duplicate-event checks |
+
 ## Jira #127
 
 - Account menu now loads current workspace permissions before showing Members or Billing. Workspace help filters restricted destinations. Payment notification filters and preferences require financial access. Server actions retain authorization checks.
