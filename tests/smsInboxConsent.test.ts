@@ -6,8 +6,8 @@ import {SmsPreflightError,executeSmsSubmission} from "../lib/twilio/smsSubmissio
 const phone="+14802723645";
 const profile=(id="customer",business_id="tenant",extra={})=>({id,business_id,phone,phone_normalized:phone,secondary_phone:null,sms_consent_status:"express",sms_opted_out_at:null,is_deleted:false,merged_into_customer_id:null,...extra});
 const ledger=(extra={})=>({business_id:"tenant",customer_id:"customer",phone_e164:phone,status:"express",evidence:{},...extra});
-function fixture(options:{customers?:any[];ledger?:any[];channels?:any[];errorTable?:string}={}){
- const tables:Record<string,any[]>={customers:options.customers??[profile()],customer_sms_consents:options.ledger??[ledger()],customer_contact_channels:options.channels??[]};
+function fixture(options:{customers?:any[];ledger?:any[];channels?:any[];bookings?:any[];errorTable?:string}={}){
+ const tables:Record<string,any[]>={customers:options.customers??[profile()],customer_sms_consents:options.ledger??[ledger()],customer_contact_channels:options.channels??[],bookings:options.bookings??[]};
  return {from(table:string){
   const filters:[string,unknown][]=[];
   const query={select(){return query;},eq(key:string,value:unknown){filters.push([key,value]);return query;},
@@ -72,4 +72,18 @@ test("uncertain or previously claimed requests never submit again",async()=>{
  await assert.rejects(executeSmsSubmission({receipt,claimed:true},deps),/uncertain/);
  assert.equal(submissions,1);
  assert.ok(new SmsPreflightError("denied","CONSENT_REQUIRED"));
+});
+
+test("a duplicate phone needs explicit consent for this booking and never transfers marketing consent",async()=>{
+ const options={customers:[profile(),profile("duplicate")],ledger:[ledger({customer_id:"duplicate"})],
+  bookings:[{id:"booking",business_id:"tenant",customer_id:"customer",sms_consent:true,
+   sms_consent_source:"staff_booking",sms_consent_recorded_at:"2026-12-27T23:58:46Z"}]};
+ assert.equal((await resolveSmsConsent(fixture(options),{...input,bookingId:"booking"})).allowed,true);
+ assert.equal((await resolveSmsConsent(fixture(options),input)).allowed,false);
+ assert.equal((await resolveSmsConsent(fixture(options),{...input,bookingId:"booking",purpose:"marketing"})).allowed,false);
+ options.bookings[0].sms_consent=false;
+ assert.equal((await resolveSmsConsent(fixture(options),{...input,bookingId:"booking"})).allowed,false);
+ options.bookings[0].sms_consent=true;
+ options.ledger[0].status="opted_out";
+ assert.equal((await resolveSmsConsent(fixture(options),{...input,bookingId:"booking"})).reason,"opted_out");
 });

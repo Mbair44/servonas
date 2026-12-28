@@ -9,6 +9,7 @@ import {combinedEligibleAllocation} from "@/lib/pricing/paymentAllocation";
 import {getPricingProfile} from "@/lib/pricing/profile";
 import {preparePlatformFee} from "@/lib/pricing/platformFeeEngine";
 import {ensureRentalDepositCheckout,DepositCheckoutError} from "@/lib/communications/rentalDepositCheckout";
+import {collectibleDeposit} from "@/lib/bookingManage/depositObligation";
 import {recoveryBalance} from "@/lib/bookingManage/recoveryBalance";
 
 export async function POST(request:Request,{params}:{params:Promise<{token:string}>}){
@@ -21,7 +22,7 @@ export async function POST(request:Request,{params}:{params:Promise<{token:strin
  if(await bookingPaymentNeedsReview(db,b.business_id,b.job_id))return NextResponse.json({error:paymentReconciliationMessage},{status:409});
  const {error:lockError}=await db.rpc("lock_booking_financial_operations",{p_business_id:b.business_id,p_booking_id:b.id});
  if(lockError)return NextResponse.json({error:"This booking is being updated. Please retry."},{status:409});
- const due=recoveryBalance(b);
+ const due=b.status==="pending_payment"?collectibleDeposit(b):recoveryBalance(b);
  if(due===null)return NextResponse.json({error:"The balance requires review. Please contact us."},{status:409});
  if(body?.bookingRevision!==b.updated_at||body?.expectedBalanceCents!==due)
   return NextResponse.json({error:"Your booking balance has changed. Refresh this page before paying."},{status:409});
@@ -29,7 +30,7 @@ export async function POST(request:Request,{params}:{params:Promise<{token:strin
  const requestDeposit=b.status==="pending_payment"&&(b.payment_request_expires_at!=null||b.payment_request_never_expires===true);
  if(requestDeposit&&b.payment_request_expires_at&&new Date(b.payment_request_expires_at)<=new Date())return NextResponse.json({error:"This payment request has expired."},{status:409});
  if(requestDeposit&&!authorizeFutureBalance)return NextResponse.json({error:"Please authorize the remaining-balance charge before paying your deposit."},{status:409});
- const amount=requestDeposit?Math.max(0,Number(b.deposit_cents)-effective.amountPaidCents):effective.collectableBalanceCents;
+ const amount=effective.collectableBalanceCents;
  if(amount<=0)return NextResponse.json({error:"No balance is due."},{status:409});
  if(!["pending_payment","paid","confirmed","completed"].includes(b.status))return NextResponse.json({error:"This booking cannot accept payments."},{status:409});
  const {data:account}=await db.from("business_payment_accounts").select("provider_account_id,charges_enabled,onboarding_status,payouts_enabled").eq("business_id",b.business_id).eq("provider","stripe").maybeSingle();

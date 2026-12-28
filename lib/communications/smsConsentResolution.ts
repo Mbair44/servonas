@@ -28,7 +28,7 @@ async function canonicalProfile(db:Db,businessId:string,id:string):Promise<Profi
  return null;
 }
 
-export async function resolveSmsConsent(db:Db,input:{businessId:string;phone:string;customerId?:string;purpose?:"transactional"|"marketing"}):Promise<SmsConsentDecision>{
+export async function resolveSmsConsent(db:Db,input:{businessId:string;phone:string;customerId?:string;bookingId?:string;purpose?:"transactional"|"marketing"}):Promise<SmsConsentDecision>{
  const phone=normalizePhone(input.phone);
  if(!validPhone(phone))return {allowed:false,reason:"invalid_phone"};
  const [{data:ledger,error:ledgerError},{data:channels,error:channelError}]=await Promise.all([
@@ -43,13 +43,27 @@ export async function resolveSmsConsent(db:Db,input:{businessId:string;phone:str
  if(consent?.status!=="express"||!consent.customer_id)return {allowed:false,reason:"missing_consent"};
  const owner=await canonicalProfile(db,input.businessId,consent.customer_id);
  const target=input.customerId?await canonicalProfile(db,input.businessId,input.customerId):owner;
- if(!owner||!target||owner.id!==target.id||!profilePhones(owner).includes(phone))
-  return {allowed:false,reason:"customer_mismatch"};
- if(owner.sms_consent_status==="opted_out"||owner.sms_opted_out_at)return {allowed:false,reason:"opted_out"};
+ if(!owner||!target)return {allowed:false,reason:"customer_mismatch"};
+ if(owner.sms_consent_status==="opted_out"||owner.sms_opted_out_at||
+    target.sms_consent_status==="opted_out"||target.sms_opted_out_at)return {allowed:false,reason:"opted_out"};
+ const sameOwner=owner.id===target.id&&profilePhones(owner).includes(phone);
+ if(!sameOwner){
+  // A duplicate phone profile cannot transfer general consent. A separately
+  // recorded, explicit booking opt-in permits this booking's transactional SMS.
+  if(!input.bookingId||input.purpose==="marketing"||!profilePhones(target).includes(phone))
+   return {allowed:false,reason:"customer_mismatch"};
+  const {data:booking,error}=await db.from("bookings")
+   .select("customer_id,sms_consent,sms_consent_source,sms_consent_recorded_at")
+   .eq("business_id",input.businessId).eq("id",input.bookingId).maybeSingle();
+  if(error||!booking?.sms_consent||!booking.sms_consent_source||
+     !Number.isFinite(Date.parse(booking.sms_consent_recorded_at??"")))return {allowed:false,reason:"missing_consent"};
+  const bookingOwner=await canonicalProfile(db,input.businessId,booking.customer_id);
+  if(!bookingOwner||bookingOwner.id!==target.id)return {allowed:false,reason:"customer_mismatch"};
+ }
  // A general SMS opt-in, including START or an inbound message, is insufficient
  // for marketing. Require separately recorded purpose-specific evidence.
  const evidence=consent.evidence&&typeof consent.evidence==="object"?consent.evidence as Record<string,unknown>:{};
  if(input.purpose==="marketing"&&!(evidence.marketing_consent===true&&typeof evidence.marketing_disclosure==="string"&&evidence.marketing_disclosure.trim()&&typeof evidence.marketing_consented_at==="string"&&Number.isFinite(Date.parse(evidence.marketing_consented_at))))
   return {allowed:false,reason:"marketing_consent_missing"};
- return {allowed:true,reason:"express",customerId:owner.id};
+ return {allowed:true,reason:"express",customerId:target.id};
 }

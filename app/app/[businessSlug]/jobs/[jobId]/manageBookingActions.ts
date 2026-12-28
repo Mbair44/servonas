@@ -53,3 +53,41 @@ export async function reviveExpiredBooking(slug:string,jobId:string){
  revalidatePath(`/app/${slug}/jobs/${jobId}`);
  return {ok:true};
 }
+
+export async function extendBookingHold(slug:string,jobId:string,localExpiry:string){
+ const {business,user}=await requireFinancialWorkspace(slug);
+ const db=getSupabaseAdmin();if(!db)return {error:"Booking storage is unavailable."};
+ if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(localExpiry))return {error:"Choose a valid expiry."};
+ const {zonedDateTimeToUtc,formatBusinessLocalInput}=await import("@/lib/bookingTime");
+ const deadline=zonedDateTimeToUtc(localExpiry.slice(0,10),localExpiry.slice(11),business.timezone||"America/Phoenix");
+ if(!Number.isFinite(deadline.getTime())||formatBusinessLocalInput(deadline.toISOString(),business.timezone||"America/Phoenix")!==localExpiry||deadline.getTime()<=Date.now())
+  return {error:"Choose a valid future expiry in the business time zone."};
+ const {data:b,error}=await db.from("bookings").select("id,status,deposit_cents,amount_paid_cents,rental_ends_at,payment_reconciliation_status")
+  .eq("business_id",business.id).eq("job_id",jobId).maybeSingle();
+ if(error||!b||!["pending_payment","expired"].includes(b.status)||Number(b.amount_paid_cents??0)!==0||b.payment_reconciliation_status!=="clear")
+  return {error:"This booking requires payment review."};
+ if(!b.rental_ends_at||deadline.getTime()>Date.parse(b.rental_ends_at))return {error:"Expiry must be within the rental period."};
+ const result=await db.rpc("extend_assisted_booking_hold",{p_business:business.id,p_job:jobId,p_actor:user.id,p_deadline:deadline.toISOString()});
+ if(result.error)return {error:result.error.code==="P0001"?result.error.message:"Unable to extend the hold."};
+ const {revalidatePath}=await import("next/cache");revalidatePath(`/app/${slug}/jobs/${jobId}`);return {ok:true};
+}
+
+export async function resolveBookingDeposit(slug:string,jobId:string){
+ const {business}=await requireFinancialWorkspace(slug);
+ const db=getSupabaseAdmin();if(!db)return {error:"Booking storage is unavailable."};
+ const {data:b,error}=await db.from("bookings").select("id,status,deposit_cents,amount_paid_cents,payment_reconciliation_status")
+  .eq("business_id",business.id).eq("job_id",jobId).maybeSingle();
+ if(error||!b||b.status!=="pending_payment"||b.payment_reconciliation_status!=="clear")
+  return {error:"This booking requires payment review before resolving the checkout."};
+ const {data:account}=await db.from("business_payment_accounts").select("provider_account_id,charges_enabled,onboarding_status,payouts_enabled")
+  .eq("business_id",business.id).eq("provider","stripe").maybeSingle();
+ if(!account?.provider_account_id||!account.charges_enabled||!account.payouts_enabled||account.onboarding_status!=="complete")
+  return {error:"Stripe account is unavailable."};
+ try{
+  const {stripeClient}=await import("@/lib/stripeConnect");
+  const {supersedeRentalDepositCheckout}=await import("@/lib/communications/supersedeRentalDepositCheckout");
+  await supersedeRentalDepositCheckout(db,stripeClient(),{businessId:business.id,bookingId:b.id,account:account.provider_account_id,amount:Number(b.deposit_cents)-Number(b.amount_paid_cents??0)});
+  const {revalidatePath}=await import("next/cache");revalidatePath(`/app/${slug}/jobs/${jobId}`);
+  return {ok:true};
+ }catch(e){return {error:e instanceof Error?e.message:"Checkout requires review."};}
+}

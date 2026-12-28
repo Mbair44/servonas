@@ -63,7 +63,7 @@ export async function syncSmsHistoryStatus(businessId:string,accountSid:string,s
  throw new Error("SMS history changed concurrently.");
 }
 
-type SendInput={businessId:string;to:string;body:string;sourceType:string;sourceId:string;purpose?:"marketing"|"transactional";customerFacing?:boolean;customerId?:string;attachmentIds?:string[];attachmentOwnerId?:string};
+type SendInput={businessId:string;to:string;body:string;sourceType:string;sourceId:string;purpose?:"marketing"|"transactional";customerFacing?:boolean;customerId?:string;bookingId?:string;attachmentIds?:string[];attachmentOwnerId?:string};
 
 /** Persist provider facts and history independently. Neither path contacts the send API. */
 async function persistAcceptedSms(receipt:SmsReceipt,message:Partial<TwilioMessage>){
@@ -110,7 +110,7 @@ export async function sendTenantTwilioMessage(input:SendInput){
   customerId=null;
  }else{
   let decision:Awaited<ReturnType<typeof resolveSmsConsent>>;
-  try{decision=await resolveSmsConsent(db,{businessId:input.businessId,phone:to,customerId:input.customerId,purpose:input.purpose});}
+  try{decision=await resolveSmsConsent(db,{businessId:input.businessId,phone:to,customerId:input.customerId,bookingId:input.bookingId,purpose:input.purpose});}
   catch{throw new SmsPreflightError("SMS consent could not be verified. Please try again.","CONSENT_LOOKUP_FAILED");}
   if(!decision.allowed){
    const message=decision.reason==="opted_out"?"This recipient has opted out of SMS.":decision.reason==="marketing_consent_missing"?"This recipient has not provided explicit marketing SMS consent.":"Explicit consent for this phone number is required before sending a customer message.";
