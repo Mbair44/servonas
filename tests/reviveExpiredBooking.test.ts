@@ -29,7 +29,10 @@ test("only authorized staff can invoke revival and checkout is verified first",(
  assert.match(sql,/grant execute on function public\.revive_expired_assisted_booking\(uuid,uuid,uuid\) to service_role/);
  const action=actions.slice(actions.indexOf("export async function reviveExpiredBooking"));
  assert.ok(action.includes("requireFinancialWorkspace(slug)"));
- assert.match(action,/session.status!=="expired"/);
- assert.ok(action.indexOf("sessions.retrieve")<action.indexOf('rpc("revive_expired_assisted_booking"'));
- assert.match(page,/financialAccess&&deliveryBooking.status==="expired"&&<ReviveBookingControl/);
+ assert.match(actions,/session.status!=="expired"/);
+ assert.ok(action.indexOf("verifyExpiredBookingCheckout")<action.indexOf('rpc("revive_expired_assisted_booking"'));
+ assert.match(page,/financialAccess&&\["expired","pending_payment"\].includes\(deliveryBooking.status\)&&<BookingHoldControls/);
+ const controls=read("../components/BookingHoldControls.tsx");
+ assert.match(controls,/extendBookingHold/);
+ assert.ok(actions.indexOf("verifyExpiredBookingCheckout(db,business.id,b)")<actions.indexOf('rpc("extend_assisted_booking_hold"'));
 });

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export const paymentReconciliationMessage = "A previous payment needs review by the rental business before another payment can be made. Please contact the rental business for help.";
+export const paymentReconciliationMessage = "A previous payment needs review by the rental business before another payment can be made. Please contact the rental business and ask them to resolve the previous payment in the job’s Customer booking section.";
 
 /** Fail closed if the payment-operation ledger cannot be checked. */
 export async function bookingPaymentNeedsReview(db: SupabaseClient, businessId: string, jobId: string | null): Promise<boolean> {
