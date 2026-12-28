@@ -23,7 +23,7 @@ test("revival restores the same link and rejects conflicting inventory",async()=
    create function reserve_discount_redemption(uuid,uuid,uuid,uuid,int) returns uuid language sql as 'select null::uuid';
    create table booking_change_audit(booking_id uuid,business_id uuid,change_source text,change_type text,new_values jsonb);
   `);
-  await db.exec(readFileSync(new URL("../supabase/migrations/20261228050545_revive_expired_assisted_booking.sql",import.meta.url),"utf8"));
+  await db.exec(readFileSync(new URL("../supabase/migrations/20261228052316_revive_expired_assisted_booking.sql",import.meta.url),"utf8"));
   await db.exec(`
    insert into jobs values(md5('job')::uuid,md5('business')::uuid,false,'pending');
    insert into bookings values(md5('booking')::uuid,md5('business')::uuid,md5('job')::uuid,'expired',now()-interval '1 day',false,0,1000,now()+interval '5 days');
