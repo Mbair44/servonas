@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   validate:
-    if: github.head_ref == 'codex/financial-integrity-p0-published' || github.head_ref == 'codex/financial-integrity-136-published'
+    if: github.head_ref == 'codex/production-acceptance-final-corrections' || github.head_ref == 'codex/financial-integrity-p0-published' || github.head_ref == 'codex/financial-integrity-136-published'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

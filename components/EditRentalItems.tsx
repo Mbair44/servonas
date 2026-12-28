@@ -131,7 +131,7 @@ export function EditRentalItems({businessSlug,bookingId,authorizationAvailable=f
      {data.lines.map(l=><article className={styles.row} key={l.id}>
       {l.imageUrl?<img className={styles.image} src={l.imageUrl} alt=""/>:<span className={styles.placeholder} aria-hidden>▦</span>}
       <div className={styles.name}><strong>{l.name}</strong><small>{money(l.unitPriceCents)} per unit · {l.quantity} reserved</small>
-      {!l.removable&&<small>Package or financial review required to remove</small>}</div>
+      {!l.removable&&<small>Package contents or financial and tax review prevent removal here. Contact the office to review the booking.</small>}</div>
       {l.removable&&<div className={styles.stepper}><button type="button" aria-label={`Remove one ${l.name}`} disabled={locked||(removes[l.id]??0)>=l.quantity} onClick={()=>change("remove",l.id,(removes[l.id]??0)+1)}>−</button>
        <span>{l.quantity-(removes[l.id]??0)}</span><button type="button" aria-label={`Undo removal of ${l.name}`} disabled={locked||!removes[l.id]} onClick={()=>change("remove",l.id,(removes[l.id]??0)-1)}>+</button></div>}
      </article>)}
@@ -164,7 +164,7 @@ export function EditRentalItems({businessSlug,bookingId,authorizationAvailable=f
      {(!removing||Object.keys(adds).length>0)&&data.discountBasisPoints>0&&<label className={styles.check}><input type="checkbox" checked={discountOK} onChange={e=>{setDiscountOK(e.target.checked);setPreview(null);}}/>
       I am authorized to extend the historical {(data.discountBasisPoints/100).toFixed(2)}% discount to additions.</label>}
      {!preview&&<button type="button" className="sv-button sv-secondary" disabled={locked||!dirty||((removing||data.discountBasisPoints>0)&&!reason.trim())||((!removing||Object.keys(adds).length>0)&&data.discountBasisPoints>0&&!discountOK)} onClick={review}>Review changes</button>}
-     {preview&&<button type="button" className="sv-button" disabled={busy} onClick={saveProposal}>Save proposal</button>}</>}
+     {preview&&<><p role="status">Saving this proposal records the revised pricing for review. It does not collect payment or authorize a card charge. Customer acceptance is required before the amendment can be committed.</p><button type="button" className="sv-button" disabled={busy} onClick={saveProposal}>Save proposal for customer acceptance</button></>}</>}
     {proposal&&!accepted&&<><label className={styles.field}>How and when did the customer accept?<input value={acceptReason} onChange={e=>setAcceptReason(e.target.value)} maxLength={1000}/></label>
      <label className={styles.check}><input type="checkbox" checked={acceptance} onChange={e=>setAcceptance(e.target.checked)}/>The customer accepted these terms.</label>
      <button type="button" className="sv-button" disabled={busy||!acceptance||!acceptReason.trim()} onClick={recordAcceptance}>Record acceptance</button></>}

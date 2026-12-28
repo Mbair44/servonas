@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   corrections:
-    if: github.head_ref == 'codex/production-acceptance-corrections'
+    if: github.head_ref == 'codex/production-acceptance-final-corrections'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

@@ -28,6 +28,8 @@ do $$ begin
 end $$;
 insert into business_notifications(business_id,type,category,title,body,dedupe_key)
  values(pg_temp.a('business'),'payment_failed','payments','Synthetic','Restricted','acceptance-test');
+insert into business_notifications(business_id,type,category,title,body,dedupe_key)
+ values(pg_temp.a('business'),'checkout_tax_failure','system','Synthetic tax','Restricted','acceptance-tax-test');
 select set_config('request.jwt.claim.sub',pg_temp.a('actor')::text,true);
 insert into auth.users(id,email,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
  values(pg_temp.a('manager'),'acceptance-manager@example.test','{}','{}',now(),now());
@@ -58,12 +60,12 @@ grant select on business_notifications to authenticated;
 set local role authenticated;
 select set_config('request.jwt.claim.sub',pg_temp.a('collector')::text,true);
 do $$ begin
- if exists(select 1 from business_notifications where dedupe_key='acceptance-test')
+ if exists(select 1 from business_notifications where dedupe_key in ('acceptance-test','acceptance-tax-test'))
  then raise exception 'Financial notification exposed to collector'; end if;
 end $$;
 select set_config('request.jwt.claim.sub',pg_temp.a('actor')::text,true);
 do $$ begin
- if not exists(select 1 from business_notifications where dedupe_key='acceptance-test')
+ if (select count(*) from business_notifications where dedupe_key in ('acceptance-test','acceptance-tax-test'))<>2
  then raise exception 'Owner financial notification denied'; end if;
 end $$;
 reset role;

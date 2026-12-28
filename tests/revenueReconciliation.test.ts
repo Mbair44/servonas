@@ -25,3 +25,8 @@ test("booking snapshots retain gross and refunded amounts separately",()=>{
  assert.equal(result.collectedCents,17500);
  assert.equal(result.issues.some(i=>i.code==="ledger_mismatch"),false);
 });
+test("pending checkout deposits are not collectible revenue or unexplained differences",()=>{
+ const result=reconcileBooking(base({status:"pending_payment",totalCents:15162,amountPaidCents:0,balanceDueCents:8162}));
+ assert.equal(result.expectedCents,0);assert.equal(result.outstandingCents,0);assert.equal(result.differenceCents,0);
+ assert.ok(result.issues.some(issue=>issue.code==="deposit_pending"));
+});

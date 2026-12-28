@@ -3,7 +3,7 @@ import test from "node:test";
 import {activeNavigationGroup,parseExpandedGroups,routeIsActive,visibleNavigation,workspaceNavigation} from "../lib/workspaceNavigation.ts";
 
 test("navigation uses grouped labels without changing routes",()=>{
- const items=workspaceNavigation("acme");
+ const items=workspaceNavigation("acme",{financialAccess:true});
  const customers=items.find(item=>item.id==="customers")!;
  const operations=items.find(item=>item.id==="operations")!;
  const workforce=items.find(item=>item.id==="workforce")!;
@@ -91,4 +91,11 @@ test("payment failure navigation requires financial access",()=>{
   .find(item=>item.id==="operations")?.children??[];
  assert.equal(links(false).some(item=>item.id==="payment-failures"),false);
  assert.equal(links(true).some(item=>item.id==="payment-failures"),true);
+});
+
+test("billing settings navigation requires financial access",()=>{
+ const settings=(financialAccess:boolean)=>visibleNavigation(workspaceNavigation("acme",{financialAccess}))
+  .find(item=>item.id==="settings")?.children??[];
+ assert.equal(settings(false).some(item=>item.id==="settings-billing"),false);
+ assert.equal(settings(true).some(item=>item.id==="settings-billing"),true);
 });
