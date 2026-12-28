@@ -16,10 +16,11 @@ export async function GET(request:Request,{params}:{params:Promise<{businessSlug
  try {
   const {booking,items,context}=await loadRemovalContext(db,business.id,bookingId);
   const reviewReasons=await loadAmendmentReview(db,business.id,bookingId,booking.job_id);
-  const {data:existingImages,error:imageError}=await db.from("inventory_items").select("id,image_url")
+  const {data:existingImages,error:imageError}=await db.from("inventory_items").select("id,name,image_url")
    .eq("business_id",business.id).in("id",[...new Set(items.map(x=>x.inventory_item_id))]);
   if(imageError)throw new Error("Rental item details are unavailable.");
   const images=new Map((existingImages??[]).map(x=>[x.id,x.image_url]));
+  const names=new Map((existingImages??[]).map(x=>[x.id,x.name]));
   const [catalog,profiles,requirements,options]=await Promise.all([
    db.from("inventory_items").select("id,name,category,daily_price_cents,image_url,allow_quantity,power_outlets_required,stock_quantity")
     .eq("business_id",business.id).eq("active",true).order("name").limit(1000),
@@ -66,7 +67,7 @@ export async function GET(request:Request,{params}:{params:Promise<{businessSlug
   const lines=items.map(item=>{
    let removable=false;
    try{planStandaloneRemoval({item,...context,quantity:1});removable=true;}catch{}
-   return {id:item.id,productId:item.inventory_item_id,name:item.item_name_snapshot,quantity:item.quantity,
+   return {id:item.id,productId:item.inventory_item_id,name:item.item_name_snapshot?.trim()||names.get(item.inventory_item_id)?.trim()||"Rental item",quantity:item.quantity,
     unitPriceCents:item.unit_price_cents,imageUrl:images.get(item.inventory_item_id)??null,removable};
   });
   const accepted=booking.assisted_pricing_snapshot?.rentalAmendmentCurrent??booking.assisted_pricing_snapshot;

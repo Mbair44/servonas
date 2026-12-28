@@ -65,7 +65,7 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
   ]);
   if (error) console.error("Job detail query failed", { code: error.code, businessId: business.id, jobId });
   if (!job) notFound();
-  const {data:paymentSummary}=await supabase.rpc("technician_operational_payment_summary_v2",{p_job_id:jobId});
+  const {data:paymentSummary}=await (financialAccess?(getSupabaseAdmin()??supabase):supabase).rpc("technician_operational_payment_summary_v2",{p_job_id:jobId});
   const paymentIndicator=operationalPaymentIndicator(paymentSummary?.payment_state);
   const {data:operationalBooking}=await supabase.from("bookings").select("id,rental_starts_at,rental_ends_at,booking_items(inventory_item_id,item_name_snapshot,quantity,inventory_items(id,name,category,power_outlets_required,power_instructions)),delivery_address,delivery_city,delivery_state,delivery_zip,sms_consent,sms_consent_recorded_at,sms_consent_source,status,power_outlets_required,power_requirements_unconfigured,power_instructions,power_selection,generator_coverage_confirmed,electrical_snapshot").eq("business_id",business.id).eq("job_id",jobId).maybeSingle()
 
@@ -102,9 +102,9 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
   const rentalBundle=relation(deliveryBooking?.booking_bundle_selections??null);
   const rentalEditorAvailable=!!deliveryBooking&&rentalBundle?.bundle_snapshot?.version!==2&&deliveryBooking.status==="confirmed"&&job.status==="scheduled"&&
     ["owner","admin"].includes(role)&&packageWebEditorEnabled(business.id);
-  const {data:rentalAmendmentHistory}=rentalEditorAvailable&&getSupabaseAdmin()
-    ?await getSupabaseAdmin()!.from("booking_change_audit").select("id,created_at,resulting_total_cents,resulting_balance_due_cents")
-      .eq("business_id",business.id).eq("booking_id",deliveryBooking.id).eq("change_type","rental_items_amended")
+  const {data:rentalAmendmentHistory}=deliveryBooking&&financialAccess&&getSupabaseAdmin()
+    ?await getSupabaseAdmin()!.from("booking_change_audit").select("id,created_at,change_type,old_values,new_values,resulting_total_cents,resulting_balance_due_cents")
+      .eq("business_id",business.id).eq("booking_id",deliveryBooking.id)
       .order("created_at",{ascending:false}).limit(20):{data:[]};
   const canEdit = canManageCustomers(role);
   const statusTransitions = workflowTransitions(job.status as JobStatus,canEdit?await workflowEnforced(supabase,business.id):true);
@@ -122,7 +122,7 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
     operationalBooking.electrical_snapshot as unknown as ElectricalSnapshot|null,operationalBooking.booking_items??[],
     operationalBooking.power_selection??null,(operationalAddons??[]).some(a=>relation(a.job_addon_catalog)?.is_power_generator===true)):null;
   return <main className="epic3-shell"><WorkspaceNav slug={businessSlug} name={business.name} industry={business.industry_profile}/><section className="epic3-content customer-record-page job-record-page">
-    <header className="customer-record-header"><div><small><Link href={`/app/${businessSlug}/jobs`}>Jobs</Link> › Job #{job.job_number}</small><h1>{job.title} <span className={`job-status ${job.status}`}>{job.status.replaceAll("_", " ")}</span></h1><p>{service?.name||"Custom work"} · <span className={`job-priority ${job.priority}`}>{job.priority} priority</span>{job.is_return_visit&&<span className="return-visit-badge">Return visit</span>}</p></div><div className="crm-header-actions">{customer?.phone&&<a className="sv-button sv-secondary" href={`tel:${customer.phone}`}>Call</a>}{customer?.email&&<a className="sv-button sv-secondary" href={`mailto:${customer.email}`}>Email</a>}{manageBookingUrl&&<a className="sv-button sv-secondary" href={manageBookingUrl} target="_blank" rel="noreferrer">Manage booking</a>}{canEdit&&<Link className="sv-button sv-secondary" href={`/app/${businessSlug}/invoices/new?jobId=${jobId}`}>Create invoice</Link>}{canEdit&&<Link className="sv-button" href={`/app/${businessSlug}/jobs/${jobId}/edit`}>Edit job</Link>}</div></header>
+    <header className="customer-record-header"><div><small><Link href={`/app/${businessSlug}/jobs`}>Jobs</Link> › Job #{job.job_number}</small><h1>{job.title} <span className={`job-status ${job.status}`}>{job.status.replaceAll("_", " ")}</span></h1><p>{service?.name||"Custom work"} · <span className={`job-priority ${job.priority}`}>{job.priority} priority</span>{job.is_return_visit&&<span className="return-visit-badge">Return visit</span>}</p></div><div className="crm-header-actions">{customer?.phone&&<a className="sv-button sv-secondary" href={`tel:${customer.phone}`}>Call</a>}{customer?.email&&<a className="sv-button sv-secondary" href={`mailto:${customer.email}`}>Email</a>}{manageBookingUrl&&<a className="sv-button sv-secondary" href={manageBookingUrl} target="_blank" rel="noreferrer">Manage booking</a>}{canEdit&&financialAccess&&<Link className="sv-button sv-secondary" href={`/app/${businessSlug}/invoices/new?jobId=${jobId}`}>Create invoice</Link>}{canEdit&&<Link className="sv-button" href={`/app/${businessSlug}/jobs/${jobId}/edit`}>Edit job</Link>}</div></header>
     {query.error && <div className="workspace-notice error">{query.error}</div>}{query.success && <div className="workspace-notice success">{query.success}</div>}
 
     <section className="customer-record-metrics redesigned job-record-metrics">
@@ -137,8 +137,9 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
     {financialAccess&&<JobFinancialHistory businessId={business.id} jobId={jobId}/>}
     <nav className="customer-record-tabs"><span>Overview</span><a href="#notes">Notes <b>{notes?.length??0}</b></a><a href="#photos">Photos <b>{photos.length}</b></a><a href="#activity">Activity <b>{history?.length??0}</b></a>{customer&&<Link href={`/app/${businessSlug}/customers/${customer.id}`}>Customer</Link>}{financialAccess&&<Link href={`/app/${businessSlug}/invoices/new?jobId=${jobId}`}>Invoice</Link>}</nav>
 
-    {deliveryBooking&&["owner","admin"].includes(role)&&
+    {deliveryBooking&&financialAccess&&["owner","admin"].includes(role)&&
       <BookingPaymentAuthorizationControls slug={businessSlug} bookingId={deliveryBooking.id} actionsEnabled={authorizationEnabled(business.id)}/>}
+    {deliveryBooking&&financialAccess&&<section className="workspace-panel"><h2>Amendment history</h2>{rentalAmendmentHistory?.length?<details open><summary>Recorded booking changes</summary>{rentalAmendmentHistory.map(event=><p key={event.id}>{dateTime(event.created_at)} · {event.change_type.replaceAll("_"," ")} · Revised total {event.resulting_total_cents==null?"unavailable":money(Number(event.resulting_total_cents)/100)} · Revised balance {event.resulting_balance_due_cents==null?"unavailable":money(Number(event.resulting_balance_due_cents)/100)}{typeof event.new_values?.actorId==="string"?` · Actor ${event.new_values.actorId.slice(0,8)}`:""}{typeof event.new_values?.revisionId==="string"?` · Revision ${event.new_values.revisionId.slice(0,8)}`:""}</p>)}</details>:<p>No recorded amendments for this booking.</p>}</section>}
     {deliveryBooking&&["owner","admin"].includes(role)&&!rentalEditorAvailable&&<section className="workspace-panel">
       <h2>Rental item amendments</h2><p>{deliveryBooking.status!=="confirmed"||job.status!=="scheduled"
        ?"This booking requires operational review before items can be edited."
@@ -147,9 +148,7 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
     {rentalEditorAvailable&&deliveryBooking&&<section className="workspace-panel">
        <div className="panel-title"><div><h2>Rental items</h2><p>Adjust eligible items before dispatch.</p></div>
        <EditRentalItems businessSlug={businessSlug} bookingId={deliveryBooking.id} authorizationAvailable={authorizationEnabled(business.id)}/></div>
-       {!!rentalAmendmentHistory?.length&&<details><summary>Amendment history</summary>
-        {rentalAmendmentHistory.map(event=><p key={event.id}>{dateTime(event.created_at)} · Rental items amended · {money(Number(event.resulting_total_cents)/100)}</p>)}
-       </details>}
+
       </section>}
       {deliveryBooking&&<AdminRentalSetupSection taxSnapshot={deliveryBooking.tax_snapshot} bookingItems={deliveryBooking.booking_items} role={role}/>} {deliveryBooking&&setupServiceSettings?.enabled&&["owner","admin"].includes(role)&&(()=>{const lines=(setupBookingItems??[]).map((line:any)=>({id:String(line.inventory_item_id),name:String(line.inventory_items?.name??line.item_name_snapshot??"Rental item"),category:String(line.inventory_items?.category??""),quantity:Number(line.quantity)}));const rule={enabled:true,name:"Setup",description:null,minimumChargeCents:Number(setupServiceSettings.minimum_charge_cents??0),pricesByCategory:setupServiceSettings.prices_by_category??{},productOverrides:setupServiceSettings.product_overrides??{}};const eligible=new Map(eligibleSetupProducts(rule,lines.map(line=>({inventoryItemId:line.id,category:line.category,quantity:line.quantity}))).map(item=>[item.inventoryItemId,item.unitRateCents]));const products=lines.filter(line=>eligible.has(line.id)).map(line=>({...line,unitRateCents:eligible.get(line.id)!}));const accepted=readAcceptedRentalSetup(deliveryBooking.tax_snapshot);return <SetupAmendmentProposalPanel businessSlug={businessSlug} bookingId={deliveryBooking.id} products={products} minimumChargeCents={rule.minimumChargeCents} selectedIds={(accepted?.equipment??[]).map((row:any)=>String(row.key))}/>;})()} {activeFulfillment&&<section className="workspace-panel"><div className="panel-title"><h2>Committed setup instructions</h2><span>Applied amendment</span></div><p>These instructions reflect the latest committed fulfillment revision. Rental-only equipment remains separate.</p><pre style={{whiteSpace:"pre-wrap"}}>{JSON.stringify(activeFulfillment.fulfillment_snapshot,null,2)}</pre></section>}
     <div className="customer-record-columns"><div className="customer-record-main job-record-main">

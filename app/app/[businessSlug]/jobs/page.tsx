@@ -4,6 +4,8 @@ import {requireWorkspace,resolveWorkspaceFinancialAccess} from "@/lib/workspace"
 import {canManageCustomers} from "@/lib/access";
 import {jobPriorities,jobStatuses} from "@/lib/jobValidation";
 import {AddJobDrawer} from "@/components/AddJobDrawer";
+import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
+import {operationalPaymentIndicator} from "@servonas/shared";
 
 const pageSize=25;
 const sortKeys=["job","customer","status","technician","scheduled","total","newest"] as const;
@@ -50,6 +52,9 @@ export default async function Jobs({params,searchParams}:{params:Promise<{busine
   :{data:[],error:null};
  if(financialError) throw new Error("Job financial totals could not be loaded.");
  const totals=new Map((financialRows??[]).map(row=>[row.id,Number(row.total_amount)]));
+ const paymentStates=new Map<string,string>();
+ await Promise.all((jobs??[]).map(async job=>{const {data,error}=await (financialAccess?(getSupabaseAdmin()??supabase):supabase).rpc("technician_operational_payment_summary_v2",{p_job_id:job.id});
+  paymentStates.set(job.id,error?"financial_state_unavailable":String(data?.payment_state??"financial_state_unavailable"));}));
  const requestedSort=query.sort==="status"?"status":query.sort==="newest"?"newest":query.sort==="scheduled"?"scheduled":query.sort;
  const sort=(requestedSort!=="total"||financialAccess)&&(sortKeys as readonly string[]).includes(requestedSort??"")?requestedSort as JobSort:"scheduled";
  const direction=query.direction==="desc"?"desc":query.direction==="asc"?"asc":sort==="newest"?"desc":"asc";
@@ -130,7 +135,7 @@ export default async function Jobs({params,searchParams}:{params:Promise<{busine
       return <Link role="row" className={selected?.id===job.id?"selected":""} href={href({job:job.id})} key={job.id}>
        <span className="employee-table-identity" role="cell"><span className="employee-table-avatar">{initials(job.title)}</span><span><strong>#{job.job_number} · {job.title}</strong><small>{service?.name||"Custom work"}{job.is_return_visit&&<em className="return-visit-badge">Return visit</em>}</small></span></span>
        <span className="jobs-customer" role="cell"><strong>{customerName}</strong><small>{location?`${location.city}, ${location.state}`:"No saved location"}</small></span>
-       <span role="cell"><em className={`job-status ${job.status}`}>{label(job.status)}</em><small className={`job-priority ${job.priority}`}>{label(job.priority)}</small></span>
+       <span role="cell"><em className={`job-status ${job.status}`}>{label(job.status)}</em><small className={`job-priority ${job.priority}`}>{label(job.priority)}</small><small>{operationalPaymentIndicator(paymentStates.get(job.id))}</small></span>
        <span role="cell">{technician?.preferred_name||<b className="jobs-unassigned">Unassigned</b>}</span>
        <time role="cell" dateTime={job.starts_at??undefined}>{formatDate(job.starts_at)}</time>
        {financialAccess&&<strong role="cell">{money(totals.get(job.id)??null)}</strong>}
