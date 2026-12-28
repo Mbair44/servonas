@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {usePathname} from "next/navigation";
-import {useEffect,useRef} from "react";
+import {useEffect,useRef,useState} from "react";
 import {signOut} from "@/app/auth/actions";
 
 type IconName="settings"|"profile"|"members"|"invoices"|"switch"|"news"|"help"|"logout";
@@ -24,6 +24,9 @@ const item=(icon:IconName,title:string,description:string,href:string,className=
 export function AuthenticatedAccountMenu({name,email}:{name:string;email:string}){
  const pathname=usePathname(),menuRef=useRef<HTMLDetailsElement>(null);
  const match=pathname.match(/^\/app\/([^/]+)/),slug=match?.[1]??null;
+ const [permissions,setPermissions]=useState<{slug:string;financial:boolean;members:boolean}|null>(null);
+ useEffect(()=>{setPermissions(null);if(!slug)return;const controller=new AbortController();fetch(`/api/workspace/${encodeURIComponent(slug)}/menu-permissions`,{signal:controller.signal,cache:"no-store"}).then(r=>r.ok?r.json():null).then(p=>{if(p&&!controller.signal.aborted)setPermissions({...p,slug});}).catch(()=>{});return()=>controller.abort();},[slug]);
+ const current=permissions?.slug===slug?permissions:null;
  const initials=name.split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]?.toUpperCase()).join("")||"U";
  useEffect(()=>{
   const closeOnOutside=(event:PointerEvent)=>{if(menuRef.current?.open&&!menuRef.current.contains(event.target as Node))menuRef.current.open=false;};
@@ -37,7 +40,7 @@ export function AuthenticatedAccountMenu({name,email}:{name:string;email:string}
   <summary aria-label="Open account menu"><span className="account-menu-avatar">{initials}</span><span><strong>{name}</strong></span><b aria-hidden="true">⌄</b></summary>
   <div className="account-menu-popover" onClick={closeAfterSelection}>
    <header><span className="account-menu-avatar">{initials}</span><span><strong>{name}</strong><small>{email}</small></span></header>
-   {slug&&<section><b>Workspace</b>{item("settings","Business Settings","Manage your business details",`/app/${slug}/settings`)}{item("profile","My Profile","View your employee profile",`/app/${slug}/profile`)}{item("members","Members","Manage team members and permissions",`/app/${slug}/team`)}{item("invoices","Billing","View customer invoices and payments",`/app/${slug}/invoices`)}</section>}
+   {slug&&<section><b>Workspace</b>{item("settings","Business Settings","Manage your business details",`/app/${slug}/settings`)}{item("profile","My Profile","View your employee profile",`/app/${slug}/profile`)}{current?.members&&item("members","Members","Manage team members and permissions",`/app/${slug}/team`)}{current?.financial&&item("invoices","Billing","View customer invoices and payments",`/app/${slug}/invoices`)}</section>}
    <section>{item("switch","Switch Business","Change to a different business","/app","account-menu-switch")}</section>
    <section>{item("profile","Sign-in methods","Manage Google account connection","/setup/account")}</section>
    <section>{item("news","What’s New","See the latest Servonas features","/features")}{item("help","Help Center","Guides, support, and contact options","/contact")}</section>
