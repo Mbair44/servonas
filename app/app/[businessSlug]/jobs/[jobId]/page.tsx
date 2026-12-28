@@ -65,7 +65,7 @@ export default async function JobDetail({ params, searchParams }: { params: Prom
   ]);
   if (error) console.error("Job detail query failed", { code: error.code, businessId: business.id, jobId });
   if (!job) notFound();
-  const {data:paymentSummary}=await (financialAccess?(getSupabaseAdmin()??supabase):supabase).rpc("technician_operational_payment_summary_v2",{p_job_id:jobId});
+  const {data:paymentSummary}=await supabase.rpc("technician_operational_payment_summary_v2",{p_job_id:jobId});
   const paymentIndicator=operationalPaymentIndicator(paymentSummary?.payment_state);
   const {data:operationalBooking}=await supabase.from("bookings").select("id,rental_starts_at,rental_ends_at,booking_items(inventory_item_id,item_name_snapshot,quantity,inventory_items(id,name,category,power_outlets_required,power_instructions)),delivery_address,delivery_city,delivery_state,delivery_zip,sms_consent,sms_consent_recorded_at,sms_consent_source,status,power_outlets_required,power_requirements_unconfigured,power_instructions,power_selection,generator_coverage_confirmed,electrical_snapshot").eq("business_id",business.id).eq("job_id",jobId).maybeSingle()
 
