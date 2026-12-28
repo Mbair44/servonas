@@ -20,6 +20,7 @@ import {archiveCustomerHvacEquipment,createCustomerHvacEquipment,updateCustomerH
 import {createJob} from "../../jobs/actions";
 import {setCustomerReviewedOverride} from "../../reviews/actions";
 import {canonicalCustomerScope} from "@/lib/customerCanonical";
+import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {CustomerMergeDrawer} from "@/components/CustomerMergeDrawer";
 import {CustomerMergeActivity} from "@/components/CustomerMergeActivity";
 
@@ -37,8 +38,8 @@ export default async function CustomerDetail({params,searchParams}:{params:Promi
  const customerId=scope.canonicalCustomerId,customerIds=scope.customerIds;
  const isHvac=hasIndustryCapability(business.industry_profile,"equipmentTracking")&&business.industry_profile==="hvac";
  const isPool=hasIndustryCapability(business.industry_profile,"poolServiceLogs");
- const [{data:customer},{data:locations},{data:jobs},{data:plans},{data:services},{data:employees},{data:invoices,error:invoiceMetricsError},{data:payments,error:paymentMetricsError},{data:territories},{data:billingProfile},{data:billingSettings},{data:hvacEquipment,error:hvacEquipmentError},{data:recoveryMessages}]=await Promise.all([
-  supabase.from("customers").select("*").eq("id",customerId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle(),
+ const [{data:customerRecord,error:customerError},{data:locations},{data:jobs},{data:plans},{data:services},{data:employees},{data:invoices,error:invoiceMetricsError},{data:payments,error:paymentMetricsError},{data:territories},{data:billingProfile},{data:billingSettings},{data:hvacEquipment,error:hvacEquipmentError},{data:recoveryMessages}]=await Promise.all([
+  supabase.from("customers").select("id,first_name,last_name,company_name,email,phone,secondary_phone,preferred_contact_method,notes,tags,lead_source,is_active,created_at,merged_into_customer_id,marketing_email_status").eq("id",customerId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle(),
   supabase.from("service_locations").select("*").in("customer_id",customerIds).eq("business_id",business.id).eq("is_deleted",false).order("is_primary",{ascending:false}),
   supabase.from("jobs").select("id,job_number,title,status,starts_at,ends_at,work_completed_at,total_amount,assigned_technician_id,recurring_service_series_id,service_plan_occurrence_id,occurrence_date,generation_type,cancellation_reason").in("customer_id",customerIds).eq("business_id",business.id).eq("is_deleted",false).order("starts_at",{ascending:false,nullsFirst:false}),
   supabase.from("recurring_service_series").select("id,name,status,service_location_id,service_id,default_employee_id,start_date,end_date,first_recurring_date,cadence_unit,cadence_interval,default_duration_minutes,recurring_price,preferred_time_window,taxable,next_due_on,scheduling_mode,scheduling_flex_days,auto_dispatch").in("customer_id",customerIds).eq("business_id",business.id).order("created_at",{ascending:false}),
@@ -52,7 +53,20 @@ export default async function CustomerDetail({params,searchParams}:{params:Promi
   isHvac?supabase.from("customer_hvac_equipment").select("id,equipment_type,name,manufacturer,model,serial_number,model_year,capacity_tons,fuel_type,refrigerant_type,filter_size,installed_on,warranty_expires_on,notes,service_location_id").eq("business_id",business.id).eq("customer_id",customerId).eq("is_active",true).order("created_at",{ascending:false}):Promise.resolve({data:[],error:null}),
   supabase.from("missed_call_recovery_messages").select("id,direction,body,ai_generated,delivery_status,created_at").eq("business_id",business.id).eq("customer_id",customerId).order("created_at"),
  ]);
- if(!customer)notFound();
+ if(customerError)throw new Error("Unable to load customer record.");
+ if(!customerRecord)notFound();
+ // Tax fields are column-restricted in the authenticated Data API. Read them
+ // only for customer managers after workspace and customer access are verified.
+ let taxDetails:{tax_exempt:boolean;tax_exemption_reference:string|null}|null=null;
+ if(canManageCustomers(role)){
+  const admin=getSupabaseAdmin();
+  if(!admin)throw new Error("Customer tax settings are unavailable.");
+  const {data,error}=await admin.from("customers").select("tax_exempt,tax_exemption_reference")
+   .eq("business_id",business.id).eq("id",customerId).eq("is_deleted",false).maybeSingle();
+  if(error||!data)throw new Error("Unable to load customer tax settings.");
+  taxDetails=data as {tax_exempt:boolean;tax_exemption_reference:string|null};
+ }
+ const customer={...customerRecord,...(taxDetails??{})};
  const {data:mergeFeatureEnabled}=await supabase.rpc("customer_merge_feature_enabled",{p_business_id:business.id});
  const [{data:confirmedReviews},{data:reviewOverrides},{data:reviewRequestHistory}]=await Promise.all([
   supabase.from("google_review_customer_matches").select("id,google_reviews(reviewer_display_name,review_created_at,google_location_id)").eq("business_id",business.id).eq("customer_id",customerId).eq("status","confirmed"),
@@ -173,7 +187,7 @@ export default async function CustomerDetail({params,searchParams}:{params:Promi
   </div><aside className="customer-record-aside">
    <section className="workspace-panel customer-side-card customer-billing-preferences">
     <div className="panel-title"><h2>Billing preferences</h2><span className="customer-billing-pill">{billingMethodLabel}</span></div>
-    <dl><div><dt>Settings source</dt><dd>{usesBillingDefaults?"Business defaults":"Customer-specific"}</dd></div><div><dt>Payment terms</dt><dd>{paymentTerms===0?"Due immediately":paymentTerms?`Net ${paymentTerms}`:"Not configured"}</dd></div><div><dt>Invoice delivery</dt><dd>{autoSend?"Send automatically":"Review before sending"}</dd></div><div><dt>Autopay</dt><dd>{billingProfile?.autopay_enabled?"Enabled":"Off"}</dd></div><div><dt>Billing email</dt><dd>{billingProfile?.billing_email||customer.email||"Not provided"}</dd></div><div><dt>Sales tax</dt><dd>{customer.tax_exempt?"Tax-exempt customer":"Taxable unless item is non-taxable"}</dd></div></dl>
+    <dl><div><dt>Settings source</dt><dd>{usesBillingDefaults?"Business defaults":"Customer-specific"}</dd></div><div><dt>Payment terms</dt><dd>{paymentTerms===0?"Due immediately":paymentTerms?`Net ${paymentTerms}`:"Not configured"}</dd></div><div><dt>Invoice delivery</dt><dd>{autoSend?"Send automatically":"Review before sending"}</dd></div><div><dt>Autopay</dt><dd>{billingProfile?.autopay_enabled?"Enabled":"Off"}</dd></div><div><dt>Billing email</dt><dd>{billingProfile?.billing_email||customer.email||"Not provided"}</dd></div>{canEdit&&<div><dt>Sales tax</dt><dd>{customer.tax_exempt?"Tax-exempt customer":"Taxable unless item is non-taxable"}</dd></div>}</dl>
     {customer.tax_exempt&&customer.tax_exemption_reference&&<p><strong>Exemption reference</strong>{customer.tax_exemption_reference}</p>}
     {billingProfile?.billing_notes&&<p><strong>Notes</strong>{billingProfile.billing_notes}</p>}
    </section>
