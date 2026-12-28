@@ -133,7 +133,7 @@ jobs:
           mkdir -p test-results
           BASELINE_RESULTS_PATH=test-results/baseline-aware-results.json pnpm exec node scripts/run-baseline-aware-tests.mjs > test-results/full-test-output.log 2>&1
           runner_status=$?
-          if [[ "${GITHUB_HEAD_REF:-}" == "codex/financial-integrity-p0-published" || "${GITHUB_HEAD_REF:-}" == "codex/financial-integrity-136-published" || "${GITHUB_HEAD_REF:-}" == "codex/financial-integrity-infrastructure" || "${GITHUB_HEAD_REF:-}" == "codex/production-acceptance-corrections" || "${GITHUB_HEAD_REF:-}" == "codex/final-financial-acceptance" ]]; then
+          if [[ "${GITHUB_HEAD_REF:-}" == "codex/financial-integrity-p0-published" || "${GITHUB_HEAD_REF:-}" == "codex/financial-integrity-136-published" || "${GITHUB_HEAD_REF:-}" == "codex/financial-integrity-infrastructure" || "${GITHUB_HEAD_REF:-}" == "codex/production-acceptance-corrections" || "${GITHUB_HEAD_REF:-}" == "codex/final-financial-acceptance" || "${GITHUB_HEAD_REF:-}" == "codex/final-127-183-acceptance" ]]; then
             # The legacy issue-101 inventory predates current main. Compare against
             # actual main while retaining every explicit critical-test gate.
             git fetch origin main || exit 1
