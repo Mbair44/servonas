@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   corrections:
-    if: github.head_ref == 'codex/final-financial-acceptance' || github.head_ref == 'codex/production-acceptance-final-corrections'
+    if: github.head_ref == 'codex/final-financial-acceptance' || github.head_ref == 'codex/production-acceptance-final-corrections' || github.head_ref == 'codex/final-127-183-acceptance'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -23,7 +23,10 @@ jobs:
           pnpm exec tsc -p apps/mobile/tsconfig.json --noEmit
       - name: Affected regression tests
         if: always()
-        run: pnpm exec tsx --test tests/workspaceNavigation.test.ts tests/financialNotificationVisibility.test.ts tests/revenueReconciliation.test.ts packages/shared/tests/operationalPaymentIndicator.test.ts tests/assistedRentalBookingAction.test.ts tests/assistedRentalBookingDatabase.test.ts tests/assistedRentalBookingV2.test.ts tests/assistedRentalItems.test.ts tests/assistedRentalPaymentTotal.test.ts tests/jira127Phase3PaymentPresentation.test.ts tests/jira136ConfirmationFailure.test.ts tests/jira136CoordinatedFinancialFixture.test.ts tests/productionAcceptanceContracts.test.ts tests/jira183AutomaticPaymentOutcome.test.ts tests/operationalPaymentSummary.test.ts lib/bookingManage/amendmentReview.test.ts lib/bookingManage/updatedConfirmation.test.ts
+        run: pnpm exec tsx --test tests/financialAccessBoundary.test.ts tests/jira183FailureDelivery.test.ts tests/workspaceNavigation.test.ts tests/financialNotificationVisibility.test.ts tests/revenueReconciliation.test.ts packages/shared/tests/operationalPaymentIndicator.test.ts tests/assistedRentalBookingAction.test.ts tests/assistedRentalBookingDatabase.test.ts tests/assistedRentalBookingV2.test.ts tests/assistedRentalItems.test.ts tests/assistedRentalPaymentTotal.test.ts tests/jira127Phase3PaymentPresentation.test.ts tests/jira136ConfirmationFailure.test.ts tests/jira136CoordinatedFinancialFixture.test.ts tests/productionAcceptanceContracts.test.ts tests/jira183AutomaticPaymentOutcome.test.ts tests/operationalPaymentSummary.test.ts lib/bookingManage/amendmentReview.test.ts lib/bookingManage/updatedConfirmation.test.ts
+      - name: Synthetic notification and revocation acceptance
+        if: always()
+        run: node --import tsx scripts/test-final-financial-acceptance.ts
       - name: Disposable database rehearsal
         if: always()
         env:

@@ -4,8 +4,8 @@ import {JobWorkflowSettings} from "@/components/JobWorkflowSettings";
 import {saveJobWorkflow} from "./jobWorkflowActions";
 import Link from "next/link";
 import { WorkspaceNav } from "../WorkspaceNav";
-import { requireWorkspace } from "@/lib/workspace";
-import { canManageBusiness, canManageFinancials } from "@/lib/access";
+import { requireWorkspace,resolveWorkspaceFinancialAccess } from "@/lib/workspace";
+import { canManageBusiness } from "@/lib/access";
 import { defaultEmployeeNumbering } from "@/lib/employeeNumbering";
 import { stripePaymentsReady } from "@/lib/stripeConnect";
 import { stripeAutomaticTaxReadiness } from "@/lib/financial/stripeTax";
@@ -23,12 +23,12 @@ import {TenantBillingDashboard} from "@/components/TenantBillingDashboard";
 import {manageServonasSubscription} from "@/app/onboarding/actions";
 
 export async function SettingsContent({businessSlug,q,section}:{businessSlug:string;q:Record<string,string|undefined>;section:SettingsSection}){
- const {supabase,user,business,role,entitlementSummary}=await requireWorkspace(businessSlug);
+ const context=await requireWorkspace(businessSlug);
+ const {supabase,user,business,role,entitlementSummary}=context;
  const editable=canManageBusiness(role);
  const workflow=section==="operations"?await supabase.from("business_job_workflow_settings").select("enforce_operational_workflow,enforced_roles").eq("business_id",business.id).maybeSingle():null;
  if(workflow?.error)throw new Error("Job workflow settings could not be loaded.");
- const {data:financialDecision,error:financialDecisionError}=await supabase.rpc("financial_authorization",{p_business_id:business.id});
- const financialAccess=!financialDecisionError&&financialDecision?.ordinary===true;
+ const financialAccess=await resolveWorkspaceFinancialAccess(context);
  if(section==="billing"&&!financialAccess)notFound();
  const isPool=hasIndustryCapability(business.industry_profile,"poolServiceLogs");
  if(section==="pool-service"&&!isPool)notFound();
@@ -67,7 +67,7 @@ export async function SettingsContent({businessSlug,q,section}:{businessSlug:str
   {q.error&&<div className="workspace-notice error">{q.error}</div>}{q.success&&<div className="workspace-notice success">{q.success}</div>}
   {section==="general"&&["owner","admin"].includes(role)&&<p><Link href={`/app/${businessSlug}/setup`}>Personalized setup preferences</Link></p>}
   {section==="operations"&&<JobWorkflowSettings settings={workflow?.data??null} editable={["owner","admin"].includes(role)} action={saveJobWorkflow.bind(null,businessSlug)}/>}
-  {section!=="communications"&&section!=="pool-service"&&<SettingsDashboard section={section}
+  {section!=="communications"&&section!=="pool-service"&&<SettingsDashboard section={section} financialAccess={financialAccess}
    business={business} timezone={business.timezone} editable={editable} entitlement={entitlement}
    canDelete={await isServonasPlatformAdmin(user)}
    endpointDefaults={endpointDefaults} technicians={technicians??[]} endpointOverrides={endpointOverrides??[]}

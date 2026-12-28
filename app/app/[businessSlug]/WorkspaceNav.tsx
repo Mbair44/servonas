@@ -3,11 +3,13 @@ import Link from "next/link";
 import {usePathname} from "next/navigation";
 import {useEffect,useMemo,useState} from "react";
 import {CustomerActionIcon,type CustomerActionIconName} from "@/components/CustomerActionIcon";
+import {useWorkspaceFinancialAccess} from "@/components/FinancialAccessBoundary";
 import {activeNavigationGroup,parseExpandedGroups,routeIsActive,SIDEBAR_GROUPS_STORAGE_KEY,visibleNavigation,workspaceNavigation} from "@/lib/workspaceNavigation";
 
 export function WorkspaceNav({slug,name,poolService=false,industry}:{slug:string;name:string;poolService?:boolean;industry?:string|null}){
  const base=`/app/${slug}`;
- const pathname=usePathname(),[recruitingAllowed,setRecruitingAllowed]=useState(false),[timekeepingAllowed,setTimekeepingAllowed]=useState(false),[financialAccess,setFinancialAccess]=useState(false),items=useMemo(()=>visibleNavigation(workspaceNavigation(slug,{poolService,partyRental:industry==="party_rental",recruiting:recruitingAllowed,timekeeping:timekeepingAllowed,timecards:timekeepingAllowed,financialAccess})),[industry,poolService,recruitingAllowed,timekeepingAllowed,financialAccess,slug]);
+ const financialAccess=useWorkspaceFinancialAccess()===true;
+ const pathname=usePathname(),[recruitingAllowed,setRecruitingAllowed]=useState(false),[timekeepingAllowed,setTimekeepingAllowed]=useState(false),items=useMemo(()=>visibleNavigation(workspaceNavigation(slug,{poolService,partyRental:industry==="party_rental",recruiting:recruitingAllowed,timekeeping:timekeepingAllowed,timecards:timekeepingAllowed,financialAccess})),[industry,poolService,recruitingAllowed,timekeepingAllowed,financialAccess,slug]);
  const groupIds=useMemo(()=>items.filter(item=>item.children).map(item=>item.id),[items]);
  const activeGroup=activeNavigationGroup(pathname,items);
  const [expanded,setExpanded]=useState<string|null>(()=>activeGroup??null);
@@ -19,7 +21,6 @@ export function WorkspaceNav({slug,name,poolService=false,industry}:{slug:string
  },[activeGroup,groupIds]);
  useEffect(()=>{let active=true;void fetch(`/api/recruiting/${encodeURIComponent(slug)}/access`,{cache:"no-store"}).then(response=>response.ok?response.json():{allowed:false}).then(data=>{if(active)setRecruitingAllowed(data?.allowed===true);}).catch(()=>{if(active)setRecruitingAllowed(false);});return()=>{active=false;};},[slug]);
  useEffect(()=>{let active=true;void fetch(`/api/timekeeping/${encodeURIComponent(slug)}/access`,{cache:"no-store"}).then(response=>response.ok?response.json():{allowed:false}).then(data=>{if(active)setTimekeepingAllowed(data?.allowed===true);}).catch(()=>{if(active)setTimekeepingAllowed(false);});return()=>{active=false;};},[slug]);
- useEffect(()=>{let active=true;void fetch(`/api/workspace/${encodeURIComponent(slug)}/financial-access`,{cache:"no-store"}).then(response=>response.ok?response.json():{allowed:false}).then(data=>{if(active)setFinancialAccess(data?.allowed===true);}).catch(()=>{if(active)setFinancialAccess(false);});return()=>{active=false;};},[slug]);
  const toggle=(id:string)=>{
   setExpanded(current=>{
    const next=current===id?null:id;
