@@ -20,8 +20,8 @@ function SectionHeader({icon,title,description,onEdit,editable}:{icon:"briefcase
 }
 const modeLabel=(mode:string|undefined)=>({office:"Main office",custom:"Custom address",first_job:"First job",last_job:"Last job",none:"None"}[mode??""]??"Not configured");
 
-export function SettingsDashboard({section,business,timezone,editable,canDelete,entitlement,endpointDefaults,technicians,endpointOverrides,routingPolicy,numbering,payment,invoicePaymentOptions,automaticTaxReadiness,businessAction,routingAction,endpointAction,numberingAction,refreshStripeAction,syncStripeTaxSettingsAction,disconnectStripeAction,invoicePaymentOptionsAction,taxSettingsAction,deleteWorkspaceAction}:{
- section:"general"|"operations"|"billing"|"employees";
+export function SettingsDashboard({section,financialAccess,business,timezone,editable,canDelete,entitlement,endpointDefaults,technicians,endpointOverrides,routingPolicy,numbering,payment,invoicePaymentOptions,automaticTaxReadiness,businessAction,routingAction,endpointAction,numberingAction,refreshStripeAction,syncStripeTaxSettingsAction,disconnectStripeAction,invoicePaymentOptionsAction,taxSettingsAction,deleteWorkspaceAction}:{
+ section:"general"|"operations"|"billing"|"employees";financialAccess:boolean;
  business:Row;timezone:string;editable:boolean;canDelete:boolean;entitlement:Row;endpointDefaults:Row|null;technicians:Row[];endpointOverrides:Row[];routingPolicy:Row|null;numbering:EmployeeNumbering;payment:Row;invoicePaymentOptions:Row|null;
  automaticTaxReadiness:AutomaticTaxReadiness;
  businessAction:Action;routingAction:Action;endpointAction:Action;numberingAction:Action;refreshStripeAction:NoArgAction;syncStripeTaxSettingsAction:NoArgAction;disconnectStripeAction:Action;invoicePaymentOptionsAction:Action;taxSettingsAction:Action;deleteWorkspaceAction:Action;
@@ -35,7 +35,7 @@ export function SettingsDashboard({section,business,timezone,editable,canDelete,
  return <>
   <header className="settings-page-header"><span>Workspace configuration</span><h1>{{general:"General settings",operations:"Operations settings",billing:"Billing settings",employees:"Employee settings"}[section]}</h1><p>{{general:"Manage business information and workspace access.",operations:"Configure routing, dispatch, and field-work defaults.",billing:"Manage payment collection and customer invoice methods.",employees:"Configure employee records and numbering defaults."}[section]}</p></header>
 
-  {section==="general"&&<section className="settings-access-card">
+  {section==="general"&&financialAccess&&editable&&<section className="settings-access-card">
    <div className="settings-access-title"><div><span>Plan &amp; access</span><h2>{entitlement.name}</h2><p>{entitlement.key==="pilot"?"Your business currently has Servonas Pilot access. No payment method is required during the pilot.":"Your current access controls available workspace capabilities."}</p></div><b className={`estimate-status ${entitlement.status}`}>{String(entitlement.status).replaceAll("_"," ")}</b></div>
    <dl><div><i><CustomerActionIcon name="calendar"/></i><span><dt>Started</dt><dd>{started}</dd></span></div><div><i><CustomerActionIcon name="clock"/></i><span><dt>Ends</dt><dd>{ends}</dd></span></div><div><i><CustomerActionIcon name="briefcase"/></i><span><dt>Billing required</dt><dd>No</dd></span></div></dl>
    <details><summary>Included capabilities</summary><div className="settings-capabilities">{entitlement.capabilities.map((item:string)=><span key={item}>{item.replaceAll("_"," ")}</span>)}</div></details>
@@ -48,7 +48,7 @@ export function SettingsDashboard({section,business,timezone,editable,canDelete,
     <div><dt>Business name</dt><dd>{business.name}</dd></div><div><dt>Business email</dt><dd>{business.email||"Not provided"}</dd></div>
     <div><dt>Phone</dt><dd>{business.phone||"Not provided"}</dd></div><div><dt>Website</dt><dd>{business.website_url||"—"}</dd></div>
     <div><dt>Time zone</dt><dd>{business.timezone}</dd></div><div><dt>Brand color</dt><dd><i className="settings-color-dot" style={{background:business.primary_color??"#2563eb"}}/> {business.primary_color??"#2563eb"}</dd></div>
-    <div><dt>Address</dt><dd>{address}</dd></div><div><dt>Sales tax</dt><dd>{invoicePaymentOptions?.tax_enabled?`${(Number(invoicePaymentOptions.default_tax_rate_basis_points??0)/100).toFixed(2)}% manual rate`:"Disabled"}</dd></div>
+    <div><dt>Address</dt><dd>{address}</dd></div>{financialAccess&&<div><dt>Sales tax</dt><dd>{invoicePaymentOptions?.tax_enabled?`${(Number(invoicePaymentOptions.default_tax_rate_basis_points??0)/100).toFixed(2)}% manual rate`:"Disabled"}</dd></div>}
    </dl>
   </section>}
 

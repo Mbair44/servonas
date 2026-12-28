@@ -25,7 +25,20 @@ export function AuthenticatedAccountMenu({name,email}:{name:string;email:string}
  const pathname=usePathname(),menuRef=useRef<HTMLDetailsElement>(null);
  const match=pathname.match(/^\/app\/([^/]+)/),slug=match?.[1]??null;
  const [permissions,setPermissions]=useState<{slug:string;financial:boolean;members:boolean}|null>(null);
- useEffect(()=>{setPermissions(null);if(!slug)return;const controller=new AbortController();fetch(`/api/workspace/${encodeURIComponent(slug)}/menu-permissions`,{signal:controller.signal,cache:"no-store"}).then(r=>r.ok?r.json():null).then(p=>{if(p&&!controller.signal.aborted)setPermissions({...p,slug});}).catch(()=>{});return()=>controller.abort();},[slug]);
+ useEffect(()=>{
+  setPermissions(null);if(!slug)return;
+  let live=true,sequence=0;
+  const check=(clear=true)=>{const request=++sequence;if(clear)setPermissions(null);
+   void fetch(`/api/workspace/${encodeURIComponent(slug)}/menu-permissions`,{cache:"no-store"})
+    .then(r=>r.ok?r.json():null).then(p=>{if(live&&request===sequence)setPermissions(p?{...p,slug}:null);})
+    .catch(()=>{if(live&&request===sequence)setPermissions(null);});};
+  const menu=menuRef.current;
+  const onToggle=()=>{if(menu?.open)check();};
+  const onFocus=()=>check();
+  const timer=window.setInterval(()=>{if(menu?.open&&document.visibilityState==="visible")check(false);},5000);
+  check();menu?.addEventListener("toggle",onToggle);window.addEventListener("focus",onFocus);
+  return()=>{live=false;window.clearInterval(timer);menu?.removeEventListener("toggle",onToggle);window.removeEventListener("focus",onFocus);};
+ },[slug,pathname]);
  const current=permissions?.slug===slug?permissions:null;
  const initials=name.split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]?.toUpperCase()).join("")||"U";
  useEffect(()=>{

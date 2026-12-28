@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { canManageBusiness } from "@/lib/access";
-import { requireWorkspace,requireWorkspaceCapability } from "@/lib/workspace";
+import { requireWorkspace,requireWorkspaceCapability,requireFinancialWorkspace,requireFinancialWorkspaceCapability } from "@/lib/workspace";
 import { stripeClient,stripeProviderError } from "@/lib/stripeConnect";
 import { stripeAutomaticTaxReadiness } from "@/lib/financial/stripeTax";
 import {StripeTaxSettingsSyncError,syncConnectedStripeTaxSettings,type StripeTaxSettingsDiagnostic} from "@/lib/stripeTaxSettings";
@@ -27,7 +27,7 @@ export async function updateBusinessSettings(slug:string,formData:FormData){
 }
 
 export async function syncStripeTaxSettings(slug:string){
- const {supabase,business,role}=await requireWorkspaceCapability(slug,"business_onboarding");
+ const {supabase,business,role}=await requireFinancialWorkspaceCapability(slug,"business_onboarding");
  if(!canManageBusiness(role))redirect(`/app/${slug}/settings?error=${encodeURIComponent("Only owners and admins can sync Stripe Tax settings.")}#payments`);
  const {data:paymentAccount}=await supabase.from("business_payment_accounts").select("provider_account_id,country").eq("business_id",business.id).eq("provider","stripe").maybeSingle();
  let result:StripeTaxSettingsDiagnostic;
@@ -214,7 +214,7 @@ const stripeResult=(slug:string,kind:"success"|"error",message:string)=>`/app/${
 const taxResult=(slug:string,kind:"success"|"error",message:string)=>`/app/${slug}/settings/billing?${kind}=${encodeURIComponent(message)}#taxes`;
 
 export async function updateInvoicePaymentOptions(slug:string,formData:FormData){
- const {supabase,business,role}=await requireWorkspace(slug);
+ const {supabase,business,role}=await requireFinancialWorkspace(slug);
  if(!canManageBusiness(role))redirect(stripeResult(slug,"error","Only owners and admins can change payment options."));
  const acceptCheck=formData.get("acceptCheck")==="on",acceptPhone=formData.get("acceptPayByPhone")==="on";
   const checkPayableTo=text(formData,"checkPayableTo"),paymentPhone=text(formData,"paymentPhone");
@@ -239,7 +239,7 @@ export async function updateInvoicePaymentOptions(slug:string,formData:FormData)
 }
 
 export async function updateTaxSettings(slug:string,formData:FormData){
- const {supabase,business,role}=await requireWorkspace(slug);
+ const {supabase,business,role}=await requireFinancialWorkspace(slug);
  if(!canManageBusiness(role))redirect(taxResult(slug,"error","Only owners and admins can change tax settings."));
  const defaultTaxRate=text(formData,"defaultTaxRate");
  const defaultTaxRateBasisPoints=Math.round(Number(defaultTaxRate||0)*100);
@@ -330,7 +330,7 @@ export async function viewStripeAccount(slug:string){
  redirect(destination);
 }
 export async function refreshStripeStatus(slug:string){
- const {supabase,business,role}=await requireWorkspace(slug);
+ const {supabase,business,role}=await requireFinancialWorkspace(slug);
  if(role!=="owner"&&role!=="admin")redirect(paymentSetupUrl(slug,"error","Only owners and admins can manage payments."));
  const {data}=await supabase.from("business_payment_accounts").select("provider_account_id").eq("business_id",business.id).eq("provider","stripe").maybeSingle();
  if(!data?.provider_account_id)redirect(paymentSetupUrl(slug,"error","No payment account is connected."));
@@ -343,7 +343,7 @@ export async function refreshStripeStatus(slug:string){
 }
 
 export async function disconnectStripe(slug:string,formData:FormData){
- const {supabase,business,role}=await requireWorkspaceCapability(slug,"invoices");
+ const {supabase,business,role}=await requireFinancialWorkspaceCapability(slug,"invoices");
  if(!canManageBusiness(role))redirect(stripeResult(slug,"error","Only owners and admins can disconnect Stripe"));
  if(text(formData,"confirmation")!=="DISCONNECT")redirect(stripeResult(slug,"error","Type DISCONNECT to confirm"));
  const {data:paymentAccount}=await supabase.from("business_payment_accounts").select("provider_account_id")
