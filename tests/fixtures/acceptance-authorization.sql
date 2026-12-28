@@ -69,4 +69,27 @@ do $$ begin
  then raise exception 'Owner financial notification denied'; end if;
 end $$;
 reset role;
+-- Booking-only jobs must use reconciled ledger evidence without granting collection.
+insert into jobs(id,business_id,customer_id,title,status,starts_at,ends_at,subtotal,tax_amount,booking_source,payment_status)
+ select pg_temp.a('booking-only-job'),business_id,customer_id,'Synthetic booking only','scheduled',starts_at,ends_at,subtotal,tax_amount,booking_source,'partially_paid'
+ from jobs where id=pg_temp.a('job');
+insert into bookings(id,business_id,customer_id,job_id,rental_date,first_name,last_name,email,phone,address,city,zip_code,delivery_address,delivery_city,delivery_state,delivery_zip,
+ status,event_start_time,event_end_time,rental_starts_at,rental_ends_at,subtotal_cents,tax_cents,total_cents,amount_paid_cents,balance_due_cents)
+ select pg_temp.a('booking-only'),business_id,customer_id,pg_temp.a('booking-only-job'),rental_date+2,first_name,last_name,email,phone,address,city,zip_code,delivery_address,delivery_city,delivery_state,delivery_zip,
+ status,event_start_time,event_end_time,rental_starts_at+interval '2 days',rental_ends_at+interval '2 days',10776,0,10776,2085,8691 from bookings where id=pg_temp.a('booking');
+do $$ declare s jsonb; begin
+ s:=technician_operational_payment_summary_v2(pg_temp.a('booking-only-job'));
+ if s->>'payment_state'='fully_paid' then raise exception 'Missing ledger confirmed payment'; end if;
+end $$;
+insert into payments(business_id,booking_id,job_id,provider,provider_account_id,provider_payment_intent_id,status,amount_cents,
+ refunded_amount_cents,currency,idempotency_key,net_amount_cents,paid_at)
+ values(pg_temp.a('business'),pg_temp.a('booking-only'),pg_temp.a('booking-only-job'),'stripe','acct_fixture','pi_booking_only_fixture','succeeded',2085,0,'USD','booking-only-fixture',2085,now());
+update bookings set total_cents=10776,amount_paid_cents=2085,balance_due_cents=8691
+ where id=pg_temp.a('booking-only');
+do $$ declare s jsonb; begin
+ s:=technician_operational_payment_summary_v2(pg_temp.a('booking-only-job'));
+ if s->>'payment_state' is distinct from 'payment_required_before_delivery' or (s->>'collection_authorized')::boolean
+ then raise exception 'Booking-only evidence or collection guard failed: %',s; end if;
+end $$;
+reset role;
 rollback;
