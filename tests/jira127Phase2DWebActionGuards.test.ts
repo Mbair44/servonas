@@ -49,7 +49,8 @@ test("Stripe and billing settings reject a financially granted manager before pr
  const {canManageBusiness}=await import("../lib/access");
  const redirected=new Error("denied redirect"),calls:string[]=[];
  const context={business:{id:"tenant"},role:"manager",user:{id:"user"}};
- const workspace={requireWorkspace:async()=>context,requireWorkspaceCapability:async()=>context};
+ const workspace={requireWorkspace:async()=>context,requireWorkspaceCapability:async()=>context,
+  requireFinancialWorkspace:async()=>context,requireFinancialWorkspaceCapability:async()=>context};
  const unused=new Proxy(function(){throw new Error("Provider or database accessed before admin check");},{
   get(_target,key){if(key==="__esModule")return true;return unused;},
  });
