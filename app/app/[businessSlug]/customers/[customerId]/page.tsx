@@ -20,6 +20,7 @@ import {archiveCustomer,assignCustomerOperations,createServicePlan,deleteService
 import {archiveCustomerHvacEquipment,createCustomerHvacEquipment,updateCustomerHvacEquipment} from "../hvacEquipmentActions";
 import {createJob} from "../../jobs/actions";
 import {setCustomerReviewedOverride} from "../../reviews/actions";
+import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
 import {canonicalCustomerScope} from "@/lib/customerCanonical";
 import {CustomerMergeDrawer} from "@/components/CustomerMergeDrawer";
 import {CustomerMergeActivity} from "@/components/CustomerMergeActivity";
@@ -39,8 +40,8 @@ export default async function CustomerDetail({params,searchParams}:{params:Promi
  const customerId=scope.canonicalCustomerId,customerIds=scope.customerIds;
  const isHvac=hasIndustryCapability(business.industry_profile,"equipmentTracking")&&business.industry_profile==="hvac";
  const isPool=hasIndustryCapability(business.industry_profile,"poolServiceLogs");
- const [{data:customer},{data:locationsRaw},{data:jobsRaw},{data:plansRaw},{data:servicesRaw},{data:employees},{data:invoices,error:invoiceMetricsError},{data:payments,error:paymentMetricsError},{data:territories},{data:billingProfile},{data:billingSettings},{data:hvacEquipment,error:hvacEquipmentError},{data:recoveryMessages}]=await Promise.all([
-  (((supabase.from("customers") as any).select(financialReader?"id,business_id,first_name,last_name,company_name,email,phone,secondary_phone,preferred_contact_method,created_at,is_active,merged_into_customer_id,lead_source,marketing_email_status,tax_exempt,tax_exemption_reference":"id,business_id,first_name,last_name,company_name,email,phone,secondary_phone,preferred_contact_method,created_at,is_active,merged_into_customer_id,lead_source,marketing_email_status").eq("id",customerId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle()) as any),
+ const [{data:customer,error:customerError},{data:locationsRaw},{data:jobsRaw},{data:plansRaw},{data:servicesRaw},{data:employees},{data:invoices,error:invoiceMetricsError},{data:payments,error:paymentMetricsError},{data:territories},{data:billingProfile},{data:billingSettings},{data:hvacEquipment,error:hvacEquipmentError},{data:recoveryMessages}]=await Promise.all([
+  (((supabase.from("customers") as any).select(financialReader?"id,business_id,first_name,last_name,company_name,email,phone,secondary_phone,preferred_contact_method,created_at,is_active,merged_into_customer_id,lead_source,marketing_email_status":"id,business_id,first_name,last_name,company_name,email,phone,secondary_phone,preferred_contact_method,created_at,is_active,merged_into_customer_id,lead_source,marketing_email_status").eq("id",customerId).eq("business_id",business.id).eq("is_deleted",false).maybeSingle()) as any),
   (supabase.from("service_locations").select("id,business_id,customer_id,location_name,street_address,unit,city,state,postal_code,is_primary,default_technician_id,territory_id,geocoding_status,access_instructions,gate_code,parking_notes,pets_present,property_notes").in("customer_id",customerIds).eq("business_id",business.id).eq("is_deleted",false).order("is_primary",{ascending:false}) as any),
   (((supabase.from(financialReader?"jira127_financial_jobs":"jobs") as any).select(financialReader?"id,job_number,title,status,starts_at,ends_at,work_completed_at,total_amount,assigned_technician_id,recurring_service_series_id,service_plan_occurrence_id,occurrence_date,generation_type,cancellation_reason":"id,job_number,title,status,starts_at,ends_at,work_completed_at,assigned_technician_id,recurring_service_series_id,service_plan_occurrence_id,occurrence_date,generation_type,cancellation_reason").in("customer_id",customerIds).eq("business_id",business.id).eq("is_deleted",false).order("starts_at",{ascending:false,nullsFirst:false})) as any),
   (((supabase.from(financialReader?"jira127_financial_recurring_service_series":"recurring_service_series") as any).select(financialReader?"id,name,status,service_location_id,service_id,default_employee_id,start_date,end_date,first_recurring_date,cadence_unit,cadence_interval,default_duration_minutes,recurring_price,preferred_time_window,taxable,next_due_on,scheduling_mode,scheduling_flex_days,auto_dispatch":"id,name,status,service_location_id,service_id,default_employee_id,start_date,end_date,first_recurring_date,cadence_unit,cadence_interval,default_duration_minutes,preferred_time_window,next_due_on,scheduling_mode,scheduling_flex_days,auto_dispatch").in("customer_id",customerIds).eq("business_id",business.id).order("created_at",{ascending:false})) as any),
@@ -55,7 +56,16 @@ export default async function CustomerDetail({params,searchParams}:{params:Promi
   supabase.from("missed_call_recovery_messages").select("id,direction,body,ai_generated,delivery_status,created_at").eq("business_id",business.id).eq("customer_id",customerId).order("created_at"),
  ]);
  const locations=(locationsRaw??[]) as any[],jobs=(jobsRaw??[]) as any[],plans=(plansRaw??[]) as any[],services=(servicesRaw??[]) as any[];
+ if(customerError)throw new Error("Unable to load customer record.");
  if(!customer)notFound();
+ if(financialReader){
+  const admin=getSupabaseAdmin();
+  if(!admin)throw new Error("Customer tax settings are unavailable.");
+  const {data,error}=await admin.from("customers").select("tax_exempt,tax_exemption_reference")
+   .eq("business_id",business.id).eq("id",customerId).eq("is_deleted",false).maybeSingle();
+  if(error||!data)throw new Error("Unable to load customer tax settings.");
+  Object.assign(customer,data);
+ }
  const {data:mergeFeatureEnabled}=await supabase.rpc("customer_merge_feature_enabled",{p_business_id:business.id});
  const [{data:confirmedReviews},{data:reviewOverrides},{data:reviewRequestHistory}]=await Promise.all([
   supabase.from("google_review_customer_matches").select("id,google_reviews(reviewer_display_name,review_created_at,google_location_id)").eq("business_id",business.id).eq("customer_id",customerId).eq("status","confirmed"),
