@@ -1,6 +1,6 @@
 import {currentInvoiceIntentStatus} from "@/lib/financial/stripeInvoiceEventStatus";
 import {reconcileAutomaticFailure} from "@/lib/financial/reconcileAutomaticFailure";
-import {rentalReplayConflict,validRentalProviderAmounts,rentalStripeFeeBreakdown,type RentalPaymentEvidence} from "@/lib/rentalPaymentEvidence";
+import {rentalReplayConflict,validRentalProviderAmounts,validRentalGross,rentalStripeFeeBreakdown,type RentalPaymentEvidence} from "@/lib/rentalPaymentEvidence";
 import {verifiedRentalDeposit,rentalJobPaymentStatus} from "@/lib/rentalDepositFulfillment";
 import {deliverPaidBookingCommunications} from "@/lib/communications/paidBookingCommunications";
 import {processFeeIntentWebhook,isTerminalUnpaidCheckout} from "@/lib/pricing/feeIntentWebhook";
@@ -286,13 +286,31 @@ async function recordPaidRentalFailure(input:{
  }).eq("id",input.ledgerId).eq("processing_token",input.ledgerToken);
  console.error("PAID BOOKING FAILED TO CREATE JOB",recovery);
  if(input.businessId){
-  try{await createBusinessNotification({
-   businessId:input.businessId,type:"paid_booking_job_creation_failed",category:"payments",title:"Paid booking failed to create job",
-   body:"Stripe confirmed this payment, but Servonas could not finish the operational job. The payment must not be charged again.",
-   priority:"urgent",actionLabel:"Review booking",actionUrl:input.businessSlug?`/app/${input.businessSlug}/jobs`:null,
+  try{
+   const {data:booking}=await input.supabase.from("bookings")
+    .select("booking_number,deposit_cents,rental_starts_at,job_id,customers(first_name,last_name)")
+    .eq("id",input.bookingId).eq("business_id",input.businessId).maybeSingle();
+   const customer=booking?.customers as unknown as {first_name?:string;last_name?:string}|null;
+   const name=[customer?.first_name,customer?.last_name].filter(Boolean).join(" ")||"Customer";
+   const reference=booking?.booking_number? `#${booking.booking_number}` : input.bookingId;
+   const amount=typeof booking?.deposit_cents==="number"?` $ ${(booking.deposit_cents/100).toFixed(2)}`.replace("$ ","$"):"";
+   const date=booking?.rental_starts_at?new Intl.DateTimeFormat("en-US",{timeZone:"America/Phoenix",dateStyle:"medium"}).format(new Date(booking.rental_starts_at)):"";
+   const feeFailure=failure.message.includes("fee breakdown");
+   await createBusinessNotification({
+   businessId:input.businessId,type:"paid_booking_recovery_required",category:"payments",
+   title:feeFailure?"Deposit fee reconciliation required":"Paid booking requires review",
+   body:`${name}, booking ${reference}${amount}${date?" · "+date:""}${booking?.job_id?" · Job "+booking.job_id:""}. Stripe payment needs review at ${failure.operation}. Do not collect the deposit again.`,
+   priority:"urgent",actionLabel:"Review booking",actionUrl:input.businessSlug?`/app/${encodeURIComponent(input.businessSlug)}/bookings?booking=${encodeURIComponent(input.bookingId)}`:null,
    externalResourceId:input.bookingId,dedupeKey:`paid-booking-job-failure:${input.bookingId}`,
-   metadata:{stripeEventId:input.event.id,checkoutSessionId:input.checkoutSessionId,paymentIntentId:input.paymentIntentId,bookingId:input.bookingId,customerId:input.customerId,jobId:input.jobId,failingOperation:failure.operation,retryState:"retryable"},
-  });}catch(notificationError){console.error("Paid booking failure notification could not be saved",{businessId:input.businessId,bookingId:input.bookingId,message:notificationError instanceof Error?notificationError.message:"unknown"});}
+   metadata:{stripeEventId:input.event.id,checkoutSessionId:input.checkoutSessionId,paymentIntentId:input.paymentIntentId,bookingId:input.bookingId,customerId:input.customerId,jobId:booking?.job_id??input.jobId,failingOperation:failure.operation,retryState:"retryable"},
+   });
+   // Refresh legacy alerts in place so their original deduplication key survives.
+   await input.supabase.from("business_notifications").update({type:"paid_booking_recovery_required",
+    title:feeFailure?"Deposit fee reconciliation required":"Paid booking requires review",
+    body:`${name}, booking ${reference}${amount}${date?" · "+date:""}. Review ${failure.operation}. Do not collect the deposit again.`,
+    updated_at:new Date().toISOString()}).eq("business_id",input.businessId)
+    .eq("dedupe_key",`paid-booking-job-failure:${input.bookingId}`).neq("status","resolved");
+  }catch(notificationError){console.error("Paid booking failure notification could not be saved",{businessId:input.businessId,bookingId:input.bookingId,message:notificationError instanceof Error?notificationError.message:"unknown"});}
  }
 }
 
@@ -482,38 +500,55 @@ export async function POST(request: Request) {
         if(!intent?.id||intent.status!=="succeeded"||session.payment_status!=="paid"||!businessId)throw new PaidRentalWebhookError("Stripe payment identity is incomplete.","persist_payment_ledger","payments",422,null);
         const charge=typeof intent.latest_charge==="object"?intent.latest_charge as Stripe.Charge:null;
         const balanceTransaction=charge&&typeof charge.balance_transaction==='object'?charge.balance_transaction as Stripe.BalanceTransaction:null;
-        let processingFeeCents=Number(balanceTransaction?.fee??0),platformFeeCents=Number(charge?.application_fee_amount??0),netAmountCents=amountPaidCents-processingFeeCents-platformFeeCents;
+        let processingFeeCents:number|null=Number(balanceTransaction?.fee??0),platformFeeCents:number|null=Number(charge?.application_fee_amount??0),netAmountCents:number|null=amountPaidCents-processingFeeCents-platformFeeCents;
         const depositRequest=session.metadata?.payment_kind==="rental_deposit_request";
         let verifiedDeposit: {deposit_cents:number;amount_paid_cents:number;discount_cents:number;cumulativePaid:number}|null=null;
         let repairedWithoutResend=false;
 
         if(depositRequest){
           const fees=balanceTransaction?rentalStripeFeeBreakdown({amount:balanceTransaction.amount,fee:balanceTransaction.fee,
-            net:balanceTransaction.net,applicationFee:platformFeeCents,currency:balanceTransaction.currency,details:balanceTransaction.fee_details??null}):null;
-          if(!fees)throw new PaidRentalWebhookError("Stripe deposit fee breakdown requires reconciliation.","verify_deposit_payment","payments",503,null);
-          processingFeeCents=fees.processing;platformFeeCents=fees.platform;netAmountCents=fees.net;
+            net:balanceTransaction.net,applicationFee:platformFeeCents!,currency:balanceTransaction.currency,details:balanceTransaction.fee_details??null}):null;
+          // A verified gross payment remains visible while fee evidence is pending.
+          processingFeeCents=fees?.processing??null;platformFeeCents=fees?.platform??null;netAmountCents=fees?.net??null;
           const accountId=typeof event.account==="string"?event.account:null;
           const [bookingRead,accountRead,attemptRead,paymentRead]=await Promise.all([
             supabase.from("bookings").select("business_id,customer_id,job_id,status,total_cents,deposit_cents,amount_paid_cents,discount_cents,stripe_checkout_session_id,agreement_accepted_at,payment_reconciliation_status").eq("id",bookingId).eq("business_id",businessId).maybeSingle(),
             supabase.from("business_payment_accounts").select("provider_account_id").eq("business_id",businessId).eq("provider","stripe").maybeSingle(),
             supabase.from("rental_deposit_checkout_attempts").select("amount_cents,account_id").eq("business_id",businessId).eq("booking_id",bookingId).eq("session_id",session.id).is("retired_at",null).maybeSingle(),
-            supabase.from("payments").select("id,business_id,booking_id,customer_id,job_id,invoice_id,provider_account_id,provider_payment_intent_id,provider_checkout_session_id,provider_charge_id,amount_cents,status,currency,payment_purpose,idempotency_key,payment_method_type,processing_fee_cents,platform_fee_cents,net_amount_cents").eq("business_id",businessId).eq("provider","stripe").eq("provider_account_id",accountId??"").eq("provider_payment_intent_id",intent.id).maybeSingle(),
+            supabase.from("payments").select("id,business_id,booking_id,customer_id,job_id,invoice_id,provider_account_id,provider_payment_intent_id,provider_checkout_session_id,provider_charge_id,amount_cents,status,currency,payment_purpose,idempotency_key,payment_method_type,processing_fee_cents,platform_fee_cents,net_amount_cents,fee_reconciliation_status").eq("business_id",businessId).eq("provider","stripe").eq("provider_account_id",accountId??"").eq("provider_payment_intent_id",intent.id).maybeSingle(),
           ]);
           for(const read of [bookingRead,accountRead,attemptRead,paymentRead])requireDatabaseSuccess(read.error,"verify_deposit_payment","bookings");
           const b=bookingRead.data,a=attemptRead.data,p=paymentRead.data;
-          if(!b||!accountId||!charge?.id||!balanceTransaction||!paymentMethod?.type||
+          const chargeIntent=typeof charge?.payment_intent==="string"?charge.payment_intent:charge?.payment_intent?.id;
+          const balanceSource=balanceTransaction?(typeof balanceTransaction.source==="string"?balanceTransaction.source:balanceTransaction.source?.id):null;
+          if(!b||!accountId||!charge?.id||!paymentMethod?.type||
             session.id!==eventSession.id||session.metadata?.booking_id!==bookingId||session.metadata?.business_id!==businessId||
-            !validRentalProviderAmounts({amount:amountPaidCents,intentAmount:Number(intent.amount_received),chargeAmount:Number(charge.amount_captured),
-              balanceAmount:Number(balanceTransaction.amount),balanceNet:Number(balanceTransaction.net),processingFee:processingFeeCents,
-              platformFee:platformFeeCents,currency:session.currency??"",intentCurrency:intent.currency,chargeCurrency:charge.currency,
-              balanceCurrency:balanceTransaction.currency,chargePaid:charge.paid&&charge.status==="succeeded",
-              chargeSourceMatches:(typeof balanceTransaction.source==="string"?balanceTransaction.source:balanceTransaction.source?.id)===charge.id}))
+            !validRentalGross({amount:amountPaidCents,intentAmount:Number(intent.amount_received),chargeAmount:Number(charge.amount_captured),
+              currency:session.currency??"",intentCurrency:intent.currency,chargeCurrency:charge.currency,
+              chargePaid:charge.paid&&charge.status==="succeeded",chargeIntentMatches:chargeIntent===intent.id,
+              refundedAmount:charge.amount_refunded,refunded:charge.refunded})||
+            (balanceTransaction&&(balanceSource!==charge.id||balanceTransaction.amount!==amountPaidCents||
+              balanceTransaction.currency.toLowerCase()!==session.currency?.toLowerCase())))
             throw new PaidRentalWebhookError("Stripe deposit evidence is incomplete or inconsistent.","verify_deposit_payment","payments",503,null);
           const evidence:RentalPaymentEvidence={businessId,bookingId,customerId:b.customer_id,jobId:b.job_id,accountId,
             intentId:intent.id,sessionId:session.id,chargeId:charge.id,amount:amountPaidCents,currency:session.currency!,
             method:paymentMethod.type,processingFee:processingFeeCents,platformFee:platformFeeCents,net:netAmountCents};
-          const conflict=p?rentalReplayConflict(p,evidence):null;
+          // Compare identity before updating any pending fee record.
+          const comparison=p&&p.fee_reconciliation_status==="pending"
+            ? {...evidence,processingFee:null,platformFee:null,net:null}
+            : p&&processingFeeCents===null
+              ? {...evidence,processingFee:p.processing_fee_cents,platformFee:p.platform_fee_cents,net:p.net_amount_cents}
+              : evidence;
+          const conflict=p?rentalReplayConflict(p,comparison):null;
           if(conflict)throw new PaidRentalWebhookError(`Stripe deposit ${conflict} conflict requires reconciliation.`,"verify_deposit_payment","payments",409,null);
+          if(p&&p.fee_reconciliation_status==="pending"&&fees){
+            const reconciled=await supabase.rpc("reconcile_rental_deposit_fees",{p_business:businessId,p_payment:p.id,
+              p_account:accountId,p_intent:intent.id,p_charge:charge.id,p_amount:amountPaidCents,
+              p_processing:fees.processing,p_platform:fees.platform,p_net:fees.net});
+            requireDatabaseSuccess(reconciled.error,"reconcile_deposit_fees","payments");
+          } else if(p&&p.fee_reconciliation_status==="reconciled"&&processingFeeCents===null){
+            processingFeeCents=p.processing_fee_cents;platformFeeCents=p.platform_fee_cents;netAmountCents=p.net_amount_cents;
+          }
           if(p){
             const repair=await supabase.from("billing_audit_events").select("id").eq("business_id",businessId)
               .eq("payment_id",p.id).eq("event_type","rental_booking_reconciled").maybeSingle();
@@ -588,13 +623,21 @@ export async function POST(request: Request) {
         requireDatabaseSuccess(closed.error,"close_checkout_claim","p0_booking_checkout_claims");
         const processed=await supabase.from("payment_webhook_events").update({processing_status:"processed",processed_at:new Date().toISOString(),last_error:null,safe_metadata:{workflow:"rental_booking",business_id:businessId,business_slug:businessSlug,booking_id:bookingId,job_id:jobId,checkout_session_id:session.id,payment_intent_id:paymentIntentId,payment_status:"succeeded"}}).eq("id",ledgerId).eq("processing_token",ledgerToken??"").select("id").maybeSingle();
         requireDatabaseSuccess(processed.error,"webhook_ledger_complete","payment_webhook_events");if(!processed.data)throw new Error("Webhook completion requires reconciliation.");
-        if(businessId)await supabase.from("business_notifications").update({status:"resolved",resolved_at:new Date().toISOString(),updated_at:new Date().toISOString(),metadata:{bookingId,jobId,retryState:"recovered"}}).eq("business_id",businessId).eq("dedupe_key",`paid-booking-job-failure:${bookingId}`);
+        if(businessId&&(!depositRequest||processingFeeCents!==null))await supabase.from("business_notifications").update({status:"resolved",resolved_at:new Date().toISOString(),updated_at:new Date().toISOString(),metadata:{bookingId,jobId,retryState:"recovered"}}).eq("business_id",businessId).eq("dedupe_key",`paid-booking-job-failure:${bookingId}`);
         if(businessId)await Promise.allSettled([
           recordBookingFunnelEvent(supabase,{businessId,sessionId:session.metadata?.attribution_session_id,event:"booking_completed",eventKey:`${bookingId}:booking_completed`,bookingId,inventoryItemId:session.metadata?.inventory_item_ids?.split(",")[0]??null,metadata:{payment_mode:"stripe",item_count:Number(session.metadata?.item_count??0)},bookingTotalCents:finalTotalCents,amountPaidCents,currency:String(session.currency??"usd").toUpperCase()}),
           recordBookingFunnelEvent(supabase,{businessId,sessionId:session.metadata?.attribution_session_id,event:"payment_completed",eventKey:`${bookingId}:payment_completed`,bookingId,inventoryItemId:session.metadata?.inventory_item_ids?.split(",")[0]??null,metadata:{payment_mode:"stripe",item_count:Number(session.metadata?.item_count??0)},bookingTotalCents:finalTotalCents,amountPaidCents,currency:String(session.currency??"usd").toUpperCase()}),
           recordBookingFunnelEvent(supabase,{businessId,sessionId:session.metadata?.attribution_session_id,event:"payment_succeeded",eventKey:`${bookingId}:payment_succeeded`,bookingId,inventoryItemId:session.metadata?.inventory_item_ids?.split(",")[0]??null,metadata:{payment_mode:"stripe"},bookingTotalCents:finalTotalCents,amountPaidCents,currency:String(session.currency??"usd").toUpperCase()}),
           recordBookingFunnelEvent(supabase,{businessId,sessionId:session.metadata?.attribution_session_id,event:"booking_confirmed",eventKey:`${bookingId}:booking_confirmed`,bookingId,inventoryItemId:session.metadata?.inventory_item_ids?.split(",")[0]??null,metadata:{payment_mode:"stripe"},bookingTotalCents:finalTotalCents,amountPaidCents,currency:String(session.currency??"usd").toUpperCase()}),
         ]);
+        if(businessId&&depositRequest&&processingFeeCents===null){
+          await createBusinessNotification({businessId,type:"paid_booking_recovery_required",category:"payments",
+            title:"Deposit recorded, fees awaiting reconciliation",
+            body:`Booking ${bookingId}: the verified deposit was recorded. Stripe fee evidence is pending. Do not collect the deposit again.`,
+            priority:"urgent",actionLabel:"Review booking",actionUrl:businessSlug?`/app/${encodeURIComponent(businessSlug)}/bookings?booking=${encodeURIComponent(bookingId)}`:null,
+            externalResourceId:bookingId,dedupeKey:`paid-booking-job-failure:${bookingId}`,
+            metadata:{bookingId,jobId,failingOperation:"reconcile_deposit_fees",retryState:"pending_fees"}});
+        }
         if(businessId&&!repairedWithoutResend)await deliverPaidBookingCommunications({businessId,bookingId,jobId,businessSlug});
         // Receipt URL enrichment is independent of message delivery.
         try{

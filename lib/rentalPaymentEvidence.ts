@@ -1,13 +1,13 @@
 export type RentalPaymentEvidence={
  businessId:string;bookingId:string;customerId:string|null;jobId:string|null;accountId:string;
  intentId:string;sessionId:string;chargeId:string;amount:number;currency:string;method:string;
- processingFee:number;platformFee:number;net:number;
+ processingFee:number|null;platformFee:number|null;net:number|null;
 };
 export type RecordedRentalPayment={
  business_id:string;booking_id:string;customer_id:string|null;job_id:string|null;invoice_id:string|null;
  provider_account_id:string|null;provider_payment_intent_id:string|null;provider_checkout_session_id:string|null;
  provider_charge_id:string|null;amount_cents:number;status:string;currency:string;payment_purpose:string|null;
- idempotency_key:string|null;payment_method_type:string|null;processing_fee_cents:number;platform_fee_cents:number;net_amount_cents:number;
+ idempotency_key:string|null;payment_method_type:string|null;processing_fee_cents:number|null;platform_fee_cents:number|null;net_amount_cents:number|null;
 };
 // A replay must agree with both the provider evidence and the immutable ledger.
 // Never substitute stored fees for conflicting provider evidence.
@@ -18,7 +18,7 @@ export function rentalReplayConflict(p:RecordedRentalPayment,e:RentalPaymentEvid
    p.currency?.toUpperCase()!==e.currency.toUpperCase()||p.payment_purpose!=="deposit"||
    p.idempotency_key!==`rental:${e.accountId}:${e.intentId}`||p.payment_method_type!==e.method)return "identity";
  if(Number(p.amount_cents)!==e.amount)return "amount";
- if(Number(p.processing_fee_cents)!==e.processingFee||Number(p.platform_fee_cents)!==e.platformFee||Number(p.net_amount_cents)!==e.net)return "fees";
+ if(p.processing_fee_cents!==e.processingFee||p.platform_fee_cents!==e.platformFee||p.net_amount_cents!==e.net)return "fees";
  return null;
 }
 export function validRentalProviderAmounts(input:{amount:number;intentAmount:number;chargeAmount:number;balanceAmount:number;
@@ -45,4 +45,12 @@ export function rentalStripeFeeBreakdown(input:{amount:number;fee:number;net:num
  const platform=details.filter(d=>d.type==="application_fee").reduce((sum,d)=>sum+d.amount,0);
  if(total!==fee||platform!==applicationFee)return null;
  return {processing:fee-platform,platform,net};
+}
+
+export function validRentalGross(input:{amount:number;intentAmount:number;chargeAmount:number;currency:string;
+ intentCurrency:string;chargeCurrency:string;chargePaid:boolean;chargeIntentMatches:boolean;refundedAmount:number;refunded:boolean}){
+ const x=input;
+ return Number.isSafeInteger(x.amount)&&x.amount>0&&x.amount===x.intentAmount&&x.amount===x.chargeAmount&&
+  x.currency.toLowerCase()==="usd"&&[x.intentCurrency,x.chargeCurrency].every(c=>c.toLowerCase()==="usd")&&
+  x.chargePaid&&x.chargeIntentMatches&&x.refundedAmount===0&&!x.refunded;
 }
