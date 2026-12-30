@@ -303,7 +303,14 @@ async function recordPaidRentalFailure(input:{
    priority:"urgent",actionLabel:"Review booking",actionUrl:input.businessSlug?`/app/${encodeURIComponent(input.businessSlug)}/bookings?booking=${encodeURIComponent(input.bookingId)}`:null,
    externalResourceId:input.bookingId,dedupeKey:`paid-booking-job-failure:${input.bookingId}`,
    metadata:{stripeEventId:input.event.id,checkoutSessionId:input.checkoutSessionId,paymentIntentId:input.paymentIntentId,bookingId:input.bookingId,customerId:input.customerId,jobId:booking?.job_id??input.jobId,failingOperation:failure.operation,retryState:"retryable"},
-  });}catch(notificationError){console.error("Paid booking failure notification could not be saved",{businessId:input.businessId,bookingId:input.bookingId,message:notificationError instanceof Error?notificationError.message:"unknown"});}
+   });
+   // Refresh legacy alerts in place so their original deduplication key survives.
+   await input.supabase.from("business_notifications").update({type:"paid_booking_recovery_required",
+    title:feeFailure?"Deposit fee reconciliation required":"Paid booking requires review",
+    body:`${name}, booking ${reference}${amount}${date?" · "+date:""}. Review ${failure.operation}. Do not collect the deposit again.`,
+    updated_at:new Date().toISOString()}).eq("business_id",input.businessId)
+    .eq("dedupe_key",`paid-booking-job-failure:${input.bookingId}`).neq("status","resolved");
+  }catch(notificationError){console.error("Paid booking failure notification could not be saved",{businessId:input.businessId,bookingId:input.bookingId,message:notificationError instanceof Error?notificationError.message:"unknown"});}
  }
 }
 
