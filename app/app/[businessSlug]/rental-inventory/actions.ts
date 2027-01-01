@@ -6,7 +6,7 @@ import {revalidatePath} from "next/cache";
 import {redirect} from "next/navigation";
 import {canManageBusiness} from "@/lib/access";
 import {getSupabaseAdmin} from "@/lib/supabaseAdmin";
-import {requireWorkspace} from "@/lib/workspace";
+import {requireWorkspace,resolveWorkspaceFinancialAccess} from "@/lib/workspace";
 import type {SupabaseClient} from "@supabase/supabase-js";
 import {buildImageVariantPaths,imageVariantCacheControl} from "@/lib/storageImageVariants";
 import {validStripeTaxCode} from "@/lib/stripeTaxCodes";
@@ -52,6 +52,7 @@ async function context(slug:string){
  const workspace=await requireWorkspace(slug);
  if(workspace.business.industry_profile!=="party_rental")redirect(`/app/${slug}`);
  if(!canManageBusiness(workspace.role))redirect(path(slug,"error","Only owners and administrators can manage rental inventory."));
+ if(!await resolveWorkspaceFinancialAccess(workspace))redirect(path(slug,"error","Financial authorization is required to manage rental inventory."));
  return workspace;
 }
 

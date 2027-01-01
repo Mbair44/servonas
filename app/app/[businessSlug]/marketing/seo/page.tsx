@@ -64,7 +64,7 @@ export default async function LocalSeoPage({
   ] = await Promise.all([
     supabase.from("business_website_settings").select("public_slug,status,custom_domain,domain_status,hero_heading,hero_subheading,about_text,photo_urls,google_reviews").eq("business_id", business.id).maybeSingle(),
     supabase.from("services").select("id,name,description,price_amount,price_label,active").eq("business_id", business.id).eq("is_deleted", false).order("name"),
-    supabase.from("inventory_items").select("id,name,description,daily_price_cents,image_url,active").eq("business_id", business.id).eq("active", true).order("name"),
+    supabase.from("jira127_financial_inventory_items").select("id,name,description,daily_price_cents,image_url,active").eq("business_id", business.id).eq("active", true).order("name"),
     supabase.from("workforce_territories").select("id,name").eq("business_id", business.id).eq("is_active", true).order("name"),
     supabase.from("bookings").select("id,service_id,created_at,status,service_location_id").eq("business_id", business.id).gte("created_at", new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString()).in("status", ["confirmed", "paid"]),
     supabase.from("service_locations").select("id,city,state").eq("business_id", business.id).eq("is_deleted", false),

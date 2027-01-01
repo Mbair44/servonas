@@ -1,0 +1,25 @@
+name: Rental authorization regression
+on:
+  pull_request:
+    paths:
+      - 'app/app/**/rental-inventory/**'
+      - 'app/app/**/marketing/**'
+      - 'lib/themedBannerEligibility.ts'
+      - 'lib/databaseReadError.ts'
+      - 'lib/website-builder/editor-data.ts'
+      - 'tests/**rental*'
+      - 'tests/fixtures/rental-authorization/**'
+      - 'scripts/test-rental-authorization-postgres.sh'
+      - '.github/workflows/rental-authorization.yml'
+  workflow_dispatch:
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/databaseReadError.test.ts tests/rentalAuthorizationRegression.test.ts
+      - name: Run PostgreSQL authorization checks
+        run: docker run --rm --user postgres -v "$PWD:/work:ro" -w /work -e PG_BIN=/usr/lib/postgresql/17/bin postgres:17 bash scripts/test-rental-authorization-postgres.sh

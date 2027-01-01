@@ -28,7 +28,7 @@ export async function loadEditor(slug:string):Promise<EditorData>{
  const [draft,assets,items,categories,booking,territories,settings]=await Promise.all([
   supabase.from("website_visual_drafts").select("document,version").eq("business_id",b).maybeSingle(),
   supabase.from("website_visual_assets").select("id,storage_key,alt_text").eq("business_id",b).order("created_at",{ascending:false}),
-  supabase.from("inventory_items").select("id,name,description,daily_price_cents,category_id,category,active,image_url").eq("business_id",b).eq("active",true).order("name"),
+  supabase.from("jira127_financial_inventory_items").select("id,name,description,daily_price_cents,category_id,category,active,image_url").eq("business_id",b).eq("active",true).order("name"),
   supabase.from("rental_inventory_categories").select("id,name").eq("business_id",b).order("name"),
   supabase.from("booking_settings").select("enabled,public_slug").eq("business_id",b).maybeSingle(),
   supabase.from("workforce_territories").select("name").eq("business_id",b).eq("is_active",true),

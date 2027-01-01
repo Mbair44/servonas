@@ -14,7 +14,7 @@ export function bannerMatches(rows:any[],inventoryIds:string[],date:string):Bann
 }
 export async function loadBannerMatches(db:any,businessId:string,ids:string[],date:string){
  const {data,error}=await db.from("rental_themed_banners").select("id,available_from,available_until,job_addon_catalog!inner(id,name,public_description,image_url,default_unit_price_cents,is_taxable,tax_code,is_active,customer_visible,visibility),rental_themed_banner_compatible_inventory!inner(inventory_item_id)")
- .eq("business_id",businessId).or(`available_from.is.null,available_from.lte.${date}`).or(`available_until.is.null,available_until.gte.${date}`);
+ .eq("business_id",businessId).eq("job_addon_catalog.business_id",businessId).eq("rental_themed_banner_compatible_inventory.business_id",businessId).or(`available_from.is.null,available_from.lte.${date}`).or(`available_until.is.null,available_until.gte.${date}`);
  if(error)throw Error("Banner compatibility could not be verified.");
  return bannerMatches(data??[],ids,date);
 }
