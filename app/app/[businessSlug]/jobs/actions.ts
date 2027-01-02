@@ -58,12 +58,12 @@ async function ownedRecord(
   businessId: string,
 ) {
   if (!id) return null;
-  const fields = table === "service_locations" ? "id,customer_id" : "id";
+  const fields = table === "service_locations" ? "id,customer_id,street_address,unit,city,state,postal_code" : "id";
   let query = supabase.from(table).select(fields).eq("id", id).eq("business_id", businessId);
   if (table !== "technician_profiles") query = query.eq("is_deleted", false);
   else query = query.eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true);
   const { data } = await query.maybeSingle();
-  return data;
+  return data as { id: string; customer_id?: string; street_address?: string | null; unit?: string | null; city?: string | null; state?: string | null; postal_code?: string | null } | null;
 }
 
 export async function prepareJob(
