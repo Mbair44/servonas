@@ -69,7 +69,7 @@ export default async function ManageBookingPage({ params,searchParams }: { param
   const payment=booking.status==="pending_payment"?{received:Number(booking.amount_paid_cents??0),due:depositDue??0}:mixed?mixedBookingBalance(booking):{received:effective.amountPaidCents-effective.refundedCents,due:effective.collectableBalanceCents};
   const needsReview=(booking.status==="pending_payment"?depositDue===null:!mixed&&recoveryBalance(booking)===null)||await bookingPaymentNeedsReview(db,access.business_id,booking.job_id);
   const claimHistory=await db.from("p0_booking_checkout_claims").select("id,status")
-    .eq("business_id",access.business_id).eq("booking_id",access.booking_id).limit(1);
+    .eq("business_id",access.business_id).eq("booking_id",access.booking_id).eq("status","active").limit(1);
   const reuseRequired=booking.status!=="pending_payment"&&Boolean(claimHistory.error||claimHistory.data?.length);
   // One-time recovery uses Checkout and never changes the scheduled card.
   const canUpdateCard=canReplaceScheduledCard(booking)&&bundle?.bundle_snapshot?.version!==2;
