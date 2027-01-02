@@ -98,3 +98,51 @@ export async function resolveBookingDeposit(slug:string,jobId:string){
   return {ok:true};
  }catch(e){return {error:e instanceof Error?e.message:"Checkout requires review."};}
 }
+
+/** Close an abandoned customer balance checkout before a staff card charge. */
+export async function expireUnpaidBalanceCheckout(slug:string,jobId:string):Promise<{ok?:boolean;error?:string}>{
+ const {business,user}=await requireFinancialWorkspace(slug);
+ const db=getSupabaseAdmin();if(!db)return {error:"Booking storage is unavailable."};
+ const {data:booking,error:bookingError}=await db.from("bookings")
+  .select("id,status,balance_due_cents,payment_reconciliation_status")
+  .eq("business_id",business.id).eq("job_id",jobId).maybeSingle();
+ if(bookingError||!booking||!["confirmed","paid","completed"].includes(booking.status)||
+    booking.payment_reconciliation_status!=="clear"||Number(booking.balance_due_cents)<=0)
+  return {error:"This booking requires payment review."};
+ const {data:claim,error:claimError}=await db.from("p0_booking_checkout_claims")
+  .select("id,session_id,amount_cents").eq("business_id",business.id).eq("booking_id",booking.id)
+  .eq("status","active").maybeSingle();
+ if(claimError||!claim?.session_id||Number(claim.amount_cents)!==Number(booking.balance_due_cents))
+  return {error:"The active checkout requires payment review."};
+ const {data:account,error:accountError}=await db.from("business_payment_accounts")
+  .select("provider_account_id").eq("business_id",business.id).eq("provider","stripe").maybeSingle();
+ if(accountError||!account?.provider_account_id)return {error:"Stripe account is unavailable."};
+ try{
+  const [{stripeClient},{isVerifiedUnpaidBalanceCheckout}]=await Promise.all([
+   import("@/lib/stripeConnect"),import("@/lib/bookingManage/expireBalanceCheckout")]);
+  const stripe=stripeClient(),options={stripeAccount:account.provider_account_id};
+  const identity={sessionId:claim.session_id,bookingId:booking.id,businessId:business.id,amountCents:Number(claim.amount_cents)};
+  let session=await stripe.checkout.sessions.retrieve(claim.session_id,{expand:["payment_intent"]},options);
+  if(!isVerifiedUnpaidBalanceCheckout(session,identity))return {error:"This checkout is no longer safely cancelable. Review its payment status."};
+  if(session.status==="open")await stripe.checkout.sessions.expire(session.id,{},options);
+  session=await stripe.checkout.sessions.retrieve(claim.session_id,{expand:["payment_intent"]},options);
+  if(!isVerifiedUnpaidBalanceCheckout(session,identity,true))return {error:"The checkout requires payment review before its lock can be cleared."};
+  const {data:closed,error:closeError}=await db.from("p0_booking_checkout_claims")
+   .update({status:"expired",updated_at:new Date().toISOString()}).eq("id",claim.id)
+   .eq("business_id",business.id).eq("booking_id",booking.id).eq("session_id",claim.session_id)
+   .eq("status","active").select("id").maybeSingle();
+  if(closeError)return {error:"Stripe checkout expired, but its booking lock needs support review."};
+  if(!closed){
+   const {data:current}=await db.from("p0_booking_checkout_claims").select("status").eq("id",claim.id).maybeSingle();
+   if(current?.status!=="expired")return {error:"The checkout status changed. Review payment before charging."};
+  }
+  await db.from("booking_change_audit").insert({booking_id:booking.id,business_id:business.id,
+   change_source:"staff",change_type:"balance_checkout_expired",
+   new_values:{actor_user_id:user.id,checkout_session_id:claim.session_id,amount_cents:claim.amount_cents}});
+  const {revalidatePath}=await import("next/cache");revalidatePath(`/app/${slug}/jobs/${jobId}`);
+  return {ok:true};
+ }catch(error){
+  console.error("Balance checkout expiration failed",{businessId:business.id,bookingId:booking.id,error});
+  return {error:"Could not verify and expire this checkout. Please retry or contact support."};
+ }
+}
