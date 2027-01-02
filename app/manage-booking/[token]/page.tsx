@@ -33,7 +33,7 @@ export default async function ManageBookingPage({ params,searchParams }: { param
   // Keep the access-critical booking lookup independent from optional nested
   // relations. A missing PostgREST relationship or a not-yet-applied optional
   // migration must not turn a valid manage link into a misleading 404.
-  const { data: booking, error: bookingError } = await db.from("bookings").select("booking_number,status,payment_request_expires_at,payment_request_never_expires,event_start_time,event_end_time,rental_starts_at,rental_ends_at,job_id,delivery_address,delivery_city,delivery_state,delivery_zip,subtotal_cents,discount_cents,tax_cents,delivery_fee_cents,total_cents,deposit_cents,amount_paid_cents,refunded_cents,balance_due_cents,balance_charge_scheduled_for,final_payment_authorized_at,final_payment_authorization_version,updated_at,tax_snapshot,business_id,customer_id").eq("id", access.booking_id).eq("business_id", access.business_id).maybeSingle();
+  const { data: booking, error: bookingError } = await db.from("bookings").select("booking_number,status,payment_request_expires_at,payment_request_never_expires,event_start_time,event_end_time,rental_starts_at,rental_ends_at,job_id,delivery_address,delivery_city,delivery_state,delivery_zip,subtotal_cents,discount_cents,tax_cents,delivery_fee_cents,total_cents,deposit_cents,amount_paid_cents,refunded_cents,balance_due_cents,balance_charge_scheduled_for,final_payment_authorized_at,final_payment_authorization_version,payment_reconciliation_status,updated_at,tax_snapshot,business_id,customer_id").eq("id", access.booking_id).eq("business_id", access.business_id).maybeSingle();
   if (bookingError) console.error("Manage booking lookup failed", { bookingId: access.booking_id, businessId: access.business_id, code: bookingError.code, message: bookingError.message });
   if (!booking) notFound();
   if (booking.status==="expired") return <main className="manage-booking-portal"><div className="manage-booking-shell"><section className="manage-booking-card"><h1>This booking has expired</h1><p>Contact the rental business to reopen your booking. Your existing link can be used again if the business revives it.</p></section></div></main>;
@@ -67,7 +67,7 @@ export default async function ManageBookingPage({ params,searchParams }: { param
   }):null;
   const depositDue=collectibleDeposit(booking);
   const payment=booking.status==="pending_payment"?{received:Number(booking.amount_paid_cents??0),due:depositDue??0}:mixed?mixedBookingBalance(booking):{received:effective.amountPaidCents-effective.refundedCents,due:effective.collectableBalanceCents};
-  const needsReview=(booking.status==="pending_payment"?depositDue===null:!mixed&&recoveryBalance(booking)===null)||await bookingPaymentNeedsReview(db,access.business_id,booking.job_id);
+  const needsReview=booking.payment_reconciliation_status==="reconciliation_required"||(booking.status==="pending_payment"?depositDue===null:!mixed&&recoveryBalance(booking)===null)||await bookingPaymentNeedsReview(db,access.business_id,booking.job_id);
   const claimHistory=await db.from("p0_booking_checkout_claims").select("id,status")
     .eq("business_id",access.business_id).eq("booking_id",access.booking_id).eq("status","active").limit(1);
   const reuseRequired=booking.status!=="pending_payment"&&Boolean(claimHistory.error||claimHistory.data?.length);
