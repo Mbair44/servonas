@@ -1,6 +1,7 @@
 "use server";
 import { randomUUID } from "node:crypto";
-import {isMixedBookingJob,mixedBookingChangeMessage} from "@/lib/rentalBookingPresentation";
+import {mixedBookingChangeMessage} from "@/lib/rentalBookingPresentation";
+import {isAuthorizedMixedBookingJob as isMixedBookingJob} from "@/lib/jobs/verifiedMixedBooking";
 import {jobAssignmentErrorMessage} from "@/lib/jobAssignmentErrors";
 import {validateRentalPromo,type DiscountSnapshot} from "@/lib/discounts";
 import { revalidatePath } from "next/cache";
@@ -228,7 +229,10 @@ export async function updateJob(slug: string, jobId: string, _state: JobActionSt
   if(!jobDb)return {error:"Job editing is temporarily unavailable.",values};
   const { data: owned } = await jobDb.from("jobs").select("id,status,starts_at,ends_at,arrival_window_start,arrival_window_end,schedule_commitment,assigned_technician_id,subtotal,tax_amount,discount_amount,discount_snapshot,payment_status").eq("id", jobId).eq("business_id", business.id).eq("is_deleted", false).maybeSingle();
   if (!owned) return { error: "Job not found.", values };
-  if(await isMixedBookingJob(supabase,business.id,jobId))return {error:mixedBookingChangeMessage,values};
+  let mixedBooking: boolean;
+  try { mixedBooking = await isMixedBookingJob(supabase,business.id,jobId); }
+  catch { return {error:"The rental booking could not be verified. Refresh and try again.",values}; }
+  if(mixedBooking)return {error:mixedBookingChangeMessage,values};
   const { data: linkedBookingForPricing, error: linkedBookingLookupError } = await jobDb.from("bookings").select("id,total_cents,discount_cents,amount_paid_cents,balance_due_cents,balance_charge_scheduled_for,booking_items(id,inventory_item_id)").eq("business_id", business.id).eq("job_id", jobId).maybeSingle();
   if (linkedBookingLookupError) {
     console.error("Linked booking lookup failed", { code: linkedBookingLookupError.code, businessId: business.id, jobId });
