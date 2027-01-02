@@ -58,7 +58,8 @@ async function ownedRecord(
   businessId: string,
 ) {
   if (!id) return null;
-  let query = supabase.from(table).select("*").eq("id", id).eq("business_id", businessId);
+  const fields = table === "service_locations" ? "id,customer_id" : "id";
+  let query = supabase.from(table).select(fields).eq("id", id).eq("business_id", businessId);
   if (table !== "technician_profiles") query = query.eq("is_deleted", false);
   else query = query.eq("is_active", true).eq("is_technician", true).eq("can_be_assigned_jobs", true);
   const { data } = await query.maybeSingle();
